@@ -29,7 +29,8 @@ stages:
 trib commit -m "Add a thing"   # check the staged files, then commit them
 trib run                       # check origin's main and move confidence/fast
 trib watch                     # keep doing that as new commits arrive
-trib status                    # show the tag and what is missing
+trib status                    # show the tag, what is missing and what is running
+trib serve                     # show the same on a web page
 ```
 
 Each check runs in its own clean checkout, so files that aren't committed,
@@ -71,6 +72,20 @@ new commits every 10 seconds, or as often as `-every` says. If several arrive
 at once, it checks only the newest. It checks a failing commit once and then
 waits for a newer one, so use `trib run` to try the same commit again. If the
 network or a push fails, it keeps retrying without repeating checks that passed.
+
+## Seeing what's happening
+
+`trib serve` shows a branch on a page at http://127.0.0.1:7337: how far each
+stage has got, what is being checked now, and what broke. `trib status` prints the
+same, and `trib status -json` is for programs and agents.
+
+While `trib run` or `trib watch` works, it publishes its progress to origin under
+`refs/trib/live/`, one small commit that is replaced each time. So you can follow
+a watcher from any clone, without access to the machine it runs on. A plain
+`git fetch` ignores these refs.
+
+The page is read-only. It has no login yet, so it only accepts connections from
+the machine it runs on.
 
 ## Watching from a server
 

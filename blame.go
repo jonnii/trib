@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -38,6 +39,9 @@ func (t *Trib) blame(ctx context.Context, p *plan, failing []plannedCheck) error
 			delete(s.running, command)
 		}
 	}
+	t.live.update(func(r *Report) {
+		r.Searches = slices.DeleteFunc(r.Searches, func(s SearchStatus) bool { return !broken[s.Command] })
+	})
 	// With no tag nothing is known to have passed, so there is nowhere to start.
 	if len(fresh) == 0 || p.tagged == "" {
 		return nil
@@ -63,8 +67,9 @@ func (t *Trib) blame(ctx context.Context, p *plan, failing []plannedCheck) error
 	for _, c := range fresh {
 		ctx, cancel := context.WithCancel(ctx)
 		s.running[c.command] = cancel
+		t.live.search(SearchStatus{Check: c.name, Command: c.command, Among: len(batch)})
 		s.wg.Go(func() {
-			line, settled, err := t.blameOne(ctx, batch, c, found)
+			line, culprit, settled, err := t.blameOne(ctx, batch, c, found)
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			if ctx.Err() != nil {
@@ -74,6 +79,7 @@ func (t *Trib) blame(ctx context.Context, p *plan, failing []plannedCheck) error
 				line = fmt.Sprintf("couldn't find what broke it: %v", err)
 			}
 			fmt.Fprintf(t.out, "  %s: %s\n", c.name, line)
+			t.live.search(SearchStatus{Check: c.name, Command: c.command, Among: len(batch), Answer: line, Culprit: culprit})
 			if !settled {
 				cancel()
 				delete(s.running, c.command) // search again if it fails again
@@ -87,7 +93,7 @@ func (t *Trib) blame(ctx context.Context, p *plan, failing []plannedCheck) error
 // runs the newest commit's version of the command throughout, so that it asks
 // the same question of every commit. The answer is settled unless the check gave
 // different results for the same commit.
-func (t *Trib) blameOne(ctx context.Context, batch []string, c plannedCheck, found map[string]string) (line string, settled bool, err error) {
+func (t *Trib) blameOne(ctx context.Context, batch []string, c plannedCheck, found map[string]string) (line, culprit string, settled bool, err error) {
 	passes := func(commit string) (bool, error) {
 		res, err := t.backend.Run(ctx, Job{Check: c.name, Command: c.command, Commit: commit}, io.Discard)
 		return res.Passed, err
@@ -98,12 +104,12 @@ func (t *Trib) blameOne(ctx context.Context, batch []string, c plannedCheck, fou
 		mid := (good + bad) / 2
 		tree, err := t.repo.tree(batch[mid])
 		if err != nil {
-			return "", false, err
+			return "", "", false, err
 		}
 		ok := found[evidenceKey(tree, c.command)] != ""
 		if !ok {
 			if ok, err = passes(batch[mid]); err != nil {
-				return "", false, err
+				return "", "", false, err
 			}
 		}
 		if ok {
@@ -112,33 +118,33 @@ func (t *Trib) blameOne(ctx context.Context, batch []string, c plannedCheck, fou
 			bad = mid
 		}
 	}
-	culprit := batch[bad]
+	suspect := batch[bad]
 
 	// One flaky failure is enough to send the search to the wrong commit, so the
 	// culprit has to fail again and the commit before it has to pass.
-	ok, err := passes(culprit)
+	ok, err := passes(suspect)
 	if err != nil {
-		return "", false, err
+		return "", "", false, err
 	}
 	if ok {
-		return fmt.Sprintf("flaky, %s failed and then passed", short(culprit)), false, nil
+		return fmt.Sprintf("flaky, %s failed and then passed", short(suspect)), "", false, nil
 	}
-	before, err := t.repo.commit(culprit + "^1")
+	before, err := t.repo.commit(suspect + "^1")
 	if err != nil {
-		return "", false, err
+		return "", "", false, err
 	}
 	if ok, err = passes(before); err != nil {
-		return "", false, err
+		return "", "", false, err
 	}
 	if !ok {
 		if bad == 0 {
-			return fmt.Sprintf("already fails at %s, so nothing in this batch broke it", short(before)), true, nil
+			return fmt.Sprintf("already fails at %s, so nothing in this batch broke it", short(before)), "", true, nil
 		}
-		return fmt.Sprintf("no clear culprit, %s passed and then failed", short(before)), false, nil
+		return fmt.Sprintf("no clear culprit, %s passed and then failed", short(before)), "", false, nil
 	}
-	subject, err := t.repo.git("log", "-1", "--format=%s (%an)", culprit)
+	subject, err := t.repo.git("log", "-1", "--format=%s (%an)", suspect)
 	if err != nil {
-		return "", false, err
+		return "", "", false, err
 	}
-	return fmt.Sprintf("broken by %s %s", short(culprit), subject), true, nil
+	return fmt.Sprintf("broken by %s %s", short(suspect), subject), suspect, true, nil
 }

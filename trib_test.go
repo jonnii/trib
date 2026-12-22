@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -561,6 +563,150 @@ func TestWatchKeepsOneSearchWhileTheCheckStaysBroken(t *testing.T) {
 	out := b.out.String()
 	if strings.Count(out, "finding what broke") != 1 || strings.Count(out, "broken by "+short(hold.commit)) != 1 {
 		t.Errorf("want one search naming %s:\n%s", short(hold.commit), out)
+	}
+}
+
+// see returns b's view of the first stage, which a machine that isn't doing the
+// checking can only get through the remote.
+func (f *fixture) see() StageSnapshot {
+	f.t.Helper()
+	s, err := f.Snapshot(context.Background(), "main")
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return s.Stages[0]
+}
+
+func TestOthersSeeACheckRunning(t *testing.T) {
+	a, b := twoMachines(t)
+	if err := b.run(); err != nil {
+		t.Fatal(err)
+	}
+	a.push("x")
+	a.push("y")
+	target := a.git("rev-parse", "main")
+	if s := a.see(); s.State != "waiting" || s.Behind != 2 || s.Checks[0].State != "waiting" {
+		t.Errorf("before the check: %+v", s)
+	}
+	hold := holdBackend{b.backend, target, make(chan struct{}, 1), make(chan struct{})}
+	b.backend = hold
+	stop := b.watch()
+	eventually(t, "the check shows as running", func() bool {
+		s := a.see()
+		return s.State == "checking" && s.Checks[0].State == "running" && s.Checks[0].Started != nil
+	})
+	a.push("z") // arrives too late for this batch
+	if s := a.see(); s.State != "checking" || s.Target != target || s.Behind != 3 {
+		t.Errorf("with a newer commit waiting: %+v", s)
+	}
+	// Stopping has to take back the claim that something is being checked.
+	stop()
+	if s := a.see(); s.State != "waiting" {
+		t.Errorf("after stopping: %+v", s)
+	}
+	close(hold.release)
+	stop = b.watch()
+	eventually(t, "everything is verified", func() bool { return a.see().State == "passed" })
+	stop()
+}
+
+func TestOthersSeeWhatBroke(t *testing.T) {
+	a, _, hold, stop := watchHeldSearch(t)
+	eventually(t, "the search shows", func() bool {
+		s := a.see()
+		return s.State == "failed" && s.Checks[0].State == "failed" && len(s.Searches) == 1 && s.Searches[0].Answer == ""
+	})
+	close(hold.release)
+	eventually(t, "the culprit shows", func() bool {
+		s := a.see()
+		return len(s.Searches) == 1 && s.Searches[0].Culprit == hold.commit
+	})
+	a.git("rm", "-q", "broken")
+	a.git("commit", "-q", "-m", "fix")
+	a.git("push", "-q", "origin", "main")
+	eventually(t, "the fix clears it", func() bool { s := a.see(); return s.State == "passed" && len(s.Searches) == 0 })
+	stop()
+}
+
+func TestHistoryTitlesAMergeByWhatItDid(t *testing.T) {
+	f := newFixture(t)
+	f.git("checkout", "-q", "-b", "side")
+	f.write("a", "")
+	f.git("commit", "-q", "-m", "inside", "-m", "some body")
+	f.git("checkout", "-q", "main")
+	f.git("merge", "-q", "--no-ff", "-m", "Merge pull request #1 from side", "-m", "Add a", "side")
+	f.write("b", "")
+	f.git("commit", "-q", "-m", "add b", "-m", "Not this line")
+	history, err := f.repo.history("main", 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var titles []string
+	for _, c := range history {
+		titles = append(titles, c.Title)
+	}
+	if got := strings.Join(titles, ", "); got != "add b, Add a, first" {
+		t.Errorf("got %s", got)
+	}
+}
+
+func TestReportsThatStopOrGoOutOfDate(t *testing.T) {
+	f := newFixture(t)
+	head := f.git("rev-parse", "HEAD")
+	publish := func(r Report) {
+		t.Helper()
+		data, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.repo.publish(context.Background(), liveRefs+"fast", string(data), false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for want, r := range map[string]Report{
+		"checking": {Target: head, State: "checking", Updated: time.Now()},
+		"quiet":    {Target: head, State: "checking", Updated: time.Now().Add(-time.Hour)},
+		"failed":   {Target: head, State: "failed", Updated: time.Now().Add(-time.Hour)},
+		"stuck":    {Target: head, State: "checking", Error: "disk full", Updated: time.Now()},
+		"waiting":  {Target: strings.Repeat("a", 40), State: "failed", Updated: time.Now()}, // not in this repository
+	} {
+		publish(r)
+		if got := f.see().State; got != want {
+			t.Errorf("%+v shows as %s, want %s", r, got, want)
+		}
+	}
+}
+
+func TestPageIsOnlyForThisMachine(t *testing.T) {
+	f := newFixture(t)
+	for _, addr := range []string{":0", "0.0.0.0:0", "192.168.1.2:0", "example.com:0"} {
+		if err := f.Serve(context.Background(), "main", addr); err == nil {
+			t.Errorf("served on %s without a login", addr)
+		}
+	}
+	h := f.handler(context.Background(), "main")
+	get := func(method, host, path string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, nil)
+		r.Host = host
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	if w := get("GET", "attacker.example:7337", "/status.json"); w.Code != 403 {
+		t.Errorf("answered another site's name with %d", w.Code)
+	}
+	if w := get("POST", "localhost:7337", "/status.json"); w.Code != 405 {
+		t.Errorf("answered a POST with %d", w.Code)
+	}
+	if w := get("GET", "127.0.0.1:7337", "/"); w.Code != 200 || !strings.Contains(w.Body.String(), "page.js") {
+		t.Errorf("no page: %d", w.Code)
+	}
+	var s Snapshot
+	if err := json.NewDecoder(get("GET", "localhost:7337", "/status.json").Body).Decode(&s); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Commits) != 1 || s.Stages[0].State != "waiting" {
+		t.Errorf("got %+v", s)
 	}
 }
 

@@ -1,0 +1,246 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"sync"
+	"time"
+)
+
+// liveRefs holds one ref for each stage, saying what is being checked now. It
+// travels through the repository like the tags do, so that watching the work
+// needs access to the repository and never to the machine doing it.
+const liveRefs = "refs/trib/live/"
+
+// beat is how often a report is repeated while checks run. A reader can take one
+// that stops for longer than quietAfter to mean that whatever sent it has gone.
+const (
+	beat       = time.Minute
+	quietAfter = 3 * beat
+)
+
+// Report is what the machine checking a stage last said about it.
+type Report struct {
+	Target   string         `json:"target"` // the commit it describes, or empty
+	State    string         `json:"state"`  // checking, failed or passed
+	Checks   []CheckStatus  `json:"checks"`
+	Searches []SearchStatus `json:"searches"`
+	Error    string         `json:"error,omitempty"` // why it can't get an answer
+	Updated  time.Time      `json:"updated"`
+}
+
+// CheckStatus is how far one check has got on one commit.
+type CheckStatus struct {
+	Name     string     `json:"name"`
+	State    string     `json:"state"`              // waiting, running, passed or failed
+	Evidence string     `json:"evidence,omitempty"` // the commit that proves it, if it didn't have to run
+	Started  *time.Time `json:"started,omitempty"`
+	Seconds  float64    `json:"seconds,omitempty"`
+}
+
+// SearchStatus is a hunt for the commit that broke a check.
+type SearchStatus struct {
+	Check   string `json:"check"`
+	Command string `json:"command"`
+	Among   int    `json:"among"`             // how many commits it could be
+	Answer  string `json:"answer,omitempty"`  // empty while still looking
+	Culprit string `json:"culprit,omitempty"` // only if the search is sure
+}
+
+// reporter publishes a report whenever it changes, without holding up the work
+// it describes. A nil reporter does nothing.
+type reporter struct {
+	mu     sync.Mutex
+	stage  string
+	shared bool
+	report Report
+	wake   chan struct{}
+}
+
+func (r *reporter) update(change func(*Report)) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	change(&r.report)
+	r.report.Updated = time.Now()
+	r.mu.Unlock()
+	select {
+	case r.wake <- struct{}{}:
+	default: // the publisher already has something to do, and will see this too
+	}
+}
+
+// begin starts a report on a new commit. Searches outlive the commit that
+// started them, so they stay.
+func (r *reporter) begin(p *plan, shared bool) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.stage, r.shared = p.stage.Name, shared
+	r.mu.Unlock()
+	r.update(func(rep *Report) {
+		rep.Target, rep.State, rep.Error, rep.Checks = p.target, "checking", "", checkStatuses(p.checks)
+	})
+}
+
+func (r *reporter) state(state string) {
+	r.update(func(rep *Report) { rep.State = state })
+}
+
+func (r *reporter) check(i int, change func(*CheckStatus)) {
+	r.update(func(rep *Report) { change(&rep.Checks[i]) })
+}
+
+// search records a search, replacing what was known about the same check.
+func (r *reporter) search(s SearchStatus) {
+	r.update(func(rep *Report) {
+		i := slices.IndexFunc(rep.Searches, func(old SearchStatus) bool { return old.Command == s.Command })
+		if i < 0 {
+			rep.Searches = append(rep.Searches, s)
+		} else {
+			rep.Searches[i] = s
+		}
+	})
+}
+
+// problem records why there is no answer, or clears that if err is nil.
+func (r *reporter) problem(err error) {
+	if r == nil {
+		return
+	}
+	message := ""
+	if err != nil {
+		message = err.Error()
+	}
+	r.mu.Lock()
+	same := r.report.Error == message
+	r.mu.Unlock()
+	if !same {
+		r.update(func(rep *Report) { rep.Error = message })
+	}
+}
+
+func checkStatuses(checks []plannedCheck) []CheckStatus {
+	statuses := make([]CheckStatus, len(checks))
+	for i, c := range checks {
+		statuses[i] = CheckStatus{Name: c.name, State: "waiting"}
+		if c.evidence != "" {
+			statuses[i].State, statuses[i].Evidence = "passed", c.evidence
+		}
+	}
+	return statuses
+}
+
+// startReporting publishes reports until the returned function is called, which
+// sends the last one. Reports are only for people to look at, so failing to send
+// one is worth a mention but never stops the work.
+func (t *Trib) startReporting(ctx context.Context) (stop func()) {
+	r := &reporter{wake: make(chan struct{}, 1)}
+	t.live = r
+	quit, done := make(chan struct{}), make(chan struct{})
+	complained := false
+	send := func(ctx context.Context) {
+		r.mu.Lock()
+		stage, shared := r.stage, r.shared
+		data, err := json.Marshal(r.report)
+		r.mu.Unlock()
+		if stage == "" {
+			return
+		}
+		if err == nil {
+			err = t.repo.publish(ctx, liveRefs+stage, string(data), shared)
+		}
+		if err != nil && ctx.Err() == nil && !complained {
+			fmt.Fprintf(t.out, "couldn't share progress: %v\n", err)
+		}
+		complained = err != nil
+	}
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(beat)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-r.wake:
+				send(ctx)
+			case <-ticker.C:
+				if r.busy() {
+					r.update(func(*Report) {})
+				}
+			case <-quit:
+				return
+			}
+		}
+	}()
+	return func() {
+		close(quit)
+		<-done
+		if ctx.Err() != nil && r.busy() {
+			// Interrupted, so nothing is being checked any more.
+			r.update(func(rep *Report) { *rep = Report{} })
+		}
+		select {
+		case <-r.wake:
+			last, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			send(last)
+		default:
+		}
+	}
+}
+
+func (r *reporter) busy() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.report.State == "checking" ||
+		slices.ContainsFunc(r.report.Searches, func(s SearchStatus) bool { return s.Answer == "" })
+}
+
+// reportFile is where a published report sits in its commit. It isn't in the
+// message, because git searches the messages of every ref.
+const reportFile = "report.json"
+
+// publish stores a report under a ref, in a commit with no parents. Each one
+// replaces the last, so they don't add to the history.
+func (r Repo) publish(ctx context.Context, ref, report string, shared bool) error {
+	blob, err := r.gitInput(ctx, report, "hash-object", "-w", "--stdin")
+	if err != nil {
+		return err
+	}
+	tree, err := r.gitInput(ctx, "100644 blob "+blob+"\t"+reportFile+"\n", "mktree")
+	if err != nil {
+		return err
+	}
+	commit, err := r.gitContext(ctx, "-c", "user.name=trib", "-c", "user.email=trib@localhost",
+		"-c", "commit.gpgSign=false", "commit-tree", tree, "-m", "trib: progress report")
+	if err != nil {
+		return err
+	}
+	if shared {
+		_, err = r.remoteGit(ctx, "push", "--quiet", "--no-verify", "--force", remoteName, commit+":"+ref)
+	} else {
+		_, err = r.git("update-ref", ref, commit)
+	}
+	return err
+}
+
+// report returns what was last published about a stage, or an empty report.
+func (r Repo) report(stage string) (rep Report, err error) {
+	ref := liveRefs + stage
+	commit, err := r.git("for-each-ref", "--format=%(objectname)", ref)
+	if err != nil || commit == "" {
+		return rep, err
+	}
+	data, err := r.git("cat-file", "blob", commit+":"+reportFile)
+	if err != nil {
+		return rep, err
+	}
+	if err := json.Unmarshal([]byte(data), &rep); err != nil {
+		return rep, fmt.Errorf("reading %s: %w", ref, err)
+	}
+	return rep, nil
+}
