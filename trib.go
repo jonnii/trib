@@ -29,6 +29,24 @@ type Trib struct {
 
 	passed map[string]bool // keys of checks this process has seen pass
 	failed string          // the last commit this process saw fail
+
+	searches searches
+}
+
+func newTrib(repo Repo, backend Backend, out io.Writer) *Trib {
+	return &Trib{repo: repo, backend: backend, out: &lockedWriter{w: out}}
+}
+
+// lockedWriter lets checks and searches print at the same time.
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
 }
 
 // sync fetches the branch and tags if they are shared, and returns the ref to
@@ -114,6 +132,7 @@ func (t *Trib) Run(ctx context.Context, branch, stageName string) error {
 		fmt.Fprintf(t.out, "%s is up to date at %s\n", p.stage.Tag(), short(p.tagged))
 		return nil
 	}
+	defer t.searches.wg.Wait()
 	return t.verify(ctx, branch, p, shared)
 }
 
@@ -122,9 +141,10 @@ const maxRetry = 5 * time.Minute
 
 // Watch verifies the newest commit whenever the branch moves past the stage's
 // tag, until ctx is cancelled. It checks a failing commit once and then waits
-// for a newer one. Anything else that goes wrong is retried, less and less often.
+// for a newer one, while the search for what broke goes on. Anything else that goes wrong is retried, less and less often.
 func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.Duration) error {
 	fmt.Fprintf(t.out, "watching %s every %s\n", branch, every)
+	defer t.searches.wg.Wait()
 	wait := every
 	for {
 		p, shared, err := t.next(ctx, branch, stageName)
@@ -170,10 +190,13 @@ func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) 
 		var f *failure
 		if errors.As(err, &f) {
 			t.failed = p.target
-			if err := t.blame(ctx, p, f.checks); err != nil && ctx.Err() == nil {
-				fmt.Fprintf(t.out, "couldn't find what broke: %v\n", err)
+			if err := t.blame(ctx, p, f.checks); err != nil {
+				fmt.Fprintf(t.out, "couldn't look for what broke: %v\n", err)
 			}
 		}
+		return err
+	}
+	if err := t.blame(ctx, p, nil); err != nil {
 		return err
 	}
 	if shared {
@@ -257,10 +280,12 @@ func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedChe
 			if !res.Passed {
 				word, failed = "FAIL", append(failed, c)
 			}
-			fmt.Fprintf(t.out, "  %s  %-12s run %s, setup %s, queue %s\n",
-				word, c.name, round(res.Run), round(res.Setup), round(res.Queue))
+			if res.Passed {
+				output.Reset() // only failures are worth reading
+			}
+			fmt.Fprintf(t.out, "  %s  %-12s run %s, setup %s, queue %s\n%s",
+				word, c.name, round(res.Run), round(res.Setup), round(res.Queue), output.Bytes())
 			if !res.Passed {
-				t.out.Write(output.Bytes())
 				return
 			}
 			if t.passed == nil {
