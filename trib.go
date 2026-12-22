@@ -16,6 +16,24 @@ type Trib struct {
 	repo    Repo
 	backend Backend
 	out     io.Writer
+	// local keeps to this repository. Otherwise, a repository with an origin
+	// verifies origin's branch, and its tags are the ones that count.
+	local bool
+}
+
+// sync fetches the branch and tags if they are shared, and returns the ref to
+// verify.
+func (t *Trib) sync(branch string) (ref string, shared bool, err error) {
+	if t.local {
+		return branch, false, nil
+	}
+	if shared, err = t.repo.hasRemote(); err != nil || !shared {
+		return branch, false, err
+	}
+	if err := t.repo.fetch(branch); err != nil {
+		return "", false, fmt.Errorf("%w\n(use -local to stay offline)", err)
+	}
+	return remoteName + "/" + branch, true, nil
 }
 
 // plan compares the evidence a stage needs with what history already holds.
@@ -50,15 +68,7 @@ func (t *Trib) plan(ref, stageName string) (*plan, error) {
 	if p.tagRaw, p.tagged, err = t.repo.tag(p.stage.Tag()); err != nil {
 		return nil, err
 	}
-	span := target
-	if p.tagged != "" {
-		span = p.tagged + ".." + target
-	}
-	count, err := t.repo.git("rev-list", "--count", span)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := fmt.Sscan(count, &p.pending); err != nil {
+	if p.pending, err = t.repo.count(p.tagged, target); err != nil {
 		return nil, err
 	}
 	found, err := t.repo.evidence(target)
@@ -83,9 +93,13 @@ func planChecks(config *Config, stage Stage, tree string, found map[string]strin
 	return checks
 }
 
-// Run verifies the newest commit on ref, running only the checks with no
+// Run verifies the newest commit on a branch, running only the checks with no
 // evidence, and moves the stage's tag to it if they all pass.
-func (t *Trib) Run(ctx context.Context, ref, stageName string) error {
+func (t *Trib) Run(ctx context.Context, branch, stageName string) error {
+	ref, shared, err := t.sync(branch)
+	if err != nil {
+		return err
+	}
 	p, err := t.plan(ref, stageName)
 	if err != nil {
 		return err
@@ -102,11 +116,48 @@ func (t *Trib) Run(ctx context.Context, ref, stageName string) error {
 	if _, err := t.runChecks(ctx, p.target, p.checks); err != nil {
 		return err
 	}
+	if shared {
+		return t.share(branch, p)
+	}
 	if err := t.repo.moveTag(p.stage.Tag(), p.target, p.tagRaw); err != nil {
 		return err
 	}
 	fmt.Fprintf(t.out, "moved %s to %s\n", p.stage.Tag(), short(p.target))
 	return nil
+}
+
+// share moves the remote's tag to a commit that passed. If another machine moved
+// the tag in the meantime, the newer of the two commits wins.
+func (t *Trib) share(branch string, p *plan) error {
+	tag, old := p.stage.Tag(), p.tagRaw
+	for {
+		pushErr := t.repo.pushTag(tag, p.target, old)
+		if err := t.repo.fetch(branch); err != nil {
+			return errors.Join(pushErr, err)
+		}
+		if pushErr == nil {
+			fmt.Fprintf(t.out, "moved %s to %s on %s\n", tag, short(p.target), remoteName)
+			return nil
+		}
+		raw, tagged, err := t.repo.tag(tag)
+		if err != nil {
+			return err
+		}
+		if raw == old {
+			return pushErr // nobody moved it, so the push failed for another reason
+		}
+		if tagged != "" {
+			pending, err := t.repo.count(tagged, p.target)
+			if err != nil {
+				return err
+			}
+			if pending == 0 {
+				fmt.Fprintf(t.out, "%s was already moved to %s\n", tag, short(tagged))
+				return nil
+			}
+		}
+		old = raw
+	}
 }
 
 // runChecks runs the checks that have no evidence, all at once, and returns a
@@ -211,7 +262,11 @@ func (t *Trib) Commit(ctx context.Context, stageName string, gitArgs []string) e
 }
 
 // Status shows how far each stage has got and what the newest commit still needs.
-func (t *Trib) Status(ref string) error {
+func (t *Trib) Status(branch string) error {
+	ref, _, err := t.sync(branch)
+	if err != nil {
+		return err
+	}
 	target, err := t.repo.commit(ref)
 	if err != nil {
 		return err

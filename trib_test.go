@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,7 +31,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	repo := Repo{t.TempDir()}
 	out := &bytes.Buffer{}
-	f := &fixture{&Trib{repo, newLocal(repo, 2), out}, t, out, filepath.Join(t.TempDir(), "log")}
+	f := &fixture{&Trib{repo: repo, backend: newLocal(repo, 2), out: out}, t, out, filepath.Join(t.TempDir(), "log")}
 	f.git("init", "-q", "-b", "main")
 	f.write("trib.yaml", "checks:\n  good: echo ran >> "+f.log+"; test ! -e broken\nstages:\n  - name: fast\n    checks: [good]\n")
 	f.git("commit", "-q", "-m", "first")
@@ -98,6 +99,123 @@ func TestRunMovesTagOnlyWhenChecksPass(t *testing.T) {
 	}
 	if list := f.git("worktree", "list"); strings.Count(list, "\n") != 0 {
 		t.Errorf("checkouts left behind:\n%s", list)
+	}
+}
+
+// twoMachines returns two clones of one remote, with a commit already pushed.
+func twoMachines(t *testing.T) (a, b *fixture) {
+	t.Helper()
+	a = newFixture(t)
+	remote := t.TempDir()
+	a.git("init", "-q", "--bare", "-b", "main", remote)
+	a.git("remote", "add", "origin", remote)
+	a.git("push", "-q", "origin", "main")
+	dir := t.TempDir()
+	a.git("clone", "-q", remote, dir)
+	repo, out := Repo{dir}, &bytes.Buffer{}
+	b = &fixture{&Trib{repo: repo, backend: newLocal(repo, 2), out: out}, t, out, a.log}
+	return a, b
+}
+
+func (f *fixture) push(file string) {
+	f.t.Helper()
+	f.write(file, "")
+	f.git("commit", "-q", "-m", file)
+	f.git("push", "-q", "origin", "main")
+}
+
+func TestTagsAreShared(t *testing.T) {
+	a, b := twoMachines(t)
+	for _, file := range []string{"one", "two"} {
+		a.push(file)
+		if err := a.run(); err != nil {
+			t.Fatal(err)
+		}
+		// b already has the tag the second time, which plain git won't move.
+		if err := b.Status("main"); err != nil {
+			t.Fatal(err)
+		}
+		b.wantTag("origin/main")
+	}
+	before := b.runs()
+	if err := b.run(); err != nil {
+		t.Fatal(err)
+	}
+	if b.runs() != before {
+		t.Error("b checked a commit that a had already verified")
+	}
+}
+
+// raceBackend lets another machine act while a check is running.
+type raceBackend struct {
+	Backend
+	during func()
+}
+
+func (r raceBackend) Run(ctx context.Context, job Job, out io.Writer) (Result, error) {
+	r.during()
+	return r.Backend.Run(ctx, job, out)
+}
+
+func TestNewestVerifiedCommitWinsARace(t *testing.T) {
+	t.Run("other machine verified a newer commit", func(t *testing.T) {
+		a, b := twoMachines(t)
+		b.backend = raceBackend{b.backend, func() {
+			a.push("newer")
+			if err := a.run(); err != nil {
+				t.Error(err)
+			}
+		}}
+		if err := b.run(); err != nil {
+			t.Fatal(err)
+		}
+		a.wantTag("main")
+		b.wantTag("origin/main")
+	})
+	t.Run("other machine verified an older commit", func(t *testing.T) {
+		a, b := twoMachines(t)
+		a.push("newer")
+		b.backend = raceBackend{b.backend, func() {
+			if _, err := a.repo.git("push", "-q", "origin", "main~1:refs/tags/confidence/fast"); err != nil {
+				t.Error(err)
+			}
+		}}
+		if err := b.run(); err != nil {
+			t.Fatal(err)
+		}
+		b.wantTag("origin/main")
+		if got := b.git("ls-remote", "origin", "refs/tags/confidence/fast"); !strings.HasPrefix(got, a.git("rev-parse", "main")) {
+			t.Errorf("remote tag is %s, want the newest commit", got)
+		}
+	})
+}
+
+func TestRefusedPushIsAnError(t *testing.T) {
+	a, _ := twoMachines(t)
+	hook := filepath.Join(a.git("remote", "get-url", "origin"), "hooks", "pre-receive")
+	if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.run(); err == nil {
+		t.Error("reported success without moving the tag")
+	}
+	if tags := a.git("tag"); tags != "" {
+		t.Errorf("tag moved here but not on the remote: %s", tags)
+	}
+}
+
+func TestLocalIgnoresTheRemote(t *testing.T) {
+	a, _ := twoMachines(t)
+	a.local = true
+	if err := a.run(); err != nil {
+		t.Fatal(err)
+	}
+	a.wantTag("main")
+	if got := a.git("ls-remote", "--tags", "origin"); got != "" {
+		t.Errorf("pushed %s", got)
 	}
 }
 

@@ -27,7 +27,7 @@ stages:
 
 ```
 trib commit -m "Add a thing"   # check the staged files, then commit them
-trib run                       # check main and move confidence/fast
+trib run                       # check origin's main and move confidence/fast
 trib status                    # show the tag and what is missing
 ```
 
@@ -48,11 +48,20 @@ machine or its tool versions.
 Evidence is trusted, not signed. Anyone who can write a commit message can claim
 a pass, so don't rely on it for commits from people you don't trust.
 
-## Tags stay local
+## Sharing tags
 
-trib doesn't push tags. If you push one yourself, others need
-`git fetch --tags --force` to see it move, because git won't update a tag it
-already has.
+If the repository has a remote named `origin`, `trib run` and `trib status` work
+on origin's branch and use origin's tags, so every machine sees the same state.
+`trib run` pushes the tag it moves. When two machines race, the newer verified
+commit wins. Pass `-local` to use only your own branch and tags. The next run
+without `-local` replaces them with origin's.
+
+git by itself won't update a tag it already has. To make a plain `git fetch`
+follow the confidence tags too, run this once in your clone:
+
+```
+git config --add remote.origin.fetch '+refs/tags/confidence/*:refs/tags/confidence/*'
+```
 
 ## Developing trib
 
