@@ -93,7 +93,8 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	t := &Trib{repo: repo, backend: newLocal(repo, runtime.NumCPU()), out: os.Stdout, local: local}
+	t := newTrib(repo, newLocal(repo, runtime.NumCPU()), os.Stdout)
+	t.local = local
 	switch args[0] {
 	case "commit":
 		if len(msgs) == 0 {

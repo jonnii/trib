@@ -79,6 +79,9 @@ them for the one that broke it and prints its name. A merged branch counts as on
 commit. Before naming one, trib runs the check again on that commit and on the
 one before it, so that a flaky check doesn't get a commit blamed.
 
+`trib watch` keeps verifying new commits during the search, and drops the search
+once the check passes again.
+
 ## Developing trib
 
 Use `script/trib` in place of `trib`. It builds the version at

@@ -38,7 +38,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Parallel()
 	repo := Repo{t.TempDir()}
 	out := &bytes.Buffer{}
-	f := &fixture{&Trib{repo: repo, backend: newLocal(repo, 2), out: out}, t, out, filepath.Join(t.TempDir(), "log")}
+	f := &fixture{newTrib(repo, newLocal(repo, 2), out), t, out, filepath.Join(t.TempDir(), "log")}
 	f.git("init", "-q", "-b", "main")
 	f.write("trib.yaml", "checks:\n  good: echo ran >> "+f.log+"; test ! -e broken\nstages:\n  - name: fast\n    checks: [good]\n")
 	f.git("commit", "-q", "-m", "first")
@@ -120,7 +120,7 @@ func twoMachines(t *testing.T) (a, b *fixture) {
 	dir := t.TempDir()
 	a.git("clone", "-q", remote, dir)
 	repo, out := Repo{dir}, &bytes.Buffer{}
-	b = &fixture{&Trib{repo: repo, backend: newLocal(repo, 2), out: out}, t, out, a.log}
+	b = &fixture{newTrib(repo, newLocal(repo, 2), out), t, out, a.log}
 	return a, b
 }
 
@@ -458,6 +458,81 @@ func TestBlameDoesNotAccuseWhenTheCheckIsAtFault(t *testing.T) {
 			t.Errorf("want already fails:\n%s", out)
 		}
 	})
+}
+
+// holdBackend holds every job for one commit until released or cancelled.
+type holdBackend struct {
+	Backend
+	commit  string
+	reached chan struct{}
+	release chan struct{}
+}
+
+func (h holdBackend) Run(ctx context.Context, job Job, out io.Writer) (Result, error) {
+	if job.Commit == h.commit {
+		select {
+		case h.reached <- struct{}{}:
+		default:
+		}
+		select {
+		case <-h.release:
+		case <-ctx.Done():
+			return Result{}, ctx.Err()
+		}
+	}
+	return h.Backend.Run(ctx, job, out)
+}
+
+// watchHeldSearch starts a watcher whose search for what broke is stuck on the
+// culprit, which is the middle commit of a batch of three.
+func watchHeldSearch(t *testing.T) (a, b *fixture, hold holdBackend, stop func()) {
+	t.Helper()
+	a, b = twoMachines(t)
+	if err := b.run(); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"x", "broken", "y"} {
+		a.write(file, "")
+		a.git("commit", "-q", "-m", "add "+file)
+	}
+	a.git("push", "-q", "origin", "main")
+	hold = holdBackend{b.backend, a.git("rev-parse", "main~1"), make(chan struct{}, 1), make(chan struct{})}
+	b.backend = hold
+	stop = b.watch()
+	select {
+	case <-hold.reached:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the search never started")
+	}
+	return a, b, hold, stop
+}
+
+func TestWatchVerifiesAFixDuringASearch(t *testing.T) {
+	a, b, _, stop := watchHeldSearch(t)
+	a.git("rm", "-q", "broken")
+	a.git("commit", "-q", "-m", "fix")
+	a.git("push", "-q", "origin", "main")
+	eventually(t, "the fix is verified", func() bool { return a.sharedTag() == a.git("rev-parse", "main") })
+	stop()
+	if strings.Contains(b.out.String(), "broken by") {
+		t.Errorf("named a culprit that was already fixed:\n%s", b.out)
+	}
+}
+
+func TestWatchKeepsOneSearchWhileTheCheckStaysBroken(t *testing.T) {
+	a, b, hold, stop := watchHeldSearch(t)
+	runs := a.runs()
+	a.push("z") // still broken
+	eventually(t, "the newer commit is checked", func() bool { return a.runs() == runs+1 })
+	close(hold.release)
+	// The search still has to check the culprit and its parent, then both again.
+	eventually(t, "the search finishes", func() bool { return a.runs() >= runs+5 })
+	time.Sleep(300 * time.Millisecond)
+	stop()
+	out := b.out.String()
+	if strings.Count(out, "finding what broke") != 1 || strings.Count(out, "broken by "+short(hold.commit)) != 1 {
+		t.Errorf("want one search naming %s:\n%s", short(hold.commit), out)
+	}
 }
 
 func TestParseTrailers(t *testing.T) {
