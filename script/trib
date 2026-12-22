@@ -1,0 +1,18 @@
+#!/bin/sh
+# Runs the last version of trib that passed its own checks, so that a broken
+# change can't approve itself. Until a first version has passed, it builds the
+# current commit.
+set -eu
+root=$(git rev-parse --show-toplevel)
+version=$(git rev-parse --verify --quiet 'refs/tags/confidence/fast^{commit}' || git rev-parse HEAD)
+bin="$root/.bin/trib-$version"
+if [ ! -x "$bin" ]; then
+	src=$(mktemp -d)
+	trap 'rm -rf "$src"' EXIT
+	git -C "$root" archive "$version" | tar -x -C "$src"
+	mkdir -p "$root/.bin"
+	(cd "$src" && go build -o "$bin.$$" .)
+	mv "$bin.$$" "$bin"
+	rm -rf "$src"
+fi
+exec "$bin" "$@"
