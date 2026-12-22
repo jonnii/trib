@@ -12,6 +12,12 @@ import (
 
 var errChecksFailed = errors.New("checks failed")
 
+// failure is an errChecksFailed that says which checks.
+type failure struct{ checks []plannedCheck }
+
+func (f *failure) Error() string        { return errChecksFailed.Error() }
+func (f *failure) Is(target error) bool { return target == errChecksFailed }
+
 // Trib ties a repository to a backend and somewhere to print.
 type Trib struct {
 	repo    Repo
@@ -161,8 +167,12 @@ func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) 
 	}
 	fmt.Fprintf(t.out, "%s: verifying %s (%s)\n", p.stage.Name, short(p.target), past)
 	if _, err := t.runChecks(ctx, p.target, p.checks); err != nil {
-		if errors.Is(err, errChecksFailed) {
+		var f *failure
+		if errors.As(err, &f) {
 			t.failed = p.target
+			if err := t.blame(ctx, p, f.checks); err != nil && ctx.Err() == nil {
+				fmt.Fprintf(t.out, "couldn't find what broke: %v\n", err)
+			}
 		}
 		return err
 	}
@@ -217,7 +227,7 @@ func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedChe
 		wg       sync.WaitGroup
 		mu       sync.Mutex // guards t.out and errs
 		errs     []error
-		failed   bool
+		failed   []plannedCheck
 		trailers = make([]string, len(checks))
 	)
 	for i, c := range checks {
@@ -245,7 +255,7 @@ func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedChe
 			}
 			word := "pass"
 			if !res.Passed {
-				word, failed = "FAIL", true
+				word, failed = "FAIL", append(failed, c)
 			}
 			fmt.Fprintf(t.out, "  %s  %-12s run %s, setup %s, queue %s\n",
 				word, c.name, round(res.Run), round(res.Setup), round(res.Queue))
@@ -264,8 +274,8 @@ func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedChe
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
-	if failed {
-		return nil, errChecksFailed
+	if len(failed) > 0 {
+		return nil, &failure{failed}
 	}
 	return trailers, nil
 }
