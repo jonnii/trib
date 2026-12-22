@@ -21,6 +21,8 @@ const usage = `trib verifies commits and marks how far verification has got.
                                          has evidence, and move the stage's tag
   trib watch [-every 10s]                keep doing that as new commits arrive;
                                          takes the same flags as run
+      -check-user name                   run the checks as another user, who
+                                         can't read your credentials; needs root
   trib status [-ref main]                show each stage's tag and what's missing
 
 If there is a remote named origin, trib uses its branch and its tags, and
@@ -57,7 +59,7 @@ func run(ctx context.Context, args []string) error {
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	flags.Usage = func() { fmt.Fprint(flags.Output(), usage) }
-	var ref, stage string
+	var ref, stage, checkUser string
 	var local bool
 	var every time.Duration
 	var msgs messages
@@ -68,6 +70,7 @@ func run(ctx context.Context, args []string) error {
 	case "run", "watch":
 		if args[0] == "watch" {
 			flags.DurationVar(&every, "every", 10*time.Second, "")
+			flags.StringVar(&checkUser, "check-user", "", "")
 		}
 		flags.StringVar(&ref, "ref", "main", "")
 		flags.StringVar(&stage, "stage", "", "")
@@ -93,7 +96,13 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	t := newTrib(repo, newLocal(repo, runtime.NumCPU()), os.Stdout)
+	backend := newLocal(repo, runtime.NumCPU())
+	if checkUser != "" {
+		if backend.as, err = lookupAccount(checkUser); err != nil {
+			return err
+		}
+	}
+	t := newTrib(repo, backend, os.Stdout)
 	t.local = local
 	switch args[0] {
 	case "commit":

@@ -396,6 +396,35 @@ func (f *fixture) batch(files ...string) string {
 	return f.out.String()
 }
 
+func TestChecksRunAsAnotherUser(t *testing.T) {
+	if os.Getuid() != 0 {
+		t.Skip("needs root")
+	}
+	f := newFixture(t)
+	as, err := lookupAccount("nobody")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.backend.(*Local).as = as
+	secret := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(secret, []byte("key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.write("trib.yaml", `checks:
+  user: test "$(id -un) $(id -G)" = "nobody $(id -g nobody)" && test "$HOME" != "`+os.Getenv("HOME")+`"
+  files: echo new > made && echo changed >> trib.yaml
+  secret: "! cat `+secret+` && ! cat /proc/$PPID/environ"
+stages:
+  - name: fast
+    checks: [user, files, secret]
+`)
+	f.git("commit", "-q", "-m", "second")
+	if err := f.run(); err != nil {
+		t.Fatalf("%v\n%s", err, f.out)
+	}
+	f.wantTag("main")
+}
+
 func TestBlameNamesTheCulprit(t *testing.T) {
 	files := []string{"a", "b", "c", "d", "e"}
 	for i := range files {

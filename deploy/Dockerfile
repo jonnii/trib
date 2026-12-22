@@ -1,0 +1,23 @@
+# Keeps `trib watch` running against this repository. Build it from the root:
+#   docker build -f deploy/Dockerfile .
+FROM golang:1.27.5-trixie
+
+# trib and the checks it runs leave orphans behind, which tini cleans up.
+RUN apt-get update && apt-get install -y --no-install-recommends tini && rm -rf /var/lib/apt/lists/*
+
+# https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints
+RUN echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > /etc/ssh/ssh_known_hosts
+
+# This trib holds the key, so it comes from the deployed commit, not from main.
+WORKDIR /src
+COPY . .
+RUN go build -o /usr/local/bin/trib . && install -m 755 deploy/watch /usr/local/bin/trib-watch
+
+# Checks run as this user. It has no way back to root, and git lets it read the
+# repository even though root owns it.
+RUN useradd --create-home checks \
+	&& find / -xdev -type f -perm /6000 -exec chmod a-s {} + \
+	&& git config --system safe.directory '*'
+
+WORKDIR /srv
+ENTRYPOINT ["tini", "--", "trib-watch"]

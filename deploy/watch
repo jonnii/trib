@@ -1,0 +1,13 @@
+#!/bin/sh
+# Clones the repository with a deploy key and watches it. Runs as root, so that
+# checks can run as someone who can't read the key.
+set -eu
+: "${TRIB_DEPLOY_KEY:?set it to the private half of a deploy key with write access}"
+mkdir -p -m 700 ~/.ssh
+(umask 077 && printf '%s\n' "$TRIB_DEPLOY_KEY" >~/.ssh/id_ed25519)
+# A restarted container still has its old clone.
+rm -rf repo
+git clone --quiet "${TRIB_REPO:-git@github.com:jonnii/trib.git}" repo
+cd repo
+# Checks inherit the environment, so start again with nothing from the host in it.
+exec env -i PATH="$PATH" HOME="$HOME" trib watch -check-user checks

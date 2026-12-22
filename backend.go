@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"syscall"
 	"time"
 )
@@ -39,10 +42,50 @@ type Backend interface {
 type Local struct {
 	repo  Repo
 	slots chan struct{}
+	as    *account // who checks run as, or nil for the current user
 }
 
 func newLocal(repo Repo, parallel int) *Local {
 	return &Local{repo: repo, slots: make(chan struct{}, parallel)}
+}
+
+// account is a user to run checks as. Checks run whatever has been committed, so
+// this keeps them away from the credentials trib pushes with. It needs root.
+type account struct {
+	name, home string
+	uid, gid   int
+}
+
+func lookupAccount(name string) (*account, error) {
+	u, err := user.Lookup(name)
+	if err != nil {
+		return nil, err
+	}
+	uid, err := strconv.Atoi(u.Uid)
+	if err != nil {
+		return nil, err
+	}
+	gid, err := strconv.Atoi(u.Gid)
+	if err != nil {
+		return nil, err
+	}
+	return &account{u.Username, u.HomeDir, uid, gid}, nil
+}
+
+// give hands a directory over to the account. The directory itself goes last:
+// until then nothing else running as the account can get in and swap a file for
+// a link to something it shouldn't own.
+func (a *account) give(dir string) error {
+	err := filepath.WalkDir(dir, func(path string, _ fs.DirEntry, err error) error {
+		if err != nil || path == dir {
+			return err
+		}
+		return os.Lchown(path, a.uid, a.gid)
+	})
+	if err != nil {
+		return err
+	}
+	return os.Lchown(dir, a.uid, a.gid)
 }
 
 func (l *Local) Run(ctx context.Context, job Job, out io.Writer) (res Result, err error) {
@@ -70,6 +113,11 @@ func (l *Local) Run(ctx context.Context, job Job, out io.Writer) (res Result, er
 		return res, fmt.Errorf("checking out %s: %w\n%s", short(job.Commit), err, msg)
 	}
 	defer l.repo.git("worktree", "remove", "--force", dir)
+	if l.as != nil {
+		if err := l.as.give(tmp); err != nil {
+			return res, err
+		}
+	}
 	res.Setup = time.Since(start)
 
 	start = time.Now()
@@ -78,6 +126,10 @@ func (l *Local) Run(ctx context.Context, job Job, out io.Writer) (res Result, er
 	cmd.Stdout, cmd.Stderr = out, out
 	// Run in a process group, so cancelling reaches everything the check started.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if l.as != nil {
+		cmd.SysProcAttr.Credential = &syscall.Credential{Uid: uint32(l.as.uid), Gid: uint32(l.as.gid)}
+		cmd.Env = append(cmd.Env, "HOME="+l.as.home, "USER="+l.as.name, "LOGNAME="+l.as.name)
+	}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
 	cmd.WaitDelay = 5 * time.Second
 	if err := cmd.Start(); err != nil {

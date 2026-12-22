@@ -72,6 +72,21 @@ at once, it checks only the newest. It checks a failing commit once and then
 waits for a newer one, so use `trib run` to try the same commit again. If the
 network or a push fails, it keeps retrying without repeating checks that passed.
 
+## Watching from a server
+
+`deploy/Dockerfile` keeps `trib watch` running on this repository. It needs one
+variable, `TRIB_DEPLOY_KEY`: the private half of a GitHub deploy key with write
+access, which reaches this repository and nothing else. It listens on no ports.
+
+Checks run whatever is on main, so the container runs them as a separate user
+with `-check-user`. They can't read the key, but they can read the repository and
+use the network. Give the container no other secrets, and keep it off networks
+with other services.
+
+trib itself does hold the key. It is built into the image rather than from main,
+so new code gets the key only when you deploy it. Deploy a commit you trust, and
+don't redeploy on every push.
+
 ## Finding what broke
 
 When a check fails and several commits have landed since the tag, trib searches
