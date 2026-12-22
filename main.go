@@ -23,7 +23,9 @@ const usage = `trib verifies commits and marks how far verification has got.
                                          takes the same flags as run
       -check-user name                   run the checks as another user, who
                                          can't read your credentials; needs root
-  trib status [-ref main]                show each stage's tag and what's missing
+  trib status [-ref main] [-json]        show each stage's tag, what's missing and
+                                         what is being checked now
+  trib serve [-addr 127.0.0.1:7337]      show the same on a web page
 
 If there is a remote named origin, trib uses its branch and its tags, and
 pushes the tags it moves. Add -local to use only this repository.
@@ -60,7 +62,8 @@ func run(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	flags.Usage = func() { fmt.Fprint(flags.Output(), usage) }
 	var ref, stage, checkUser string
-	var local bool
+	var addr string
+	var local, asJSON bool
 	var every time.Duration
 	var msgs messages
 	switch args[0] {
@@ -75,7 +78,12 @@ func run(ctx context.Context, args []string) error {
 		flags.StringVar(&ref, "ref", "main", "")
 		flags.StringVar(&stage, "stage", "", "")
 		flags.BoolVar(&local, "local", false, "")
-	case "status":
+	case "status", "serve":
+		if args[0] == "serve" {
+			flags.StringVar(&addr, "addr", "127.0.0.1:7337", "")
+		} else {
+			flags.BoolVar(&asJSON, "json", false, "")
+		}
 		flags.StringVar(&ref, "ref", "main", "")
 		flags.BoolVar(&local, "local", false, "")
 	default:
@@ -118,7 +126,12 @@ func run(ctx context.Context, args []string) error {
 		return t.Run(ctx, ref, stage)
 	case "watch":
 		return t.Watch(ctx, ref, stage, every)
+	case "serve":
+		return t.Serve(ctx, ref, addr)
 	default:
+		if asJSON {
+			return t.StatusJSON(ctx, ref)
+		}
 		return t.Status(ctx, ref)
 	}
 }

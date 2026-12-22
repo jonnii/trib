@@ -27,8 +27,14 @@ func (r Repo) remoteGit(ctx context.Context, args ...string) (string, error) {
 }
 
 func (r Repo) gitContext(ctx context.Context, args ...string) (string, error) {
+	return r.gitInput(ctx, "", args...)
+}
+
+// gitInput is git for commands that read something.
+func (r Repo) gitInput(ctx context.Context, input string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = r.Dir
+	cmd.Stdin = strings.NewReader(input)
 	cmd.WaitDelay = time.Second // git's helpers can outlive it and hold its output open
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -70,13 +76,13 @@ func (r Repo) moveTag(name, commit, old string) error {
 }
 
 // count returns how many commits lead to a commit from another, or from the start
-// of history if from is empty.
+// of history if from is empty. A merged branch counts as one commit.
 func (r Repo) count(from, to string) (n int, err error) {
 	span := to
 	if from != "" {
 		span = from + ".." + to
 	}
-	out, err := r.git("rev-list", "--count", span)
+	out, err := r.git("rev-list", "--count", "--first-parent", span)
 	if err != nil {
 		return 0, err
 	}
@@ -90,13 +96,14 @@ func (r Repo) hasRemote() (bool, error) {
 	return slices.Contains(strings.Fields(out), remoteName), err
 }
 
-// fetch updates the remote's branch and makes the local confidence tags match
-// the remote's. It has to force the tags, because git otherwise refuses to move
+// fetch updates the remote's branch and makes the local confidence tags and
+// progress reports match the remote's. It has to force the tags, because git otherwise refuses to move
 // a tag it already has.
 func (r Repo) fetch(ctx context.Context, branch string) error {
 	_, err := r.remoteGit(ctx, "fetch", "--quiet", "--no-tags", "--prune", remoteName,
 		"+refs/heads/"+branch+":refs/remotes/"+remoteName+"/"+branch,
-		"+refs/tags/confidence/*:refs/tags/confidence/*")
+		"+refs/tags/confidence/*:refs/tags/confidence/*",
+		"+"+liveRefs+"*:"+liveRefs+"*")
 	return err
 }
 

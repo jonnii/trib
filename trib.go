@@ -31,6 +31,7 @@ type Trib struct {
 	failed string          // the last commit this process saw fail
 
 	searches searches
+	live     *reporter
 }
 
 func newTrib(repo Repo, backend Backend, out io.Writer) *Trib {
@@ -132,8 +133,13 @@ func (t *Trib) Run(ctx context.Context, branch, stageName string) error {
 		fmt.Fprintf(t.out, "%s is up to date at %s\n", p.stage.Tag(), short(p.tagged))
 		return nil
 	}
+	defer t.startReporting(ctx)()
 	defer t.searches.wg.Wait()
-	return t.verify(ctx, branch, p, shared)
+	err = t.verify(ctx, branch, p, shared)
+	if err != nil && !errors.Is(err, errChecksFailed) {
+		t.live.problem(err)
+	}
+	return err
 }
 
 // maxRetry is the longest Watch waits between attempts when something is broken.
@@ -141,9 +147,11 @@ const maxRetry = 5 * time.Minute
 
 // Watch verifies the newest commit whenever the branch moves past the stage's
 // tag, until ctx is cancelled. It checks a failing commit once and then waits
-// for a newer one, while the search for what broke goes on. Anything else that goes wrong is retried, less and less often.
+// for a newer one, while the search for what broke goes on. Anything else that
+// goes wrong is retried, less and less often.
 func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.Duration) error {
 	fmt.Fprintf(t.out, "watching %s every %s\n", branch, every)
+	defer t.startReporting(ctx)()
 	defer t.searches.wg.Wait()
 	wait := every
 	for {
@@ -156,11 +164,13 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 			return nil
 		case err == nil:
 			wait = every
+			t.live.problem(nil)
 		case errors.Is(err, errChecksFailed):
 			wait = every
 			fmt.Fprintf(t.out, "%s failed, waiting for a newer commit\n", short(p.target))
 		default:
 			wait = max(every, min(wait*2, maxRetry))
+			t.live.problem(err)
 			fmt.Fprintf(t.out, "trib: %v\nretrying in %s\n", err, wait)
 		}
 		select {
@@ -186,10 +196,12 @@ func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) 
 		past = commits(p.pending) + " past the tag"
 	}
 	fmt.Fprintf(t.out, "%s: verifying %s (%s)\n", p.stage.Name, short(p.target), past)
+	t.live.begin(p, shared)
 	if _, err := t.runChecks(ctx, p.target, p.checks); err != nil {
 		var f *failure
 		if errors.As(err, &f) {
 			t.failed = p.target
+			t.live.state("failed")
 			if err := t.blame(ctx, p, f.checks); err != nil {
 				fmt.Fprintf(t.out, "couldn't look for what broke: %v\n", err)
 			}
@@ -200,12 +212,17 @@ func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) 
 		return err
 	}
 	if shared {
-		return t.share(ctx, branch, p)
+		if err := t.share(ctx, branch, p); err != nil {
+			return err
+		}
+		t.live.state("passed")
+		return nil
 	}
 	if err := t.repo.moveTag(p.stage.Tag(), p.target, p.tagRaw); err != nil {
 		return err
 	}
 	fmt.Fprintf(t.out, "moved %s to %s\n", p.stage.Tag(), short(p.target))
+	t.live.state("passed")
 	return nil
 }
 
@@ -259,6 +276,7 @@ func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedChe
 		seen := t.passed[c.key]
 		mu.Unlock()
 		if seen {
+			t.live.check(i, func(s *CheckStatus) { s.State = "passed" })
 			continue
 		}
 		if c.evidence != "" {
@@ -267,6 +285,8 @@ func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedChe
 			mu.Unlock()
 			continue
 		}
+		started := time.Now()
+		t.live.check(i, func(s *CheckStatus) { s.State, s.Started = "running", &started })
 		wg.Go(func() {
 			var output bytes.Buffer
 			res, err := t.backend.Run(ctx, Job{Check: c.name, Command: c.command, Commit: commit}, &output)
@@ -274,12 +294,14 @@ func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedChe
 			defer mu.Unlock()
 			if err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", c.name, err))
+				t.live.check(i, func(s *CheckStatus) { s.State, s.Started = "waiting", nil })
 				return
 			}
-			word := "pass"
+			word, state := "pass", "passed"
 			if !res.Passed {
-				word, failed = "FAIL", append(failed, c)
+				word, state, failed = "FAIL", "failed", append(failed, c)
 			}
+			t.live.check(i, func(s *CheckStatus) { s.State, s.Seconds = state, res.Run.Seconds() })
 			if res.Passed {
 				output.Reset() // only failures are worth reading
 			}
@@ -354,50 +376,6 @@ func (t *Trib) Commit(ctx context.Context, stageName string, gitArgs []string) e
 		return err
 	}
 	fmt.Fprintln(t.out, summary)
-	return nil
-}
-
-// Status shows how far each stage has got and what the newest commit still needs.
-func (t *Trib) Status(ctx context.Context, branch string) error {
-	ref, _, err := t.sync(ctx, branch)
-	if err != nil {
-		return err
-	}
-	target, err := t.repo.commit(ref)
-	if err != nil {
-		return err
-	}
-	subject, err := t.repo.git("log", "-1", "--format=%s", target)
-	if err != nil {
-		return err
-	}
-	config, err := t.repo.config(target)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(t.out, "%s is at %s %s\n", ref, short(target), subject)
-	for _, stage := range config.Stages {
-		p, err := t.plan(target, stage.Name)
-		if err != nil {
-			return err
-		}
-		switch {
-		case p.tagged == "":
-			fmt.Fprintf(t.out, "\n%s: not verified yet\n", stage.Name)
-		case p.pending == 0:
-			fmt.Fprintf(t.out, "\n%s: up to date, tag at %s\n", stage.Name, short(p.tagged))
-			continue
-		default:
-			fmt.Fprintf(t.out, "\n%s: tag at %s, %s behind\n", stage.Name, short(p.tagged), commits(p.pending))
-		}
-		for _, c := range p.checks {
-			if c.evidence != "" {
-				fmt.Fprintf(t.out, "  proven   %-12s evidence in %s\n", c.name, short(c.evidence))
-			} else {
-				fmt.Fprintf(t.out, "  missing  %s\n", c.name)
-			}
-		}
-	}
 	return nil
 }
 

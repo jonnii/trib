@@ -1,0 +1,158 @@
+// Draws status.json. Everything in it came from someone's commit, so it only
+// ever goes on the page as text.
+const $ = id => document.getElementById(id);
+
+function el(tag, className, ...children) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  node.append(...children.filter(c => c != null));
+  return node;
+}
+
+const short = sha => sha.slice(0, 8);
+const plural = n => n === 1 ? "1 commit" : `${n} commits`;
+
+function length(seconds) {
+  if (seconds < 1) return `${Math.max(0, Math.round(seconds * 1000))}ms`;
+  if (seconds < 10) return `${seconds.toFixed(1)}s`;
+  if (seconds < 60) return `${Math.floor(seconds)}s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${Math.floor(seconds % 60)}s`;
+  return age(seconds);
+}
+
+function age(seconds) {
+  if (seconds < 60) return "under 1m";
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h`;
+  return `${Math.floor(seconds / 86400)}d`;
+}
+
+const since = time => (Date.now() - new Date(time)) / 1000;
+
+function headline(s, commits) {
+  const batch = s.behind - Math.max(0, commits.findIndex(c => c.sha === s.target));
+  switch (s.state) {
+    case "passed": return `${s.name} is up to date`;
+    case "checking": return `${s.name} is checking ${plural(batch)}`;
+    case "failed": return `${s.name} is blocked by a failing check`;
+    case "stuck": return `${s.name} can’t get an answer from its checks`;
+    case "quiet": return `${s.name} has gone quiet partway through a check`;
+    default: return `${s.name} has ${plural(s.behind)} waiting to be checked`;
+  }
+}
+
+function detail(s, commits) {
+  if (s.state === "passed") return `Verified up to ${short(s.tagged)}, the newest commit.`;
+  const parts = [s.tagged
+    ? `Verified up to ${short(s.tagged)}, ${plural(s.behind)} behind`
+    : "Nothing verified yet"];
+  if (s.since) parts.push(`oldest from ${age(since(s.since))} ago`);
+  const newer = commits.findIndex(c => c.sha === s.target);
+  if (newer > 0) parts.push(`${newer} arrived since this check started`);
+  return parts.join(" · ");
+}
+
+function why(s) {
+  if (s.state === "stuck") return s.error;
+  if (s.state === "quiet") return `Nothing has been heard for ${age(since(s.updated))}, so trib watch may have stopped.`;
+  return (s.searches ?? []).map(q => q.answer
+    ? `${q.check}: ${q.answer}`
+    : `${q.check}: finding what broke among ${plural(q.among)}`).join("\n");
+}
+
+const marks = { passed: "✓", failed: "✕", running: "●", waiting: "○" };
+
+function check(c) {
+  let note = c.state;
+  if (c.evidence) note = `skipped, evidence in ${short(c.evidence)}`;
+  else if (c.state === "running") note = `running for ${length(since(c.started))}`;
+  else if (c.seconds) note = `${c.state} in ${length(c.seconds)}`;
+  const mark = el("span", "mark", marks[c.state] ?? "?");
+  mark.setAttribute("aria-hidden", "true");
+  return el("li", c.state, mark, c.name, el("span", "detail", note));
+}
+
+function stage(s, commits) {
+  const trouble = ["failed", "stuck", "quiet"].includes(s.state);
+  const reason = why(s);
+  return el("section", trouble ? "stage trouble" : "stage",
+    el("h2", "", headline(s, commits)),
+    el("p", "detail", detail(s, commits)),
+    reason ? el("p", "why", reason) : null,
+    el("ul", "checks", ...s.checks.map(check)));
+}
+
+// channel says how one stage's water looks beside the i-th newest commit.
+function channel(s, i, commits) {
+  const classes = ["channel"];
+  let label = "not verified";
+  const target = commits.findIndex(c => c.sha === s.target);
+  const culprits = (s.searches ?? []).map(q => q.culprit).filter(Boolean);
+  if (i === 0) classes.push("top");
+  if (i >= s.behind) {
+    classes.push("full");
+    label = "verified";
+    if (i === s.behind) classes.push("tag");
+  } else if (s.state === "checking" && i >= target) {
+    classes.push("moving");
+    label = "being checked";
+  } else if (s.state === "failed" && (culprits.length ? culprits.includes(commits[i].sha) : i === target)) {
+    classes.push("broken");
+    label = culprits.length ? "broke a check" : "failed";
+  }
+  const cell = el("td", classes.join(" "));
+  cell.title = `${s.name}: ${label}`;
+  cell.setAttribute("aria-label", cell.title);
+  return cell;
+}
+
+function row(c, i, data) {
+  const blamed = data.stages.flatMap(s => s.searches ?? []).filter(q => q.culprit === c.sha).map(q => q.check);
+  const subject = el("div", "subject", el("span", "sha", short(c.sha)), c.title);
+  subject.title = `${c.title} (${c.author})`;
+  return el("tr", "",
+    ...data.stages.map(s => channel(s, i, data.commits)),
+    el("td", blamed.length ? "commit blamed" : "commit", subject,
+      blamed.length ? el("div", "note", `✕ broke ${blamed.join(", ")}`) : null),
+    el("td", "age", age(since(c.time))));
+}
+
+function heading(className, text) {
+  const th = el("th", className, text);
+  th.scope = "col";
+  return th;
+}
+
+let data, reached = 0;
+
+function draw() {
+  $("fresh").textContent = !reached ? "Loading"
+    : since(reached) > 15 ? `Lost touch with trib serve ${age(since(reached))} ago` : "Live";
+  if (!data) return;
+  $("problem").hidden = !data.problem;
+  $("problem").textContent = data.problem ?? "";
+  if (!data.stages) return;
+  document.title = `${data.stages.some(s => ["failed", "stuck", "quiet"].includes(s.state)) ? "✕ " : ""}${data.repo} · trib`;
+  $("repo").textContent = data.repo;
+  $("stages").replaceChildren(...data.stages.map(s => stage(s, data.commits)));
+  $("history").hidden = false;
+  $("branch").textContent = data.branch;
+  $("channels").replaceChildren(
+    ...data.stages.map(s => heading("channel", s.name)), heading("", "commit"), heading("age", "age"));
+  $("commits").replaceChildren(...data.commits.map((c, i) => row(c, i, data)));
+}
+
+async function poll() {
+  try {
+    const reply = await fetch("status.json", { signal: AbortSignal.timeout(150_000) });
+    if (!reply.ok) throw new Error(reply.status);
+    data = await reply.json();
+    reached = Date.now();
+  } catch (err) {
+    console.warn("trib: no update:", err);
+  }
+  draw();
+  setTimeout(poll, 3000);
+}
+
+poll();

@@ -1,0 +1,73 @@
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#fff, #191919);
+  --ink: light-dark(#191919, #efefef);
+  --quiet: light-dark(#666, #9c9c9c);
+  --line: light-dark(#e2e2e2, #343434);
+  --bed: light-dark(#d5d9de, #41464c);
+  --water: light-dark(#257de0, #338ced);
+  --good: light-dark(#006c10, #0aac23);
+  --bad: light-dark(#c32c2d, #f06a6b);
+  --bad-ground: light-dark(#fdf0f0, #2e1c1c);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  max-width: 54rem; margin: 0 auto; padding: 2rem 1.25rem 4rem;
+  background: var(--ground); color: var(--ink);
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+code, .sha { font: .8125rem/1.5 ui-monospace, monospace; }
+h1, h2, h3, p { margin: 0; }
+header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+h1 { font-size: 1rem; }
+#fresh, .detail { color: var(--quiet); font-size: .875rem; }
+#problem, .stage.trouble { background: var(--bad-ground); border-radius: 8px; padding: 1rem 1.25rem; margin-top: 1.5rem; }
+#problem { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.stage { margin-top: 2rem; }
+.stage h2 { font-size: 1.5rem; line-height: 1.25; text-wrap: balance; }
+.stage .why { margin-top: .5rem; overflow-wrap: anywhere; white-space: pre-wrap; }
+.checks { list-style: none; margin: 1rem 0 0; padding: 0; }
+.checks li { display: grid; grid-template-columns: 1.5rem minmax(6rem, 10rem) 1fr; align-items: baseline; padding: .25rem 0; }
+.mark { font-weight: 700; }
+.passed .mark { color: var(--good); }
+.failed .mark { color: var(--bad); }
+.running .mark { color: var(--water); }
+.waiting .mark { color: var(--quiet); }
+
+#history { margin-top: 3rem; }
+#history h2 { font-size: 1rem; }
+table { width: 100%; border-collapse: collapse; margin-top: .5rem; table-layout: fixed; }
+th { text-align: left; font-weight: 400; font-size: .875rem; color: var(--quiet); padding: .25rem 0; overflow: hidden; text-overflow: ellipsis; }
+th.channel, td.channel { width: 4.5rem; }
+th.age, td.age { width: 5.5rem; text-align: right; }
+td { padding: 0; height: 2.75rem; }
+td.commit { border-bottom: 1px solid var(--line); }
+td.age { border-bottom: 1px solid var(--line); color: var(--quiet); font-size: .875rem; font-variant-numeric: tabular-nums; }
+.subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.commit .sha { color: var(--quiet); margin-right: .75rem; }
+.commit.blamed .note { color: var(--bad); font-size: .875rem; }
+
+/* Each stage is a channel: full as far up as it has been verified, dry above. */
+td.channel { position: relative; }
+td.channel::before { content: ""; position: absolute; left: .5rem; top: 0; bottom: 0; width: 10px; background: var(--bed); }
+td.channel.full::before { background: var(--water); }
+td.channel.top::before { border-radius: 5px 5px 0 0; }
+td.channel.tag::before { top: 50%; border-radius: 5px 5px 0 0; }
+td.channel.tag::after { content: ""; position: absolute; left: .5rem; top: 0; height: 50%; width: 10px; background: var(--bed); z-index: -1; }
+td.channel.tag.top::after { display: none; }
+td.channel.tag.top::before { top: 0; }
+td.channel.moving::before {
+  background: repeating-linear-gradient(0deg, var(--water) 0 5px, var(--bed) 5px 11px);
+  background-size: 100% 11px; animation: rise 1s linear infinite;
+}
+td.channel.broken::before { background: var(--bad); }
+@keyframes rise { to { background-position-y: -11px; } }
+@media (prefers-reduced-motion: reduce) { td.channel.moving::before { animation: none; } }
+@media (max-width: 36rem) {
+  .stage h2 { font-size: 1.25rem; }
+  .commit .sha { display: none; }
+  th.channel, td.channel { width: 3rem; }
+  th.age, td.age { width: 4rem; }
+}
