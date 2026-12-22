@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"time"
 )
 
 var errChecksFailed = errors.New("checks failed")
@@ -19,18 +20,21 @@ type Trib struct {
 	// local keeps to this repository. Otherwise, a repository with an origin
 	// verifies origin's branch, and its tags are the ones that count.
 	local bool
+
+	passed map[string]bool // keys of checks this process has seen pass
+	failed string          // the last commit this process saw fail
 }
 
 // sync fetches the branch and tags if they are shared, and returns the ref to
 // verify.
-func (t *Trib) sync(branch string) (ref string, shared bool, err error) {
+func (t *Trib) sync(ctx context.Context, branch string) (ref string, shared bool, err error) {
 	if t.local {
 		return branch, false, nil
 	}
 	if shared, err = t.repo.hasRemote(); err != nil || !shared {
 		return branch, false, err
 	}
-	if err := t.repo.fetch(branch); err != nil {
+	if err := t.repo.fetch(ctx, branch); err != nil {
 		return "", false, fmt.Errorf("%w\n(use -local to stay offline)", err)
 	}
 	return remoteName + "/" + branch, true, nil
@@ -96,11 +100,7 @@ func planChecks(config *Config, stage Stage, tree string, found map[string]strin
 // Run verifies the newest commit on a branch, running only the checks with no
 // evidence, and moves the stage's tag to it if they all pass.
 func (t *Trib) Run(ctx context.Context, branch, stageName string) error {
-	ref, shared, err := t.sync(branch)
-	if err != nil {
-		return err
-	}
-	p, err := t.plan(ref, stageName)
+	p, shared, err := t.next(ctx, branch, stageName)
 	if err != nil {
 		return err
 	}
@@ -108,16 +108,66 @@ func (t *Trib) Run(ctx context.Context, branch, stageName string) error {
 		fmt.Fprintf(t.out, "%s is up to date at %s\n", p.stage.Tag(), short(p.tagged))
 		return nil
 	}
+	return t.verify(ctx, branch, p, shared)
+}
+
+// maxRetry is the longest Watch waits between attempts when something is broken.
+const maxRetry = 5 * time.Minute
+
+// Watch verifies the newest commit whenever the branch moves past the stage's
+// tag, until ctx is cancelled. It checks a failing commit once and then waits
+// for a newer one. Anything else that goes wrong is retried, less and less often.
+func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.Duration) error {
+	fmt.Fprintf(t.out, "watching %s every %s\n", branch, every)
+	wait := every
+	for {
+		p, shared, err := t.next(ctx, branch, stageName)
+		if err == nil && p.pending > 0 && p.target != t.failed {
+			err = t.verify(ctx, branch, p, shared)
+		}
+		switch {
+		case ctx.Err() != nil:
+			return nil
+		case err == nil:
+			wait = every
+		case errors.Is(err, errChecksFailed):
+			wait = every
+			fmt.Fprintf(t.out, "%s failed, waiting for a newer commit\n", short(p.target))
+		default:
+			wait = max(every, min(wait*2, maxRetry))
+			fmt.Fprintf(t.out, "trib: %v\nretrying in %s\n", err, wait)
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(wait):
+		}
+	}
+}
+
+func (t *Trib) next(ctx context.Context, branch, stageName string) (p *plan, shared bool, err error) {
+	ref, shared, err := t.sync(ctx, branch)
+	if err != nil {
+		return nil, false, err
+	}
+	p, err = t.plan(ref, stageName)
+	return p, shared, err
+}
+
+func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) error {
 	past := "no tag yet"
 	if p.tagged != "" {
 		past = commits(p.pending) + " past the tag"
 	}
 	fmt.Fprintf(t.out, "%s: verifying %s (%s)\n", p.stage.Name, short(p.target), past)
 	if _, err := t.runChecks(ctx, p.target, p.checks); err != nil {
+		if errors.Is(err, errChecksFailed) {
+			t.failed = p.target
+		}
 		return err
 	}
 	if shared {
-		return t.share(branch, p)
+		return t.share(ctx, branch, p)
 	}
 	if err := t.repo.moveTag(p.stage.Tag(), p.target, p.tagRaw); err != nil {
 		return err
@@ -128,11 +178,11 @@ func (t *Trib) Run(ctx context.Context, branch, stageName string) error {
 
 // share moves the remote's tag to a commit that passed. If another machine moved
 // the tag in the meantime, the newer of the two commits wins.
-func (t *Trib) share(branch string, p *plan) error {
+func (t *Trib) share(ctx context.Context, branch string, p *plan) error {
 	tag, old := p.stage.Tag(), p.tagRaw
 	for {
-		pushErr := t.repo.pushTag(tag, p.target, old)
-		if err := t.repo.fetch(branch); err != nil {
+		pushErr := t.repo.pushTag(ctx, tag, p.target, old)
+		if err := t.repo.fetch(ctx, branch); err != nil {
 			return errors.Join(pushErr, err)
 		}
 		if pushErr == nil {
@@ -171,6 +221,13 @@ func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedChe
 		trailers = make([]string, len(checks))
 	)
 	for i, c := range checks {
+		// A pass is remembered so that retrying a refused push doesn't repeat it.
+		mu.Lock()
+		seen := t.passed[c.key]
+		mu.Unlock()
+		if seen {
+			continue
+		}
 		if c.evidence != "" {
 			mu.Lock()
 			fmt.Fprintf(t.out, "  skip  %-12s already passed, evidence in %s\n", c.name, short(c.evidence))
@@ -196,6 +253,10 @@ func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedChe
 				t.out.Write(output.Bytes())
 				return
 			}
+			if t.passed == nil {
+				t.passed = map[string]bool{}
+			}
+			t.passed[c.key] = true
 			trailers[i] = trailer(c.name, c.key, res.Run)
 		})
 	}
@@ -262,8 +323,8 @@ func (t *Trib) Commit(ctx context.Context, stageName string, gitArgs []string) e
 }
 
 // Status shows how far each stage has got and what the newest commit still needs.
-func (t *Trib) Status(branch string) error {
-	ref, _, err := t.sync(branch)
+func (t *Trib) Status(ctx context.Context, branch string) error {
+	ref, _, err := t.sync(ctx, branch)
 	if err != nil {
 		return err
 	}

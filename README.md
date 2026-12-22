@@ -28,6 +28,7 @@ stages:
 ```
 trib commit -m "Add a thing"   # check the staged files, then commit them
 trib run                       # check origin's main and move confidence/fast
+trib watch                     # keep doing that as new commits arrive
 trib status                    # show the tag and what is missing
 ```
 
@@ -62,6 +63,14 @@ follow the confidence tags too, run this once in your clone:
 ```
 git config --add remote.origin.fetch '+refs/tags/confidence/*:refs/tags/confidence/*'
 ```
+
+## Watching
+
+Leave `trib watch` running on any machine that can push to origin. It looks for
+new commits every 10 seconds, or as often as `-every` says. If several arrive
+at once, it checks only the newest. It checks a failing commit once and then
+waits for a newer one, so use `trib run` to try the same commit again. If the
+network or a push fails, it keeps retrying without repeating checks that passed.
 
 ## Developing trib
 

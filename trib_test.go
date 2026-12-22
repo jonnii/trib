@@ -11,6 +11,17 @@ import (
 	"time"
 )
 
+func TestMain(m *testing.M) {
+	for k, v := range map[string]string{
+		"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
+		"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+		"GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com",
+	} {
+		os.Setenv(k, v)
+	}
+	os.Exit(m.Run())
+}
+
 // fixture is a throwaway repository. Its check appends to a log outside the
 // repository each time it runs, so tests can tell running from skipping.
 type fixture struct {
@@ -22,13 +33,7 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	for k, v := range map[string]string{
-		"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
-		"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
-		"GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com",
-	} {
-		t.Setenv(k, v)
-	}
+	t.Parallel()
 	repo := Repo{t.TempDir()}
 	out := &bytes.Buffer{}
 	f := &fixture{&Trib{repo: repo, backend: newLocal(repo, 2), out: out}, t, out, filepath.Join(t.TempDir(), "log")}
@@ -132,7 +137,7 @@ func TestTagsAreShared(t *testing.T) {
 			t.Fatal(err)
 		}
 		// b already has the tag the second time, which plain git won't move.
-		if err := b.Status("main"); err != nil {
+		if err := b.Status(context.Background(), "main"); err != nil {
 			t.Fatal(err)
 		}
 		b.wantTag("origin/main")
@@ -207,6 +212,87 @@ func TestRefusedPushIsAnError(t *testing.T) {
 	}
 }
 
+// watch runs Watch until the returned function is called.
+func (f *fixture) watch() (stop func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error)
+	go func() { done <- f.Watch(ctx, "main", "", 20*time.Millisecond) }()
+	return func() {
+		f.t.Helper()
+		cancel()
+		if err := <-done; err != nil {
+			f.t.Errorf("Watch returned %v", err)
+		}
+	}
+}
+
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for range 500 {
+		if ok() {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Errorf("timed out waiting until %s", what)
+}
+
+// sharedTag is the commit the remote's tag points at.
+func (f *fixture) sharedTag() string {
+	commit, _, _ := strings.Cut(f.git("ls-remote", "origin", "refs/tags/confidence/fast"), "\t")
+	return commit
+}
+
+func TestWatchVerifiesNewCommitsAndChecksFailuresOnce(t *testing.T) {
+	a, b := twoMachines(t)
+	stop := b.watch()
+	good := a.git("rev-parse", "main")
+	eventually(t, "the first commit is verified", func() bool { return a.sharedTag() == good })
+
+	a.push("broken")
+	eventually(t, "the broken commit is checked", func() bool { return a.runs() == 2 })
+	time.Sleep(300 * time.Millisecond) // many polls
+	if a.runs() != 2 {
+		t.Errorf("checked the broken commit %d times, want 1", a.runs()-1)
+	}
+	if a.sharedTag() != good {
+		t.Error("tag moved to a broken commit")
+	}
+
+	a.git("rm", "-q", "broken")
+	a.git("commit", "-q", "-m", "fix")
+	a.git("push", "-q", "origin", "main")
+	eventually(t, "the fix is verified", func() bool { return a.sharedTag() == a.git("rev-parse", "main") })
+	stop()
+}
+
+func TestWatchRecoversWithoutRepeatingChecks(t *testing.T) {
+	a, b := twoMachines(t)
+	remote := a.git("remote", "get-url", "origin")
+	hook := filepath.Join(remote, "hooks", "pre-receive")
+	os.MkdirAll(filepath.Dir(hook), 0o755)
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\necho x >> tries\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stop := b.watch()
+	eventually(t, "a refused push is retried", func() bool {
+		tries, _ := os.ReadFile(filepath.Join(remote, "tries"))
+		return len(tries) >= 4
+	})
+	// Then the remote disappears for a while.
+	os.Rename(remote, remote+".gone")
+	time.Sleep(100 * time.Millisecond)
+	os.Remove(filepath.Join(remote+".gone", "hooks", "pre-receive"))
+	if err := os.Rename(remote+".gone", remote); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the tag is pushed", func() bool { return a.sharedTag() == a.git("rev-parse", "main") })
+	stop()
+	if a.runs() != 1 {
+		t.Errorf("ran the check %d times, want 1", a.runs())
+	}
+}
+
 func TestLocalIgnoresTheRemote(t *testing.T) {
 	a, _ := twoMachines(t)
 	a.local = true
@@ -230,7 +316,7 @@ func TestCommitEvidenceIsReused(t *testing.T) {
 	}
 	// Rewording keeps the files, so the evidence still holds.
 	f.git("commit", "-q", "--amend", "-m", "reworded\n\n"+f.git("log", "-1", "--format=%B")+"\n\nmore text")
-	if err := f.Status("main"); err != nil {
+	if err := f.Status(context.Background(), "main"); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(f.out.String(), "proven   good") {
