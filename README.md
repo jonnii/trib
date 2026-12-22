@@ -99,5 +99,9 @@ once the check passes again.
 
 ## Developing trib
 
+Install [mise](https://mise.jdx.dev) and run `mise install` to get the right
+version of Go. To change it, edit `mise.toml`, `go.mod` and `deploy/Dockerfile`
+together. A test fails if they differ.
+
 Use `script/trib` in place of `trib`. It builds the version at
 `confidence/fast`, the last one to pass, so a broken change can't approve itself.
