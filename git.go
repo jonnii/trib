@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -50,6 +52,46 @@ func (r Repo) tag(name string) (raw, commit string, err error) {
 // moveTag points the tag at commit, unless someone moved it from old first.
 func (r Repo) moveTag(name, commit, old string) error {
 	_, err := r.git("update-ref", "refs/tags/"+name, commit, old)
+	return err
+}
+
+// count returns how many commits lead to a commit from another, or from the start
+// of history if from is empty.
+func (r Repo) count(from, to string) (n int, err error) {
+	span := to
+	if from != "" {
+		span = from + ".." + to
+	}
+	out, err := r.git("rev-list", "--count", span)
+	if err != nil {
+		return 0, err
+	}
+	return strconv.Atoi(out)
+}
+
+const remoteName = "origin"
+
+func (r Repo) hasRemote() (bool, error) {
+	out, err := r.git("remote")
+	return slices.Contains(strings.Fields(out), remoteName), err
+}
+
+// fetch updates the remote's branch and makes the local confidence tags match
+// the remote's. It has to force the tags, because git otherwise refuses to move
+// a tag it already has.
+func (r Repo) fetch(branch string) error {
+	_, err := r.git("fetch", "--quiet", "--no-tags", "--prune", remoteName,
+		"+refs/heads/"+branch+":refs/remotes/"+remoteName+"/"+branch,
+		"+refs/tags/confidence/*:refs/tags/confidence/*")
+	return err
+}
+
+// pushTag points the remote's tag at commit, unless someone moved it from old
+// first. An empty old means the tag must not exist yet.
+func (r Repo) pushTag(name, commit, old string) error {
+	ref := "refs/tags/" + name
+	_, err := r.git("push", "--quiet", "--no-verify",
+		"--force-with-lease="+ref+":"+old, remoteName, commit+":"+ref)
 	return err
 }
 

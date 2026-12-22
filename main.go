@@ -20,6 +20,8 @@ const usage = `trib verifies commits and marks how far verification has got.
                                          has evidence, and move the stage's tag
   trib status [-ref main]                show each stage's tag and what's missing
 
+If there is a remote named origin, run and status use its branch and its tags,
+and run pushes the tag it moves. Add -local to use only this repository.
 Without -stage, trib uses the first stage in trib.yaml.
 Exit status is 1 if a check failed, and 2 if trib couldn't get an answer.
 `
@@ -53,6 +55,7 @@ func run(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	flags.Usage = func() { fmt.Fprint(flags.Output(), usage) }
 	var ref, stage string
+	var local bool
 	var msgs messages
 	switch args[0] {
 	case "commit":
@@ -61,8 +64,10 @@ func run(ctx context.Context, args []string) error {
 	case "run":
 		flags.StringVar(&ref, "ref", "main", "")
 		flags.StringVar(&stage, "stage", "", "")
+		flags.BoolVar(&local, "local", false, "")
 	case "status":
 		flags.StringVar(&ref, "ref", "main", "")
+		flags.BoolVar(&local, "local", false, "")
 	default:
 		return fmt.Errorf("unknown command %q, see trib help", args[0])
 	}
@@ -77,7 +82,7 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	t := &Trib{repo: repo, backend: newLocal(repo, runtime.NumCPU()), out: os.Stdout}
+	t := &Trib{repo: repo, backend: newLocal(repo, runtime.NumCPU()), out: os.Stdout, local: local}
 	switch args[0] {
 	case "commit":
 		if len(msgs) == 0 {
