@@ -72,6 +72,13 @@ at once, it checks only the newest. It checks a failing commit once and then
 waits for a newer one, so use `trib run` to try the same commit again. If the
 network or a push fails, it keeps retrying without repeating checks that passed.
 
+## Finding what broke
+
+When a check fails and several commits have landed since the tag, trib searches
+them for the one that broke it and prints its name. A merged branch counts as one
+commit. Before naming one, trib runs the check again on that commit and on the
+one before it, so that a flaky check doesn't get a commit blamed.
+
 ## Developing trib
 
 Use `script/trib` in place of `trib`. It builds the version at

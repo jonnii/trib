@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -83,7 +85,7 @@ func TestRunMovesTagOnlyWhenChecksPass(t *testing.T) {
 
 	f.write("broken", "")
 	f.git("commit", "-q", "-m", "break it")
-	if err := f.run(); err != errChecksFailed {
+	if err := f.run(); !errors.Is(err, errChecksFailed) {
 		t.Fatalf("err = %v, want errChecksFailed", err)
 	}
 	f.wantTag("main~1")
@@ -354,7 +356,7 @@ func TestCommitChecksOnlyStagedFiles(t *testing.T) {
 	f.write("broken", "")
 	// Removing it from disk without staging that must not hide it.
 	os.Remove(filepath.Join(f.repo.Dir, "broken"))
-	if err := f.Commit(context.Background(), "", []string{"-m", "bad"}); err != errChecksFailed {
+	if err := f.Commit(context.Background(), "", []string{"-m", "bad"}); !errors.Is(err, errChecksFailed) {
 		t.Fatalf("err = %v, want errChecksFailed", err)
 	}
 	if f.git("rev-parse", "HEAD") != head {
@@ -374,6 +376,88 @@ func TestCancelStopsWhatACheckStarted(t *testing.T) {
 	if d := time.Since(start); d > 4*time.Second {
 		t.Errorf("took %s to stop", d)
 	}
+}
+
+// batch commits one file per name past a verified commit, then runs trib and
+// returns what it printed.
+func (f *fixture) batch(files ...string) string {
+	f.t.Helper()
+	if err := f.run(); err != nil {
+		f.t.Fatal(err)
+	}
+	for _, file := range files {
+		f.write(file, "")
+		f.git("commit", "-q", "-m", "add "+file)
+	}
+	f.out.Reset()
+	if err := f.run(); !errors.Is(err, errChecksFailed) {
+		f.t.Fatalf("err = %v, want errChecksFailed", err)
+	}
+	return f.out.String()
+}
+
+func TestBlameNamesTheCulprit(t *testing.T) {
+	files := []string{"a", "b", "c", "d", "e"}
+	for i := range files {
+		t.Run(files[i], func(t *testing.T) {
+			f := newFixture(t)
+			names := slices.Clone(files)
+			names[i] = "broken"
+			out := f.batch(names...)
+			if want := "good: broken by " + short(f.git("rev-parse", ":/add broken")) + " add broken (t)"; !strings.Contains(out, want) {
+				t.Errorf("want %q in:\n%s", want, out)
+			}
+		})
+	}
+}
+
+func TestBlameTreatsAMergeAsOneChange(t *testing.T) {
+	f := newFixture(t)
+	if err := f.run(); err != nil {
+		t.Fatal(err)
+	}
+	f.git("checkout", "-q", "-b", "side")
+	f.write("broken", "")
+	f.git("commit", "-q", "-m", "inside the branch")
+	f.git("checkout", "-q", "main")
+	f.git("merge", "-q", "--no-ff", "-m", "merge side", "side")
+	f.write("a", "")
+	f.git("commit", "-q", "-m", "later")
+	if err := f.run(); !errors.Is(err, errChecksFailed) {
+		t.Fatal(err)
+	}
+	if !strings.Contains(f.out.String(), "merge side (t)") {
+		t.Errorf("didn't blame the merge:\n%s", f.out)
+	}
+}
+
+func TestBlameDoesNotAccuseWhenTheCheckIsAtFault(t *testing.T) {
+	t.Run("flaky", func(t *testing.T) {
+		f := newFixture(t)
+		// Fails only the second time it runs, which is the batch's first check.
+		f.write("trib.yaml", "checks:\n  good: echo ran >> "+f.log+"; test $(wc -l < "+f.log+") -ne 2\nstages:\n  - name: fast\n    checks: [good]\n")
+		f.git("commit", "-q", "-m", "flaky check")
+		out := f.batch("a", "b", "c")
+		if !strings.Contains(out, "good: flaky") || strings.Contains(out, "broken by") {
+			t.Errorf("want flaky:\n%s", out)
+		}
+	})
+	t.Run("never passed", func(t *testing.T) {
+		f := newFixture(t)
+		if err := f.run(); err != nil {
+			t.Fatal(err)
+		}
+		f.write("a", "")
+		f.git("commit", "-q", "-m", "a")
+		f.write("trib.yaml", "checks:\n  new: 'false'\nstages:\n  - name: fast\n    checks: [new]\n")
+		f.git("commit", "-q", "-m", "add a check")
+		if err := f.run(); !errors.Is(err, errChecksFailed) {
+			t.Fatal(err)
+		}
+		if out := f.out.String(); !strings.Contains(out, "new: already fails at") {
+			t.Errorf("want already fails:\n%s", out)
+		}
+	})
 }
 
 func TestParseTrailers(t *testing.T) {
