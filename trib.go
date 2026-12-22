@@ -94,7 +94,11 @@ func (t *Trib) Run(ctx context.Context, ref, stageName string) error {
 		fmt.Fprintf(t.out, "%s is up to date at %s\n", p.stage.Tag(), short(p.tagged))
 		return nil
 	}
-	fmt.Fprintf(t.out, "%s: verifying %s (%s past the tag)\n", p.stage.Name, short(p.target), commits(p.pending))
+	past := "no tag yet"
+	if p.tagged != "" {
+		past = commits(p.pending) + " past the tag"
+	}
+	fmt.Fprintf(t.out, "%s: verifying %s (%s)\n", p.stage.Name, short(p.target), past)
 	if _, err := t.runChecks(ctx, p.target, p.checks); err != nil {
 		return err
 	}
