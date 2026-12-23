@@ -20,9 +20,11 @@ import (
 //	broken       a stage's checks started to fail
 //	blamed       it is known which commit is to blame for that
 //	mended       they pass again
+//	stopped      nothing lands, because checks fail on a commit that passed before
+//	started      that is over
 //	taken-out    trib took a commit out, and somebody has to mend it
 //	handed-back  work can't land as it is
-var hookEvents = []string{"broken", "blamed", "mended", "taken-out", "handed-back"}
+var hookEvents = []string{"broken", "blamed", "mended", "stopped", "started", "taken-out", "handed-back"}
 
 const (
 	// hookTimeout is how long a hook may run.
@@ -37,7 +39,7 @@ type HookInput struct {
 	Event   string `json:"event"`
 	Repo    string `json:"repo"`
 	Branch  string `json:"branch"`
-	Break   Break  `json:"break"` // as trib explain -json has it; for mended, as it last was
+	Break   Break  `json:"break"` // as trib explain -json has it; for mended and started, as it last was
 }
 
 // hooks tells a project's own programs what happens. It looks at what trib explain
@@ -119,6 +121,8 @@ func (h *hooks) compare(ctx context.Context, config *Config, branch, ref string,
 			if b.Culprit != "" {
 				see("blamed", began+" "+b.Culprit, b)
 			}
+		case "stopped":
+			see("stopped", b.Since.Format(time.RFC3339Nano), b)
 		case "taken-out", "handed-back":
 			see(b.Kind, b.Commit, b)
 		}
@@ -126,6 +130,8 @@ func (h *hooks) compare(ctx context.Context, config *Config, branch, ref string,
 	for key, b := range h.known {
 		if _, still := now[key]; !still && strings.HasPrefix(key, "broken ") {
 			fire("mended", b)
+		} else if !still && strings.HasPrefix(key, "stopped ") {
+			fire("started", b)
 		}
 	}
 	h.known = now

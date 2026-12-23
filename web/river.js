@@ -1,5 +1,5 @@
 // Draws the water beside the rows. See rows.js for what a row says about that.
-const branchAt = 14, asideAt = 38, wide = 8, thin = 4;
+const branchAt = 14, sideAt = 38, wide = 8, thin = 4;
 
 function shape(tag, attributes, text) {
   const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
@@ -31,23 +31,23 @@ export function drawRiver(svg, box, rows) {
     if (p.water === "moving") flow(d, "var(--water)", wide, true);
     const low = p.bottom - 10;
     if (p.shape === "broken") flow(`M${branchAt} ${p.y}V${low}`, "var(--bad)", wide);
-    if (p.shape === "fork") {
+    if (p.shape === "quarantine") {
       const high = p.y + 26;
-      flow(`M${branchAt} ${p.bottom - 4}${curve(branchAt, p.bottom - 4, asideAt, low - 20)}V${high + 10}`, "var(--bad)", thin);
-      flow(`M${asideAt} ${high + 10}V${high}${curve(asideAt, high, branchAt, p.y)}`, color(p.level), thin);
+      flow(`M${branchAt} ${p.bottom - 4}${curve(branchAt, p.bottom - 4, sideAt, low - 20)}V${high + 10}`, "var(--bad)", thin);
+      flow(`M${sideAt} ${high + 10}V${high}${curve(sideAt, high, branchAt, p.y)}`, color(p.level), thin);
     }
   });
 
-  // What was set aside leaves the branch at the last good commit. The good ones come back.
-  const aside = points.filter(p => p.lane === 1);
-  for (const fork of new Set(aside.map(p => p.fork).filter(Boolean))) {
-    const side = aside.filter(p => p.fork === fork), first = side[0], last = side.at(-1);
+  // What was quarantined leaves the branch at the last good commit. The good ones come back.
+  const suspects = points.filter(p => p.lane === 1);
+  for (const quarantine of new Set(suspects.map(p => p.quarantine).filter(Boolean))) {
+    const side = suspects.filter(p => p.quarantine === quarantine), first = side[0], last = side.at(-1);
     const from = main.find(p => !p.stage && p.y > last.y)?.y ?? last.bottom + 12;
-    const start = `M${branchAt} ${from}${curve(branchAt, from, asideAt, last.y + 9)}`;
-    const home = main.find(p => p.home === fork), sorting = aside.find(p => p.busy && p.y < first.y);
+    const start = `M${branchAt} ${from}${curve(branchAt, from, sideAt, last.y + 9)}`;
+    const home = main.find(p => p.home === quarantine), sorting = suspects.find(p => p.busy && p.y < first.y);
     if (home) {
       const turn = Math.min(home.y + 44, first.y);
-      flow(`M${asideAt} ${first.y}V${turn}${curve(asideAt, turn, branchAt, home.y)}`, color(home.level), thin);
+      flow(`M${sideAt} ${first.y}V${turn}${curve(sideAt, turn, branchAt, home.y)}`, color(home.level), thin);
     }
     const open = !home && sorting && side.some(p => p.mark === "?");
     flow(`${start}V${open ? sorting.y : first.y}`, "var(--bad)", thin, open);
@@ -58,9 +58,9 @@ export function drawRiver(svg, box, rows) {
   const join = (these, stroke, dashed) => {
     if (!these.length || !main.length) return;
     const last = these.at(-1).y;
-    flow(`M${asideAt} ${these[0].y}V${last}${curve(asideAt, last, branchAt, main[0].y)}`, stroke, 3, dashed);
+    flow(`M${sideAt} ${these[0].y}V${last}${curve(sideAt, last, branchAt, main[0].y)}`, stroke, 3, dashed);
   };
-  if (next.length && queue.length) flow(`M${asideAt} ${queue[0].y}V${next[0].y}`, "var(--new)", 3);
+  if (next.length && queue.length) flow(`M${sideAt} ${queue[0].y}V${next[0].y}`, "var(--new)", 3);
   else join(queue, "var(--new)");
   join(next, "var(--water)", true);
 
@@ -73,17 +73,17 @@ export function drawRiver(svg, box, rows) {
     if (p.stage) return dots.push(shape("path", { d: `M${branchAt - 9} ${p.y}H70`, stroke: p.bad ? "var(--bad)" : color(p.level), "stroke-width": 2.5 }));
     if (p.lane === "in") {
       if (p.kind === "draft") {
-        if (p.tied) flow(`M${asideAt} ${p.y}V${points[i + 1].y}`, "var(--new)", 2);
-        return dots.push(shape("circle", { cx: asideAt, cy: p.y, r: 5.5, fill: "var(--ground)", stroke: "var(--quiet)", "stroke-width": 2, "stroke-dasharray": "3 3" }));
+        if (p.tied) flow(`M${sideAt} ${p.y}V${points[i + 1].y}`, "var(--new)", 2);
+        return dots.push(shape("circle", { cx: sideAt, cy: p.y, r: 5.5, fill: "var(--ground)", stroke: "var(--quiet)", "stroke-width": 2, "stroke-dasharray": "3 3" }));
       }
-      if (p.kind === "asking" && !p.count) return dot(asideAt, p.y, 9, "var(--quiet)", "!");
-      if (p.kind === "returned") return dot(asideAt, p.y, 9, "var(--bad)", "×", "var(--bad)");
-      return dot(asideAt, p.y, p.count ? size(p.count) : 5.5, p.kind === "checking" ? "var(--water)" : "var(--quiet)", p.count);
+      if (p.kind === "asking" && !p.count) return dot(sideAt, p.y, 9, "var(--quiet)", "!");
+      if (p.kind === "returned") return dot(sideAt, p.y, 9, "var(--bad)", "×", "var(--bad)");
+      return dot(sideAt, p.y, p.count ? size(p.count) : 5.5, p.kind === "checking" ? "var(--water)" : "var(--quiet)", p.count);
     }
     if (p.lane == null) return;
-    const x = p.lane ? asideAt : branchAt, bad = p.bad || p.water && p.water !== "moving";
+    const x = p.lane ? sideAt : branchAt, bad = p.bad || p.water && p.water !== "moving";
     if (p.mark) return dot(x, p.y, 9, "var(--bad)", p.mark, p.mark === "↻" ? "var(--ink)" : "var(--bad)");
-    const home = p.lane === 1 ? main.find(m => m.home === p.fork) : null;
+    const home = p.lane === 1 ? main.find(m => m.home === p.quarantine) : null;
     const text = p.count > 1 ? p.count : "";
     dot(x, p.y, text ? size(text) : 7, bad ? "var(--bad)" : color(home?.level ?? p.level ?? -1), text);
   });

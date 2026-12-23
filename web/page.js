@@ -79,7 +79,7 @@ function bars(title, className, times) {
 
 function ending(o) {
   if (!o.ended) return "still broken";
-  if (o.aside) return `trib set ${plural(o.among)} aside${o.back ? ` and put ${o.among - (o.out?.length ?? 0)} back` : ""}${o.out?.length ? `, left out ${o.out.map(short).join(", ")}` : ""}`;
+  if (o.quarantine) return `trib quarantined ${plural(o.among)}${o.back ? ` and put ${o.among - (o.out?.length ?? 0)} back` : ""}${o.out?.length ? `, kept ${o.out.map(short).join(", ")}` : ""}`;
   if (o.reverted) return `trib reverted ${short(o.culprit)}`;
   if (o.fixed === o.commit) return "passed when tried again";
   return `fixed by ${short(o.fixed)}`;
@@ -128,7 +128,7 @@ function draw() {
   $("problem").hidden = !data.problem;
   $("problem").textContent = data.problem ?? "";
   if (!data.stages) return;
-  document.title = `${data.stages.some(troubled) ? "✕ " : ""}${data.repo} · trib`;
+  document.title = `${data.stages.some(troubled) || data.queue?.stopped ? "✕ " : ""}${data.repo} · trib`;
   $("repo").textContent = data.repo;
   const h = headline(data);
   $("state").className = h.bad ? "bad" : "";

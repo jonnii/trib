@@ -3,7 +3,7 @@
 //
 // A row is a group's heading, a stage's tag, or something that happened. These say how
 // it is drawn:
-//   lane   0 for the branch, 1 for what was set aside, "in" for work that hasn't landed
+//   lane   0 for the branch, 1 for what was quarantined, "in" for work that hasn't landed
 //   level  the last stage the water below it has passed, or -1
 //   below  the same for a tag, whose level is that of its own stage
 //   water  "bad" or "maybe" where the branch was or may be broken, "moving" where it is
@@ -26,25 +26,25 @@ export const troubled = s => ["failed", "stuck", "quiet"].includes(s.state) || s
 const failing = s => s.checks.filter(c => c.state === "failed").map(c => c.name);
 const outage = s => s.outages?.[0] && !s.outages[0].ended ? s.outages[0] : null;
 const lasted = o => o.ended ? (new Date(o.ended) - new Date(o.began)) / 1000 : since(o.began);
-const forkOf = data => data.queue?.fork ?? null;
+const quarantineOf = data => data.queue?.quarantine ?? null;
 
-// justForked returns the commit that set others aside, if the last report is still
+// justQuarantined returns the commit that quarantined others, if the last report is still
 // about those.
-function justForked(data) {
-  const s = data.stages.find(s => !s.environment), i = data.commits.findIndex(c => c.aside?.length);
+function justQuarantined(data) {
+  const s = data.stages.find(s => !s.environment), i = data.commits.findIndex(c => c.quarantined?.length);
   return s?.behind && i >= 0 && data.commits.findIndex(c => c.sha === s.target) > i ? data.commits[i] : null;
 }
 
-function openFork(data) {
-  const fork = forkOf(data), just = justForked(data);
-  if (fork && !fork.ended) return fork;
-  return just ? { commit: just.sha, suspects: just.aside } : null;
+function openQuarantine(data) {
+  const quarantine = quarantineOf(data), just = justQuarantined(data);
+  if (quarantine && !quarantine.ended) return quarantine;
+  return just ? { commit: just.sha, suspects: just.quarantined } : null;
 }
 
 // gateOf returns the stage that work has to pass to land.
 function gateOf(data) {
   const gate = data.stages.find(s => !s.environment);
-  return justForked(data) ? { ...gate, state: "waiting", target: "", searches: [], outages: gate.outages?.filter(o => o.ended), checks: gate.checks.map(c => ({ name: c.name, state: "waiting" })) } : gate;
+  return justQuarantined(data) ? { ...gate, state: "waiting", target: "", searches: [], outages: gate.outages?.filter(o => o.ended), checks: gate.checks.map(c => ({ name: c.name, state: "waiting" })) } : gate;
 }
 
 // asks says whether only a person can move a pull request on.
@@ -69,11 +69,15 @@ export function rows(data, opened = new Set()) {
 // headline says in a few words how things are, and whether they need someone.
 export function headline(data) {
   const name = data.branch.replace(/^origin\//, "");
-  const gate = gateOf(data), q = data.queue, fork = openFork(data);
+  const gate = gateOf(data), q = data.queue, quarantine = openQuarantine(data);
   const fine = data.stages.filter(s => s.environment && s.state === "passed").map(s => s.name);
   const unharmed = fine.length ? `${list(fine)} still ${fine.length > 1 ? "run" : "runs"} what passed.` : "";
   const say = (title, bad, ...text) => ({ title, bad, text: text.filter(Boolean).join(" ") });
 
+  const stop = q?.stopped;
+  if (stop) return say("The line is stopped", true,
+    `${list(stop.checks)} now ${stop.checks.length > 1 ? "fail" : "fails"} on ${short(stop.commit)}, which passed before, so the cause is probably outside the repository.`,
+    `Nothing lands until that passes. trib tries again by itself, and has been waiting for ${length(since(stop.since))}.`, unharmed);
   const stuck = data.stages.find(s => s.state === "stuck");
   if (stuck) return say(`${stuck.name} can’t be checked`, true, stuck.error);
   if (q?.error) return say("Nothing can land", true, q.error);
@@ -90,11 +94,11 @@ export function headline(data) {
   if (later) return say(later.environment ? `${later.name} is failing ${list(failing(later))}` : `${list(failing(later))} failed on ${name}`, true, why(later));
   const unclean = data.stages.find(s => s.clean?.failed?.length);
   if (unclean) return say(`${list(unclean.clean.failed)} passed on ${name}, but not when checked again from nothing`, true, why(unclean));
-  if (fork) return say("Work can land again", false,
-    `${plural(fork.suspects.length)} ${fork.suspects.length > 1 ? "are" : "is"} set aside while trib finds out what broke ${name}. The good ones come back by themselves.`, unharmed);
+  if (quarantine) return say("Work can land again", false,
+    `${plural(quarantine.suspects.length)} ${quarantine.suspects.length > 1 ? "are" : "is"} in quarantine while trib finds out what broke ${name}. The good ones come back by themselves.`, unharmed);
 
   const back = (q?.requests ?? []).filter(r => r.state === "returned").length;
-  const out = forkOf(data)?.out ?? [];
+  const out = quarantineOf(data)?.out ?? [];
   // Nothing moves these until someone hands over the branch below them.
   const stranded = (q?.requests ?? []).filter(r => r.state === "held" && r.on && !q.requests.some(b => b.branch === r.on)).map(r => r.on);
   const asking = [...(q?.branches ?? []).filter(b => asks(b.pull)), ...(q?.requests ?? []).filter(waitsForPerson)].length;
@@ -105,7 +109,7 @@ export function headline(data) {
     q?.forge?.error ? `trib can’t ask ${q.forge.from} about pull requests, so new work waits.` : "",
     ...new Set(stranded.map(on => `Work is waiting for ${on}, which isn’t handed over.`)),
     back ? `${plural(back, "piece")} of work ${back > 1 ? "were" : "was"} handed back.` : "",
-    ...out.map(o => `“${o.title}” is left out until someone fixes it.`)];
+    ...out.map(o => `“${o.title}” is in quarantine until someone fixes it.`)];
   if (gate && !gate.tagged) return say("Nothing is verified yet", false, ...todo);
   const pending = gate?.behind && gate.state !== "passed" ? `${plural(gate.behind)} ${gate.behind > 1 ? "aren’t" : "isn’t"} checked yet.` : "";
   return say(`${name} is healthy`, false, pending, ...(todo.some(Boolean) ? todo : ["Nothing needs you."]));
@@ -156,7 +160,7 @@ function incoming(data) {
   const asleep = dormant.length ? [{ key: "dormant", lane: "in", kind: "draft", title: `${branches(dormant.length)} with nothing new for over a day`, meta: [], items: items(dormant) }] : [];
   const note = ["not handed over yet", stacks].filter(Boolean).join(" · ");
   // Where work is coming from matters less when something is wrong.
-  if (drafts.length > crowdOfDrafts || drafts.length > 1 && (headline(data).bad || openFork(data))) {
+  if (drafts.length > crowdOfDrafts || drafts.length > 1 && (headline(data).bad || openQuarantine(data))) {
     rows.push({ key: "branches", lane: "in", kind: "draft", title: `${branches(drafts.length)} being worked on`, meta: [note], items: items(drafts) }, ...asleep);
   } else if (drafts.length) {
     rows.push({ key: "branches", group: "Being worked on", note }, ...drafts, ...asleep);
@@ -214,7 +218,7 @@ function branch(data, opened) {
   const facts = commits.map((c, i) => ({ i, commit: c, lane: 0, level: level(i), meta: [`${short(c.sha)} · ${c.author}`] }));
   const incidents = [];
   if (gate) {
-    forks(data, at, facts, incidents);
+    quarantines(data, at, facts, incidents);
     repairs(gate, at, facts, incidents);
     trouble(gate, at, facts);
   }
@@ -229,9 +233,9 @@ function branch(data, opened) {
 
   const top = [{ key: "branch", group: data.branch, note: "" }];
   if (gate && gate.behind > 0 && gate.state !== "passed") top.push(now(gate, commits));
-  const fork = openFork(data);
-  if (fork) {
-    const first = rows.findIndex(r => !r.stage || r.i > 0), checks = data.stages.flatMap(s => s.outages ?? []).find(o => o.aside === fork.commit)?.checks;
+  const quarantine = openQuarantine(data);
+  if (quarantine) {
+    const first = rows.findIndex(r => !r.stage || r.i > 0), checks = data.stages.flatMap(s => s.outages ?? []).find(o => o.quarantine === quarantine.commit)?.checks;
     rows.splice(Math.max(0, first), 0, { key: "sorting", lane: 1, busy: true, mark: "", water: "maybe",
       title: checks ? `Finding what broke ${list(checks)}` : "Finding out what to put back", meta: ["on the side, while work lands"], time: "now" });
   }
@@ -274,38 +278,38 @@ function tagsOf(s, n, data, at) {
   return rows;
 }
 
-// forks moves what was set aside to its own lane.
-function forks(data, at, facts, incidents) {
+// quarantines moves what was quarantined to its own lane.
+function quarantines(data, at, facts, incidents) {
   const back = new Map(facts.flatMap(f => (f.commit.back ?? []).map(sha => [sha, f])));
   for (const f of facts) {
-    if (!f.commit.aside?.length) continue;
-    const o = gateOf(data).outages?.find(o => o.aside === f.commit.sha), open = openFork(data)?.commit === f.commit.sha;
-    const out = new Map((forkOf(data)?.commit === f.commit.sha ? forkOf(data).out ?? [] : []).map(l => [l.commit, l.why]));
-    for (const sha of o?.out ?? []) if (!out.has(sha)) out.set(sha, "left out");
-    const aside = f.commit.aside.map(sha => facts[at.get(sha)]).filter(Boolean);
+    if (!f.commit.quarantined?.length) continue;
+    const o = gateOf(data).outages?.find(o => o.quarantine === f.commit.sha), open = openQuarantine(data)?.commit === f.commit.sha;
+    const out = new Map((quarantineOf(data)?.commit === f.commit.sha ? quarantineOf(data).out ?? [] : []).map(l => [l.commit, l.why]));
+    for (const sha of o?.out ?? []) if (!out.has(sha)) out.set(sha, "");
+    const suspects = f.commit.quarantined.map(sha => facts[at.get(sha)]).filter(Boolean);
     let home;
-    for (const s of aside) {
+    for (const s of suspects) {
       const sha = s.commit.sha;
-      Object.assign(s, { lane: 1, special: true, mark: "?", fork: f.commit.sha });
+      Object.assign(s, { lane: 1, special: true, mark: "?", quarantine: f.commit.sha });
       if (back.has(sha)) {
         home = back.get(sha);
         Object.assign(s, { mark: "" });
-        s.meta.push("set aside, then put back");
+        s.meta.push("quarantined, then put back");
       } else if (out.has(sha)) {
         Object.assign(s, { mark: "×", bad: true });
-        s.meta.push(out.get(sha) === "left out" ? "left out" : `${out.get(sha)}, so it is left out`);
-      } else s.meta.push("set aside");
+        s.meta.push(out.get(sha) === "" ? "still in quarantine" : `${out.get(sha)}, so it stays in quarantine`);
+      } else s.meta.push("in quarantine");
     }
     Object.assign(f, { special: true, title: "trib went back to the last good point", why: o?.why ? `Why: ${o.why}.` : null,
-      meta: [`${short(f.commit.sha)} · ${plural(f.commit.aside.length)} set aside`] });
+      meta: [`${short(f.commit.sha)} · ${plural(f.commit.quarantined.length)} quarantined`] });
     if (home) Object.assign(home, { special: true, home: f.commit.sha, count: home.commit.back.length });
     if (open) continue;
-    const from = home?.i ?? f.i, to = Math.max(f.i, ...aside.map(s => s.i));
+    const from = home?.i ?? f.i, to = Math.max(f.i, ...suspects.map(s => s.i));
     const landed = facts.slice(from, f.i).filter(s => !s.special).length, lost = [...out.keys()].map(sha => facts[at.get(sha)]?.commit.title).filter(Boolean);
-    incidents.push({ key: `fork ${f.commit.sha}`, from, to, shape: "fork", over: o?.ended ?? f.commit.time,
-      title: o ? `Broken for ${length(lasted(o))}, then work kept landing` : `${plural(f.commit.aside.length)} set aside`,
-      meta: [`${landed} landed while trib sorted out ${plural(f.commit.aside.length)}.`,
-        lost.length ? `Left out: ${lost.map(t => `“${t}”`).join(", ")}` : "All of them are back."] });
+    incidents.push({ key: `quarantine ${f.commit.sha}`, from, to, shape: "quarantine", over: o?.ended ?? f.commit.time,
+      title: o ? `Broken for ${length(lasted(o))}, then work kept landing` : `${plural(f.commit.quarantined.length)} quarantined`,
+      meta: [`${landed} landed while trib sorted out ${plural(f.commit.quarantined.length)}.`,
+        lost.length ? `Still in quarantine: ${lost.map(t => `“${t}”`).join(", ")}` : "All of them are back."] });
   }
 }
 
@@ -313,7 +317,7 @@ function forks(data, at, facts, incidents) {
 function repairs(gate, at, facts, incidents) {
   for (const o of gate.outages ?? []) {
     const fixed = facts[at.get(o.reverted ?? o.fixed)];
-    if (!o.ended || o.aside || !fixed) continue;
+    if (!o.ended || o.quarantine || !fixed) continue;
     if (!o.reverted && o.fixed === o.commit) {
       Object.assign(fixed, { special: true, mark: "↻" });
       fixed.meta.push(`${list(o.checks)} failed once, then passed`);

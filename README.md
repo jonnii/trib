@@ -130,7 +130,7 @@ could then break it unnoticed. trib limits that in four ways:
   change.
 
 So a miss of that kind can stay on main until the next hourly check, which only `trib
-watch` does. Nothing is reverted or set aside for it, because the last verified commit
+watch` does. Nothing is reverted or quarantined for it, because the last verified commit
 may be broken as well. A check that depends on something outside the repository isn't
 helped by any of this, with or without `files`.
 
@@ -402,7 +402,7 @@ far each stage has got, what is being checked now, and what broke, and `trib sta
 The page draws the branch as a river, newest at the top. Branches that nobody has handed
 over yet come first, with stacked ones tied together, then the work waiting to land. The
 line below is the branch itself. It gets darker at each stage's tag, and turns red where a
-check fails. Commits that were set aside leave it for a line beside it, and those that
+check fails. Commits that were quarantined leave it for a line beside it, and those that
 were put back join it again. An hour after main was mended, that folds into one row, as do
 long stretches in which nothing broke.
 
@@ -461,7 +461,7 @@ so new code gets the key only when you deploy it. Deploy a commit you trust, and
 don't redeploy on every push.
 
 By default it only moves tags. To land work too, start it with `tini -- trib-start
-watch -land`. The key then writes to main as well. Add `-revert` or `-fork` to let it take out
+watch -land`. The key then writes to main as well. Add `-revert` or `-quarantine` to let it take out
 what breaks main.
 
 The image comes with this repository's build cache already filled, because a new
@@ -535,6 +535,8 @@ hooks:
 | `blamed` | trib knows which commit did it |
 | `mended` | they pass again |
 | `taken-out` | trib took a commit out, and somebody has to mend it |
+| `stopped` | nothing lands, because checks fail on a commit that passed before |
+| `started` | that is over |
 | `handed-back` | work can't land as it is |
 
 That runs a program called `trib-hook-tell-us` on the machine that runs `trib watch`. It gets
@@ -597,14 +599,14 @@ land it again.
 ## Landing work while main is broken
 
 A revert has to wait for the culprit, and nothing lands until then. With `trib watch
--land -fork`, trib goes on without everything that could be the culprit, and sorts that
-out afterwards:
+-land -quarantine`, trib quarantines everything that could be the culprit, carries on
+without it, and sorts that out afterwards:
 
 ```
 $ trib times
 fast was broken
-  commit    lasted  checks  end                                                         why
-  94f4cbb7  1.72s   test    trib set 3 commits aside and put 2 back, left out 5846958e  4 waiting to land, and 3 commits could have broken it
+  commit    lasted  checks  end                                                       why
+  94f4cbb7  1.72s   test    trib quarantined 3 commits and put 2 back, kept 5846958e  4 waiting to land, and 3 commits could have broken it
 ```
 
 1. It adds a commit to main that brings back the files of the last verified commit.
@@ -613,7 +615,7 @@ fast was broken
 2. On the side, it finds the commits that break the check, on top of what main has now.
    There can be several.
 3. It puts the others back in one merge, through the queue. Those that broke the check
-   stay out, and so do commits that conflict without them. `trib status` and the page
+   stay in quarantine, and so do commits that conflict without them. `trib status` and the page
    say which and why.
 
 So good commits can be missing from main for a few minutes. Work that needs one of them
@@ -623,8 +625,9 @@ What trib does depends on the situation. It takes the first of these that fits:
 
 | Response | When |
 |---|---|
+| Stop the line | the last verified commit fails too, see below |
 | Try again | the check hasn't failed twice yet |
-| Fork | work is waiting to land; needs `-fork` |
+| Quarantine | work is waiting to land; needs `-quarantine` |
 | Revert | one commit is to blame; needs `-revert` |
 | Leave it to you | anything else |
 
@@ -632,16 +635,43 @@ What trib does depends on the situation. It takes the first of these that fits:
 know whether undoing a commit is safe, for example after it has changed a database. If
 that matters on your branch, leave both flags off.
 
-It never forks if more than 32 commits are unverified, while a check is known to have
+It never quarantines anything if more than 32 commits are unverified, while a check is known to have
 passed when it shouldn't, or for a failure in a later
-stage, since that doesn't stop work from landing. If main breaks again before a fork is
-over, the new suspects join it.
+stage, since that doesn't stop work from landing. If main breaks again before a
+quarantine is over, the new suspects join it.
 
-To bring back what was left out, fix it on a new branch. If it came from a branch that
+To bring back what stays in quarantine, fix it on a new branch. If it came from a branch that
 landed, run `trib land` there: it prints the commands that put the work back.
 
 `trib times` and the page list how long each stage was broken and what ended it,
 whoever fixed it. The time starts when trib first sees a check fail.
+
+## When the environment breaks
+
+A check can fail because a disk is full or a service is down. Then every commit fails, and
+none of them is to blame. So before trib quarantines a commit, or hands work back for a
+failing check, it runs that check on a commit that passed before. If that fails too, twice,
+the line stops:
+
+```
+$ trib status
+queue: 3 waiting to land
+  the line is stopped: test now fails on 5db743e8, which passed before, so the cause is probably outside the repository
+  stopped for 40s; it starts again by itself once that passes, next try at 14:02:10
+```
+
+While it is stopped, nothing lands, and nothing is quarantined, reverted or handed back.
+Work stays in line. trib tries the same commit again after 10 seconds, or as often as
+`-every` says, and waits twice as long each time, up to 5 minutes. Once it passes, trib
+verifies main again and carries on.
+
+If it takes a change to the repository, such as a newer version of something that
+disappeared, hand that over as usual. trib tries work that is handed over during a stop
+once, and lands it if it passes.
+
+The page and `trib explain` say that the line is stopped, and the hooks `stopped` and
+`started` hear about it. This needs no flag besides `-land`. It is about the first stage
+only: a later stage that fails doesn't stop work from landing.
 
 ## Trying the queue under load
 
@@ -656,7 +686,8 @@ or something got lost.
 go run ./load -agents 30 -check 5s             # 1 in 10 fails, and 1 in 10 conflicts
 go run ./load -flaky 15 -broken 0 -conflict 0  # nothing should be handed back
 go run ./load -break-after 10s -over 30s       # someone breaks main on the way
-go run ./load -break-after 5s -beside 4 -watch -fork  # and pushes good commits with it
+go run ./load -break-after 5s -beside 4 -watch -quarantine  # and pushes good commits with it
+go run ./load -down-after 5s -down-for 30s     # the environment breaks, so the line has to stop
 go run ./load -parts 4 -evidence               # four checks, and agents that run them first
 go run ./load -parts 4 -evidence -declare      # the same, but each check declares its files
 go run ./load -trib path/to/another/trib       # compare with another version
