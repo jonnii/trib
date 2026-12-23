@@ -97,8 +97,8 @@ func (r Repo) hasRemote() (bool, error) {
 }
 
 // fetch updates the remote's branch and makes the local confidence tags and
-// progress reports match the remote's. It has to force the tags, because git otherwise refuses to move
-// a tag it already has.
+// progress reports match the remote's. It has to force the tags, because git
+// otherwise refuses to move a tag it already has.
 func (r Repo) fetch(ctx context.Context, branch string) error {
 	_, err := r.remoteGit(ctx, "fetch", "--quiet", "--no-tags", "--prune", remoteName,
 		"+refs/heads/"+branch+":refs/remotes/"+remoteName+"/"+branch,
