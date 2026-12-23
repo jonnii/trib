@@ -183,3 +183,7 @@ together. A test fails if they differ.
 
 Use `script/trib` in place of `trib`. It builds the version at
 `confidence/fast`, the last one to pass, so a broken change can't approve itself.
+
+Work on trib goes through its own queue. Commit with `script/trib commit`, then run
+`script/trib land` on your branch. Run `git fetch origin tag confidence/fast --force`
+first if your clone doesn't have the newest version.
