@@ -190,7 +190,7 @@ function landings(q) {
       const bar = el("span", "bar");
       bar.style.width = `${100 * l.waited / longest}%`;
       return el("li", "",
-        el("span", "", el("span", "sha", short(l.commit)), `${length(l.waited)} · ${l.title}`),
+        el("span", "", el("span", "sha", short(l.commit)), `${length(l.waited)}${l.together > 1 ? `, with ${l.together - 1} more` : ""} · ${l.title}`),
         el("span", "detail", `${age(since(l.time))} ago`),
         el("span", "track", bar));
     })))];

@@ -25,6 +25,9 @@ type Job struct {
 	// Keep lets the job start from what earlier runs of the check left behind, if
 	// the backend has any of it. Otherwise it starts with nothing but the files.
 	Keep bool
+	// Once takes the first answer, even if what earlier runs left could be what makes
+	// the job fail. It is for when a failure only leads to more runs.
+	Once bool
 	// Forget deletes all of that first, because it can't be trusted.
 	Forget bool
 }
@@ -32,6 +35,7 @@ type Job struct {
 // Result is the answer to a job, and where the time went.
 type Result struct {
 	Passed bool
+	Twice  bool          // it failed, and then failed again from nothing
 	Note   string        // anything odd about how the answer came about
 	Queue  time.Duration // waiting for somewhere to run
 	Setup  time.Duration // preparing the files
@@ -150,7 +154,7 @@ func (l *Local) runKept(ctx context.Context, job Job, k *kept, out io.Writer, re
 	if err := l.check(ctx, job, k.dir, &output, res); err != nil {
 		return err
 	}
-	if res.Passed || k.fresh {
+	if res.Passed || k.fresh || job.Once {
 		reusable = true
 		_, err := out.Write(output.Bytes())
 		return err
@@ -161,7 +165,7 @@ func (l *Local) runKept(ctx context.Context, job Job, k *kept, out io.Writer, re
 	if res.Passed {
 		res.Note = "failed with files kept from earlier runs, and passed without them"
 	}
-	reusable = !res.Passed
+	reusable, res.Twice = !res.Passed, !res.Passed
 	return nil
 }
 

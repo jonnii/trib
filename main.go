@@ -26,7 +26,7 @@ const usage = `trib verifies commits and marks how far verification has got.
                                          takes the same flags as run; without
                                          -stage, it follows every stage
       -land                              also land the work handed over by trib
-                                         land, one branch at a time
+                                         land, together if they pass together
       -revert                            also take out commits that break a check;
                                          needs -land
       -check-user name                   run the checks as another user, who

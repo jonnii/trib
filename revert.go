@@ -155,9 +155,12 @@ func (l *lander) revert(ctx context.Context, ref, head string) (busy bool, err e
 		}
 		if r.landed == "" {
 			fmt.Fprintf(l.out, "reverting %s, which broke %s\n", short(r.culprit), s.check)
-			why, _, err = l.land(ctx, head, Request{SHA: r.commit, Branch: "revert-" + short(r.culprit), Title: r.title, Time: s.found, reverts: r.culprit})
+			a, err := l.land(ctx, head, []Request{{SHA: r.commit, Branch: "revert-" + short(r.culprit), Title: r.title, Time: s.found, reverts: r.culprit}})
 			if err != nil {
 				return false, err
+			}
+			if why = a.why; len(a.conflicts) > 0 {
+				why = a.conflicts[0].Why
 			}
 			if r.landed, err = l.repo.revertOf(r.culprit, ref); err != nil {
 				return false, err
@@ -199,8 +202,8 @@ func (t *Trib) reverted(s *search, landed, why string) {
 	}
 }
 
-// broken says whether a commit is known to fail all of these checks.
-func (t *Trib) broken(commit string, checks []plannedCheck) bool {
+// knownBroken says whether a commit is known to fail all of these checks.
+func (t *Trib) knownBroken(commit string, checks []plannedCheck) bool {
 	t.searches.mu.Lock()
 	defer t.searches.mu.Unlock()
 	return commit == t.failed && !slices.ContainsFunc(checks, func(c plannedCheck) bool { return !t.searches.failing[c.command] })
