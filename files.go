@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -21,6 +22,9 @@ type Check struct {
 	// Files are patterns for the only files that the command gets to see, so that a
 	// pass can't depend on any others. Without them it sees all.
 	Files []string
+	// Env names the only variables that the command gets, besides the usual ones. An
+	// empty list means none, and without a list it gets all.
+	Env []string
 }
 
 func (c *Check) UnmarshalYAML(node *yaml.Node) error {
@@ -37,6 +41,9 @@ func (c *Check) UnmarshalYAML(node *yaml.Node) error {
 			if err = value.Decode(&c.Files); err == nil && len(c.Files) == 0 {
 				err = fmt.Errorf("line %d: files is empty; leave it out if the check needs all of them", key.Line)
 			}
+		case "env":
+			c.Env = []string{}
+			err = value.Decode(&c.Env)
 		default:
 			err = fmt.Errorf("line %d: a check has no field %q", key.Line, key.Value)
 		}
@@ -57,20 +64,38 @@ func (c Check) validate() error {
 			return fmt.Errorf("can't use %q in its files: patterns are paths from the top of the repository", pattern)
 		}
 	}
+	for _, name := range c.Env {
+		if !validVariable.MatchString(name) {
+			return fmt.Errorf("can't use %q in its env: it lists names of variables, without values", name)
+		}
+	}
 	return nil
 }
 
+var validVariable = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
 func (c Check) equal(other Check) bool {
-	return c.Run == other.Run && slices.Equal(c.Files, other.Files)
+	return c.Run == other.Run && slices.Equal(c.Files, other.Files) &&
+		(c.Env == nil) == (other.Env == nil) && slices.Equal(c.Env, other.Env)
 }
 
 // asks identifies what the check finds out. Two checks can run the same command on
 // different files.
 func (c Check) asks() string {
-	if len(c.Files) == 0 {
+	asks := c.command()
+	if len(c.Files) > 0 {
+		asks += fmt.Sprintf("\n# sees only %q", c.Files)
+	}
+	return asks
+}
+
+// command is what evidence is about, besides files: what runs, and which variables it
+// gets if it declares them. Their values aren't in it, just like versions of tools.
+func (c Check) command() string {
+	if c.Env == nil {
 		return c.Run
 	}
-	return fmt.Sprintf("%s\n# sees only %q", c.Run, c.Files)
+	return fmt.Sprintf("%s\n# gets only %q", c.Run, c.Env)
 }
 
 // input is what a check gets to see of a commit.
@@ -81,7 +106,7 @@ type input struct {
 	note   string // why they aren't, if it declares some
 }
 
-func (in input) key(c plannedCheck) string { return evidenceKey(in.tree, c.Run) }
+func (in input) key(c plannedCheck) string { return evidenceKey(in.tree, c.command()) }
 
 // inputTTL is how long inputs are remembered. Nothing refers to the commits they are
 // in, so git deletes those after some weeks.
@@ -127,7 +152,7 @@ func (t *Trib) input(c plannedCheck, commit string) (input, error) {
 // job prepares a check to run on a commit.
 func (t *Trib) job(c plannedCheck, commit string) (Job, error) {
 	in, err := t.input(c, commit)
-	job := Job{Check: c.name, Command: c.Run, Commit: in.commit}
+	job := Job{Check: c.name, Command: c.Run, Commit: in.commit, Env: c.Env}
 	if in.only {
 		job.Files = c.Files
 	}

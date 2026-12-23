@@ -51,6 +51,7 @@ type BrokenCheck struct {
 	Name    string   `json:"name"`
 	Command string   `json:"command"`
 	Files   []string `json:"files,omitempty"` // all it sees, if it declares that
+	Env     []string `json:"env,omitempty"`   // the variables it gets, besides the usual ones, if it declares those
 }
 
 const landIt = "Mend it there, then run trib commit and trib land."
@@ -247,7 +248,7 @@ func (t *Trib) handedBack(onto string, r Request, config *Config) Break {
 func brokenChecks(config *Config, names []string) (found []BrokenCheck) {
 	for _, name := range names {
 		if c, ok := config.Checks[name]; ok {
-			found = append(found, BrokenCheck{name, c.Run, c.Files})
+			found = append(found, BrokenCheck{name, c.Run, c.Files, c.Env})
 		}
 	}
 	return found
@@ -328,6 +329,9 @@ func (b Break) say(out io.Writer) {
 	for _, c := range b.Checks {
 		if len(c.Files) > 0 {
 			fmt.Fprintf(out, "  %s sees only %s\n", c.Name, strings.Join(c.Files, " "))
+		}
+		if c.Env != nil {
+			fmt.Fprintf(out, "  %s gets no variables but the usual ones and %q\n", c.Name, c.Env)
 		}
 	}
 	section := func(title string, lines ...string) {

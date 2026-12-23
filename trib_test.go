@@ -18,6 +18,10 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "commit" {
+		main() // a test has started this to run the checks of a commit
+		return
+	}
 	// Checkouts are kept here, and not with the ones of whoever runs the tests.
 	cache, err := os.MkdirTemp("", "trib-test-")
 	if err != nil {

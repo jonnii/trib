@@ -45,9 +45,14 @@ As many checks run at once as the machine has cores. If your checks use all core
 themselves, as most test suites do, that can make them slow enough to time out. Then pass
 `-jobs 2` or so to `trib commit`, `trib run` and `trib watch`.
 
-If `trib commit` stops early, or one check fails, run it again: checks that passed on the
-same files in this repository aren't run again. If your checks take longer than you want to
-wait, use plain `git commit`. The machine that lands your work then runs them.
+`trib commit` stops at the first failure, so that you can start on it, while the other
+checks go on by themselves. Run the same command again to see how they did. Checks that
+passed on the same files in this repository aren't run again. With `-wait 90s` it also stops
+waiting after that time, and the same command goes on waiting and then commits. Staging
+something else, or Ctrl-C, stops the checks. So does nobody asking for half an hour.
+
+If you don't want to run slow checks yourself, use plain `git commit`. The machine that
+lands your work then runs them.
 
 ## What stays between runs
 
@@ -61,8 +66,9 @@ with `npm ci`, gains nothing.
 Old files can mislead a check, so trib doesn't let them decide:
 
 - If a check fails with files from an earlier run, it runs again from nothing, and
-  that answer counts. If it passes, those files are deleted. This makes a real failure
-  take longer.
+  that answer counts. If it passes, those files are deleted. `trib commit` shows you the
+  first failure meanwhile. If it makes no sense, run the same command again to get the
+  second answer.
 - Files from a run that was interrupted, or of a different command, aren't used.
 - `trib watch` checks the newest verified commit again from nothing once an hour, if
   there is a new one, even if it came with evidence. If a check fails there, `trib
@@ -128,6 +134,28 @@ helped by any of this, with or without `files`.
 The search for what broke skips commits that changed nothing the check gets to see. A
 stage with an `environment` ignores `files`. Older versions of trib refuse a `trib.yaml`
 that has them, so update whatever runs `trib watch` first.
+
+## What a check gets from your shell
+
+Checks run with the environment of whoever starts them, so one can pass for you and fail
+elsewhere. A check can say which variables it needs:
+
+```yaml
+checks:
+  store:
+    run: go test ./internal/store
+    env: [TEST_DATABASE_URL]
+```
+
+Then it gets no others, except the usual ones, such as `PATH`, `HOME`, `TMPDIR`, the language,
+and those for proxies and certificates. `env: []` means only those. A missing one normally
+shows the first time, on the machine of whoever declared it. trib.yaml has names and no
+values. Evidence doesn't cover the values, nor the versions of your tools.
+
+Some tools save results per environment. Go runs a test again if a variable that it read has
+changed, and tests that start programs read `PATH`. So if checks are slow every time, see
+whether something gives each of your shells another `PATH`. Older versions of trib refuse a
+`trib.yaml` with `env`, so update whatever runs `trib watch` first.
 
 ## Evidence
 
@@ -209,9 +237,10 @@ them run `trib land -wait 90s`. The exit status is the answer:
 | 3 | it is still in line | run the same command again |
 
 If the agent's sandbox stops the command anyway, nothing is lost: the work stays in line.
-The same goes for `trib commit`: run it again, and it goes on with the checks that hadn't
-passed. A check that takes longer than the agent may run a command can never pass that way.
-Have the agent use `git commit` there, and `trib land` to get the answer.
+`trib commit -wait 90s` works the same way, with the same statuses: 3 means that the checks
+are still running. If the sandbox also ends whatever the command started, checks that passed
+still count, but one that takes longer than a command may run never passes. Have the agent
+use `git commit` there, and `trib land` to get the answer.
 
 An agent has to be able to write to `.git` and reach your git server. Some sandboxes allow
 neither at first. Codex keeps `.git` read-only and the network off, for example. trib

@@ -12,10 +12,10 @@ says what to do next, so follow that where it differs from this. `trib help` has
 ## Landing work
 
 1. Work on a branch, not on main. Stage the files that belong to the change.
-2. `trib commit -m "what it does"` runs the project's checks on what is staged, and commits
-   if they pass. Use it instead of `git commit`, or the checks have to run again later.
-   If something stops it, run it again: it goes on where it was. If one check takes longer than
-   you may run a command, use `git commit`, and let the machine that lands the work run them.
+2. `trib commit -wait 90s -m "what it does"` runs the project's checks on what is staged, and
+   commits if they pass. Use it instead of `git commit`, or the checks have to run again later.
+   It stops at the first failure. If that makes no sense, or to see how the other checks did,
+   run the same command again.
 3. `trib land -wait 90s` hands the branch over to be merged into main, and waits.
 
 | Exit status | Meaning | Do |
@@ -23,7 +23,7 @@ says what to do next, so follow that where it differs from this. `trib help` has
 | 0 | it landed | nothing more |
 | 1 | a check failed, or the work was handed back | mend what the output says, then go back to 2 |
 | 2 | trib couldn't get an answer | read why; it may not be about your change |
-| 3 | it is still in line | run the same command again |
+| 3 | the checks are still running, or it is still in line | run the same command again |
 
 Don't merge into main or push to it yourself. Don't hand over work that you were told to
 leave for a person to look at.
