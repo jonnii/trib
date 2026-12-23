@@ -480,8 +480,10 @@ or that waits for an approval sits at the side. Choose a stretch to list what is
 search for a title, an author or a folder to see where it is. The time until work lands is
 an estimate from recent runs, and assumes that nothing fails.
 
-The river ends in the branch and its later stages. Choose one of those to see what happened
-there, newest at the top. The line gets darker at each stage's tag, and turns red where a
+The river ends in the branch, drawn like `git log` with its tags: each stage is a label on the
+commit it is at, so stages at the same commit share a line, and the commits between them are
+what the later stage doesn't have yet. More than four of those fold up. Choose a label to see
+what happened there, newest at the top. The line gets darker at each stage's tag, and turns red where a
 check fails. Commits that were quarantined leave it for a line beside it, and those that
 were put back join it again. An hour after main was mended, that folds into one row, as do
 long stretches in which nothing broke.
