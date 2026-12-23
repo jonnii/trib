@@ -177,6 +177,11 @@ func (w *world) verdict(clients []*client, settled bool) {
 	p := w.judge
 	parties.Delete(p.repo.Dir) // git's clock doesn't matter any more
 	w.setUp(p.repo.Dir, "fetch", "--quiet", "--force", "origin", "+refs/*:refs/all/*")
+	// No ref leads to work that was handed back and then amended, but the remote still has it.
+	alternates := filepath.Join(p.repo.Dir, ".git", "objects", "info", "alternates")
+	if err := os.WriteFile(alternates, []byte(filepath.Join(w.dir, "remote.git", "objects")+"\n"), 0o644); err != nil {
+		w.t.Fatal(err)
+	}
 	line := strings.Fields(w.setUp(p.repo.Dir, "rev-list", "--first-parent", "--reverse", "refs/all/heads/main"))
 	place := map[string]int{}
 	for i, commit := range line {
