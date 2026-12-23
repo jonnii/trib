@@ -171,8 +171,17 @@ it left off.
 
 ### From an agent
 
-Any agent that can run shell commands can use trib. There is no plugin, prompt file or
-skill to install: `trib help` is all it needs to read.
+Any agent that can run shell commands can use trib, and `trib help` is all it needs to read.
+To have it reach for trib by itself, add the skill, which says when to use which command. It
+is an [Agent Skill](https://agentskills.io), a format that many agents read:
+
+```
+mkdir -p .agents/skills/trib && trib skill > .agents/skills/trib/SKILL.md
+```
+
+Codex, Gemini CLI and GitHub Copilot look there. Claude Code looks in
+`.claude/skills/trib` instead. Run it again after an update of trib. The skill adds nothing
+that the commands don't do.
 
 Most agents stop a command that runs for too long, often after a few minutes. So have
 them run `trib land -wait 90s`. The exit status is the answer:
