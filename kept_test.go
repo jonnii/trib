@@ -265,6 +265,54 @@ func TestACleanCheckCatchesAPassThatOnlyKeptFilesExplain(t *testing.T) {
 	}
 }
 
+func TestACleanCheckGivesWay(t *testing.T) {
+	a, b := twoMachines(t)
+	hold := a.log + ".hold"
+	// Never ends once it is held, except on the last commit.
+	a.check("echo ran >> LOG; while test -e " + hold + " && ! test -e two; do sleep 0.02; done")
+	a.push("one")
+	if err := b.run(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hold, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b.cleanEvery = time.Hour
+	stop := b.watch()
+	eventually(t, "it is checked from nothing", func() bool { return a.runs() == 2 })
+	a.push("two")
+	two := a.git("rev-parse", "main")
+	eventually(t, "the next commit is verified", func() bool { return a.sharedTag() == two })
+	eventually(t, "that one is checked from nothing instead", func() bool { c := a.see().Clean; return c != nil && c.Commit == two })
+	stop()
+	if out := b.out.String(); strings.Count(out, "has to wait") != 1 || strings.Contains(out, "couldn't") {
+		t.Errorf("didn't give way as it should:\n%s", out)
+	}
+}
+
+func TestACleanCheckGivesWayForSoLong(t *testing.T) {
+	f := newFixture(t)
+	stopped := 0
+	f.cleanEvery = time.Hour
+	try := func(putOff time.Time) {
+		f.cleaning.Store(true)
+		f.cleanStop, f.putOff = func() { stopped++ }, putOff
+		f.giveWay()
+	}
+	try(time.Time{})
+	if stopped != 1 || f.putOff.IsZero() {
+		t.Fatal("didn't give way")
+	}
+	try(time.Now().Add(-time.Minute))
+	if stopped != 2 {
+		t.Error("didn't give way again")
+	}
+	try(time.Now().Add(-2 * time.Hour))
+	if stopped != 2 {
+		t.Error("gave way for longer than it should")
+	}
+}
+
 func (f *fixture) command() string {
 	f.t.Helper()
 	config, err := f.repo.config("main")

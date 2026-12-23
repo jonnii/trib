@@ -137,7 +137,7 @@ func (r Repo) landings(ref, request string, n int) ([]Landing, error) {
 	if request != "" {
 		pattern += ".* request=" + request
 	}
-	out, err := r.git("log", "--first-parent", fmt.Sprint("--max-count=", n), "--grep="+pattern, "-z",
+	out, err := r.gitAbout([]string{ref}, "log", "--first-parent", fmt.Sprint("--max-count=", n), "--grep="+pattern, "-z",
 		"--format=%H%n%cI%n%(trailers:key="+landedTrailer+",valueonly,separator=%x2C)%n%b", ref)
 	if err != nil || out == "" {
 		return nil, err
