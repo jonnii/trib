@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -46,39 +47,62 @@ func branchState(newest time.Time) string {
 	}
 }
 
-// branches lists the work that isn't on head and wasn't handed over, newest first. It
-// leaves out branches that were given up or look forgotten. Those that keep says yes to
-// are active however old they are, unless it is nil.
-func (r Repo) branches(u *unlanded, head string, keep func(branch string) bool) ([]Branch, error) {
-	out, err := r.git("for-each-ref", "--no-merged="+head, "--sort=refname", "--sort=-committerdate",
-		"--format=%(objectname)%00%(refname)%00%(committerdate:iso-strict)%00%(authorname)%00"+
+// tip is the newest commit of a branch on the remote.
+type tip struct {
+	sha, branch          string
+	time                 time.Time
+	author, email, title string
+	lands                string // the branch it asks to land on, if it hands work over
+}
+
+// tips lists the branches with something that head doesn't have, oldest first.
+func (r Repo) tips(head string) ([]tip, error) {
+	out, err := r.git("for-each-ref", "--no-merged="+head, "--sort=refname", "--sort=committerdate",
+		"--format=%(objectname)%00%(refname)%00%(committerdate:iso-strict)%00%(authorname)%00%(authoremail:trim)%00"+
 			"%(contents:trailers:key="+requestTrailer+",valueonly,separator=%x2C)%00%(contents:subject)", branchRefs)
 	if err != nil {
 		return nil, err
 	}
-	var found []Branch
+	var found []tip
 	for line := range strings.Lines(out) {
-		f := strings.SplitN(strings.TrimSuffix(line, "\n"), "\x00", 6)
-		if len(f) != 6 {
+		f := strings.SplitN(strings.TrimSuffix(line, "\n"), "\x00", 7)
+		if len(f) != 7 {
 			return nil, fmt.Errorf("unexpected output from git for-each-ref: %q", line)
 		}
 		when, err := time.Parse(time.RFC3339, f[2])
 		if err != nil {
 			return nil, err
 		}
+		found = append(found, tip{sha: f[0], branch: strings.TrimPrefix(f[1], branchRefs), time: when,
+			author: f[3], email: f[4], lands: f[5], title: f[6]})
+	}
+	return found, nil
+}
+
+// branches lists the work that isn't on head and wasn't handed over, newest first. It
+// leaves out branches that were given up or look forgotten. Those that keep says yes to
+// are active however old they are, unless it is nil.
+func (r Repo) branches(u *unlanded, head string, keep func(branch string) bool) ([]Branch, error) {
+	tips, err := r.tips(head)
+	if err != nil {
+		return nil, err
+	}
+	slices.SortStableFunc(tips, func(a, b tip) int { return cmp.Or(b.time.Compare(a.time), cmp.Compare(a.branch, b.branch)) })
+	var found []Branch
+	for _, tip := range tips {
 		if len(found) == showBranches {
 			break
 		}
-		name, state := strings.TrimPrefix(f[1], branchRefs), branchState(when)
+		name, state := tip.branch, branchState(tip.time)
 		if keep != nil && keep(name) {
 			state = "active"
-		} else if time.Since(when) > staleBranch {
+		} else if time.Since(tip.time) > staleBranch {
 			continue
 		}
-		if f[4] != "" || u.commits[f[0]].drops != "" || slices.ContainsFunc(found, func(b Branch) bool { return b.SHA == f[0] }) {
+		if tip.lands != "" || u.commits[tip.sha].drops != "" || slices.ContainsFunc(found, func(b Branch) bool { return b.SHA == tip.sha }) {
 			continue
 		}
-		found = append(found, Branch{SHA: f[0], Name: name, Time: when, Author: f[3], Title: f[5], State: state})
+		found = append(found, Branch{SHA: tip.sha, Name: name, Time: tip.time, Author: tip.author, Title: tip.title, State: state})
 	}
 	for i := range found {
 		b := &found[i]

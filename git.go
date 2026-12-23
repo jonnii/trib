@@ -18,7 +18,12 @@ import (
 // Repo runs the real git program in a repository.
 type Repo struct{ Dir string }
 
+// git runs a git command, unless it only reads and it is known what it would say.
 func (r Repo) git(args ...string) (string, error) {
+	return r.ask(args)
+}
+
+func (r Repo) run(args ...string) (string, error) {
 	return r.gitContext(context.Background(), args...)
 }
 
@@ -32,6 +37,9 @@ func (r Repo) remoteGit(ctx context.Context, args ...string) (string, error) {
 func (r Repo) gitContext(ctx context.Context, args ...string) (string, error) {
 	return r.gitInput(ctx, "", args...)
 }
+
+// runGit runs a git command. Tests put themselves in between.
+var runGit = (*exec.Cmd).Run
 
 // gitInput is git for commands that read something. Some print an answer even when
 // they fail, so it returns the output either way.
@@ -49,59 +57,11 @@ func (r Repo) gitEnv(ctx context.Context, env []string, input string, args ...st
 	cmd.WaitDelay = time.Second // git's helpers can outlive it and hold its output open
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
+	err := runGit(cmd)
 	if err != nil {
 		err = fmt.Errorf("git %s: %w\n%s", args[0], err, strings.TrimSpace(stderr.String()))
 	}
 	return strings.TrimRight(stdout.String(), "\n"), err
-}
-
-// answers holds what git said about commits and trees that were named by their full
-// ids. Those never change, and Watch asks about the same few over and over.
-var answers struct {
-	mu    sync.Mutex
-	known map[string]string // by directory and arguments
-	size  int
-}
-
-// maxAnswers is how many bytes of answers are kept.
-const maxAnswers = 8 << 20
-
-// gitAbout is git for commands whose answer only depends on some revisions. If those are
-// all full ids, it runs git once.
-func (r Repo) gitAbout(revisions []string, args ...string) (string, error) {
-	for _, rev := range revisions {
-		if !isID(rev) {
-			return r.git(args...)
-		}
-	}
-	key := r.Dir + "\x00" + strings.Join(args, "\x00")
-	answers.mu.Lock()
-	out, ok := answers.known[key]
-	answers.mu.Unlock()
-	if ok {
-		return out, nil
-	}
-	out, err := r.git(args...)
-	if err != nil {
-		return out, err // what is missing now may be there after the next fetch
-	}
-	answers.mu.Lock()
-	defer answers.mu.Unlock()
-	if answers.known == nil || answers.size+len(key)+len(out) > maxAnswers {
-		answers.known, answers.size = map[string]string{}, 0
-	}
-	if _, ok := answers.known[key]; !ok {
-		answers.known[key] = out
-		answers.size += len(key) + len(out)
-	}
-	return out, nil
-}
-
-// isID says whether a revision is the full id of an object, rather than a name that can
-// come to mean another one.
-func isID(rev string) bool {
-	return (len(rev) == 40 || len(rev) == 64) && strings.Trim(rev, "0123456789abcdef") == ""
 }
 
 func openRepo(dir string) (Repo, error) {
@@ -110,26 +70,32 @@ func openRepo(dir string) (Repo, error) {
 }
 
 func (r Repo) commit(ref string) (string, error) {
+	if all, ok := r.refs(); ok {
+		// Git doesn't let a branch hold anything but a commit.
+		if name, id := all.find(ref); strings.HasPrefix(name, "refs/heads/") || strings.HasPrefix(name, "refs/remotes/") {
+			return id, nil
+		}
+	}
 	return r.git("rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
 }
 
 func (r Repo) tree(commit string) (string, error) {
-	return r.gitAbout([]string{commit}, "rev-parse", "--verify", commit+"^{tree}")
+	if out, ok := r.recall(recent(commit)); ok {
+		if past := parsePast(out); len(past) > 0 {
+			return past[0].tree, nil
+		}
+	}
+	return r.git("rev-parse", "--verify", commit+"^{tree}")
 }
 
 // tag returns what the tag ref holds and the commit it leads to. They differ
 // only for annotated tags. Both are empty if the tag doesn't exist.
 func (r Repo) tag(name string) (raw, commit string, err error) {
-	ref := "refs/tags/" + name
-	out, err := r.git("for-each-ref", "--format=%(objectname) %(objecttype)", ref)
-	if err != nil || out == "" {
+	raw, err = r.ref("refs/tags/" + name)
+	if err != nil || raw == "" {
 		return "", "", err
 	}
-	raw, kind, _ := strings.Cut(out, " ")
-	if kind == "commit" {
-		return raw, raw, nil
-	}
-	commit, err = r.commit(ref)
+	commit, err = r.commit(raw)
 	return raw, commit, err
 }
 
@@ -142,11 +108,36 @@ func (r Repo) moveTag(name, commit, old string) error {
 // count returns how many commits lead to a commit from another, or from the start
 // of history if from is empty. A merged branch counts as one commit.
 func (r Repo) count(from, to string) (n int, err error) {
-	span, ends := to, []string{to}
-	if from != "" {
-		span, ends = from+".."+to, []string{from, to}
+	if from == to && isID(to) {
+		return 0, nil
 	}
-	out, err := r.gitAbout(ends, "rev-list", "--count", "--first-parent", span)
+	if (from == "" || isID(from)) && isID(to) {
+		// Whoever asks this tends to want the evidence too, which takes the same history.
+		if past, err := r.past(to); err == nil {
+			parents := map[string][]string{}
+			for _, c := range past {
+				parents[c.sha] = c.parents
+			}
+			n := 1
+			for at := to; ; n++ {
+				next, ok := parents[at]
+				if ok && len(next) == 0 && from == "" {
+					return n, nil
+				}
+				if len(next) == 0 {
+					break // it goes further back, or from isn't on the way
+				}
+				if at = next[0]; at == from {
+					return n, nil
+				}
+			}
+		}
+	}
+	span := to
+	if from != "" {
+		span = from + ".." + to
+	}
+	out, err := r.git("rev-list", "--count", "--first-parent", span)
 	if err != nil {
 		return 0, err
 	}
@@ -194,7 +185,7 @@ func (r Repo) pushTag(ctx context.Context, name, commit, old string) error {
 }
 
 func (r Repo) config(tree string) (*Config, error) {
-	data, err := r.gitAbout([]string{tree}, "cat-file", "blob", tree+":"+configFile)
+	data, err := r.git("cat-file", "blob", tree+":"+configFile)
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w", configFile, err)
 	}
