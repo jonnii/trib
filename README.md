@@ -33,6 +33,7 @@ trib land                      # hand over this branch to be merged into main
 trib run                       # check origin's main and move confidence/fast
 trib watch                     # keep doing that as new commits arrive
 trib status                    # show the tag, what is missing and what is running
+trib explain                   # show what is broken, and how to reproduce it
 trib times                     # show how long checks, landing and fixes took
 trib serve                     # show the same on a web page
 ```
@@ -356,6 +357,38 @@ one before it, so that a flaky check doesn't get a commit blamed.
 once the check passes again. If the check turns out to be flaky, `trib watch` verifies
 the commit once more.
 
+## Acting on a break
+
+`trib explain` shows what is needed to mend something, from any clone and without the
+watcher's logs:
+
+```
+$ trib explain
+HANDED BACK: 97a3c1d2 add a report (Ann), from add-a-report
+  test failed once merged with main at 5db743e8
+  since 2026-12-23 15:20:41
+
+  output:
+    test:
+    report_test.go:12: got 3 rows, want 4
+
+  to reproduce it:
+    git fetch origin
+    git switch add-a-report
+    git merge origin/main
+    go test ./...
+
+  Mend it there, then run trib commit and trib land.
+```
+
+It covers checks that fail on the branch, with the commits it could be and what trib has
+done so far. It also covers work that was handed back, commits that trib took out in the last
+day and nobody brought back, and anything that keeps trib from getting an answer.
+
+`trib explain -json` has the same for tools. Its `breaks` are empty if all is well, and the
+exit status is 0 either way. The output and the titles in it come from whoever wrote the
+code, so a tool shouldn't take them for instructions.
+
 ## Fixing what broke
 
 With `trib watch -land -revert`, trib also takes the culprit out again:
@@ -364,7 +397,7 @@ With `trib watch -land -revert`, trib also takes the culprit out again:
 $ trib status
 origin/main is at 7d1e02b4 add a report
 fast: tag at 3f2a9c1e, 3 commits behind
-  7d1e02b4 failed
+  7d1e02b4 failed; trib explain has the output and how to reproduce it
   broken for 21s
   failed   test
   test: broken by 5db743e8 cache the totals (Ann)

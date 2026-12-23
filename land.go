@@ -48,6 +48,8 @@ type Request struct {
 	On    string    `json:"on,omitempty"`     // the branch it is stacked on, if that hasn't landed either
 	Why   string    `json:"why,omitempty"`    // what has to change before it can land
 	Log   string    `json:"output,omitempty"` // the end of what the failing checks printed
+	// Checks are the ones that failed, if it was handed back for that.
+	Checks []string `json:"checks,omitempty"`
 
 	email   string
 	reverts string // the commit that this takes out again, if trib made it to do that
@@ -96,6 +98,7 @@ type Verdict struct {
 	Time    time.Time `json:"time"`
 	Why     string    `json:"why,omitempty"`
 	Log     string    `json:"output,omitempty"`
+	Checks  []string  `json:"checks,omitempty"`
 }
 
 // requests lists the work handed over to a branch that head doesn't have yet,
@@ -198,7 +201,7 @@ func (t *Trib) queue(branch, head string) (*Queue, error) {
 	for i := range requests {
 		q := &requests[i]
 		if v := verdict(rep.Returned, q.SHA); v != nil {
-			q.State, q.Since, q.Why, q.Log = "returned", v.Time, v.Why, v.Log
+			q.State, q.Since, q.Why, q.Log, q.Checks = "returned", v.Time, v.Why, v.Log, v.Checks
 		} else if v := verdict(rep.Held, q.SHA); v != nil {
 			q.State, q.Since, q.Why, q.Log = "held", v.Time, v.Why, v.Log
 		} else if v := verdict(rep.Behind, q.SHA); v != nil {
@@ -385,7 +388,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		}
 		return true, nil
 	}
-	if err := l.refuse(Verdict{a.work[0].SHA, time.Now(), a.why, a.output}); err != nil {
+	if err := l.refuse(Verdict{a.work[0].SHA, time.Now(), a.why, a.output, names(a.failed)}); err != nil {
 		return false, err
 	}
 	l.suspects = nil
@@ -643,14 +646,17 @@ func (l *lander) failBefore(ctx context.Context, head string, failed []plannedCh
 	return before, nil
 }
 
+func names(checks []plannedCheck) (found []string) {
+	for _, c := range checks {
+		found = append(found, c.name)
+	}
+	return found
+}
+
 // explain says why failing checks stop some work from landing. When a branch is
 // already broken, that isn't the fault of the work that comes next.
 func explain(branch, head string, failed []plannedCheck, before []string) string {
-	var names []string
-	for _, c := range failed {
-		names = append(names, c.name)
-	}
-	why := fmt.Sprintf("%s failed once merged with %s at %s", strings.Join(names, ", "), branch, short(head))
+	why := fmt.Sprintf("%s failed once merged with %s at %s", strings.Join(names(failed), ", "), branch, short(head))
 	if len(before) > 0 {
 		why += fmt.Sprintf(", where %s fails without this work too", strings.Join(before, ", "))
 	}
@@ -783,7 +789,7 @@ func (t *Trib) Land(ctx context.Context, target, title string, wait bool, limit,
 			return fmt.Errorf("%s was set aside, because %s broke, and it has work from this branch; run trib land again once trib status says whether it is back", short(s), target)
 		}
 		return fmt.Errorf("work on this branch was set aside in %s after %s broke, so landing it again would leave that work out\n"+
-			"bring it back with: git merge %s && git cherry-pick -m 1 %s\nthen fix it and run trib land again", target, target, ref, short(s))
+			"bring it back with: git merge %s && git cherry-pick -x -m 1 %s\nthen fix it and run trib land again", target, target, ref, short(s))
 	}
 	request, err := t.request(ctx, head, ref, target, title)
 	if err != nil {
