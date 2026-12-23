@@ -26,6 +26,23 @@ If Stackit is unavailable, prefer a plain Git worktree, for example
 cloud environment with an isolated checkout, working directly on a task
 branch there is fine. Leave other agents' checkouts and changes alone.
 
+## Ship small changes
+
+Run `script/trib status` before starting. Check for work on the same files.
+Split a feature where each step can safely run in production by itself.
+Submit a ready parent with `script/trib land -no-wait` before starting the
+next dependent branch with Stackit. Continue developing while it checks.
+
+Use `stackit log` and `script/trib status` to follow the stack. Wait for the
+parent to land before submitting a child that would include it. If the parent
+changes, use Stackit to restack, resolve conflicts, check the resulting tree
+and resubmit changed tips. Use a separate worktree for independent work.
+
+For changes to the client and watcher protocol, ship the watcher first.
+Verify the deployed watcher and exercise the new behavior before submitting
+a dependent client change. Passing fast checks updates `script/trib` before
+the hosted watcher is deployed.
+
 ## Announce the work
 
 As soon as you are on the task branch and know the scope, announce it
