@@ -101,9 +101,9 @@ func (t *Trib) Times(ctx context.Context, branch string) error {
 	}
 	fmt.Fprintln(t.out, "landing")
 	w := tabwriter.NewWriter(t.out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "  commit\tlanded\twaited\tbranch")
+	fmt.Fprintln(w, "  commit\tlanded\twaited\ttogether\tbranch")
 	for _, l := range s.Queue.Landed {
-		fmt.Fprintf(w, "  %s\t%s\t%s\t%s\n", short(l.Commit), l.Time.Local().Format("2006-01-02 15:04"), seconds(l.Waited), l.Branch)
+		fmt.Fprintf(w, "  %s\t%s\t%s\t%d\t%s\n", short(l.Commit), l.Time.Local().Format("2006-01-02 15:04"), seconds(l.Waited), l.Together, l.Branch)
 	}
 	return w.Flush()
 }

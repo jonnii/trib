@@ -95,12 +95,20 @@ landed on main as 3f2a9c1e, 14s after it was handed over
 
 trib merges the work into the newest main, runs the checks that the result has no
 evidence for, and pushes the merge. If main hasn't moved since you ran `trib
-commit`, the files are the same, so nothing has to run again. Work lands one
-branch at a time, oldest first.
+commit`, the files are the same, so nothing has to run again.
+
+Work that is in line at the same time lands together, up to 32 branches on one run of
+the checks. Each still gets a merge of its own. If the checks fail, trib tries half of
+them, and so on until it has found the one to hand back. When work fails often, it
+tries fewer at once. The commits in between weren't checked by themselves: only the
+last merge carries the evidence.
 
 If the work conflicts or a check fails, it is handed back: `trib land` prints why
-and exits with status 1, and the next in line goes ahead. Fix the branch and run
-`trib land` again. If a check already fails on main without your work, it says so.
+and exits with status 1, and the rest goes ahead. Fix the branch and run
+`trib land` again. A check has to fail twice before trib hands work back for it, so
+that a flaky one rarely does.
+
+If a check already fails on main without your work, it says so.
 
 `trib land` adds an empty commit to the end of the branch, with a `Trib-Land`
 trailer, and pushes it. So handing over needs no access except to that branch.
@@ -109,7 +117,7 @@ time, or not wait at all with `-no-wait`; running `trib land` again picks up whe
 it left off.
 
 `trib status` and the page show what is in the queue. `trib times` shows how long
-work waited to land, checks included.
+work waited to land, checks included, and how many landed together.
 
 Anyone who can push a branch can land it, without a review. If main needs one,
 don't let the key that `trib watch -land` uses push there.
@@ -293,6 +301,24 @@ land it again.
 
 `trib times` and the page list how long each stage was broken and what ended it,
 whoever fixed it. The time starts when trib first sees a check fail.
+
+## Trying the queue under load
+
+`go run ./load` shows how the merge queue copes when many agents hand over work at
+once. It copies the repository to a temporary directory, runs `trib watch -land` on the
+copy, and lets made-up agents land branches there. Some of them conflict or fail, and
+are mended and handed over again. It prints `trib times`, how long the agents waited
+and how often the check ran. It exits with status 1 if something broken reached main,
+or something got lost.
+
+```
+go run ./load -agents 30 -check 5s             # 1 in 10 fails, and 1 in 10 conflicts
+go run ./load -flaky 15 -broken 0 -conflict 0  # nothing should be handed back
+go run ./load -break-after 10s -over 30s       # someone breaks main on the way
+go run ./load -trib path/to/another/trib       # compare with another version
+```
+
+Nothing reaches the repository it copied, or that one's remote.
 
 ## Developing trib
 

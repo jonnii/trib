@@ -18,6 +18,7 @@ var errChecksFailed = errors.New("checks failed")
 type failure struct {
 	checks []plannedCheck
 	output string
+	twice  bool // each of them failed two runs in a row
 }
 
 func (f *failure) Error() string        { return errChecksFailed.Error() }
@@ -96,6 +97,7 @@ type plannedCheck struct {
 	name, command, key string
 	evidence           string // commit holding passing evidence, or empty
 	keep               bool   // whether it may start from what earlier runs left
+	once               bool   // whether to believe it if that fails
 }
 
 // plan looks at the newest commit that has reached a stage. The config on the
@@ -157,7 +159,7 @@ func planChecks(config *Config, stage Stage, subject string, found map[string]st
 	for _, name := range stage.Checks {
 		command := config.Checks[name]
 		key := evidenceKey(subject, command)
-		checks = append(checks, plannedCheck{name, command, key, found[key], stage.Environment == ""})
+		checks = append(checks, plannedCheck{name: name, command: command, key: key, evidence: found[key], keep: stage.Environment == ""})
 	}
 	return checks
 }
@@ -193,7 +195,7 @@ const maxRetry = 5 * time.Minute
 // tag, until ctx is cancelled. It checks a failing commit once and then waits
 // for a newer one, while the search for what broke goes on. Anything else that
 // goes wrong is retried, less and less often. If it lands work too, it does so
-// one piece at a time, and verifies the branch in between. Without a stage, it
+// one batch at a time, and verifies the branch in between. Without a stage, it
 // verifies the first one that way and follows the others at the same time.
 func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.Duration, land bool) error {
 	fmt.Fprintf(t.out, "watching %s every %s\n", branch, every)
@@ -409,6 +411,7 @@ func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedChe
 		mu       sync.Mutex // guards t.out and errs
 		errs     []error
 		failed   []plannedCheck
+		twice    = true
 		printed  strings.Builder
 		trailers = make([]string, len(checks))
 	)
@@ -440,7 +443,7 @@ func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedChe
 		wg.Go(func() {
 			var output bytes.Buffer
 			res, err := t.backend.Run(ctx, Job{Check: c.name, Command: c.command, Commit: commit,
-				Keep: c.keep && !t.clean && !distrusted, Forget: distrusted}, &output)
+				Keep: c.keep && !t.clean && !distrusted, Once: c.once, Forget: distrusted}, &output)
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
@@ -451,6 +454,7 @@ func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedChe
 			word, state := "pass", "passed"
 			if !res.Passed {
 				word, state, failed = "FAIL", "failed", append(failed, c)
+				twice = twice && res.Twice
 			}
 			note(i, func(s *CheckStatus) { s.State, s.Seconds = state, res.Run.Seconds() })
 			if res.Passed {
@@ -481,7 +485,7 @@ func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedChe
 		return nil, errors.Join(errs...)
 	}
 	if len(failed) > 0 {
-		return nil, &failure{failed, printed.String()}
+		return nil, &failure{failed, printed.String(), twice}
 	}
 	return trailers, nil
 }

@@ -100,7 +100,7 @@ func TestLandReusesEvidence(t *testing.T) {
 	}
 }
 
-func TestLandInOrderAndCheckTheMerge(t *testing.T) {
+func TestWorkInLineLandsTogether(t *testing.T) {
 	a, b := twoMachines(t)
 	a.work("one", "one", "")
 	a.handOver()
@@ -110,28 +110,87 @@ func TestLandInOrderAndCheckTheMerge(t *testing.T) {
 	if q := a.queued(); len(q.Requests) != 2 || q.Requests[0].Branch != "one" || q.Requests[1].State != "waiting" {
 		t.Fatalf("queue = %+v", q)
 	}
-	for range 2 {
-		if err := b.tick(); err != nil {
-			t.Fatal(err)
-		}
+	if err := b.tick(); err != nil {
+		t.Fatal(err)
 	}
 	q := a.queued()
-	if len(q.Landed) != 2 || q.Landed[0].Branch != "alpha" || q.Landed[1].Branch != "one" || q.Landed[1].Waited < 1 {
+	if len(q.Landed) != 2 || q.Landed[0].Branch != "alpha" || q.Landed[1].Branch != "one" || q.Landed[1].Waited < 1 || q.Landed[1].Together != 2 {
 		t.Fatalf("queue = %+v", q)
 	}
-	if a.runs() != 2 {
-		t.Errorf("ran the check %d times, want 2", a.runs())
+	if a.runs() != 1 {
+		t.Errorf("ran the check %d times, want 1", a.runs())
 	}
-	// The merges carry the evidence, so verifying main has nothing left to do.
+	// The last merge carries the evidence, so verifying main has nothing left to do.
 	if err := b.run(); err != nil {
 		t.Fatal(err)
 	}
-	if a.runs() != 2 {
+	if a.runs() != 1 {
 		t.Error("checked landed work again")
 	}
 	timings := a.see().Timings
-	if len(timings) != 2 || timings[0].By != "land" {
+	if len(timings) != 1 || timings[0].By != "land" {
 		t.Errorf("timings = %+v", timings)
+	}
+}
+
+func TestOnlyTheBrokenWorkOfABatchIsHandedBack(t *testing.T) {
+	a, b := twoMachines(t)
+	for _, name := range []string{"w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8"} {
+		file, content := name, ""
+		switch name {
+		case "w4":
+			file = "broken"
+		case "w2", "w6":
+			file, content = "same", name+"\n" // only the first of them can land
+		}
+		a.work(name, file, content)
+		a.handOver()
+	}
+	stop := b.watch()
+	eventually(t, "the queue is done", func() bool {
+		q := a.queued()
+		return len(q.Landed) == 6 && len(q.Requests) == 2 && q.Requests[0].State == "returned" && q.Requests[1].State == "returned"
+	})
+	stop()
+	for _, r := range a.queued().Requests {
+		want := map[string]string{"w4": "good failed", "w2": "conflicts with main", "w6": "conflicts with main"}[r.Branch]
+		if want == "" || !strings.Contains(r.Why, want) {
+			t.Errorf("%s was handed back: %s", r.Branch, r.Why)
+		}
+	}
+	if _, err := a.repo.git("cat-file", "-e", a.remoteMain()+":broken"); err == nil {
+		t.Error("broken work landed")
+	}
+}
+
+// flakyBackend fails the first few runs whatever they check.
+type flakyBackend struct {
+	Backend
+	fails int
+}
+
+func (f *flakyBackend) Run(ctx context.Context, job Job, out io.Writer) (Result, error) {
+	res, err := f.Backend.Run(ctx, job, out)
+	if f.fails > 0 {
+		f.fails--
+		res.Passed = false
+	}
+	return res, err
+}
+
+func TestAFlukeIsNotHandedBack(t *testing.T) {
+	a, b := twoMachines(t)
+	if err := b.run(); err != nil { // so that main is known to pass
+		t.Fatal(err)
+	}
+	a.work("work", "x", "")
+	a.handOver()
+	b.backend = &flakyBackend{b.backend, 1}
+	if err := b.tick(); err != nil {
+		t.Fatal(err)
+	}
+	if q := a.queued(); len(q.Landed) != 1 {
+		t.Errorf("queue = %+v\n%s", q, b.out)
 	}
 }
 
@@ -199,24 +258,26 @@ func TestFailingWorkIsHandedBackAndTheRestLands(t *testing.T) {
 
 func TestBrokenMainIsNotBlamedOnTheWorkAndCanBeFixed(t *testing.T) {
 	a, b := twoMachines(t)
+	if err := b.run(); err != nil {
+		t.Fatal(err)
+	}
 	a.push("broken") // straight past the queue
 	a.work("innocent", "x", "")
 	a.handOver()
-	if err := b.tick(); err != nil {
-		t.Fatal(err)
-	}
-	if q := a.queued(); len(q.Requests) != 1 || !strings.Contains(q.Requests[0].Why, "good fails without this work too") {
-		t.Errorf("queue = %+v", q)
-	}
+	a.work("bystander", "y", "")
+	a.handOver()
 	a.git("switch", "-q", "-c", "fix", "origin/main")
 	a.git("rm", "-q", "broken")
 	a.git("commit", "-q", "-m", "fix")
-	a.handOver()
-	if err := b.tick(); err != nil {
-		t.Fatal(err)
+	stop := b.watch()
+	if err := a.land(); err != nil {
+		t.Errorf("%v\n%s", err, b.out)
 	}
-	if q := a.queued(); len(q.Landed) != 1 || q.Landed[0].Branch != "fix" {
-		t.Errorf("queue = %+v", q)
+	stop()
+	for _, r := range a.queued().Requests {
+		if r.State == "returned" && !strings.Contains(r.Why, "good fails without this work too") {
+			t.Errorf("%s was handed back: %s", r.Branch, r.Why)
+		}
 	}
 }
 
