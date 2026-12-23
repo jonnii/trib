@@ -316,6 +316,9 @@ type promoter struct {
 	branch string
 	page   *pageLink
 	said   string // the last problem, so that it is only mentioned once
+
+	told      bool      // the page says that somebody asked for something
+	collected time.Time // when it last said what
 }
 
 // startPromoting does that until ctx is cancelled. The returned function waits for the end.
@@ -343,6 +346,7 @@ func (t *Trib) startPromoting(ctx context.Context, branch string, every time.Dur
 			case <-ctx.Done():
 				return
 			case <-asked:
+				p.told = true
 			case <-time.After(every):
 			}
 		}
@@ -534,9 +538,10 @@ func newPageAsks(page, password string) (*pageAsks, error) {
 var pageClient = &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 func (p *promoter) collect(ctx context.Context, config *Config) error {
-	if p.page == nil {
+	if p.page == nil || !p.told && p.page.connected() && time.Since(p.collected) < catchUp {
 		return nil
 	}
+	p.told = true // until this works
 	req, err := p.page.request(ctx, http.MethodGet, AskedPath)
 	if err != nil {
 		return err
@@ -569,6 +574,7 @@ func (p *promoter) collect(ctx context.Context, config *Config) error {
 			return err
 		}
 	}
+	p.told, p.collected = false, time.Now()
 	return nil
 }
 

@@ -134,6 +134,13 @@ func (t *telling) found(branch string) {
 	}
 }
 
+// connected says that the page can tell trib watch about what happens there.
+func (l *pageLink) connected() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return time.Since(l.alive) < pageSilence
+}
+
 // quiet says that there is no need to look at the remote, because trib would have been told.
 func (l *pageLink) quiet() bool {
 	if l == nil {
