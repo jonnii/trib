@@ -65,6 +65,7 @@ type Landing struct {
 
 // Queue is the work on its way to a branch.
 type Queue struct {
+	Branches []Branch  `json:"branches"`        // not handed over yet, newest first
 	Requests []Request `json:"requests"`        // in the order they land
 	Landed   []Landing `json:"landed"`          // newest first
 	Error    string    `json:"error,omitempty"` // why nothing can land
@@ -139,27 +140,32 @@ func (r Repo) landings(ref, request string, n int) ([]Landing, error) {
 		l := Landing{Commit: f[0], Together: 1}
 		l.Time, _ = time.Parse(time.RFC3339, f[1])
 		l.Title, _, _ = strings.Cut(f[3], "\n")
-		for i, field := range strings.Fields(f[2]) {
-			name, value, _ := strings.Cut(field, "=")
-			switch {
-			case i == 0:
-				l.Branch = field
-			case name == "request":
-				l.Request = value
-			case name == "waited":
-				waited, _ := time.ParseDuration(value)
-				l.Waited = waited.Seconds()
-			case name == "together":
-				if n, err := strconv.Atoi(value); err == nil {
-					l.Together = n
-				}
-			}
-		}
+		l.read(f[2])
 		if l.Request != "" {
 			found = append(found, l)
 		}
 	}
 	return found, nil
+}
+
+// read takes in what a landed trailer says.
+func (l *Landing) read(trailer string) {
+	for i, field := range strings.Fields(trailer) {
+		name, value, _ := strings.Cut(field, "=")
+		switch {
+		case i == 0:
+			l.Branch = field
+		case name == "request":
+			l.Request = value
+		case name == "waited":
+			waited, _ := time.ParseDuration(value)
+			l.Waited = waited.Seconds()
+		case name == "together":
+			if n, err := strconv.Atoi(value); err == nil {
+				l.Together = n
+			}
+		}
+	}
 }
 
 // queue combines what the branches ask for with what the lander said about it.
@@ -187,6 +193,9 @@ func (t *Trib) queue(branch, head string) (*Queue, error) {
 		}
 	}
 	q := &Queue{Requests: requests, Landed: landed, Error: rep.Error}
+	if q.Branches, err = t.repo.branches(head, requests); err != nil {
+		return nil, err
+	}
 	if f := rep.Fork; f.open() || f != nil && len(f.Out) > 0 && time.Since(*f.Ended) < showFork {
 		q.Fork = f
 	}

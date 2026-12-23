@@ -194,9 +194,19 @@ network or a push fails, it keeps retrying without repeating checks that passed.
 
 ## Seeing what's happening
 
-`trib serve` shows a branch on a page at http://127.0.0.1:7337: how far each
-stage has got, what is being checked now, and what broke. `trib status` prints the
-same, and `trib status -json` is for programs and agents.
+`trib serve` shows a branch on a page at http://127.0.0.1:7337. `trib status` prints how
+far each stage has got, what is being checked now, and what broke, and `trib status
+-json` has all that the page shows, for programs and agents.
+
+The page draws the branch as a river, newest at the top. Branches that nobody has handed
+over yet come first, with stacked ones tied together, then the work waiting to land. The
+line below is the branch itself. It gets darker at each stage's tag, and turns red where a
+check fails. Commits that were set aside leave it for a line beside it, and those that
+were put back join it again. An hour after main was mended, that folds into one row, as do
+long stretches in which nothing broke.
+
+It only knows what is in the repository: branches nobody touched for two weeks are left
+out, and so is anything that only GitHub knows, such as pull requests and approvals.
 
 While `trib run` or `trib watch` works, it publishes its progress to origin under
 `refs/trib/live/`, one small commit that is replaced each time. So you can follow

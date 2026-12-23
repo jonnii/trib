@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -54,6 +55,22 @@ func TestWorkLandsWhileMainIsBroken(t *testing.T) {
 	}
 	if f := a.queued().Fork; f == nil || len(f.Out) != 1 || f.Out[0].Title != "add broken" || f.Out[0].Why != "broke good" {
 		t.Errorf("fork = %+v", f)
+	}
+	s, err := a.Snapshot(context.Background(), "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The history says what was moved, without any reports.
+	var aside, back []string
+	landed := 0
+	for _, c := range s.Commits {
+		aside, back = append(aside, c.Aside...), append(back, c.Back...)
+		if c.Branch == "one" || c.Branch == "two" {
+			landed += c.Together
+		}
+	}
+	if len(aside) != 3 || len(back) != 2 || !slices.Contains(aside, culprit) || slices.Contains(back, culprit) || landed < 2 {
+		t.Errorf("aside = %v, back = %v, landed %d", aside, back, landed)
 	}
 }
 
