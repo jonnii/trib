@@ -102,11 +102,12 @@ var (
 )
 
 func init() {
+	others := runGit
 	runGit = func(cmd *exec.Cmd) error {
 		if p, ok := parties.Load(cmd.Dir); ok {
 			return p.(*party).run(cmd)
 		}
-		return cmd.Run()
+		return others(cmd)
 	}
 }
 
@@ -115,7 +116,6 @@ func (p *party) run(cmd *exec.Cmd) error {
 	if p.dead.Load() {
 		return errDead
 	}
-	p.count("git commands")
 	if cmd.Env == nil {
 		cmd.Env = os.Environ()
 	}

@@ -189,6 +189,13 @@ func outlives(t *testing.T, reported bool) {
 }
 
 func TestMainBreaksAgainBeforeTheQuarantineIsOver(t *testing.T) {
+	t.Run("with work waiting", func(t *testing.T) { breaksAgain(t, "one") })
+	// Then there is still what has to be put back, and trib can't tell what that is on a
+	// broken branch.
+	t.Run("with none", func(t *testing.T) { breaksAgain(t) })
+}
+
+func breaksAgain(t *testing.T, waiting ...string) {
 	a, b := quarantining(t, twoWays, "x", "broken")
 	ctx := context.Background()
 	if _, _, err := b.sync(ctx, "main"); err != nil {
@@ -205,9 +212,12 @@ func TestMainBreaksAgainBeforeTheQuarantineIsOver(t *testing.T) {
 	a.git("pull", "-q", "--ff-only", "origin", "main")
 	a.pushAll("broken2", "y")
 	a.git("fetch", "-q", "origin", "tag", "confidence/fast", "--force")
-	a.waiting("one", "one")
+	for _, branch := range waiting {
+		a.waiting(branch, branch)
+	}
+	files := strings.Join(append(waiting, "trib.yaml x y"), " ")
 	stop := b.watch()
-	eventually(t, "the good ones are back", func() bool { return a.files() == "one trib.yaml x y" && a.quarantineOver() && b.verified("fast") })
+	eventually(t, "the good ones are back", func() bool { return a.files() == files && a.quarantineOver() && b.verified("fast") })
 	stop()
 	if out := a.queued().Quarantine.Out; len(out) != 2 {
 		t.Errorf("kept %+v\n%s", out, b.out)
