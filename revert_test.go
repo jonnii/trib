@@ -66,9 +66,10 @@ func TestCulpritIsReverted(t *testing.T) {
 		t.Errorf("landed = %+v", q.Landed)
 	}
 	// The first commit, the batch with and without kept files, two to search it, two
-	// to be sure, and one without the culprit. Landing and verifying that take no more.
-	if a.runs() != 8 {
-		t.Errorf("ran the check %d times, want 8:\n%s", a.runs(), b.out)
+	// to be sure, one without the culprit, and one on the last verified commit to rule out
+	// the environment. Landing and verifying that take no more.
+	if a.runs() != 9 {
+		t.Errorf("ran the check %d times, want 9:\n%s", a.runs(), b.out)
 	}
 }
 

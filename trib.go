@@ -35,9 +35,9 @@ type Trib struct {
 	// reverts takes commits that break a check out of the branch again. Only
 	// Watch does that, and only if it lands work.
 	reverts bool
-	// forks lets work land while the branch is broken, by setting aside what came
+	// quarantines lets work land while the branch is broken, by taking out what came
 	// after the last verified commit. It goes with landing too.
-	forks bool
+	quarantines bool
 	// clean runs every check from nothing. Otherwise checks can start from what
 	// earlier runs left, and Watch checks without that once every cleanEvery.
 	clean      bool
@@ -232,7 +232,7 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 	wait := every
 	landWait := time.Duration(0)
 	later := followers{}
-	queue := &lander{Trib: t, branch: branch, stage: stageName, later: later}
+	queue := &lander{Trib: t, branch: branch, stage: stageName, later: later, every: every}
 	defer later.close()
 	hooks := newHooks(t)
 	defer hooks.wg.Wait()

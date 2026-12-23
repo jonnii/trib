@@ -1,10 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 	"sync"
@@ -14,53 +14,53 @@ import (
 // When a branch is broken and work is waiting to land on it, trib can carry on from
 // the last verified commit instead. It adds a commit that brings those files back, so
 // nothing is rewritten and everyone's work still merges. Then it finds out on the
-// side which of the commits it set aside are to blame, and puts the others back.
+// side which of the commits in quarantine are to blame, and puts the others back.
 const (
-	// asideTrailer is in the commit that sets others aside, once for each of them.
-	asideTrailer = "Trib-Set-Aside"
+	// quarantineTrailer is in the commit that quarantines others, once for each of them.
+	quarantineTrailer = "Trib-Quarantined"
 	// backTrailer is in the merge that puts them back, once for each of them.
 	backTrailer = "Trib-Put-Back"
 )
 
-// maxAside is the most commits that trib sets aside. If more are unverified, the tag
+// maxQuarantined is the most commits that trib quarantines. If more are unverified, the tag
 // is so far behind that going back to it would surprise people.
-const maxAside = 32
+const maxQuarantined = 32
 
-// showFork is how long people are reminded of what was left out.
-const showFork = 24 * time.Hour
+// showQuarantine is how long people are reminded of what stays there.
+const showQuarantine = 24 * time.Hour
 
-// Fork is a time when a branch went on without some of its commits.
-type Fork struct {
-	Commit   string     `json:"commit"`          // what set them aside
-	Base     string     `json:"base,omitempty"`  // the verified commit whose files it brought back
-	Suspects []string   `json:"suspects"`        // oldest first
-	Out      []LeftOut  `json:"out,omitempty"`   // those that won't be put back
-	Back     string     `json:"back,omitempty"`  // the merge that put the others back
-	Tries    int        `json:"tries,omitempty"` // how often putting them back didn't work
-	Ended    *time.Time `json:"ended,omitempty"` // empty while trib still has to decide about some
+// Quarantine is a time when a branch went on without some of its commits.
+type Quarantine struct {
+	Commit   string        `json:"commit"`          // what quarantined them
+	Base     string        `json:"base,omitempty"`  // the verified commit whose files it brought back
+	Suspects []string      `json:"suspects"`        // oldest first
+	Out      []Quarantined `json:"out,omitempty"`   // those that won't be put back
+	Back     string        `json:"back,omitempty"`  // the merge that put the others back
+	Tries    int           `json:"tries,omitempty"` // how often putting them back didn't work
+	Ended    *time.Time    `json:"ended,omitempty"` // empty while trib still has to decide about some
 }
 
-// LeftOut is a commit that somebody has to fix before it can come back.
-type LeftOut struct {
+// Quarantined is a commit that somebody has to fix before it can come back.
+type Quarantined struct {
 	Commit string `json:"commit"`
 	Title  string `json:"title"`
 	Why    string `json:"why"`
 }
 
-func (f *Fork) open() bool { return f != nil && f.Ended == nil }
+func (f *Quarantine) open() bool { return f != nil && f.Ended == nil }
 
-// undecided returns the commits that are set aside and may be put back.
-func (f *Fork) undecided() []string {
-	return slices.DeleteFunc(slices.Clone(f.Suspects), f.leftOut)
+// undecided returns the commits that are in quarantine and may be put back.
+func (f *Quarantine) undecided() []string {
+	return slices.DeleteFunc(slices.Clone(f.Suspects), f.keeps)
 }
 
-func (f *Fork) leftOut(commit string) bool {
-	return slices.ContainsFunc(f.Out, func(o LeftOut) bool { return o.Commit == commit })
+func (f *Quarantine) keeps(commit string) bool {
+	return slices.ContainsFunc(f.Out, func(o Quarantined) bool { return o.Commit == commit })
 }
 
-func (f *Fork) String() string {
+func (f *Quarantine) String() string {
 	if f.open() {
-		return fmt.Sprintf("%s set aside in %s, finding out which to put back", commits(len(f.undecided())), short(f.Commit))
+		return fmt.Sprintf("%s quarantined in %s, finding out which to put back", commits(len(f.undecided())), short(f.Commit))
 	}
 	var out []string
 	for _, o := range f.Out {
@@ -69,18 +69,18 @@ func (f *Fork) String() string {
 	back := len(f.undecided())
 	switch {
 	case len(out) == 0:
-		return fmt.Sprintf("%s set aside in %s and put back", commits(back), short(f.Commit))
+		return fmt.Sprintf("%s quarantined in %s and put back", commits(back), short(f.Commit))
 	case back == 0:
-		return fmt.Sprintf("%s set aside in %s and left out", strings.Join(out, ", "), short(f.Commit))
+		return fmt.Sprintf("%s quarantined in %s and kept there", strings.Join(out, ", "), short(f.Commit))
 	}
-	return fmt.Sprintf("%s set aside in %s, %d put back, left out %s", commits(len(f.Suspects)), short(f.Commit), back, strings.Join(out, ", "))
+	return fmt.Sprintf("%s quarantined in %s, %d put back, %s kept there", commits(len(f.Suspects)), short(f.Commit), back, strings.Join(out, ", "))
 }
 
 // triage is the search for the commits that can be put back.
 type triage struct {
 	done chan struct{} // closed once the rest is there
 	back *Request      // puts back those that pass together, if there are any
-	out  []LeftOut
+	out  []Quarantined
 	err  error
 }
 
@@ -106,41 +106,41 @@ func (l *lander) unverified(head string) (base string, suspects []string, err er
 		return "", nil, err
 	}
 	out, err := l.repo.git("log", "--first-parent", "--reverse",
-		"--format=%H %(trailers:key="+asideTrailer+",valueonly,separator=%x2C)", base+".."+head)
+		"--format=%H %(trailers:key="+quarantineTrailer+",valueonly,separator=%x2C)", base+".."+head)
 	if err != nil {
 		return "", nil, err
 	}
 	tagged := base
 	for line := range strings.Lines(out) {
-		commit, aside, _ := strings.Cut(strings.TrimSpace(line), " ")
+		commit, quarantined, _ := strings.Cut(strings.TrimSpace(line), " ")
 		if len(suspects) == 0 {
 			// The tag can be on a branch that was merged since.
 			if first, err := l.repo.commit(commit + "^1"); err != nil || base == tagged && first != tagged {
 				return "", nil, err
 			}
 		}
-		if aside != "" {
+		if quarantined != "" {
 			base, suspects = commit, nil // it has files that passed, even if the tag isn't there yet
 			continue
 		}
 		suspects = append(suspects, commit)
 	}
-	if len(suspects) == 0 || len(suspects) > maxAside {
+	if len(suspects) == 0 || len(suspects) > maxQuarantined {
 		return "", nil, nil
 	}
 	return base, suspects, nil
 }
 
-// fork sets aside what came after the last verified commit, because waiting pieces of
+// quarantine takes out what came after the last verified commit, because waiting pieces of
 // work can't land on a commit that fails. It reports whether it dealt with that.
-func (l *lander) fork(ctx context.Context, head string, waiting int) (busy bool, err error) {
+func (l *lander) quarantine(ctx context.Context, head string, waiting int) (busy bool, err error) {
 	base, suspects, err := l.unverified(head)
 	if err != nil || len(suspects) == 0 {
 		return false, err
 	}
 	if !l.sure && !l.searches.wasRetried(head) {
 		// Trying again is cheaper than taking anyone's work out.
-		failed, _, err := l.tryAll(ctx, head, l.stage)
+		failed, _, _, err := l.tryAll(ctx, head, l.stage, nil)
 		if err != nil {
 			return false, err
 		}
@@ -153,10 +153,10 @@ func (l *lander) fork(ctx context.Context, head string, waiting int) (busy bool,
 		l.sure = true
 	}
 	why := fmt.Sprintf("%d waiting to land, and %s could have broken it", waiting, commits(len(suspects)))
-	message := fmt.Sprintf("Set aside %s to keep %s working\n\n%s failed, with %s.\nThis brings back the files of %s, the last commit to pass. trib puts back what didn't break it.\n\n",
+	message := fmt.Sprintf("Quarantine %s to keep %s working\n\n%s failed, with %s.\nThis brings back the files of %s, the last commit to pass. trib puts back what didn't break it.\n\n",
 		commits(len(suspects)), l.branch, short(head), why, short(base))
 	for _, s := range suspects {
-		message += asideTrailer + ": " + s + "\n"
+		message += quarantineTrailer + ": " + s + "\n"
 	}
 	// The tag says that these files passed.
 	config, err := l.repo.config(base)
@@ -185,44 +185,44 @@ func (l *lander) fork(ctx context.Context, head string, waiting int) (busy bool,
 	if moved, err := l.push(ctx, head, commit); err != nil || moved {
 		return true, err
 	}
-	fmt.Fprintf(l.out, "%s is broken with %s; set aside in %s\n", l.branch, why, short(commit))
-	l.live.respond("fork", why)
-	l.live.forked(commit, "", nil, len(suspects))
-	if f := l.report.Fork; f.open() {
-		suspects = append(f.undecided(), suspects...) // still one fork, but with more to decide about
+	fmt.Fprintf(l.out, "%s is broken with %s; quarantined in %s\n", l.branch, why, short(commit))
+	l.live.respond("quarantine", why)
+	l.live.quarantined(commit, "", nil, len(suspects))
+	if f := l.report.Quarantine; f.open() {
+		suspects = append(f.undecided(), suspects...) // still one quarantine, but with more to decide about
 	}
-	l.openFork(&Fork{Commit: commit, Base: base, Suspects: suspects})
+	l.openQuarantine(&Quarantine{Commit: commit, Base: base, Suspects: suspects})
 	return true, nil
 }
 
-func (l *lander) openFork(f *Fork) {
+func (l *lander) openQuarantine(f *Quarantine) {
 	if l.stopTriage != nil {
 		l.stopTriage()
 	}
-	l.report.Fork, l.triage, l.triageAfter, l.back = f, nil, time.Time{}, nil
+	l.report.Quarantine, l.triage, l.triageAfter, l.back = f, nil, time.Time{}, nil
 }
 
-// resume picks up a fork that an earlier process didn't finish. It goes by the
+// resume picks up a quarantine that an earlier process didn't finish. It goes by the
 // branch's history, in case that process never got to report it.
 func (l *lander) resume(head string) error {
-	out, err := l.repo.git("log", "--first-parent", "--max-count=1", "--grep=^"+asideTrailer+": ",
-		"--format=%H %(trailers:key="+asideTrailer+",valueonly,separator=%x20)", head)
+	out, err := l.repo.git("log", "--first-parent", "--max-count=1", "--grep=^"+quarantineTrailer+": ",
+		"--format=%H %(trailers:key="+quarantineTrailer+",valueonly,separator=%x20)", head)
 	if err != nil {
 		return err
 	}
 	fields := strings.Fields(out)
 	if len(fields) == 0 {
-		l.report.Fork = nil
+		l.report.Quarantine = nil
 		return nil
 	}
-	if f := l.report.Fork; f != nil && f.Commit == fields[0] {
+	if f := l.report.Quarantine; f != nil && f.Commit == fields[0] {
 		if !f.open() {
 			return nil
 		}
 		fields = append(fields[:1], f.Suspects...) // it may have taken over some from another
 	}
-	f := &Fork{Commit: fields[0]}
-	if last := l.report.Fork; last != nil && last.Commit == f.Commit {
+	f := &Quarantine{Commit: fields[0]}
+	if last := l.report.Quarantine; last != nil && last.Commit == f.Commit {
 		f.Base = last.Base
 	}
 	for _, s := range fields[1:] {
@@ -235,7 +235,7 @@ func (l *lander) resume(head string) error {
 	if len(f.Suspects) == 0 {
 		f = nil
 	}
-	l.report.Fork = f
+	l.report.Quarantine = f
 	return nil
 }
 
@@ -244,17 +244,17 @@ func (r Repo) putBack(commit, within string) (string, error) {
 	return r.git("log", "--first-parent", "--max-count=1", "--grep=^"+backTrailer+": "+commit+"$", "--format=%H", within)
 }
 
-// tend moves a fork along: it starts the search for what to put back, and takes its
+// tend moves a quarantine along: it starts the search for what to put back, and takes its
 // answer. What can be put back is then the first in line.
 func (l *lander) tend(ctx context.Context, head string) error {
-	f := l.report.Fork
+	f := l.report.Quarantine
 	if !f.open() || l.back != nil {
 		return nil
 	}
 	if on, err := l.repo.contains(head, f.Commit); err != nil {
 		return err
 	} else if !on {
-		l.openFork(nil) // someone rewrote the branch
+		l.openQuarantine(nil) // someone rewrote the branch
 		return nil
 	}
 	if l.triage == nil {
@@ -286,45 +286,45 @@ func (l *lander) tend(ctx context.Context, head string) error {
 		return nil
 	}
 	for _, o := range tr.out {
-		fmt.Fprintf(l.out, "  left out %s %s: %s\n", short(o.Commit), o.Title, o.Why)
+		fmt.Fprintf(l.out, "  %s %s stays in quarantine: %s\n", short(o.Commit), o.Title, o.Why)
 	}
 	f.Out = append(f.Out, tr.out...)
 	if l.back = tr.back; l.back == nil {
-		l.endFork("")
+		l.endQuarantine("")
 	}
 	return nil
 }
 
-// endFork records that every commit that was set aside is back or stays out.
-func (l *lander) endFork(back string) {
-	f, now := l.report.Fork, time.Now()
+// endQuarantine records that every commit that was quarantined is back or stays there.
+func (l *lander) endQuarantine(back string) {
+	f, now := l.report.Quarantine, time.Now()
 	f.Back, f.Ended = back, &now
 	l.back, l.report.Held = nil, nil // what waited for this can be tried again
 	fmt.Fprintln(l.out, f)
-	l.live.forked(f.Commit, back, f.Out, len(f.Suspects))
+	l.live.quarantined(f.Commit, back, f.Out, len(f.Suspects))
 }
 
 // notPutBack follows up when the commits to put back don't fit what landed meanwhile.
 func (l *lander) notPutBack(v Verdict) {
-	f := l.report.Fork
+	f := l.report.Quarantine
 	l.back = nil
 	if f.Tries++; f.Tries < 3 {
-		fmt.Fprintf(l.out, "can't put back what was set aside, sorting it again: %s\n", v.Why)
+		fmt.Fprintf(l.out, "can't put back what is in quarantine, sorting it again: %s\n", v.Why)
 		return
 	}
 	for _, s := range f.undecided() {
-		f.Out = append(f.Out, LeftOut{Commit: s, Title: l.repo.title(s), Why: v.Why})
+		f.Out = append(f.Out, Quarantined{Commit: s, Title: l.repo.title(s), Why: v.Why})
 	}
-	l.endFork("")
+	l.endQuarantine("")
 }
 
-// waitsForFork says whether work that can't land should wait until the fork is over,
-// because it was made on top of commits that are set aside for now.
-func (l *lander) waitsForFork(request string) (bool, error) {
-	if !l.forks || !l.report.Fork.open() {
+// waitsForQuarantine says whether work that can't land should wait until the quarantine is over,
+// because it was made on top of commits that are in quarantine for now.
+func (l *lander) waitsForQuarantine(request string) (bool, error) {
+	if !l.quarantines || !l.report.Quarantine.open() {
 		return false, nil
 	}
-	for _, s := range l.report.Fork.undecided() {
+	for _, s := range l.report.Quarantine.undecided() {
 		if on, err := l.repo.contains(request, s); err != nil || on {
 			return on, err
 		}
@@ -332,13 +332,13 @@ func (l *lander) waitsForFork(request string) (bool, error) {
 	return false, nil
 }
 
-// explainFork adds to why some work was handed back, if it builds on a commit that
-// was left out.
-func (l *lander) explainFork(v *Verdict) {
-	if l.report.Fork == nil {
+// explainQuarantine adds to why some work was handed back, if it builds on a commit that
+// stays in quarantine.
+func (l *lander) explainQuarantine(v *Verdict) {
+	if l.report.Quarantine == nil {
 		return
 	}
-	for _, o := range l.report.Fork.Out {
+	for _, o := range l.report.Quarantine.Out {
 		if on, err := l.repo.contains(v.Request, o.Commit); err == nil && on {
 			v.Why += fmt.Sprintf(", which goes on without %s: it %s", short(o.Commit), o.Why)
 			return
@@ -347,10 +347,10 @@ func (l *lander) explainFork(v *Verdict) {
 }
 
 // sort finds the commits that pass a stage together on top of head, and prepares the
-// work that puts them there. The others are left out. items are oldest first.
-func (t *Trib) sort(ctx context.Context, head, stage string, items []string) (back *Request, out []LeftOut, err error) {
+// work that puts them there. The others stay in quarantine. items are oldest first.
+func (t *Trib) sort(ctx context.Context, head, stage string, items []string) (back *Request, out []Quarantined, err error) {
 	leave := func(item, why string) {
-		out = append(out, LeftOut{item, t.repo.title(item), why})
+		out = append(out, Quarantined{item, t.repo.title(item), why})
 		items = slices.DeleteFunc(slices.Clone(items), func(s string) bool { return s == item })
 	}
 	for unclear := 0; ; {
@@ -364,7 +364,7 @@ func (t *Trib) sort(ctx context.Context, head, stage string, items []string) (ba
 			if conflicts != "" {
 				why := "conflicts with newer work in " + conflicts
 				if len(out) > 0 {
-					why = "builds on what was left out, in " + conflicts
+					why = "builds on what stays in quarantine, in " + conflicts
 				}
 				leave(item, why)
 				continue
@@ -374,7 +374,7 @@ func (t *Trib) sort(ctx context.Context, head, stage string, items []string) (ba
 		if len(line) == 0 {
 			return nil, out, nil
 		}
-		failed, trailers, err := t.tryAll(ctx, tip, stage)
+		failed, _, trailers, err := t.tryAll(ctx, tip, stage, nil)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -398,6 +398,11 @@ func (t *Trib) sort(ctx context.Context, head, stage string, items []string) (ba
 			return nil, nil, fmt.Errorf("%s: %s", failed[0].name, answer)
 		default:
 			if unclear++; unclear == 3 {
+				if failed, _, _, err := t.tryAll(ctx, head, stage, nil); err != nil {
+					return nil, nil, err
+				} else if len(failed) > 0 {
+					return nil, nil, fmt.Errorf("%s fails at %s too", strings.Join(names(failed), ", "), short(head))
+				}
 				for _, item := range slices.Clone(items) {
 					leave(item, fmt.Sprintf("may have broken %s, but its results keep changing", failed[0].name))
 				}
@@ -407,28 +412,32 @@ func (t *Trib) sort(ctx context.Context, head, stage string, items []string) (ba
 	}
 }
 
-// tryAll runs a stage's checks on a commit from nothing. It returns those that failed,
-// or evidence for all of them.
-func (t *Trib) tryAll(ctx context.Context, commit, stageName string) (failed []plannedCheck, trailers []string, err error) {
+// tryAll runs a stage's checks on a commit from nothing, or only those that are wanted.
+// It returns those that failed and what they printed, or evidence for all of them.
+func (t *Trib) tryAll(ctx context.Context, commit, stageName string, want func(plannedCheck) bool) (failed []plannedCheck, output string, trailers []string, err error) {
 	config, err := t.repo.config(commit)
 	if err != nil {
-		return nil, nil, err
+		return nil, "", nil, err
 	}
 	stage, err := config.stage(stageName)
 	if err != nil {
-		return nil, nil, err
+		return nil, "", nil, err
 	}
 	checks, err := t.planChecks(config, stage, commit, nil)
 	if err != nil {
-		return nil, nil, err
+		return nil, "", nil, err
 	}
+	if want != nil {
+		checks = slices.DeleteFunc(checks, func(c plannedCheck) bool { return !want(c) })
+	}
+	outputs := make([]bytes.Buffer, len(checks))
 	results, errs := make([]Result, len(checks)), make([]error, len(checks))
 	var wg sync.WaitGroup
 	for i, c := range checks {
 		wg.Go(func() {
 			var job Job
 			if job, errs[i] = t.job(c, commit); errs[i] == nil {
-				results[i], errs[i] = t.backend.Run(ctx, job, io.Discard)
+				results[i], errs[i] = t.backend.Run(ctx, job, &outputs[i])
 			}
 		})
 	}
@@ -436,10 +445,11 @@ func (t *Trib) tryAll(ctx context.Context, commit, stageName string) (failed []p
 	for i, c := range checks {
 		if !results[i].Passed {
 			failed = append(failed, c)
+			output += fmt.Sprintf("%s:\n%s\n", c.name, outputs[i].Bytes())
 		}
 		trailers = append(trailers, trailer(c.name, c.key, results[i].Run))
 	}
-	return failed, trailers, errors.Join(errs...)
+	return failed, output, trailers, errors.Join(errs...)
 }
 
 // replay makes the same change as a commit on top of another one, and returns the new
@@ -471,7 +481,7 @@ func (r Repo) replay(ctx context.Context, commit, onto string) (replayed, confli
 		return "", "", err
 	}
 	name, email, _ := strings.Cut(author, "\n")
-	replayed, err = r.gitInput(ctx, fmt.Sprintf("%s\n\nThis is %s again, which trib had set aside.\n", r.title(commit), commit),
+	replayed, err = r.gitInput(ctx, fmt.Sprintf("%s\n\nThis is %s again, which trib had quarantined.\n", r.title(commit), commit),
 		"-c", "commit.gpgSign=false", "-c", "author.name="+name, "-c", "author.email="+email,
 		"-c", "committer.name=trib", "-c", "committer.email=trib@localhost", "commit-tree", tree, "-p", onto)
 	return replayed, "", err
@@ -485,12 +495,12 @@ func (r Repo) title(commit string) string {
 	return found[0].Title
 }
 
-// aside returns a commit that landed work of a branch and was then set aside, unless it
+// quarantined returns a commit that landed work of a branch and was then quarantined, unless it
 // was put back or the branch has it. Git counts the work as merged, so landing the
 // branch would leave it out.
-func (r Repo) aside(head, ref string) (string, error) {
-	out, err := r.git("log", "--first-parent", "--grep=^"+asideTrailer+": ",
-		"--format=%(trailers:key="+asideTrailer+",valueonly,separator=%x20)", head+".."+ref)
+func (r Repo) quarantined(head, ref string) (string, error) {
+	out, err := r.git("log", "--first-parent", "--grep=^"+quarantineTrailer+": ",
+		"--format=%(trailers:key="+quarantineTrailer+",valueonly,separator=%x20)", head+".."+ref)
 	if err != nil {
 		return "", err
 	}
@@ -542,18 +552,18 @@ func (r *reporter) respond(response, why string) {
 	})
 }
 
-// forked records what became of the commits that were set aside during an outage,
+// quarantined records what became of the commits that were quarantined during an outage,
 // which is usually over by the time that is known.
-func (r *reporter) forked(aside, back string, out []LeftOut, among int) {
+func (r *reporter) quarantined(quarantined, back string, out []Quarantined, among int) {
 	r.update(func(rep *Report) {
 		o := rep.outage()
-		if i := slices.IndexFunc(rep.Outages, func(o Outage) bool { return o.Aside == aside }); i >= 0 {
+		if i := slices.IndexFunc(rep.Outages, func(o Outage) bool { return o.Quarantine == quarantined }); i >= 0 {
 			o = &rep.Outages[i]
 		}
 		if o == nil {
 			return
 		}
-		o.Aside, o.Back, o.Among, o.Out = aside, back, among, nil
+		o.Quarantine, o.Back, o.Among, o.Out = quarantined, back, among, nil
 		for _, left := range out {
 			o.Out = append(o.Out, left.Commit)
 		}
