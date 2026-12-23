@@ -135,8 +135,9 @@ ignore: ["*.md", docs]
   what you build or deploy.
 
 What deploys on every commit goes on doing that until you tell it not to. On Railway,
-give the service watch paths that leave out the same files. For the list above those are
-`/**`, `!/*.md` and `!/docs/**`, in that order.
+give the service watch paths for everything else, such as `/src/**` and `/package.json`.
+Don't use ones with `!`: when we tried, Railway also skipped commits that changed code
+together with a document.
 
 The risk is a check that needs a file it doesn't declare, since a change to that file
 could then break it unnoticed. trib limits that in four ways, which go for ignored files too:
