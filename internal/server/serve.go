@@ -14,6 +14,7 @@ import (
 	"os"
 	"runtime/debug"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -96,6 +97,7 @@ func Handler(ctx context.Context, t *engine.Trib, branch, password string) http.
 		panic(err) // the files are built in
 	}
 	var (
+		live  = newLive()
 		mu    sync.Mutex
 		last  time.Time
 		reply struct {
@@ -120,15 +122,45 @@ func Handler(ctx context.Context, t *engine.Trib, branch, password string) http.
 			last = time.Now()
 		}
 	}
-	mux := http.NewServeMux()
-	mux.Handle("GET /", http.FileServerFS(files))
-	mux.HandleFunc("GET /status.json", func(w http.ResponseWriter, _ *http.Request) {
+	// status is what the page draws.
+	status := func(oldest time.Duration) ([]byte, error) {
 		mu.Lock()
 		defer mu.Unlock()
-		refresh(refreshEvery)
+		refresh(oldest)
 		reply.Promotes, reply.Asked = decided.open(), decided.waiting(reply.Snapshot)
+		return json.Marshal(reply)
+	}
+	happened := func() []engine.Event {
+		events, err := t.Events(branch)
+		if err != nil {
+			return nil // the status has the problem too
+		}
+		return events
+	}
+	mux := http.NewServeMux()
+	mux.Handle("GET /live", live.handler(ctx, status, happened))
+	mux.HandleFunc("GET /events.json", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		refresh(refreshEvery)
+		mu.Unlock()
+		before, _ := strconv.ParseInt(r.FormValue("before"), 10, 64)
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(reply)
+		json.NewEncoder(w).Encode(pageOfEvents(happened(), before, r.FormValue("find")))
+	})
+	mux.HandleFunc("GET "+engine.WatchPath, live.watcher)
+	mux.HandleFunc("POST "+engine.NewsPath, func(w http.ResponseWriter, _ *http.Request) {
+		live.poke()
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.Handle("GET /", http.FileServerFS(files))
+	mux.HandleFunc("GET /status.json", func(w http.ResponseWriter, _ *http.Request) {
+		data, err := status(refreshEvery)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(data)
 	})
 	mux.HandleFunc("GET /manifest.json", func(w http.ResponseWriter, r *http.Request) {
 		m, err := t.Manifest(t.Here(branch), r.FormValue("stage"), r.FormValue("commit"))
@@ -187,6 +219,8 @@ func Handler(ctx context.Context, t *engine.Trib, branch, password string) http.
 			who = who[:60]
 		}
 		decided.put(a.Stage, engine.Ask{Commit: a.Commit, From: a.From, By: strings.ToValidUTF8(who, "") + " on the page", Time: time.Now().UTC()})
+		live.poke()
+		live.tell(engine.PageNews{Kind: engine.NewsAsked})
 		w.WriteHeader(http.StatusAccepted)
 	})))
 	// These answer without a password, so that a stage's checks need no secrets.

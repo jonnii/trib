@@ -28,8 +28,10 @@ body {
 code, .sha { font: .8125rem/1.5 ui-monospace, monospace; }
 h1, h2, h3, p, ul { margin: 0; padding: 0; }
 ul { list-style: none; }
-header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
-h1 { font-size: 1rem; }
+header { display: flex; align-items: baseline; gap: 1rem; }
+h1 { flex: 1; font-size: 1rem; }
+#events { min-height: 44px; }
+#events[aria-pressed=true] { color: inherit; font-weight: 600; }
 #fresh, .detail { color: var(--quiet); font-size: .875rem; font-weight: 400; }
 #problem, #state.bad { background: var(--bad-ground); border-radius: 12px; padding: 1rem; margin-top: 1rem; }
 #problem, .why, #state p { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -90,6 +92,12 @@ h2 { font-size: 1.0625rem; line-height: 1.3; }
   .piece .by { grid-area: 1 / 3; }
   .piece .time { grid-area: 1 / 4; text-align: right; }
 }
+
+/* What happened. */
+.event { display: flex; gap: 1rem; padding: .375rem 0; border-bottom: 1px solid var(--line); font-size: .9375rem; overflow-wrap: anywhere; }
+.event .time { width: 5.75rem; }
+.event.bad p { color: var(--bad); }
+.event.good p { color: var(--good); }
 
 /* The branch, with what happened on it. */
 #river { position: relative; }
