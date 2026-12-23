@@ -106,6 +106,16 @@ func (t *Trib) sync(ctx context.Context, branch string) (ref string, shared bool
 	return remoteName + "/" + branch, true, nil
 }
 
+// keepUp is sync for something that goes on. It leaves the remote alone as long as others
+// tell when there is something new.
+func (t *Trib) keepUp(ctx context.Context, branch string) (ref string, shared bool, err error) {
+	if t.page.quiet() && t.repo.fetchedWithin(catchUp) {
+		return remoteName + "/" + branch, true, nil
+	}
+	t.page.looking()
+	return t.sync(ctx, branch)
+}
+
 // Here is the ref that sync returns, without asking the remote for news.
 func (t *Trib) Here(branch string) string {
 	if shared, err := t.repo.hasRemote(); err == nil && shared && !t.local {
@@ -285,7 +295,7 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 		var p *plan
 		var more bool
 		var landErr error
-		ref, shared, err := t.sync(ctx, branch)
+		ref, shared, err := t.keepUp(ctx, branch)
 		if err == nil {
 			seen.look(ctx, every) // if that fails, it says so when it looks by itself
 		}
@@ -328,6 +338,7 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-t.page.nudged():
 		case <-time.After(wait):
 		}
 	}
