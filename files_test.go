@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -164,6 +167,109 @@ func TestWorkInDifferentPartsLandsOnItsOwnEvidence(t *testing.T) {
 	}
 	if got := a.ran(); got != "" {
 		t.Errorf("ran %q", got)
+	}
+}
+
+// arriving hands over more work while the web check runs, and lets that end once some of
+// it has landed.
+type arriving struct {
+	Backend
+	hand  func()
+	until func() bool
+	once  *sync.Once
+}
+
+func (b arriving) Run(ctx context.Context, job Job, out io.Writer) (Result, error) {
+	if job.Check == "web" {
+		b.once.Do(func() {
+			b.hand()
+			for range 600 {
+				if b.until() {
+					break
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+		})
+	}
+	return b.Backend.Run(ctx, job, out)
+}
+
+func TestProvenWorkOvertakesWhatIsBeingChecked(t *testing.T) {
+	for _, broken := range []bool{false, true} {
+		t.Run(fmt.Sprint("broken=", broken), func(t *testing.T) {
+			a, b := twoMachines(t)
+			a.withParts(parts)
+			a.git("push", "-q", "origin", "main")
+			if err := b.run(); err != nil {
+				t.Fatal(err)
+			}
+			hand := func(file string) {
+				a.git("switch", "-q", "-c", "work-"+strings.ReplaceAll(file, "/", "-"), "main")
+				a.write(file, file)
+				if err := a.Commit(context.Background(), "", []string{"-m", file}); err != nil {
+					t.Error(err)
+				}
+				a.handOver()
+			}
+			files := func() string {
+				return a.git("ls-remote", "origin", "main") + a.git("--git-dir="+a.git("remote", "get-url", "origin"), "ls-tree", "-r", "--name-only", "main")
+			}
+			// Two that need the web check to run together, and one that needs nothing.
+			hand("web/one")
+			hand("api/one")
+			if broken {
+				a.work("bad", "web/broken", "")
+				a.handOver()
+			} else {
+				hand("web/two")
+			}
+			a.ran()
+			b.backend = arriving{b.backend, func() {
+				hand("readme")  // needs nothing either
+				hand("api/two") // would need the api check to run with api/one
+				a.git("fetch", "-q", "origin")
+			}, func() bool { return strings.Contains(files(), "readme") && strings.Contains(files(), "api/one") }, new(sync.Once)}
+			if err := b.tick(); err != nil {
+				t.Fatal(err)
+			}
+			got := files()
+			if !strings.Contains(got, "readme") || !strings.Contains(got, "api/one") || strings.Contains(got, "api/two") {
+				t.Errorf("landed the wrong work:\n%s\n%s", got, b.out)
+			}
+			if both := strings.Contains(got, "web/one") && strings.Contains(got, "web/two"); both == broken {
+				t.Errorf("the batch landed: %v\n%s", both, b.out)
+			}
+			if strings.Contains(got, "web/broken") {
+				t.Error("landed broken work")
+			}
+			// The pass still counted after the branch moved.
+			if runs := strings.Count(a.ran(), "web"); !broken && runs != 1 {
+				t.Errorf("web ran %d times", runs)
+			}
+			l := &lander{Trib: newTrib(b.repo, b.backend, b.out), branch: "main"} // it remembers what failed
+			for range 8 {
+				ref, _, err := l.sync(context.Background(), "main")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := l.next(context.Background(), ref); err != nil {
+					t.Fatal(err)
+				}
+			}
+			a.git("fetch", "-q", "origin")
+			left := 0
+			for _, q := range a.queued().Requests {
+				if left++; q.State != "returned" || q.Branch != "bad" {
+					t.Errorf("%s is %s: %s", q.Branch, q.State, q.Why)
+				}
+			}
+			if broken != (left == 1) {
+				t.Errorf("%d left", left)
+			}
+			if err := b.run(); err != nil {
+				t.Error(err)
+			}
+		})
 	}
 }
 
