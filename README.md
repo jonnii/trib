@@ -5,7 +5,8 @@ grow into a self-hosted alternative to GitHub Actions for repositories where
 agents write most of the commits. This first version does just enough to check
 itself.
 
-The name is short for Tributary, and it sits in the middle of con**trib**ute.
+The name is short for Tributary. It is also in the middle of con**trib**ute, and of
+at**trib**ution: each commit carries the evidence of the test runs behind it.
 
 - **Evidence.** `trib commit` runs your checks on the staged files and records
   each pass in the commit message. Checks with evidence aren't run again.
