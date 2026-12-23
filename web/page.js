@@ -117,6 +117,27 @@ function row(c, i, data) {
     el("td", "age", age(since(c.time))));
 }
 
+const doers = { commit: "before committing", run: "after landing" };
+
+// timings draws how long recent checks took. They all run at once, so the bar is
+// the slowest one.
+function timings(s) {
+  const slowest = t => Math.max(...t.checks.map(c => c.seconds));
+  const longest = Math.max(...s.timings.map(slowest));
+  return el("section", "timings",
+    el("h2", "", `How long ${s.name} took`),
+    el("ul", "", ...s.timings.map(t => {
+      const bar = el("span", "bar");
+      bar.style.width = `${100 * slowest(t) / longest}%`;
+      const checks = [...t.checks].sort((a, b) => b.seconds - a.seconds)
+        .map(c => `${c.name} ${length(c.seconds)}${c.state === "failed" ? " (failed)" : ""}`);
+      return el("li", "",
+        el("span", "", el("span", "sha", short(t.commit)), checks.join(" · ")),
+        el("span", "detail", `${doers[t.by] ?? t.by}, ${age(since(t.time))} ago`),
+        el("span", "track", bar));
+    })));
+}
+
 function heading(className, text) {
   const th = el("th", className, text);
   th.scope = "col";
@@ -135,6 +156,7 @@ function draw() {
   document.title = `${data.stages.some(s => ["failed", "stuck", "quiet"].includes(s.state)) ? "✕ " : ""}${data.repo} · trib`;
   $("repo").textContent = data.repo;
   $("stages").replaceChildren(...data.stages.map(s => stage(s, data.commits)));
+  $("timings").replaceChildren(...data.stages.filter(s => s.timings).map(timings));
   $("history").hidden = false;
   $("branch").textContent = data.branch;
   $("channels").replaceChildren(

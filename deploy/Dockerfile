@@ -20,6 +20,11 @@ RUN useradd --create-home checks \
 	&& find / -xdev -type f -perm /6000 -exec chmod a-s {} + \
 	&& git config --system safe.directory '*'
 
+# Fill their build cache, or the first check after every deploy compiles the
+# standard library. The environment has to match the one trib-start gives checks.
+RUN setpriv --reuid=checks --regid=checks --clear-groups \
+	env -i PATH="$PATH" HOME=/home/checks sh -c 'go vet ./... && go test -run "^$" ./...'
+
 WORKDIR /srv
 ENTRYPOINT ["tini", "--", "trib-start"]
 CMD ["watch"]

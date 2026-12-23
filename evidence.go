@@ -23,11 +23,17 @@ func trailer(check, key string, run time.Duration) string {
 	return fmt.Sprintf("%s: %s passed key=%s run=%s", trailerName, check, key, round(run))
 }
 
-// parseTrailers returns the keys of the passing evidence in a commit message.
+// evidence is what one trailer says.
+type evidence struct {
+	check, key string
+	run        time.Duration // zero if the trailer doesn't say
+}
+
+// parseTrailers returns the passing evidence in a commit message.
 // It accepts trailers anywhere in the message, because squash merges move them
 // out of the last paragraph. Fields it doesn't know are ignored.
-func parseTrailers(message string) []string {
-	var keys []string
+func parseTrailers(message string) []evidence {
+	var found []evidence
 	for line := range strings.Lines(message) {
 		value, ok := strings.CutPrefix(strings.TrimSpace(line), trailerName+":")
 		if !ok {
@@ -37,31 +43,49 @@ func parseTrailers(message string) []string {
 		if len(fields) < 3 || fields[1] != "passed" {
 			continue
 		}
+		e := evidence{check: fields[0]}
 		for _, f := range fields[2:] {
-			if key, ok := strings.CutPrefix(f, "key="); ok && key != "" {
-				keys = append(keys, key)
+			switch name, value, _ := strings.Cut(f, "="); name {
+			case "key":
+				e.key = value
+			case "run":
+				e.run, _ = time.ParseDuration(value)
 			}
 		}
+		if e.key != "" {
+			found = append(found, e)
+		}
 	}
-	return keys
+	return found
 }
 
-// evidence maps each key recorded in recent history to the commit recording it.
-func (r Repo) evidence(ref string) (map[string]string, error) {
-	out, err := r.git("log", "-n", "1000", "--format=%H%n%B%x00", ref)
+// evidence maps each key recorded in recent history to the commit recording it. It
+// also returns how long those checks took, newest first.
+func (r Repo) evidence(ref string) (found map[string]string, timings []Timing, err error) {
+	out, err := r.git("log", "-n", "1000", "--format=%H %cI%n%B%x00", ref)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	found := map[string]string{}
+	found = map[string]string{}
 	for entry := range strings.SplitSeq(out, "\x00") {
-		commit, message, _ := strings.Cut(strings.TrimSpace(entry), "\n")
-		for _, key := range parseTrailers(message) {
-			if _, ok := found[key]; !ok {
-				found[key] = commit
+		header, message, _ := strings.Cut(strings.TrimSpace(entry), "\n")
+		commit, date, _ := strings.Cut(header, " ")
+		timing := Timing{Commit: commit, By: "commit"}
+		timing.Time, _ = time.Parse(time.RFC3339, date)
+		for _, e := range parseTrailers(message) {
+			if _, ok := found[e.key]; ok {
+				continue // a squash or cherry-pick repeats the same evidence
+			}
+			found[e.key] = commit
+			if e.run > 0 {
+				timing.Checks = append(timing.Checks, CheckTime{e.check, "passed", e.run.Seconds()})
 			}
 		}
+		if len(timing.Checks) > 0 {
+			timings = append(timings, timing)
+		}
 	}
-	return found, nil
+	return found, timings, nil
 }
 
 func round(d time.Duration) time.Duration {

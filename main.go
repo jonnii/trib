@@ -25,6 +25,7 @@ const usage = `trib verifies commits and marks how far verification has got.
                                          can't read your credentials; needs root
   trib status [-ref main] [-json]        show each stage's tag, what's missing and
                                          what is being checked now
+  trib times [-ref main]                 show how long recent checks took
   trib serve [-addr 127.0.0.1:7337]      show the same on a web page; to let other
                                          machines in, set TRIB_PASSWORD
 
@@ -79,10 +80,11 @@ func run(ctx context.Context, args []string) error {
 		flags.StringVar(&ref, "ref", "main", "")
 		flags.StringVar(&stage, "stage", "", "")
 		flags.BoolVar(&local, "local", false, "")
-	case "status", "serve":
-		if args[0] == "serve" {
+	case "status", "times", "serve":
+		switch args[0] {
+		case "serve":
 			flags.StringVar(&addr, "addr", "127.0.0.1:7337", "")
-		} else {
+		case "status":
 			flags.BoolVar(&asJSON, "json", false, "")
 		}
 		flags.StringVar(&ref, "ref", "main", "")
@@ -127,6 +129,8 @@ func run(ctx context.Context, args []string) error {
 		return t.Run(ctx, ref, stage)
 	case "watch":
 		return t.Watch(ctx, ref, stage, every)
+	case "times":
+		return t.Times(ctx, ref)
 	case "serve":
 		return t.Serve(ctx, ref, addr, os.Getenv(passwordVariable))
 	default:

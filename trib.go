@@ -73,6 +73,7 @@ type plan struct {
 	tagged  string // the commit it leads to
 	pending int    // commits past the tag
 	checks  []plannedCheck
+	timings []Timing // from the evidence in history
 }
 
 type plannedCheck struct {
@@ -100,7 +101,7 @@ func (t *Trib) plan(ref, stageName string) (*plan, error) {
 	if p.pending, err = t.repo.count(p.tagged, target); err != nil {
 		return nil, err
 	}
-	found, err := t.repo.evidence(target)
+	found, timings, err := t.repo.evidence(target)
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +109,7 @@ func (t *Trib) plan(ref, stageName string) (*plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	p.checks = planChecks(config, p.stage, tree, found)
+	p.checks, p.timings = planChecks(config, p.stage, tree, found), timings
 	return p, nil
 }
 
@@ -196,8 +197,10 @@ func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) 
 		past = commits(p.pending) + " past the tag"
 	}
 	fmt.Fprintf(t.out, "%s: verifying %s (%s)\n", p.stage.Name, short(p.target), past)
-	t.live.begin(p, shared)
-	if _, err := t.runChecks(ctx, p.target, p.checks); err != nil {
+	t.live.begin(t.repo, p, shared)
+	_, err := t.runChecks(ctx, p.target, p.checks)
+	t.live.timed(p.target)
+	if err != nil {
 		var f *failure
 		if errors.As(err, &f) {
 			t.failed = p.target

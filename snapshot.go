@@ -45,6 +45,7 @@ type StageSnapshot struct {
 	Searches []SearchStatus `json:"searches,omitempty"`
 	Error    string         `json:"error,omitempty"`
 	Updated  *time.Time     `json:"updated,omitempty"` // when whatever is checking last reported
+	Timings  []Timing       `json:"timings,omitempty"` // how long recent checks took, newest first
 }
 
 func (t *Trib) Snapshot(ctx context.Context, branch string) (*Snapshot, error) {
@@ -86,6 +87,11 @@ func (t *Trib) stageSnapshot(head, name string) (*StageSnapshot, error) {
 		return nil, err
 	}
 	s := &StageSnapshot{Name: name, State: "passed", Tagged: p.tagged, Behind: p.pending, Target: head, Checks: checkStatuses(p.checks)}
+	rep, err := t.repo.report(name)
+	if err != nil {
+		return nil, err
+	}
+	s.Timings = stageTimings(p.stage, p.timings, rep.Timings)
 	if p.pending == 0 {
 		// The tag says these passed, even if no commit carries the evidence.
 		for i := range s.Checks {
@@ -102,10 +108,6 @@ func (t *Trib) stageSnapshot(head, name string) (*StageSnapshot, error) {
 		if len(oldest) == 1 {
 			s.Since = &oldest[0].Time
 		}
-	}
-	rep, err := t.repo.report(name)
-	if err != nil {
-		return nil, err
 	}
 	if rep.Target == "" {
 		return s, nil

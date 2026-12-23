@@ -56,7 +56,7 @@ func (t *Trib) blame(ctx context.Context, p *plan, failing []plannedCheck) error
 	if len(batch) < 2 {
 		return nil // the commit that failed is the only suspect
 	}
-	found, err := t.repo.evidence(p.target)
+	found, _, err := t.repo.evidence(p.target)
 	if err != nil {
 		return err
 	}
