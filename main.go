@@ -21,6 +21,10 @@ To get work onto main, make a branch and stage your changes, then run
   trib commit -m "what it does"
   trib land
 
+  trib start "what it is"                show that work on the current branch has begun,
+                                         before there is anything to push
+  trib drop                              stop showing it, if it won't land; its commits
+                                         stay, and pushing another brings it back
   trib commit [-stage name] -m message   check the staged files, then commit
                                          them with the evidence attached; stops at the
                                          first failure, and run again shows the rest
@@ -51,7 +55,8 @@ To get work onto main, make a branch and stage your changes, then run
       -clean-every 1h                    how often to check from nothing what has
                                          already passed; 0 for never
   trib status [-ref main] [-json]        show each stage's tag, what's missing,
-                                         what is being checked and what is waiting
+                                         what is being checked, what is waiting and
+                                         what is being worked on
   trib explain [-ref main] [-json]       show all there is to know about what is
                                          broken or was handed back: the output, the
                                          suspects and how to reproduce it
@@ -121,6 +126,8 @@ func run(ctx context.Context, args []string) error {
 		flags.Var(&msgs, "m", "")
 		flags.DurationVar(&limit, "wait", 0, "")
 		flags.BoolVar(&worker, "worker", false, "") // for trib itself, see steps.go
+	case "start", "drop":
+		flags.StringVar(&ref, "ref", "main", "")
 	case "land":
 		flags.StringVar(&ref, "ref", "main", "")
 		flags.StringVar(&title, "m", "", "")
@@ -159,7 +166,12 @@ func run(ctx context.Context, args []string) error {
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
-	if flags.NArg() > 0 {
+	if args[0] == "start" {
+		if flags.NArg() != 1 {
+			return errors.New("start needs a title in quotes, such as trib start \"Show pull requests\"")
+		}
+		title = flags.Arg(0)
+	} else if flags.NArg() > 0 {
 		return fmt.Errorf("unexpected argument %q", flags.Arg(0))
 	}
 	if args[0] == "skill" {
@@ -219,6 +231,10 @@ func run(ctx context.Context, args []string) error {
 			}
 			return exec.Command(self, "commit", "-worker", "-stage", stage, "-jobs", strconv.Itoa(jobs), fmt.Sprintf("-clean=%t", clean))
 		})
+	case "start":
+		return t.Start(ctx, ref, title)
+	case "drop":
+		return t.Drop(ctx, ref)
 	case "land":
 		return t.Land(ctx, ref, title, !noWait, limit, 3*time.Second)
 	case "run":

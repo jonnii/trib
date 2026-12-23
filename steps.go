@@ -110,7 +110,7 @@ func (t *Trib) CheckStaged(ctx context.Context, stageName string) error {
 	if err != nil {
 		return err
 	}
-	s, err := t.stage(stageName)
+	s, err := t.staging(stageName)
 	if err != nil {
 		return err
 	}
@@ -185,7 +185,7 @@ func (l logged) Write(p []byte) (int, error) { return len(p), l.out.Encode(progr
 // CommitInSteps is Commit with the checks in another process, which start makes. It
 // returns as soon as a check has failed, or after limit if that isn't 0.
 func (t *Trib) CommitInSteps(ctx context.Context, stageName string, gitArgs []string, limit time.Duration, start func() *exec.Cmd) error {
-	s, err := t.stage(stageName)
+	s, err := t.staging(stageName)
 	if err != nil {
 		return err
 	}

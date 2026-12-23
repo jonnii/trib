@@ -570,7 +570,7 @@ type staged struct {
 	stage      Stage
 }
 
-func (t *Trib) stage(name string) (*staged, error) {
+func (t *Trib) staging(name string) (*staged, error) {
 	tree, err := t.repo.git("write-tree")
 	if err != nil {
 		return nil, err
@@ -605,7 +605,7 @@ func (t *Trib) stage(name string) (*staged, error) {
 // commits them with the evidence as trailers. The checks see exactly what will
 // be committed, so unstaged edits and stray files can't make them pass.
 func (t *Trib) Commit(ctx context.Context, stageName string, gitArgs []string) error {
-	s, err := t.stage(stageName)
+	s, err := t.staging(stageName)
 	if err != nil {
 		return err
 	}

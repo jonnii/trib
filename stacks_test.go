@@ -18,6 +18,7 @@ func testAdapter(dir string) string {
 	}
 	for name, script := range map[string]string{
 		"trib-stacks-test": script,
+		"trib-forge-test":  strings.ReplaceAll(strings.ReplaceAll(script, "stacks", "pulls"), "asked", "asked-pulls"),
 		"trib-hook-test":   "#!/bin/sh\ntest -n \"$TRIB_ADAPTER_SECRET\" && printf '%s\\n' \"$(cat)\" >> .git/told\n",
 		"trib-hook-stuck":  "#!/bin/sh\ntouch .git/stuck\nsleep 600\n",
 	} {
@@ -38,9 +39,11 @@ func stackedOn(t *testing.T, name string) (a, b *fixture) {
 }
 
 // says sets what the test adapter answers on this machine.
-func (f *fixture) says(answer string) {
+func (f *fixture) says(answer string) { f.t.Helper(); f.answers("stacks", answer) }
+
+func (f *fixture) answers(ask, answer string) {
 	f.t.Helper()
-	if err := os.WriteFile(filepath.Join(f.repo.Dir, ".git", "stacks"), []byte(answer), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(f.repo.Dir, ".git", ask), []byte(answer), 0o644); err != nil {
 		f.t.Fatal(err)
 	}
 }

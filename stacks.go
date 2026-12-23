@@ -44,26 +44,32 @@ func (r Repo) askStacks(ctx context.Context, name, target string, branches []str
 	return on, nil
 }
 
-// learnStacks asks the project's adapter what builds on what, if the last answer is
-// old or doesn't cover some of the work. Without an answer, trib goes by the last one,
-// and then by the commits, so that trouble with a tool doesn't stop work from landing.
-func (l *lander) learnStacks(ctx context.Context, head string, u *unlanded, requests []Request) {
+// learn asks the project's adapters for what they know about the work.
+func (l *lander) learn(ctx context.Context, head string, u *unlanded, requests []Request) {
 	config, err := l.repo.config(head)
 	if err != nil {
 		return // whoever needs the rest of it says so
 	}
+	l.learnStacks(ctx, config, u, requests)
+	l.learnPulls(ctx, config, u, requests)
+}
+
+// learnStacks asks the project's adapter what builds on what, if the last answer is
+// old or doesn't cover some of the work. Without an answer, trib goes by the last one,
+// and then by the commits, so that trouble with a tool doesn't stop work from landing.
+func (l *lander) learnStacks(ctx context.Context, config *Config, u *unlanded, requests []Request) {
 	name := config.Adapters.Stacks
 	if name == "" {
 		l.report.Stacks = nil
 		return
 	}
-	news := slices.ContainsFunc(requests, func(q Request) bool { return !l.askedAbout[q.SHA] })
-	if l.report.Stacks != nil && l.report.Stacks.From == name && !news && time.Since(l.asked) < askAgain {
+	if l.report.Stacks != nil && l.report.Stacks.From == name && !l.askStacks.due(requests) {
 		return
 	}
 	s := &Stacks{StackSource: StackSource{From: name}}
 	if len(u.tips) > 0 {
 		branches := slices.Sorted(maps.Keys(u.tips))
+		var err error
 		if s.On, err = l.repo.askStacks(ctx, name, l.branch, branches); err != nil {
 			if ctx.Err() != nil {
 				return
@@ -78,10 +84,8 @@ func (l *lander) learnStacks(ctx context.Context, head string, u *unlanded, requ
 			}
 		}
 	}
-	l.report.Stacks, l.asked, l.askedAbout = s, time.Now(), map[string]bool{}
-	for _, q := range requests {
-		l.askedAbout[q.SHA] = true
-	}
+	l.report.Stacks = s
+	l.askStacks.asked(requests)
 }
 
 // unlanded is the work that a branch doesn't have, by name and by commit.
@@ -89,6 +93,8 @@ type unlanded struct {
 	target  string
 	tips    map[string]string          // the newest commit of each branch
 	asks    map[string]bool            // the commits that hand work over
+	work    []workCommit               // a commit comes before its parents
+	commits map[string]workCommit      // the same by commit
 	parents map[string][]string        // of each commit
 	below   map[string]map[string]bool // every commit that one leads to, itself included
 }
@@ -98,7 +104,7 @@ func (r Repo) unlanded(target, head string, requests []Request) (*unlanded, erro
 	if err != nil {
 		return nil, err
 	}
-	u := &unlanded{target: target, tips: map[string]string{}, asks: map[string]bool{}, parents: map[string][]string{}, below: map[string]map[string]bool{}}
+	u := &unlanded{target: target, tips: map[string]string{}, asks: map[string]bool{}, commits: map[string]workCommit{}, parents: map[string][]string{}, below: map[string]map[string]bool{}}
 	for line := range strings.Lines(out) {
 		tip, ref, _ := strings.Cut(strings.TrimSpace(line), " ")
 		if name := strings.TrimPrefix(ref, branchRefs); name != target {
@@ -111,17 +117,11 @@ func (r Repo) unlanded(target, head string, requests []Request) (*unlanded, erro
 	if len(u.tips) == 0 {
 		return u, nil
 	}
-	var span strings.Builder
-	span.WriteString("^" + head + "\n")
-	for _, tip := range u.tips {
-		span.WriteString(tip + "\n")
-	}
-	if out, err = r.gitInput(context.Background(), span.String(), "rev-list", "--parents", "--stdin"); err != nil {
+	if u.work, err = r.work(head, slices.Collect(maps.Values(u.tips))...); err != nil {
 		return nil, err
 	}
-	for line := range strings.Lines(out) {
-		f := strings.Fields(line)
-		u.parents[f[0]] = f[1:]
+	for _, c := range u.work {
+		u.parents[c.sha], u.commits[c.sha] = c.parents, c
 	}
 	return u, nil
 }
@@ -146,11 +146,15 @@ func (u *unlanded) reach(commit string) map[string]bool {
 }
 
 // finished returns the last commit of the work on a branch. That is the newest, except
-// that handing the branch over puts an empty one on top.
+// that announcing work, giving it up and handing it over put empty ones on top.
 func (u *unlanded) finished(branch string) string {
 	tip := u.tips[branch]
-	if parents := u.parents[tip]; u.asks[tip] && len(parents) == 1 {
-		return parents[0]
+	for u.commits[tip].says() {
+		below := u.parents[tip][0]
+		if _, ok := u.parents[below]; !ok {
+			break
+		}
+		tip = below
 	}
 	return tip
 }
@@ -204,31 +208,52 @@ func (u *unlanded) behind(q Request, s *Stacks) string {
 	return ""
 }
 
-// holdBack finds the work that has to wait for a branch below it.
-func (l *lander) holdBack(u *unlanded, requests []Request) {
+// waitsFor says what some work has to wait for before trib may try it, if anything: a
+// branch below it, or an approval.
+func (l *lander) waitsFor(u *unlanded, config *Config, head string, q Request) (*Verdict, error) {
+	on := u.behind(q, l.report.Stacks)
+	if on == "" {
+		return l.approval(u, config, head, q)
+	}
+	why := "it builds on " + on
+	if tip := u.tips[on]; !u.asks[tip] {
+		why += ", which has commits that this doesn't and isn't handed over. Hand it over too, or bring this up to date with it"
+	} else if v := verdict(l.report.Behind, tip); verdict(l.report.Returned, tip) != nil || v != nil && v.Refused {
+		why += ", which was handed back"
+	} else {
+		why += ", which lands first"
+	}
+	return &Verdict{Why: why}, nil
+}
+
+// holdBack finds the work that has to wait.
+func (l *lander) holdBack(u *unlanded, head string, requests []Request) error {
+	config, err := l.repo.config(head)
+	if err != nil {
+		config = &Config{} // whoever needs it says so, and what mends it can land
+	}
 	var behind []Verdict
 	for _, q := range requests {
-		on := u.behind(q, l.report.Stacks)
-		if on == "" || verdict(l.report.Returned, q.SHA) != nil {
+		if verdict(l.report.Returned, q.SHA) != nil {
 			continue
 		}
-		why := "it builds on " + on
-		if tip := u.tips[on]; !u.asks[tip] {
-			why += ", which has commits that this doesn't and isn't handed over. Hand it over too, or bring this up to date with it"
-		} else if verdict(l.report.Returned, tip) != nil {
-			why += ", which was handed back"
-		} else {
-			why += ", which lands first"
+		v, err := l.waitsFor(u, config, head, q)
+		if err != nil {
+			return err
 		}
-		v := Verdict{Request: q.SHA, Time: time.Now(), Why: why}
-		if was := verdict(l.report.Behind, q.SHA); was != nil && was.Why == why {
+		if v == nil {
+			continue
+		}
+		v.Request, v.Time = q.SHA, time.Now()
+		if was := verdict(l.report.Behind, q.SHA); was != nil && was.Why == v.Why {
 			v.Time = was.Time
 		} else {
-			fmt.Fprintf(l.out, "%s from %s waits: %s\n", short(q.SHA), q.Branch, why)
+			fmt.Fprintf(l.out, "%s from %s waits: %s\n", short(q.SHA), q.Branch, v.Why)
 		}
-		behind = append(behind, v)
+		behind = append(behind, *v)
 	}
 	l.report.Behind = behind
+	return nil
 }
 
 // restacking ends what trib says about work that may be better off restacked than merged.
