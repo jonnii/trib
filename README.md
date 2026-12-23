@@ -17,6 +17,8 @@ at**trib**ution: each commit carries the evidence of the test runs behind it.
 
 ## Use
 
+[Try your first verified commit](doc/src/quickstart.md) in a local repository.
+
 Install with `go install github.com/jonnii/trib@latest`. It needs git 2.38 or
 newer, and Linux or macOS. Then commit a `trib.yaml`:
 
@@ -241,7 +243,7 @@ landed on main as 3f2a9c1e, 14s after it was handed over
 trib merges the work into the newest main, runs the checks that the result has no
 evidence for, and pushes the merge. If main hasn't moved since you ran `trib
 commit`, the files are the same, so nothing has to run again. If it has, that still goes
-for checks whose own files didn't change (see above).
+for checks whose own files didn't change.
 
 While checks run for some work, other work whose checks all have evidence lands ahead of
 it. That is only possible if checks declare their files, and only happens if the work
@@ -849,6 +851,8 @@ thing that happens. Checks take no real time, only git does. The same seed alway
 same simulation, so a failure prints the command that repeats it.
 
 ## Developing trib
+
+For the documentation site, see [Building the docs](doc/README.md).
 
 Install [mise](https://mise.jdx.dev) and run `mise install` to get the right
 version of Go. To change it, edit `mise.toml`, `go.mod` and `deploy/Dockerfile`
