@@ -272,16 +272,11 @@ type lander struct {
 	doubted  string   // the files they failed with
 	broken   string   // the newest commit, if it fails without any more work
 
-<<<<<<< Updated upstream
 	fits   map[string]bool // requests that are known to merge into fitsOn
 	fitsOn string
 
-	asked      time.Time       // when the adapter for stacks last had to answer
-	askedAbout map[string]bool // the requests there were then
-=======
 	askStacks, askPulls asking
 	pullsKnown          map[string]bool // the requests that the last answer about pull requests covers
->>>>>>> Stashed changes
 
 	// These are about the fork in the report, while that is open.
 	triage      *triage // nil unless it is under way or has an answer
@@ -1007,6 +1002,8 @@ func (t *Trib) answer(target, branch, request string, say func(string)) (done bo
 		return true, errReturned
 	case q.Error != "":
 		say("nothing can land right now: " + q.Error)
+	case mine.State == "held" && mine.Pull != nil && (mine.Pull.State == "review" || mine.Pull.State == "changed"):
+		say("waiting: " + mine.Why + "\nonce it is approved, it lands by itself, so nobody has to wait here")
 	case mine.State == "held":
 		say("waiting: " + mine.Why)
 	case mine.State == "checking":
