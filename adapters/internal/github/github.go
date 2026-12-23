@@ -1,0 +1,175 @@
+// Package github reads what the adapters for GitHub need from its REST API.
+package github
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jonnii/trib/adapter"
+)
+
+// perPage is the most that GitHub gives at once.
+const perPage = 100
+
+// ErrNotFound is GitHub's answer for what isn't there, or what the token can't see.
+var ErrNotFound = errors.New("not found")
+
+// Repo is a repository on GitHub.
+type Repo struct {
+	API   string // where the API describes it
+	Token string // may be empty for a public one
+}
+
+// Pull is the part of a pull request that adapters use. See
+// https://docs.github.com/en/rest/pulls/pulls.
+type Pull struct {
+	Number  int
+	Title   string
+	HTMLURL string `json:"html_url"`
+	Draft   bool
+	User    *User
+	Head    End
+	Base    End
+	// Stack is there if the pull request is in one of GitHub's stacks.
+	Stack *struct{ Number int }
+}
+
+// End is a branch that a pull request goes from or to.
+type End struct {
+	Ref  string
+	Repo *struct { // null if someone deleted their fork
+		FullName string `json:"full_name"`
+	}
+}
+
+// User is an account. It is null in GitHub's answers once it is deleted.
+type User struct{ Login, Type string }
+
+// Open finds the repository that the remote's URL leads to, or GH_REPO if that is set,
+// as [HOST/]OWNER/REPO.
+func Open(ctx context.Context, remote string) (Repo, error) {
+	name := os.Getenv("GH_REPO")
+	if name == "" {
+		out, err := exec.CommandContext(ctx, "git", "remote", "get-url", remote).Output()
+		if err != nil {
+			return Repo{}, fmt.Errorf("finding the URL of %s: %w", remote, err)
+		}
+		if name, err = parseRemote(strings.TrimSpace(string(out))); err != nil {
+			return Repo{}, err
+		}
+	}
+	api, err := apiURL(name)
+	return Repo{API: api, Token: cmp.Or(os.Getenv(adapter.PrivatePrefix+"GITHUB_TOKEN"), os.Getenv("GH_TOKEN"), os.Getenv("GITHUB_TOKEN"))}, err
+}
+
+// parseRemote returns the repository that a git URL leads to, as HOST/OWNER/REPO.
+func parseRemote(remote string) (string, error) {
+	host, path := "", ""
+	if u, err := url.Parse(remote); err == nil && u.Host != "" {
+		host, path = u.Hostname(), u.Path
+	} else if before, after, ok := strings.Cut(remote, ":"); ok && !strings.Contains(before, "/") {
+		host, path = before[strings.LastIndex(before, "@")+1:], after // git@github.com:owner/repo.git
+	}
+	path = strings.TrimSuffix(strings.Trim(path, "/"), ".git")
+	if host == "" || strings.Count(path, "/") != 1 {
+		return "", errors.New("the remote doesn't look like a repository on GitHub; set GH_REPO to OWNER/REPO")
+	}
+	return host + "/" + path, nil
+}
+
+// apiURL returns where the API describes a repository.
+func apiURL(repo string) (string, error) {
+	parts := strings.Split(repo, "/")
+	if len(parts) == 2 {
+		parts = slices.Insert(parts, 0, "github.com")
+	}
+	if len(parts) != 3 || slices.Contains(parts, "") {
+		return "", fmt.Errorf("%q isn't a repository, as [HOST/]OWNER/REPO", repo)
+	}
+	base := "https://" + parts[0] + "/api/v3"
+	if parts[0] == "github.com" || parts[0] == "ssh.github.com" {
+		base = "https://api.github.com"
+	}
+	return base + "/repos/" + url.PathEscape(parts[1]) + "/" + url.PathEscape(parts[2]), nil
+}
+
+// Of returns the pull requests from a branch of the repository itself. A fork can have a
+// branch of the same name.
+func Of(pulls []Pull, branch string) (found []Pull) {
+	for _, p := range pulls {
+		if p.Head.Ref == branch && p.Head.Repo != nil && p.Base.Repo != nil && p.Head.Repo.FullName == p.Base.Repo.FullName {
+			found = append(found, p)
+		}
+	}
+	return found
+}
+
+// OpenPulls returns every open pull request, newest first.
+func (r Repo) OpenPulls(ctx context.Context) ([]Pull, error) {
+	return List[Pull](ctx, r, "/pulls?state=open")
+}
+
+// List returns everything on all pages of a list. Its path is within the repository.
+func List[T any](ctx context.Context, r Repo, path string) (all []T, err error) {
+	and := "?"
+	if strings.Contains(path, "?") {
+		and = "&"
+	}
+	for page := 1; ; page++ {
+		var some []T
+		if err := r.Get(ctx, fmt.Sprintf("%s%sper_page=%d&page=%d", path, and, perPage, page), &some); err != nil {
+			return nil, err
+		}
+		all = append(all, some...)
+		if len(some) < perPage {
+			return all, nil
+		}
+	}
+}
+
+var client = &http.Client{Timeout: 15 * time.Second}
+
+// Get reads one answer.
+func (r Repo) Get(ctx context.Context, path string, into any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.API+path, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	if r.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+r.Token)
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		return err
+	}
+	if res.StatusCode != http.StatusOK {
+		var problem struct{ Message string }
+		json.Unmarshal(body, &problem)
+		err := fmt.Errorf("GitHub answered %s: %s", res.Status, cmp.Or(problem.Message, "no reason given"))
+		if res.StatusCode == http.StatusNotFound {
+			err = fmt.Errorf("%w: %w", ErrNotFound, err)
+		}
+		return err
+	}
+	if err := json.Unmarshal(body, into); err != nil {
+		return fmt.Errorf("reading what GitHub answered: %w", err)
+	}
+	return nil
+}

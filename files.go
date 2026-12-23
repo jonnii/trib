@@ -51,10 +51,17 @@ func (c Check) validate() error {
 	if c.Run == "" {
 		return errors.New("has no command")
 	}
-	for _, pattern := range c.Files {
+	if err := validPatterns(c.Files); err != nil {
+		return fmt.Errorf("files %w", err)
+	}
+	return nil
+}
+
+func validPatterns(patterns []string) error {
+	for _, pattern := range patterns {
 		p := strings.TrimSuffix(strings.TrimPrefix(pattern, "!"), "/")
 		if p == "" || path.IsAbs(p) || path.Clean(p) != p || p == ".." || strings.HasPrefix(p, "../") {
-			return fmt.Errorf("can't use %q in its files: patterns are paths from the top of the repository", pattern)
+			return fmt.Errorf("can't have %q: patterns are paths from the top of the repository", pattern)
 		}
 	}
 	return nil
@@ -134,6 +141,18 @@ func (t *Trib) job(c plannedCheck, commit string) (Job, error) {
 	return job, err
 }
 
+// pathspecs turns patterns into what git calls them.
+func pathspecs(patterns []string) (specs []string) {
+	for _, p := range patterns {
+		if left, ok := strings.CutPrefix(p, "!"); ok {
+			specs = append(specs, ":(top,exclude,glob)"+left)
+		} else {
+			specs = append(specs, ":(top,glob)"+p)
+		}
+	}
+	return specs
+}
+
 // only makes a tree with only those files of another one that match the patterns, or
 // says what is wrong with the patterns. What git needs to treat the files the same way
 // comes along: the .gitignore and .gitattributes in the directories that lead to them.
@@ -151,18 +170,12 @@ func (r Repo) only(tree string, patterns []string) (subset, unmatched string, er
 		return "", "", err
 	}
 	list := []string{"ls-files", "-z", "--error-unmatch", "--"}
-	var wanted []string
-	specs := slices.Clone(list)
-	for _, p := range patterns {
-		if left, ok := strings.CutPrefix(p, "!"); ok {
-			specs = append(specs, ":(top,exclude,glob)"+left)
-		} else {
-			specs, wanted = append(specs, ":(top,glob)"+p), append(wanted, p)
-		}
-	}
-	matched, err := git("", specs...)
+	matched, err := git("", append(slices.Clone(list), pathspecs(patterns)...)...)
 	if exitCode(err) == 1 {
-		for _, p := range wanted {
+		for _, p := range patterns {
+			if strings.HasPrefix(p, "!") {
+				continue
+			}
 			if _, err := git("", append(slices.Clone(list), ":(top,glob)"+p)...); exitCode(err) == 1 {
 				return "", fmt.Sprintf("nothing matches %q", p), nil
 			}
