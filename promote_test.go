@@ -86,7 +86,9 @@ func TestPromoteFromTrib(t *testing.T) {
 	b.deploying("deploying")
 	done := make(chan error, 1)
 	c := &fixture{newTrib(a.repo, a.backend, new(bytes.Buffer)), t, new(bytes.Buffer), a.log}
-	go func() { done <- c.Promote(context.Background(), "main", "production", second, first, false, true, 0, 20*time.Millisecond) }()
+	go func() {
+		done <- c.Promote(context.Background(), "main", "production", second, first, false, true, 0, 20*time.Millisecond)
+	}()
 	eventually(t, "it is under way", func() bool { p := a.promoted(); return p.State == "deploying" && p.Started })
 	asked, _ := os.ReadFile(filepath.Join(b.repo.Dir, ".git", "asked-deploy"))
 	if !strings.HasPrefix(string(asked), `{"version":1,"ask":"deploy","stage":"production","commit":"`+second+`","since":"`) {
@@ -171,7 +173,10 @@ func TestAFailedDeployment(t *testing.T) {
 	if _, err := a.ask(context.Background(), "production", Ask{Commit: first, From: first, Time: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "the problem shows", func() bool { p := a.promoted(); return p.State == "deploying" && strings.Contains(p.Why, "isn't right") })
+	eventually(t, "the problem shows", func() bool {
+		p := a.promoted()
+		return p.State == "deploying" && strings.Contains(p.Why, "isn't right")
+	})
 	b.deploying("deployed")
 	eventually(t, "it is there", func() bool { return a.promoted().State == "done" })
 }
