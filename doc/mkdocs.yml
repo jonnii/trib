@@ -49,6 +49,7 @@ theme:
     - search.suggest
     - toc.follow
 extra_css: [assets/site.css]
+extra_javascript: [assets/demos.js]
 extra:
   generator: false
 plugins:
