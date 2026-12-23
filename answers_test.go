@@ -20,6 +20,10 @@ func TestAnswersAreWhatGitWouldSay(t *testing.T) {
 		{"rev-parse", "--verify", "same^{commit}"},
 		{"rev-parse", "--verify", "origin/HEAD"},
 		{"cat-file", "blob", "origin/main:trib.yaml"},
+		{"cat-file", "blob", "main:x"},
+		{"cat-file", "blob", "HEAD:missing"},
+		{"cat-file", "blob", "main^{tree}:trib.yaml"},
+		{"rev-parse", "--verify", "main~1^{commit}"},
 		{"log", "--max-count=5", "--format=%H %s"},
 		{"log", "--format=%H", first + "..origin/main"},
 		{"rev-list", "--count", "--first-parent", "main"},
@@ -73,6 +77,7 @@ func TestAnswersAreWhatGitWouldSay(t *testing.T) {
 	run("tag", "-f", "-a", "-m", "note", "same", "main")
 	do("pack-refs", "--all")
 	do("tag", "-d", "same")
+	do("repack", "-a", "-d", "-q") // now nothing has a file of its own
 	run("switch", "-q", "-c", "deep/er")
 	do("commit", "-q", "--amend", "-m", "other")
 	do("update-ref", "-d", "refs/heads/same")

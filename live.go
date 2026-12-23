@@ -30,7 +30,7 @@ const (
 	// settle is how long a report waits for more to say, and between how long one
 	// stands before the next, when there is more to say all the time.
 	settle  = 100 * time.Millisecond
-	between = 500 * time.Millisecond
+	between = time.Second
 )
 
 // Report is what the machine checking a stage last said about it.
@@ -316,9 +316,11 @@ func (r Repo) addReport(ctx context.Context, report string) (commit string, err 
 			first = byte(size & 127)
 		}
 		pack.WriteByte(first)
-		z := zlib.NewWriter(&pack)
+		z := compressors.Get().(*zlib.Writer)
+		z.Reset(&pack)
 		io.WriteString(z, content)
 		z.Close()
+		compressors.Put(z)
 		id := newHash()
 		fmt.Fprintf(id, "%s %d\x00%s", name, len(content), content)
 		return id.Sum(nil)
@@ -333,6 +335,9 @@ func (r Repo) addReport(ctx context.Context, report string) (commit string, err 
 	_, err = r.gitInput(ctx, pack.String(), "unpack-objects", "-q")
 	return hex.EncodeToString(id), err
 }
+
+// compressors are kept, because each takes most of a megabyte.
+var compressors = sync.Pool{New: func() any { return zlib.NewWriter(nil) }}
 
 var usesSHA256 = regexp.MustCompile(`(?i)objectformat\s*=\s*sha256`)
 

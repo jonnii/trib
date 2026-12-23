@@ -230,7 +230,7 @@ func (r Repo) only(tree string, patterns []string) (subset, unmatched string, er
 			entries.WriteString(entry + "\x00")
 		}
 	}
-	if _, err := git("", "read-tree", "--empty"); err != nil {
+	if err := os.Remove(filepath.Join(tmp, "index")); err != nil {
 		return "", "", err
 	}
 	if _, err := git(entries.String(), "update-index", "-z", "--index-info"); err != nil {

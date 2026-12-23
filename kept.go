@@ -132,7 +132,7 @@ if [ -f "$common/shallow" ]; then cp "$common/shallow" .git/shallow; fi
 echo "$commit" >.git/HEAD
 if [ -n "$url" ]; then git config remote.origin.url "$url"; fi
 git -c core.hooksPath=/dev/null reset --quiet --hard
-git -c core.hooksPath=/dev/null clean -ffdq
+if [ "$fresh" = false ]; then git -c core.hooksPath=/dev/null clean -ffdq; fi
 `
 
 func (l *Local) prepare(ctx context.Context, k *kept, commit, common string) error {

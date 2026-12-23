@@ -109,6 +109,9 @@ func (r Repo) revertOf(commit, ref string) (string, error) {
 // branch doesn't have that merge yet. Git counts the work as merged, so landing the
 // branch would leave it out. A branch that only started from there is fine.
 func (r Repo) lost(head, ref string) (string, error) {
+	if !r.mentions(ref, revertTrailer) {
+		return "", nil
+	}
 	out, err := r.git("log", "--first-parent", "--grep=^"+revertTrailer+": ",
 		"--format=%H %(trailers:key="+revertTrailer+",valueonly,separator=%x2C)", head+".."+ref)
 	if err != nil {

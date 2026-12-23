@@ -499,6 +499,9 @@ func (r Repo) title(commit string) string {
 // was put back or the branch has it. Git counts the work as merged, so landing the
 // branch would leave it out.
 func (r Repo) quarantined(head, ref string) (string, error) {
+	if !r.mentions(ref, quarantineTrailer) {
+		return "", nil
+	}
 	out, err := r.git("log", "--first-parent", "--grep=^"+quarantineTrailer+": ",
 		"--format=%(trailers:key="+quarantineTrailer+",valueonly,separator=%x20)", head+".."+ref)
 	if err != nil {

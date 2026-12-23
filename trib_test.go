@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -48,6 +49,7 @@ func TestMain(m *testing.M) {
 	os.Setenv("PATH", testAdapter(cache)+":"+os.Getenv("PATH"))
 	os.Setenv(adapter.PrivatePrefix+"SECRET", "hush")
 	runGit = skipFetches(runGit)
+	debug.SetGCPercent(400) // there is little to collect, and the processors have enough to do
 	code := m.Run()
 	os.RemoveAll(cache)
 	os.Exit(code)
