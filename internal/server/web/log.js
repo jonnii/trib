@@ -34,24 +34,24 @@ export function logOf(data) {
   const places = [...at.keys()].sort((a, b) => a - b), quarantine = openQuarantine(data);
   const left = quarantine ? quarantine.suspects.length : quarantineOf(data)?.out?.length ?? 0;
   places.forEach((i, n) => {
-    lines.push({ key: `at ${i}`, labels: at.get(i), title: commits[i]?.title ?? "", behind: i, level: level(i), water: water(i) });
+    lines.push({ key: `at ${i}`, labels: at.get(i), sha: commits[i]?.sha, title: commits[i]?.title ?? "", from: i, to: i, behind: i, level: level(i), water: water(i) });
     if (!i && left) lines.push({ key: "quarantine", side: true, count: left, note: quarantine ? "being sorted out" : "to be fixed", level: level(0), water: water(0) });
     const between = (places[n + 1] ?? i + 1) - i - 1, show = between > unfolded ? newest : between;
-    for (let j = i + 1; j <= i + show; j++) lines.push({ key: `commit ${j}`, title: commits[j]?.title ?? "", level: level(j), water: water(j) });
-    if (between > show) lines.push({ key: `more ${i}`, more: true, title: `${between - show} more commits`, level: level(i + show + 1), water: water(i + show + 1) });
+    for (let j = i + 1; j <= i + show; j++) lines.push({ key: `commit ${j}`, sha: commits[j]?.sha, from: j, to: j, title: commits[j]?.title ?? "", level: level(j), water: water(j) });
+    if (between > show) lines.push({ key: `more ${i}`, more: true, from: i + show + 1, to: i + between, title: `${between - show} more commits`, level: level(i + show + 1), water: water(i + show + 1) });
   });
   if (unknown.length) lines.push({ key: "nowhere", labels: unknown, title: "", nowhere: true });
   return lines;
 }
 
-const keysOf = line => line.side ? ["quarantine"] : (line.labels ?? []).map(l => l.key);
+const keysOf = line => line.side ? ["quarantine"] : [...(line.labels ?? []).map(l => l.key), line.sha ? `commit ${line.sha}` : ""];
 
 // shows says whether something in the log can be chosen by this key.
-export const shows = (lines, key) => key !== "gate" && lines.some(l => keysOf(l).includes(key));
+export const shows = (lines, key) => key !== "" && key !== "gate" && lines.some(l => keysOf(l).includes(key));
 
-// logLine draws one. Choosing a label shows what happened there, and so does the rest of
-// the line for the first of them.
-export function logLine(line, chosen) {
+// logLine draws one. Choosing a label shows what happened there, and the rest of the line
+// is about its commit. Spotted is whether an event points here.
+export function logLine(line, chosen, spotted) {
   const label = l => {
     const b = el("button", l.bad ? "label bad" : "label", el("b", "", l.name));
     b.type = "button";
@@ -63,11 +63,18 @@ export function logLine(line, chosen) {
   };
   const labels = (line.side ? [{ key: "quarantine", name: `${line.count} in quarantine`, bad: true, note: line.note }] : line.labels ?? []).map(l => [l, label(l)]);
   const notes = labels.map(([l]) => l.note).filter(Boolean);
-  const node = el("div", `commit${labels.length ? " at" : ""}${keysOf(line).includes(chosen) ? " chosen" : ""}`,
+  const node = el("div", `commit${labels.length ? " at" : ""}${keysOf(line).includes(chosen) ? " chosen" : ""}${spotted ? " spotted" : ""}`,
     labels.length ? el("span", "labels", ...labels.map(([, b]) => b)) : null,
-    line.title ? el("span", "title", line.title) : null,
+    line.title ? title(line) : null,
     line.behind ? el("span", "detail", `${line.behind} behind`) : null,
     notes.length ? el("span", `detail note${labels.some(([l]) => l.bad) ? " bad" : ""}`, notes.join(" · ")) : null);
-  node.dataset.show = labels.length ? labels[0][0].show ?? labels[0][0].key : "main";
+  node.dataset.show = line.sha ? `commit ${line.sha}` : labels.length ? labels[0][0].show ?? labels[0][0].key : "main";
   return node;
+}
+
+function title(line) {
+  const b = el("button", "title", line.title);
+  b.type = "button";
+  b.dataset.key = `title ${line.key}`;
+  return b;
 }

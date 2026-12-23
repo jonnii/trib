@@ -490,19 +490,24 @@ Below that is a river of all work, with a dot for each piece, so that it still f
 phone with hundreds of them. The river is as wide as the work in it: first what nobody has
 handed over yet, with stacked branches tied together, then what is in line, in groups that
 land on the same run of the checks, and then what is being checked. Work that was handed back
-or that waits for an approval sits at the side. Choose a stretch to list what is in it, or
+or that waits for an approval sits at the side. Pick a stretch to list what is in it, or
 search for a title, an author or a folder to see where it is. The time until work lands is
 an estimate from recent runs, and assumes that nothing fails.
 
 The river ends in the branch, drawn like `git log` with its tags: each stage is a label on the
 commit it is at, so stages at the same commit share a line, and the commits between them are
-what the later stage doesn't have yet. More than four of those fold up. Choose a label to see
-what happened there, newest at the top. The line gets darker at each stage's tag, and turns red where a
+what the later stage doesn't have yet. More than four of those fold up. Pick a label to see
+how the branch got there, newest at the top. The line gets darker at each stage's tag, and turns red where a
 check fails. Commits that were quarantined leave it for a line beside it, and those that
 were put back join it again. An hour after main was mended, that folds into one row, as do
 long stretches in which nothing broke.
 
-The address keeps what you are looking at: the stretch, the search and what you opened. So a
+What happened is beside the river, newest first, and grows as it happens. On a phone it stays at
+the bottom of the screen. Pick a stage, a commit or a piece of work, or search, and only the
+events about that are left. Pick an event, and the river shows where the work or commit is
+now. Pick something again to let go of it.
+
+The address keeps what you are looking at: what you picked, the search and what you opened. So a
 link shows somebody else the same, and the back button and a reload keep your place. A link to
 an open piece of work finds it after it has moved on to another stretch, until it lands.
 
@@ -523,7 +528,7 @@ that moved, promotions, and times when the line was stopped. `-follow` keeps goi
 don't know. `trib run` and `trib watch` write these down under `refs/trib/events/`, in order,
 and keep at least the last 5,000. A watcher that starts again finds out what others did in
 the meantime, but not what happened to checks while it wasn't there. The page shows the same
-under Events, and can search them.
+beside the river.
 
 The events are where trib's state comes from. Each one also has what it changed about the
 queue, a stage or its promotions, so all of them together say how things are now. What is

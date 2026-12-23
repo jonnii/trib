@@ -145,7 +145,9 @@ func Handler(ctx context.Context, t *engine.Trib, branch, password string) http.
 		mu.Unlock()
 		before, _ := strconv.ParseInt(r.FormValue("before"), 10, 64)
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(pageOfEvents(happened(), before, r.FormValue("find")))
+		json.NewEncoder(w).Encode(pageOfEvents(happened(), before, wanted{
+			words: strings.Fields(strings.ToLower(r.FormValue("find"))),
+			work:  r.FormValue("work"), commit: r.FormValue("commit"), stage: r.FormValue("stage")}))
 	})
 	mux.HandleFunc("GET "+engine.WatchPath, live.watcher)
 	mux.HandleFunc("POST "+engine.NewsPath, func(w http.ResponseWriter, _ *http.Request) {

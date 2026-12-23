@@ -1,9 +1,9 @@
 // Keeps what someone looks at in the page's address, so that a reload, the back button
 // and a link all bring it back. Only what people do changes it. News never does.
 
-// show is a stretch of the river, "events", or "promote" for what a promotion would change.
-// That is about a stage and a commit. Open has the keys of what someone opened, and unfold those of
-// the history that they unfolded.
+// show is what someone picked in the river, "promote" for what a promotion would change, or
+// "events" if it is nothing. A promotion is about a stage and a commit. Open has the keys of
+// what someone opened, and unfold those of the history that they unfolded.
 export const view = { show: "", stage: "", commit: "", find: "", by: "", open: new Set(), unfold: new Set() };
 const single = ["show", "stage", "commit", "find", "by"], several = ["open", "unfold"];
 
@@ -32,9 +32,9 @@ export function start(show) {
 // go shows another stretch. What was open in the list before it closes, but the branch and
 // its stages share a list.
 export function go(show, stage = "", commit = "") {
-  const list = key => key === "main" || key === "quarantine" || key.startsWith("stage ") ? "main" : key;
+  const list = key => key === "main" || key === "quarantine" || /^(stage|commit) /.test(key) ? "main" : key;
   if (list(show) !== list(view.show)) {
-    view.open = new Set(["asks", "times"].filter(key => view.open.has(key)));
+    view.open = new Set(["asks", "times", "events"].filter(key => view.open.has(key)));
     view.unfold.clear();
   }
   const step = show !== view.show || stage !== view.stage || view.find !== "";
