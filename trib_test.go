@@ -845,3 +845,28 @@ func TestConfigRejectsMistakes(t *testing.T) {
 		}
 	}
 }
+
+func TestCommitGoesOnWhereItStopped(t *testing.T) {
+	f := newFixture(t)
+	head := f.git("rev-parse", "HEAD")
+	f.write("trib.yaml", "checks:\n  good: echo ran >>"+f.log+"\n  held: test -e "+f.log+".ok\n"+
+		"stages:\n  - {name: fast, checks: [good, held]}\n")
+	if err := f.Commit(context.Background(), "", []string{"-m", "first"}); !errors.Is(err, errChecksFailed) {
+		t.Fatalf("err = %v, want errChecksFailed", err)
+	}
+	if f.git("rev-parse", "HEAD") != head || f.runs() != 1 {
+		t.Fatalf("committed, or good ran %d times", f.runs())
+	}
+	os.WriteFile(f.log+".ok", nil, 0o644)
+	// Another process knows only what the repository says.
+	again := newTrib(f.repo, f.backend, f.out)
+	if err := again.Commit(context.Background(), "", []string{"-m", "second"}); err != nil {
+		t.Fatal(err)
+	}
+	if f.runs() != 1 {
+		t.Errorf("good ran %d times for the same files, want 1", f.runs())
+	}
+	if got := len(parseTrailers(f.git("log", "-1", "--format=%B"))); got != 2 {
+		t.Errorf("the commit has evidence of %d checks, want 2", got)
+	}
+}

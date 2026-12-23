@@ -14,7 +14,7 @@ import (
 func (f *fixture) explained() []Break {
 	f.t.Helper()
 	f.out.Reset()
-	if err := f.Explain(context.Background(), "main", true); err != nil {
+	if err := f.Explain(context.Background(), "main", "", true); err != nil {
 		f.t.Fatal(err)
 	}
 	var e Explanation
@@ -57,7 +57,7 @@ func TestExplainABrokenBranch(t *testing.T) {
 	}
 	a.reproduces(got[0])
 	a.out.Reset()
-	if err := a.Explain(context.Background(), "main", false); err != nil {
+	if err := a.Explain(context.Background(), "main", "", false); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"BROKEN: ", "good failed on origin/main", "add broken (t)", "    it is broken\n", "git switch -c mend-"} {
@@ -148,6 +148,15 @@ func TestExplainWorkThatWasHandedBack(t *testing.T) {
 			a.git("merge", "--abort")
 		} else if len(g.Checks) != 1 || !strings.Contains(g.Output, "it is broken") {
 			t.Errorf("explained %+v", g)
+		}
+	}
+	for only, want := range map[string]int{"clash": 1, got[0].Commit[:8]: 1, "main": 0} {
+		a.out.Reset()
+		if err := a.Explain(context.Background(), "main", only, false); err != nil {
+			t.Fatal(err)
+		}
+		if n := strings.Count(a.out.String(), "HANDED BACK"); n != want {
+			t.Errorf("explained %d breaks about %s, want %d", n, only, want)
 		}
 	}
 	if bytes.Contains([]byte(a.git("status", "--porcelain")), []byte("oops")) {

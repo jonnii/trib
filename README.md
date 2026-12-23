@@ -41,6 +41,14 @@ trib serve                     # show the same on a web page
 Each check runs in its own checkout, so files that you haven't committed aren't
 there, including ignored ones such as your `node_modules`.
 
+As many checks run at once as the machine has cores. If your checks use all cores by
+themselves, as most test suites do, that can make them slow enough to time out. Then pass
+`-jobs 2` or so to `trib commit`, `trib run` and `trib watch`.
+
+If `trib commit` stops early, or one check fails, run it again: checks that passed on the
+same files in this repository aren't run again. If your checks take longer than you want to
+wait, use plain `git commit`. The machine that lands your work then runs them.
+
 ## What stays between runs
 
 A check's checkout stays on the machine for its next run. trib changes only the
@@ -199,6 +207,9 @@ them run `trib land -wait 90s`. The exit status is the answer:
 | 3 | it is still in line | run the same command again |
 
 If the agent's sandbox stops the command anyway, nothing is lost: the work stays in line.
+The same goes for `trib commit`: run it again, and it goes on with the checks that hadn't
+passed. A check that takes longer than the agent may run a command can never pass that way.
+Have the agent use `git commit` there, and `trib land` to get the answer.
 
 An agent has to be able to write to `.git` and reach your git server. Some sandboxes allow
 neither at first. Codex keeps `.git` read-only and the network off, for example. trib
@@ -398,6 +409,8 @@ HANDED BACK: 97a3c1d2 add a report (Ann), from add-a-report
 It covers checks that fail on the branch, with the commits it could be and what trib has
 done so far. It also covers work that was handed back, commits that trib took out in the last
 day and nobody brought back, and anything that keeps trib from getting an answer.
+
+Add `-only add-a-report` to see one branch or commit, and leave out the rest.
 
 `trib explain -json` has the same for tools. Its `breaks` are empty if all is well, and the
 exit status is 0 either way. The output and the titles in it come from whoever wrote the

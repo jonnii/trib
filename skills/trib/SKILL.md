@@ -14,6 +14,8 @@ says what to do next, so follow that where it differs from this. `trib help` has
 1. Work on a branch, not on main. Stage the files that belong to the change.
 2. `trib commit -m "what it does"` runs the project's checks on what is staged, and commits
    if they pass. Use it instead of `git commit`, or the checks have to run again later.
+   If something stops it, run it again: it goes on where it was. If one check takes longer than
+   you may run a command, use `git commit`, and let the machine that lands the work run them.
 3. `trib land -wait 90s` hands the branch over to be merged into main, and waits.
 
 | Exit status | Meaning | Do |
@@ -30,6 +32,7 @@ leave for a person to look at.
 
 1. `trib explain` lists what is broken: the output, the commits it could be, what trib did
    about it, and commands that reproduce it. `trib explain -json` has the same as JSON.
+   With `-only` and a branch or a commit, it leaves out everything else.
 2. Pick the break you were asked about. Run its commands, which also make or switch to the
    branch to mend it on. They may conflict: resolve that first.
 3. Mend the cause. Don't weaken or remove a check to make it pass, unless the check itself is

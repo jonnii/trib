@@ -256,6 +256,9 @@ type lander struct {
 	doubted  string   // the files they failed with
 	broken   string   // the newest commit, if it fails without any more work
 
+	fits   map[string]bool // requests that are known to merge into fitsOn
+	fitsOn string
+
 	asked      time.Time       // when the adapter for stacks last had to answer
 	askedAbout map[string]bool // the requests there were then
 
@@ -346,9 +349,12 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 			return busy, err
 		}
 	}
-	work := l.choose(head, waiting)
+	work := l.choose(head, slices.Clone(waiting)) // it changes what it gets
 	if len(work) == 0 {
 		return false, nil
+	}
+	if err := l.refuseConflicts(head, waiting, work); err != nil {
+		return false, err
 	}
 	a, err := l.land(ctx, head, work)
 	for err == nil && a.overtaken {
@@ -432,6 +438,30 @@ func (l *lander) refuse(v Verdict) error {
 	}
 	l.explainFork(&v)
 	l.handBack(v)
+	return nil
+}
+
+// refuseConflicts hands back what is in line behind the work that is tried next and
+// conflicts with the branch already. Checking that work can take long, and nobody has to
+// wait for it to hear about a conflict.
+func (l *lander) refuseConflicts(head string, waiting, work []Request) error {
+	if l.fitsOn != head {
+		l.fits, l.fitsOn = map[string]bool{}, head
+	}
+	for _, q := range waiting {
+		if l.fits[q.SHA] || contains(work, q.SHA) {
+			continue
+		}
+		_, why, err := l.repo.merge(head, q.SHA, l.branch)
+		if err != nil {
+			return err
+		}
+		if why == "" {
+			l.fits[q.SHA] = true
+		} else if err := l.refuse(Verdict{Request: q.SHA, Time: time.Now(), Why: why}); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
