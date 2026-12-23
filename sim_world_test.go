@@ -64,8 +64,11 @@ type world struct {
 	stopped  bool // the line is
 	outage   []outage
 	returned map[string]Verdict // work that was handed back
-	out      map[string]string  // why commits stay in quarantine
+	out      map[string]stays   // commits that stay in quarantine
 }
+
+// stays is why a commit stays in quarantine, and what main was when trib decided that.
+type stays struct{ why, main string }
 
 // move is a push that changed a ref that everybody shares.
 type move struct {
@@ -116,11 +119,7 @@ func (p *party) run(cmd *exec.Cmd) error {
 	if p.dead.Load() {
 		return errDead
 	}
-	if cmd.Env == nil {
-		cmd.Env = os.Environ()
-	}
-	now := fmt.Sprintf("@%d +0000", time.Now().Unix()) // git doesn't know this clock
-	cmd.Env = append(cmd.Env, "GIT_COMMITTER_DATE="+now, "GIT_AUTHOR_DATE="+now)
+	onTime(cmd)
 	push := cmd.Args[1] == "push"
 	if !push && cmd.Args[1] != "fetch" {
 		return p.recall(cmd)
@@ -303,6 +302,15 @@ func readRefs(dir string) map[string]string {
 	return refs
 }
 
+// onTime tells git what time it is, because it can't know this clock.
+func onTime(cmd *exec.Cmd) {
+	if cmd.Env == nil {
+		cmd.Env = os.Environ()
+	}
+	now := fmt.Sprintf("@%d +0000", time.Now().Unix())
+	cmd.Env = append(cmd.Env, "GIT_COMMITTER_DATE="+now, "GIT_AUTHOR_DATE="+now)
+}
+
 // kind says what a push is for.
 func (p *party) kind(ref, commit string) string {
 	switch {
@@ -383,9 +391,15 @@ func (p *party) look(commit string) {
 	if rep.Quarantine == nil || rep.Quarantine.open() || !p.sorting {
 		return
 	}
+	main := ""
+	for _, m := range p.moves {
+		if m.ref == "refs/heads/main" {
+			main = m.commit
+		}
+	}
 	culprits := 0
 	for _, o := range rep.Quarantine.Out {
-		p.out[o.Commit] = o.Why
+		p.out[o.Commit] = stays{o.Why, main}
 		if strings.HasPrefix(o.Why, "broke ") {
 			culprits++
 		}
@@ -464,6 +478,7 @@ func (w *world) join(name string) *party {
 func (w *world) setUp(dir string, args ...string) string {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
+	onTime(cmd)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		w.t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)

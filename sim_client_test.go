@@ -328,6 +328,7 @@ func (c *client) push(ids ...string) {
 		if err != nil { // that says nothing about whether it got there
 			c.fetch()
 			if on, _ := c.repo.contains("origin/main", head); !on {
+				c.sleep(10*time.Second, c.name)
 				continue
 			}
 		}

@@ -57,7 +57,7 @@ func simulate(t *testing.T, o simOptions) (w *world) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		w = &world{simOptions: o, t: t, ctx: ctx, dir: dir, start: time.Now(),
-			seen: map[string]int{}, nth: map[string]int{}, codes: map[string]code{}, answers: map[string]answer{}, indexes: map[string]string{}, returned: map[string]Verdict{}, out: map[string]string{}, racing: o.pushes}
+			seen: map[string]int{}, nth: map[string]int{}, codes: map[string]code{}, answers: map[string]answer{}, indexes: map[string]string{}, returned: map[string]Verdict{}, out: map[string]stays{}, racing: o.pushes}
 		for i := range o.outages {
 			from := time.Minute + time.Duration(pick(o.seed, "outage", i)%uint64(25*time.Minute))
 			w.outage = append(w.outage, outage{from, from + 30*time.Second + time.Duration(pick(o.seed, "lasts", i)%uint64(12*time.Minute))})
@@ -320,24 +320,51 @@ func (w *world) compare(want, now code) {
 	}
 }
 
-// guilty makes sure that a commit that stayed out of main had something wrong with it.
+// guilty makes sure that a commit that stayed out of main had something wrong with it,
+// where it was or on what main had become.
 func (w *world) guilty(t taken) {
-	why := w.out[t.commit]
-	if t.how == "quarantine" && !strings.HasPrefix(why, "broke ") {
+	stays := w.out[t.commit]
+	if t.how == "quarantine" && !strings.HasPrefix(stays.why, "broke ") {
 		w.count("good commits left out")
-		w.say("judge", fmt.Sprintf("%.8s stayed in quarantine: %s", t.commit, why))
+		w.say("judge", fmt.Sprintf("%.8s stayed in quarantine: %s", t.commit, stays.why))
 		return
 	}
 	p := w.judge
-	parent := w.setUp(p.repo.Dir, "rev-parse", t.commit+"^1")
-	before, after := p.read(parent), p.read(t.commit)
-	for _, check := range []string{"all", "deep"} {
-		was := before.problems(check)
-		if slices.ContainsFunc(after.problems(check), func(why string) bool { return !slices.Contains(was, why) }) {
+	before, after := p.read(w.setUp(p.repo.Dir, "rev-parse", t.commit+"^1")), p.read(t.commit)
+	if worse(before, after) {
+		return
+	}
+	if stays.main != "" {
+		now := p.read(stays.main)
+		then := now.clone()
+		for file, lines := range before {
+			then[file] = slices.DeleteFunc(then[file], func(line string) bool {
+				return slices.Contains(lines, line) && !slices.Contains(after[file], line)
+			})
+		}
+		for file, lines := range after {
+			for _, line := range lines {
+				if !slices.Contains(before[file], line) {
+					then[file] = append(then[file], line)
+				}
+			}
+		}
+		if worse(now, then) {
 			return
 		}
 	}
 	w.unfair("%.8s was taken out by a %s, but nothing was wrong with it", t.commit, t.how)
+}
+
+// worse says whether some code has a problem that it didn't have before.
+func worse(before, after code) bool {
+	for _, check := range []string{"all", "deep"} {
+		was := before.problems(check)
+		if slices.ContainsFunc(after.problems(check), func(why string) bool { return !slices.Contains(was, why) }) {
+			return true
+		}
+	}
+	return false
 }
 
 func TestSimulation(t *testing.T) {
@@ -382,8 +409,8 @@ func TestSimulation(t *testing.T) {
 				if len(w.wrong) > 0 {
 					log := filepath.Join(os.TempDir(), fmt.Sprintf("trib-sim-%d.log", seed))
 					os.WriteFile(log, []byte(strings.Join(w.log, "\n")+"\n"), 0o644)
-					t.Errorf("seed %d:\n\t%s\nwhat happened is in %s, and this repeats it:\n\tgo test -run TestSimulation -sim.seed %d .",
-						seed, strings.Join(w.wrong, "\n\t"), log, seed)
+					t.Errorf("seed %d:\n\t%s\nwhat happened is in %s, and this repeats it:\n\tgo test -run TestSimulation -sim.seed %d%s .",
+						seed, strings.Join(w.wrong, "\n\t"), log, seed, map[bool]string{true: " -sim.hard"}[*simHard])
 				}
 			}
 		})
