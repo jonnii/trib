@@ -28,8 +28,8 @@ const (
 )
 
 // branches lists the work that isn't on head and wasn't handed over, newest first. It
-// leaves out branches that look forgotten and have no open pull request.
-func (r Repo) branches(u *unlanded, head string, requests []Request, pulls *Pulls) ([]Branch, error) {
+// leaves out branches that look forgotten.
+func (r Repo) branches(u *unlanded, head string, requests []Request) ([]Branch, error) {
 	out, err := r.git("for-each-ref", "--no-merged="+head, "--sort=refname", "--sort=-committerdate",
 		"--format=%(objectname)%00%(refname)%00%(committerdate:iso-strict)%00%(authorname)%00"+
 			"%(contents:trailers:key="+requestTrailer+",valueonly,separator=%x2C)%00%(contents:subject)", branchRefs)
@@ -46,11 +46,8 @@ func (r Repo) branches(u *unlanded, head string, requests []Request, pulls *Pull
 		if err != nil {
 			return nil, err
 		}
-		if len(found) == showBranches {
+		if time.Since(when) > staleBranch || len(found) == showBranches {
 			break
-		}
-		if time.Since(when) > staleBranch && !pulls.has(strings.TrimPrefix(f[1], branchRefs)) {
-			continue
 		}
 		if f[4] != "" || slices.ContainsFunc(found, func(b Branch) bool { return b.SHA == f[0] }) {
 			continue

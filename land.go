@@ -218,7 +218,7 @@ func (t *Trib) queue(branch, head string) (*Queue, error) {
 		}
 	}
 	q := &Queue{Requests: requests, Landed: landed, Error: rep.Error}
-	if q.Branches, err = t.repo.branches(u, head, requests, rep.Pulls); err != nil {
+	if q.Branches, err = t.repo.branches(u, head, requests); err != nil {
 		return nil, err
 	}
 	for i := range requests {

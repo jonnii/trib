@@ -113,14 +113,6 @@ func (l *lander) learnPulls(ctx context.Context, config *Config, u *unlanded, re
 	}
 }
 
-func (p *Pulls) has(branch string) bool {
-	if p == nil {
-		return false
-	}
-	_, ok := p.Open[branch]
-	return ok
-}
-
 // pull says how the pull request of a branch is doing, or returns nil if it has none.
 func (r Repo) pull(p *Pulls, branch, commit string) (*Pull, error) {
 	if p == nil {
