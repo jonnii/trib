@@ -73,6 +73,9 @@ type EnvironmentSnapshot struct {
 	After   string `json:"after"`             // the stage that commits pass before they come here
 	Ready   string `json:"ready,omitempty"`   // the newest commit that passed it, if that is newer
 	Newer   int    `json:"newer,omitempty"`   // how many commits newer
+	// Same is the newest commit that needn't be put here, because all since Running only
+	// changed ignored files. It is empty if there is none.
+	Same string `json:"same,omitempty"`
 	// Deploys says that trib can put a commit here, if somebody promotes it.
 	Deploys bool `json:"deploys,omitempty"`
 	// Promotions are the ones that trib carried out or refused, newest first.
@@ -144,10 +147,23 @@ func (t *Trib) environmentSnapshot(head string, config *Config, stage Stage) (*E
 	if err != nil || passed == "" {
 		return e, err
 	}
-	if e.Newer, err = t.repo.count(e.Running, passed); err == nil && e.Newer > 0 {
-		e.Ready = passed
+	newer, err := t.repo.count(e.Running, passed)
+	if err != nil || newer == 0 {
+		return e, err
 	}
-	return e, err
+	if e.Running != "" {
+		same, err := t.sameAs(config, e.Running, passed)
+		if err != nil {
+			return nil, err
+		}
+		if same != e.Running {
+			e.Same = same
+		}
+	}
+	if e.Same != passed {
+		e.Ready, e.Newer = passed, newer
+	}
+	return e, nil
 }
 
 func (t *Trib) stageSnapshot(head string, config *Config, stage Stage) (*StageSnapshot, error) {
@@ -372,6 +388,9 @@ func (e *EnvironmentSnapshot) say(out io.Writer, s StageSnapshot) {
 		fmt.Fprintf(out, "running %s", short(e.Running))
 	}
 	fmt.Fprintln(out)
+	if e.Same != "" {
+		fmt.Fprintf(out, "  %s needn't go there, since it only changes files that never need a build\n", short(e.Same))
+	}
 	if e.Ready != "" && e.Running != "" {
 		fmt.Fprintf(out, "  %s passed %s and is %s newer\n", short(e.Ready), e.After, commits(e.Newer))
 		if e.Deploys {

@@ -27,6 +27,8 @@ func TestAnswersAreWhatGitWouldSay(t *testing.T) {
 		{"log", "--max-count=5", "--format=%H %s"},
 		{"log", "--format=%H", first + "..origin/main"},
 		{"rev-list", "--count", "--first-parent", "main"},
+		{"rev-list", "--first-parent", first + "..main", "--", ":(top,exclude,glob)*.yaml"},
+		{"rev-list", "--first-parent", first + "..origin/main", "--", "x"},
 		{"merge-base", "--is-ancestor", "origin/main", "main"},
 		{"merge-base", "--is-ancestor", "main", first},
 		{"ls-tree", "-r", "--name-only", "HEAD"},

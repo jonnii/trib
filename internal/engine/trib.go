@@ -117,6 +117,7 @@ func (t *Trib) Here(branch string) string {
 // plan compares the evidence a stage needs with what history already holds.
 type plan struct {
 	target  string // the commit being verified, or empty
+	running string // what the stage's environment runs, which is the same there as target
 	waiting string // why there is none
 	stage   Stage
 	tagRaw  string // what the tag ref holds now
@@ -179,8 +180,17 @@ func (t *Trib) planCommit(target string, config *Config, stage Stage) (*plan, er
 		return nil, err
 	}
 	p.timings = timings
-	p.checks, err = t.planChecks(config, p.stage, target, found)
-	return p, err
+	if stage.Environment == "" {
+		p.checks, err = t.planChecks(config, stage, target, found)
+		return p, err
+	}
+	if _, p.running, err = t.repo.tag(stage.EnvironmentTag()); err != nil {
+		return nil, err
+	}
+	if p.checks, err = t.planChecks(config, stage, p.running, found); err != nil {
+		return nil, err
+	}
+	return p, t.passedThere(p, config)
 }
 
 func (t *Trib) planChecks(config *Config, stage Stage, commit string, found map[string]string) ([]plannedCheck, error) {
@@ -413,7 +423,7 @@ func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) 
 	_, err := t.runChecks(ctx, p.target, p.checks, t.live.check)
 	t.live.timed(p.target)
 	if p.stage.Environment != "" && (err == nil || errors.Is(err, ErrChecksFailed)) {
-		moved := stillRunning(ctx, p.stage, p.target)
+		moved := stillRunning(ctx, p.stage, p.running)
 		if errors.Is(moved, errMoved) {
 			fmt.Fprintf(t.out, "%s changed during the checks, starting again\n", p.stage.Name)
 			clear(t.passed)

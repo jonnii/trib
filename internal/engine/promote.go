@@ -438,7 +438,7 @@ func (p *promoter) advance(ctx context.Context, config *Config, ref string, stag
 			} else if running != now.Commit {
 				now.Why = fmt.Sprintf("%s says it is there, but the environment says that it runs %s", stage.Deploy, short(running))
 			} else {
-				now.end("done", "")
+				now.end("done", answer.Why)
 			}
 		}
 	}

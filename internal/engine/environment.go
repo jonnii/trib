@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -77,8 +78,8 @@ func (t *Trib) observe(ctx context.Context, ref string, stage Stage, shared bool
 
 // reached returns the newest commit that a stage may verify. For the first stage
 // that is the newest on the branch. Any other stage only takes commits that passed
-// the one before it, and if it has an environment, only the one running there. If
-// there is no such commit, it returns why.
+// the one before it, and if it has an environment, only the one running there or one
+// that would be the same there. If there is no such commit, it returns why.
 func (t *Trib) reached(config *Config, stage Stage, head string) (commit, why string, err error) {
 	before, ok := config.Before(stage)
 	if !ok {
@@ -106,7 +107,57 @@ func (t *Trib) reached(config *Config, stage Stage, head string) (commit, why st
 	} else if !ok {
 		return "", fmt.Sprintf("it is running %s, which hasn't passed %s", short(commit), before.Name), nil
 	}
-	return commit, "", nil
+	commit, err = t.sameAs(config, commit, passed)
+	return commit, "", err
+}
+
+// sameAs returns the newest commit, up to another one, that would be the same in an
+// environment as the one running there, because all since then only changed ignored files.
+func (t *Trib) sameAs(config *Config, running, upTo string) (string, error) {
+	if len(config.Ignore) == 0 || running == upTo {
+		return running, nil
+	}
+	args := []string{"rev-list", "--first-parent", "--reverse", running + ".." + upTo, "--"}
+	out, err := t.repo.git(append(args, pathspecs(config.Needed())...)...)
+	if err != nil {
+		return "", err
+	}
+	same := upTo
+	if first, _, _ := strings.Cut(out, "\n"); first != "" {
+		if same, err = t.repo.commit(first + "^1"); err != nil {
+			return "", err
+		}
+	}
+	// What runs there may come from a branch, and then the line doesn't lead through it.
+	if after, err := t.repo.contains(same, running); err != nil || !after {
+		return running, err
+	}
+	return same, nil
+}
+
+// passedThere marks the checks that passed in an environment on an earlier commit that is
+// the same there, so a commit that only changes ignored files needs none of them again.
+func (t *Trib) passedThere(p *plan, config *Config) error {
+	if p.tagged == "" || p.running == p.target || p.pending == 0 {
+		return nil
+	}
+	if since, err := t.repo.contains(p.tagged, p.running); err != nil || !since {
+		return err
+	}
+	then, err := t.repo.config(p.tagged)
+	if err != nil {
+		return nil // it can't say what passed there
+	}
+	stage, err := then.Stage(p.stage.Name)
+	if err != nil {
+		return nil
+	}
+	for i, c := range p.checks {
+		if slices.Contains(stage.Checks, c.name) && then.Checks[c.name].Command() == c.Command() {
+			p.checks[i].evidence = p.tagged
+		}
+	}
+	return nil
 }
 
 // follower keeps verifying one of the later stages while Watch gets on with the

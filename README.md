@@ -115,13 +115,28 @@ files out, and wins. With only those, the check gets everything else: `["!docs"]
 safe start, because it includes new files by itself. YAML needs quotes around a pattern
 that starts with `!` or `*`.
 
-To let changes to documents through without running anything, give every check in the
-stages that look at files `files: ["!*.md", "!docs"]`, or whatever your documents are.
-Leave in the ones that a check reads. An environment may still deploy such a change, and
-is checked again when it does.
+### Files that never need a build
+
+To let changes to documents through without running anything, list them once at the top of
+`trib.yaml`:
+
+```yaml
+ignore: ["*.md", docs]
+```
+
+- No check gets those files, so a change to only them runs nothing. A check that does need
+  some, such as one for links in documents, declares its own `files`, and those win.
+- They need no deployment either. If an environment runs one commit, and all that landed
+  since only changes ignored files, the newer commit counts as passed there as well. So
+  nobody has to promote it. `env/staging` stays at the commit that really runs.
+- The patterns are the same as for `files`, but without `!`. Leave out whatever ends up in
+  what you build or deploy.
+
+What deploys on every commit goes on doing that until you tell it not to. On Railway,
+give the service watch paths that leave out the same files, such as `/**` and `!/*.md`.
 
 The risk is a check that needs a file it doesn't declare, since a change to that file
-could then break it unnoticed. trib limits that in four ways:
+could then break it unnoticed. trib limits that in four ways, which go for ignored files too:
 
 - The check gets a checkout with only those files, and no history. If it needs another
   one, it normally fails the first time, on the machine of whoever declared it. The
@@ -134,7 +149,7 @@ could then break it unnoticed. trib limits that in four ways:
   that went well, and names it in `trib status` and on the page.
 - If such a check fails with all files but passes with those that it declares, trib stops
   using that declaration. The check gets all files, on every machine, until its `files`
-  change.
+  or what it ignores change.
 
 So a miss of that kind can stay on main until the next hourly check, which only `trib
 watch` does. Nothing is reverted or quarantined for it, because the last verified commit
@@ -143,7 +158,7 @@ helped by any of this, with or without `files`.
 
 The search for what broke skips commits that changed nothing the check gets to see. A
 stage with an `environment` ignores `files`. Older versions of trib refuse a `trib.yaml`
-that has them, so update whatever runs `trib watch` first.
+that has `files` or `ignore`, so update whatever runs `trib watch` first.
 
 ## What a check gets from your shell
 
@@ -471,6 +486,10 @@ there, newest at the top. The line gets darker at each stage's tag, and turns re
 check fails. Commits that were quarantined leave it for a line beside it, and those that
 were put back join it again. An hour after main was mended, that folds into one row, as do
 long stretches in which nothing broke.
+
+The address keeps what you are looking at: the stretch, the search and what you opened. So a
+link shows somebody else the same, and the back button and a reload keep your place. A link to
+an open piece of work finds it after it has moved on to another stretch, until it lands.
 
 With an [adapter for your forge](#asking-for-a-persons-approval), each branch also shows its
 pull request. Work that was neither pushed nor announced with `trib start` isn't there, and
@@ -818,6 +837,9 @@ runs the same CLI so existing install commands keep working. Command parsing
 lives in `internal/cli`. Both the CLI and the web server in `internal/server`
 use `internal/engine` for verification, landing, and repository status.
 The server embeds its assets from `internal/server/web`.
+
+For the agent workflow, including Stackit worktrees and the Git fallback,
+see [AGENTS.md](AGENTS.md).
 
 Use `script/trib` in place of `trib`. It builds the version at
 `confidence/fast`, the last one to pass, so a broken change can't approve itself.

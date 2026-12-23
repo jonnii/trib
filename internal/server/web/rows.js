@@ -89,7 +89,7 @@ export function headline(data) {
   return say(`${name} is healthy`, false, pending, landing(data), ...todo);
 }
 
-const lacks = check => `${check} needs files that it doesn’t declare, so it gets all of them until its files in trib.yaml change.`;
+const lacks = check => `${check} needs files that it doesn’t declare, so it gets all of them until its files or what to ignore in trib.yaml change.`;
 
 // why says what stands in a stage's way.
 export function why(s) {
@@ -163,9 +163,10 @@ function tagsOf(s, n, data, at) {
     return rows;
   }
   const ready = e.ready ? `${short(e.ready)} passed ${e.after} and is ${plural(e.newer)} newer.` : "";
+  const same = e.same ? `${short(e.same)} needn’t go there, since it only changes files that never need a build.` : "";
   if (!e.running) return row(last, "isn’t known to be running anything", { notes: [ready] }), rows;
   const how = { passed: "which passed", checking: "checking it now", failed: `where ${list(failing(s))} fails`, stuck: "but can’t be checked", quiet: "but the check has gone quiet" }[s.state] ?? "not checked yet";
-  row(e.behind, `runs this, ${how}${far(e.behind)}`, { bad: troubled(s), checks: s.checks, notes: [going(data, s), ready, why(s)], promote: e.deploys || e.ready ? s.name : null });
+  row(e.behind, `runs this, ${how}${far(e.behind)}`, { bad: troubled(s), checks: s.checks, notes: [going(data, s), same, ready, why(s)], promote: e.deploys || e.ready ? s.name : null });
   if (s.tagged && s.tagged !== e.running) row(s.behind, `passed up to here${far(s.behind)}`);
   return rows;
 }
