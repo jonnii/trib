@@ -53,7 +53,7 @@ type world struct {
 	nth      map[string]int
 	codes    map[string]code
 	moves    []move
-	extra    []*work // pushed right before the watcher did, and nobody's yet
+	extra    []*work // what nobody looks after yet, as after a push right before the watcher's
 	busy     atomic.Int32
 	racing   int
 	sorting  bool // a quarantine is open

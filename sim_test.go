@@ -159,7 +159,7 @@ func (w *world) open(clients []*client) string {
 	extra := len(w.extra)
 	w.mu.Unlock()
 	if extra > 0 {
-		return "nobody has looked after what was pushed in a race"
+		return "nobody looks after some work yet"
 	}
 	now := p.read(head)
 	for _, c := range clients {
@@ -231,9 +231,8 @@ func (w *world) verdict(clients []*client, settled bool) {
 		for _, work := range c.mine {
 			on := !work.abandoned
 			if work.abandoned {
-				if reached, err := p.repo.contains("refs/all/heads/main", work.commit); err != nil {
-					w.fail("%v", err)
-				} else if reached {
+				// It may never have left the clone it was made in, and then git doesn't know it.
+				if reached, _ := p.repo.contains("refs/all/heads/main", work.commit); reached {
 					on = !slices.ContainsFunc(outNow, func(t taken) bool { return slices.ContainsFunc(p.added(t.commit), work.wrote) })
 				}
 			}
@@ -403,7 +402,12 @@ func TestSimulation(t *testing.T) {
 			t.Parallel()
 			for seed, ok := next(); ok; seed, ok = next() {
 				began := time.Now()
+				// The clock stands still while something goes on without waiting for anything.
+				hangs := time.AfterFunc(5*time.Minute, func() {
+					panic(fmt.Sprintf("seed %d doesn't come to an end, and this shows it:\n\tgo test -run TestSimulation -sim.seed %d .", seed, seed))
+				})
 				w := simulate(t, simulation(seed))
+				hangs.Stop()
 				t.Logf("seed %d took %s: %v", seed, time.Since(began).Round(time.Second/10), w.seen)
 				mu.Lock()
 				total["simulations"]++

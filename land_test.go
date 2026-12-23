@@ -456,3 +456,29 @@ func TestWaitingCanStopAndGoOn(t *testing.T) {
 		t.Error("handed it over twice")
 	}
 }
+
+// If only the answer to a push gets lost, what it brought has landed all the same.
+func TestLandingCountsIfTheReplyIsLost(t *testing.T) {
+	a, b := twoMachines(t)
+	if err := b.run(); err != nil {
+		t.Fatal(err)
+	}
+	a.work("work", "x", "")
+	a.handOver()
+	remote := strings.TrimSpace(a.git("remote", "get-url", "origin"))
+	hook := filepath.Join(remote, "hooks", "post-receive") // it runs once the refs have moved
+	if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\nif grep -q refs/heads/main; then kill -9 $PPID; fi\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	before := a.remoteMain()
+	b.tick()
+	if a.remoteMain() == before {
+		t.Fatalf("nothing landed:\n%s", b.out)
+	}
+	if out := b.out.String(); strings.Contains(out, "trying again") || !strings.Contains(out, "landed ") {
+		t.Errorf("want it to know that the work landed:\n%s", out)
+	}
+}

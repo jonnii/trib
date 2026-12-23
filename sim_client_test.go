@@ -455,6 +455,13 @@ func (c *client) leave(w *work) {
 		c.handOver(w)
 	}
 	c.say(c.name, "vanishes")
+	// Somebody has to look after what is on main, and the pusher starts afresh for that.
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, w := range c.mine {
+		w.branch = ""
+	}
+	c.extra, c.mine = append(c.extra, c.mine...), nil
 }
 
 // pusher pushes to main now and then, and looks after that.
@@ -495,7 +502,7 @@ func (c *client) checkOn() {
 			return // it may come back by itself
 		}
 		on := w.on(c.main())
-		if on == "all" && w.bug == "" {
+		if on == "all" && w.bug == "" || w.abandoned && on != "all" && on != "an old version" {
 			continue
 		}
 		c.say(c.name, fmt.Sprintf("main has %s of %s (%s)", on, w.id, w))

@@ -720,6 +720,12 @@ func (l *lander) push(ctx context.Context, head, commit string) (moved bool, err
 		if now == head {
 			return false, pushErr // the branch didn't move, so that isn't the reason
 		}
+		if on, err := l.repo.contains(now, commit); err != nil {
+			return false, err
+		} else if on {
+			l.published = string(data)
+			return false, nil // it got there, and only the answer was lost
+		}
 		fmt.Fprintf(l.out, "%s moved in the meantime, trying again\n", l.branch)
 		return true, nil
 	}
