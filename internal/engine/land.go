@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -73,6 +74,7 @@ type Landing struct {
 
 // Queue is the work on its way to a branch.
 type Queue struct {
+	Worker     *Worker     `json:"worker,omitempty"`
 	Branches   []Branch    `json:"branches"`             // not handed over yet, newest first
 	Requests   []Request   `json:"requests"`             // in the order they land
 	Landed     []Landing   `json:"landed"`               // newest first
@@ -196,7 +198,7 @@ func (t *Trib) queue(branch, head string) (*Queue, error) {
 			q.State, q.Since = "checking", rep.Checking.Time
 		}
 	}
-	q := &Queue{Stopped: rep.Stopped, Requests: requests, Landed: landed, Error: rep.Error, Together: maxTogether, unlanded: u}
+	q := &Queue{Worker: t.repo.workerStatus(branch, rep.Checking), Stopped: rep.Stopped, Requests: requests, Landed: landed, Error: rep.Error, Together: maxTogether, unlanded: u}
 	asksForReview := func(branch string) bool {
 		if rep.Pulls == nil {
 			return false
@@ -245,6 +247,7 @@ const maxTogether = 32
 // lander lands work on one branch. It merges everything in line and checks the
 // result once. If that fails, it halves the work until it has found what to hand back.
 type lander struct {
+	worker *workerReporter
 	*Trib
 	branch, stage string
 	later         *followers // they find commits to revert too
@@ -621,6 +624,7 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 		}
 	}
 	note := l.noteChecks(a.work, p)
+	defer l.worker.progress("", nil)
 	stop := func() string { return head }
 	if a.work[0].reverts == "" {
 		stop = l.overtake(ctx, head, tip, p.checks)
@@ -825,9 +829,16 @@ func (l *lander) share(ctx context.Context, report string, with alongside) error
 // noteChecks writes down how the checks of some work are getting on.
 func (l *lander) noteChecks(work []Request, p *plan) func(int, func(*CheckStatus)) {
 	checks := checkStatuses(p.checks)
+	for i := range checks {
+		checks[i].TypicalSeconds = typicalDuration(checks[i].Name, p.timings)
+	}
+	var mu sync.Mutex
 	return func(i int, change func(*CheckStatus)) {
+		mu.Lock()
+		defer mu.Unlock()
 		was := checks[i]
 		change(&checks[i])
+		l.worker.progress(work[0].id(), checks)
 		if e, ok := checkEvent(was, checks[i]); ok {
 			q := work[0]
 			e.Stage, e.Commit, e.Branch, e.Title, e.Among = p.stage.Name, q.SHA, q.Branch, q.Title, len(work)
@@ -1067,9 +1078,19 @@ func (t *Trib) answer(target, branch, request string, say func(string)) (done bo
 	case mine.State == "held":
 		say("waiting: " + mine.Why)
 	case mine.State == "checking":
-		say("checking it merged with " + target)
+		line := "checking it merged with " + target
+		if detail := q.Worker.progressText(); detail != "" {
+			line += ", " + detail
+		}
+		say(line)
 	case ahead > 0:
-		say("waiting behind " + strconv.Itoa(ahead) + " more")
+		line := "waiting behind " + strconv.Itoa(ahead) + " more"
+		if detail := q.Worker.progressText(); detail != "" {
+			line += ", " + detail
+		}
+		say(line)
+	case q.Worker != nil && q.Worker.State == "quiet":
+		say("next in line, worker reports stopped")
 	default:
 		say(nextInLine)
 	}
@@ -1098,6 +1119,12 @@ func seconds(s float64) string {
 // sayQueue prints the work on its way to a branch.
 func (t *Trib) sayQueue(q *Queue) {
 	if q != nil {
+		if q.Worker != nil {
+			fmt.Fprintln(t.out, "\n"+q.Worker.summary())
+			if detail := q.Worker.progressText(); detail != "" {
+				fmt.Fprintln(t.out, "  "+detail)
+			}
+		}
 		sayBranches(t.out, q.Branches)
 	}
 	if q == nil || len(q.Requests)+len(q.Landed) == 0 && q.Error == "" && q.Stopped == nil && q.Quarantine == nil && q.Forge == nil {
@@ -1131,6 +1158,9 @@ func (t *Trib) sayQueue(q *Queue) {
 	}
 	for _, r := range q.Requests {
 		fmt.Fprintf(t.out, "  %-8s %s (%s)\n", r.State, r.Title, r.Branch)
+		if r.On != "" {
+			fmt.Fprintf(t.out, "           built on %s\n", r.On)
+		}
 		if r.Why != "" {
 			fmt.Fprintf(t.out, "           %s\n", r.Why)
 		}

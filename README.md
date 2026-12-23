@@ -320,6 +320,14 @@ doesn't need a home directory it can write to, though checks start from nothing 
 `trib status` and the page show what is in the queue. `trib times` shows how long
 work waited to land, checks included, and how many landed together.
 
+The landing worker reports its build commit, capabilities and active checks under
+`refs/trib/workers/<branch>`. Check `trib status` or `trib status -json` (under
+`queue.worker`) after a deployment. Compare the version with the intended release.
+The worker reports once a minute even when idle. After three minutes without a
+report, status shows `quiet`. A network outage can also interrupt reports.
+During landing, `trib land` and `trib status` show elapsed check times and the median
+of recent successful runs when at least three timings are available.
+
 A branch that builds on another lands after it, whichever was handed over first. Landing
 the top of a stack takes along everything below it. If your team keeps stacks with
 stackit or GitHub, trib can ask those, so that it also knows once the lower branch has

@@ -11,8 +11,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
-	"os"
-	"runtime/debug"
+
 	"slices"
 	"strconv"
 	"strings"
@@ -30,24 +29,6 @@ const refreshEvery = 3 * time.Second
 
 // healthEvery is the same for people without the password.
 const healthEvery = 30 * time.Second
-
-// versionVariable is the environment variable holding the commit this trib was
-// built from, for builds that can't see the repository.
-const versionVariable = "TRIB_VERSION"
-
-func version() string {
-	if v := os.Getenv(versionVariable); v != "" {
-		return v
-	}
-	if info, ok := debug.ReadBuildInfo(); ok {
-		for _, s := range info.Settings {
-			if s.Key == "vcs.revision" {
-				return s.Value
-			}
-		}
-	}
-	return ""
-}
 
 // shortestPassword rules out ones that could be guessed, since nothing limits how
 // often someone can try.
@@ -227,7 +208,7 @@ func Handler(ctx context.Context, t *engine.Trib, branch, password string) http.
 	// They say nothing about what is in the repository.
 	open := http.NewServeMux()
 	open.HandleFunc("GET /version", func(w http.ResponseWriter, _ *http.Request) {
-		v := version()
+		v := engine.Version()
 		if v == "" {
 			http.Error(w, "unknown", http.StatusServiceUnavailable)
 			return
