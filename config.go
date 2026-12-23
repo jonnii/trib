@@ -22,7 +22,10 @@ type Config struct {
 	// Adapters connect trib to a project's other tools. Without them it uses only git.
 	Adapters struct {
 		Stacks string `yaml:"stacks"` // the name in trib-stacks-<name>
+		Forge  string `yaml:"forge"`  // the name in trib-forge-<name>
 	} `yaml:"adapters"`
+	// Approval has patterns for the files that only change with a person's approval.
+	Approval []string `yaml:"approval"`
 	// Hooks are programs that Watch runs when something happens, by event. Like an
 	// adapter's, these are only the names: a hook called x runs trib-hook-x.
 	Hooks map[string]string `yaml:"hooks"`
@@ -70,8 +73,16 @@ func (c *Config) validate() error {
 			return fmt.Errorf("check %q %w", name, err)
 		}
 	}
-	if name := c.Adapters.Stacks; name != "" && !validName.MatchString(name) {
-		return fmt.Errorf("the adapter for stacks must be a name of lowercase letters, digits, - or _, not %q", name)
+	for _, a := range [][2]string{{"stacks", c.Adapters.Stacks}, {"the forge", c.Adapters.Forge}} {
+		if a[1] != "" && !validName.MatchString(a[1]) {
+			return fmt.Errorf("the adapter for %s must be a name of lowercase letters, digits, - or _, not %q", a[0], a[1])
+		}
+	}
+	if err := validPatterns(c.Approval); err != nil {
+		return fmt.Errorf("approval %w", err)
+	}
+	if len(c.Approval) > 0 && c.Adapters.Forge == "" {
+		return errors.New("approval needs an adapter for the forge, which knows who approved what")
 	}
 	for event, name := range c.Hooks {
 		if !slices.Contains(hookEvents, event) {

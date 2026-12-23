@@ -49,25 +49,87 @@ type StackedBranch struct {
 	On   string `json:"on"`
 }
 
+// PullsRequest asks which pull requests are open, and what people said about them.
+type PullsRequest struct {
+	Version int    `json:"version"`
+	Ask     string `json:"ask"`    // "pulls"
+	Remote  string `json:"remote"` // git's name for where the branches are, such as origin
+	Target  string `json:"target"` // the branch that work lands on, such as main
+	// Branches are the ones on the remote that haven't landed.
+	Branches []string `json:"branches"`
+}
+
+// PullsAnswer has at most one open pull request for each branch. If there are several,
+// the one into the target counts, or else the newest.
+type PullsAnswer struct {
+	Pulls []Pull `json:"pulls"`
+}
+
+// Pull is an open pull request, or whatever the forge calls that.
+type Pull struct {
+	Branch string `json:"branch"`
+	Into   string `json:"into"` // the branch it asks to be merged into
+	Number int    `json:"number"`
+	Title  string `json:"title"`
+	URL    string `json:"url"`
+	Draft  bool   `json:"draft,omitempty"`
+	// Reviews are the last word of each person who may change the repository. Leave out
+	// those who only commented, and programs.
+	Reviews []Review `json:"reviews,omitempty"`
+}
+
+// Review is what someone decided about a pull request. Whether that still counts once
+// there are newer commits is up to trib.
+type Review struct {
+	By     string `json:"by"`
+	Says   string `json:"says"`   // Approved or Changes
+	Commit string `json:"commit"` // what they looked at, in full
+}
+
+const (
+	Approved = "approved"
+	Changes  = "changes" // they asked for some
+)
+
 // Stacks is the main function of an adapter that answers StacksRequests.
 func Stacks(answer func(context.Context, StacksRequest) (StacksAnswer, error)) {
+	run(func(ctx context.Context) error { return serve(ctx, os.Stdin, os.Stdout, "stacks", answer) })
+}
+
+// Forge is the main function of an adapter that answers PullsRequests.
+func Forge(answer func(context.Context, PullsRequest) (PullsAnswer, error)) {
+	run(func(ctx context.Context) error { return serve(ctx, os.Stdin, os.Stdout, "pulls", answer) })
+}
+
+func run(serve func(context.Context) error) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := stacks(ctx, os.Stdin, os.Stdout, answer); err != nil {
+	if err := serve(ctx); err != nil {
 		fmt.Fprintf(os.Stderr, "%s: %v\n", filepath.Base(os.Args[0]), err)
 		os.Exit(1)
 	}
 }
 
-func stacks(ctx context.Context, in io.Reader, out io.Writer, answer func(context.Context, StacksRequest) (StacksAnswer, error)) error {
-	var req StacksRequest
-	if err := json.NewDecoder(in).Decode(&req); err != nil {
+func serve[Q, A any](ctx context.Context, in io.Reader, out io.Writer, ask string, answer func(context.Context, Q) (A, error)) error {
+	data, err := io.ReadAll(in)
+	if err != nil {
 		return fmt.Errorf("reading the request: %w", err)
 	}
-	if req.Version != Version || req.Ask != "stacks" {
-		return fmt.Errorf("can't answer %q, version %d", req.Ask, req.Version)
+	var what struct {
+		Version int
+		Ask     string
 	}
-	a, err := answer(ctx, req)
+	if err := json.Unmarshal(data, &what); err != nil {
+		return fmt.Errorf("reading the request: %w", err)
+	}
+	if what.Version != Version || what.Ask != ask {
+		return fmt.Errorf("can't answer %q, version %d", what.Ask, what.Version)
+	}
+	var q Q
+	if err := json.Unmarshal(data, &q); err != nil {
+		return fmt.Errorf("reading the request: %w", err)
+	}
+	a, err := answer(ctx, q)
 	if err != nil {
 		return err
 	}

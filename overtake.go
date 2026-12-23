@@ -19,6 +19,7 @@ type overtaking struct {
 	seen  map[string]bool // what couldn't overtake, by request and head
 	count int             // how much has landed
 	quit  chan struct{}
+	ask   context.Context // ends when the batch doesn't have to wait any more
 	done  chan struct{}
 }
 
@@ -28,6 +29,8 @@ type overtaking struct {
 func (l *lander) overtake(ctx context.Context, head, batch string, checks []plannedCheck) (stop func() string) {
 	o := &overtaking{lander: l, head: head, batch: batch, runs: map[string]bool{}, seen: map[string]bool{},
 		quit: make(chan struct{}), done: make(chan struct{})}
+	ask, stopAsking := context.WithCancel(ctx)
+	o.ask = ask
 	declared := false
 	for _, c := range checks {
 		declared = declared || len(c.Files) > 0 && !c.all
@@ -37,6 +40,7 @@ func (l *lander) overtake(ctx context.Context, head, batch string, checks []plan
 	}
 	// While the branch is broken, or some of it is in quarantine, there is enough going on.
 	if !declared || len(o.runs) == 0 || head == l.failed || l.back != nil || l.report.Stopped != nil || l.report.Quarantine.open() {
+		stopAsking()
 		return func() string { return head }
 	}
 	go func() {
@@ -61,6 +65,7 @@ func (l *lander) overtake(ctx context.Context, head, batch string, checks []plan
 		}
 	}()
 	return func() string {
+		stopAsking()
 		close(o.quit)
 		<-o.done
 		l.landed += o.count
@@ -90,6 +95,14 @@ func (o *overtaking) look(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// These may have to wait for a branch below them, or for an approval.
+	o.learn(o.ask, o.head, u, requests)
+	if o.ask.Err() != nil {
+		return nil
+	}
+	if err := o.holdBack(u, o.head, requests); err != nil {
+		return err
+	}
 	tip, batch := o.head, o.batch
 	var work []Request
 	var trees []string
@@ -97,11 +110,8 @@ func (o *overtaking) look(ctx context.Context) error {
 		if o.stopped() {
 			break // the batch shouldn't have to wait for this
 		}
-		if o.seen[q.SHA+o.head] || verdict(o.report.Returned, q.SHA) != nil || verdict(o.report.Held, q.SHA) != nil {
+		if o.seen[q.SHA+o.head] || verdict(o.report.Returned, q.SHA) != nil || verdict(o.report.Held, q.SHA) != nil || verdict(o.report.Behind, q.SHA) != nil {
 			continue
-		}
-		if s := o.report.Stacks; s != nil && (!o.askedAbout[q.SHA] || u.behind(q, s) != "") {
-			continue // it may have to wait for a branch below it
 		}
 		next, tree, err := o.with(tip, q, nil)
 		if err != nil {

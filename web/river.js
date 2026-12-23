@@ -76,6 +76,7 @@ export function drawRiver(svg, box, rows) {
         if (p.tied) flow(`M${sideAt} ${p.y}V${points[i + 1].y}`, "var(--new)", 2);
         return dots.push(shape("circle", { cx: sideAt, cy: p.y, r: 5.5, fill: "var(--ground)", stroke: "var(--quiet)", "stroke-width": 2, "stroke-dasharray": "3 3" }));
       }
+      if (p.kind === "asking" && !p.count) return dot(sideAt, p.y, 9, "var(--quiet)", "!");
       if (p.kind === "returned") return dot(sideAt, p.y, 9, "var(--bad)", "×", "var(--bad)");
       return dot(sideAt, p.y, p.count ? size(p.count) : 5.5, p.kind === "checking" ? "var(--water)" : "var(--quiet)", p.count);
     }
