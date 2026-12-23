@@ -1,0 +1,75 @@
+// Package adapter is the contract between trib and the programs that connect it to
+// other tools. An adapter gets one JSON request on its standard input and writes one
+// JSON answer to its standard output. If it can't answer, it says why on its standard
+// error and exits with a status other than 0. Adapters can be in any language: this
+// package only saves the ones in Go some work.
+//
+// ADAPTERS.md has the rest.
+package adapter
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+)
+
+// Version changes when an older adapter would misunderstand a request. New fields
+// alone don't change it, so ignore those you don't know.
+const Version = 1
+
+// PrivatePrefix begins the names of environment variables that trib passes on to
+// adapters and hooks, and hides from checks.
+const PrivatePrefix = "TRIB_ADAPTER_"
+
+// StacksRequest asks what each branch builds on. The adapter runs in a clone of the
+// repository, so it can use git there.
+type StacksRequest struct {
+	Version int    `json:"version"`
+	Ask     string `json:"ask"`    // "stacks"
+	Remote  string `json:"remote"` // git's name for where the branches are, such as origin
+	Target  string `json:"target"` // the branch that work lands on, such as main
+	// Branches are the ones on the remote that haven't landed.
+	Branches []string `json:"branches"`
+}
+
+// StacksAnswer has the branches that the tool knows about, in any order. trib works
+// out the others from the commits.
+type StacksAnswer struct {
+	Branches []StackedBranch `json:"branches"`
+}
+
+// StackedBranch says that a branch builds on another, or directly on the target.
+type StackedBranch struct {
+	Name string `json:"name"`
+	On   string `json:"on"`
+}
+
+// Stacks is the main function of an adapter that answers StacksRequests.
+func Stacks(answer func(context.Context, StacksRequest) (StacksAnswer, error)) {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := stacks(ctx, os.Stdin, os.Stdout, answer); err != nil {
+		fmt.Fprintf(os.Stderr, "%s: %v\n", filepath.Base(os.Args[0]), err)
+		os.Exit(1)
+	}
+}
+
+func stacks(ctx context.Context, in io.Reader, out io.Writer, answer func(context.Context, StacksRequest) (StacksAnswer, error)) error {
+	var req StacksRequest
+	if err := json.NewDecoder(in).Decode(&req); err != nil {
+		return fmt.Errorf("reading the request: %w", err)
+	}
+	if req.Version != Version || req.Ask != "stacks" {
+		return fmt.Errorf("can't answer %q, version %d", req.Ask, req.Version)
+	}
+	a, err := answer(ctx, req)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(out).Encode(a)
+}

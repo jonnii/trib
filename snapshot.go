@@ -27,6 +27,14 @@ type Commit struct {
 	Title  string    `json:"title"`
 	Author string    `json:"author"`
 	Time   time.Time `json:"time"`
+	// These say how it got here, if trib landed it.
+	Branch   string  `json:"branch,omitempty"`
+	Waited   float64 `json:"waited,omitempty"`   // seconds since it was handed over
+	Together int     `json:"together,omitempty"` // how much landed on the same checks, this included
+	// These name the commits that this one deals with, if trib made it to do that.
+	Aside   []string `json:"aside,omitempty"`   // it set these aside
+	Back    []string `json:"back,omitempty"`    // it put these back
+	Reverts string   `json:"reverts,omitempty"` // it took this one out
 }
 
 // StageSnapshot is how far a stage has got and what is happening to the rest.
@@ -50,7 +58,10 @@ type StageSnapshot struct {
 	Error    string         `json:"error,omitempty"`
 	Updated  *time.Time     `json:"updated,omitempty"` // when whatever is checking last reported
 	Timings  []Timing       `json:"timings,omitempty"` // how long recent checks took, newest first
+	Outages  []Outage       `json:"outages,omitempty"` // when its checks were failing, newest first
 	Waiting  string         `json:"waiting,omitempty"`
+	Clean    *CleanCheck    `json:"clean,omitempty"` // the last time a verified commit was checked from nothing
+	Short    []string       `json:"short,omitempty"` // checks that need files that they don't declare
 	// Environment is where the stage's commits run, if its checks need them running.
 	Environment *EnvironmentSnapshot `json:"environment,omitempty"`
 }
@@ -69,6 +80,11 @@ func (t *Trib) Snapshot(ctx context.Context, branch string) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
+	return t.snapshot(branch, ref, shared)
+}
+
+// snapshot is Snapshot without asking the remote for news.
+func (t *Trib) snapshot(branch, ref string, shared bool) (*Snapshot, error) {
 	head, err := t.repo.commit(ref)
 	if err != nil {
 		return nil, err
@@ -98,8 +114,8 @@ func (t *Trib) Snapshot(ctx context.Context, branch string) (*Snapshot, error) {
 			furthest = max(furthest, st.Environment.Behind)
 		}
 	}
-	// Go a little past the last tag, but not through all of a long history.
-	s.Commits, err = t.repo.history(head, 0, min(furthest+8, 100))
+	// Go past the last tag and through recent events, but not all of a long history.
+	s.Commits, err = t.repo.history(head, 0, min(max(furthest+8, 60), 200))
 	return s, err
 }
 
@@ -141,7 +157,16 @@ func (t *Trib) stageSnapshot(head string, config *Config, stage Stage) (*StageSn
 	if err != nil {
 		return nil, err
 	}
-	s.Timings = stageTimings(p.stage, p.timings, rep.Timings)
+	s.Outages = rep.Outages
+	if p.waiting == "" && p.pending == 0 && rep.outage() != nil {
+		s.Outages = s.Outages[1:] // it is over, but whoever reported it hasn't noticed
+	}
+	s.Timings, s.Clean = stageTimings(p.stage, p.timings, rep.Timings), rep.Clean
+	for _, c := range p.checks {
+		if asked, ok := rep.Short[c.name]; ok && asked == c.asks() {
+			s.Short = append(s.Short, c.name)
+		}
+	}
 	if stage.Environment != "" && rep.Error != "" {
 		// Without an answer, not even the tags are sure to be right.
 		s.State, s.Error, s.Updated = "stuck", rep.Error, &rep.Updated
@@ -194,28 +219,40 @@ func (t *Trib) stageSnapshot(head string, config *Config, stage Stage) (*StageSn
 	return s, nil
 }
 
+// trailers is the part of a git log format that gives a trailer's values on one line.
+func trailers(key string) string {
+	return "%(trailers:key=" + key + ",valueonly,separator=%x20)"
+}
+
 // history lists commits from a ref back, following first parents.
 func (r Repo) history(ref string, skip, n int) ([]Commit, error) {
 	out, err := r.git("log", "--first-parent", fmt.Sprint("--skip=", skip), fmt.Sprint("--max-count=", n),
-		"-z", "--format=%H%n%P%n%an%n%cI%n%s%n%b", ref)
+		"-z", "--format=%H%n%P%n%an%n%cI%n"+trailers(landedTrailer)+"%n"+trailers(asideTrailer)+"%n"+
+			trailers(backTrailer)+"%n"+trailers(revertTrailer)+"%n%s%n%b", ref)
 	if err != nil {
 		return nil, err
 	}
 	var commits []Commit
 	for entry := range strings.SplitSeq(strings.TrimSuffix(out, "\x00"), "\x00") {
-		f := strings.SplitN(entry, "\n", 6)
-		if len(f) != 6 {
+		f := strings.SplitN(entry, "\n", 10)
+		if len(f) != 10 {
 			return nil, fmt.Errorf("unexpected output from git log: %q", entry)
 		}
 		when, err := time.Parse(time.RFC3339, f[3])
 		if err != nil {
 			return nil, err
 		}
-		c := Commit{SHA: f[0], Author: f[2], Time: when, Title: f[4]}
+		c := Commit{SHA: f[0], Author: f[2], Time: when, Title: f[8],
+			Aside: strings.Fields(f[5]), Back: strings.Fields(f[6]), Reverts: f[7]}
+		if f[4] != "" {
+			l := Landing{Together: 1}
+			l.read(f[4])
+			c.Branch, c.Waited, c.Together = l.Branch, l.Waited, l.Together
+		}
 		if strings.Contains(f[1], " ") {
 			// A merge's subject only names a branch. GitHub puts what the
 			// branch was for on the next line.
-			if line, _, _ := strings.Cut(strings.TrimSpace(f[5]), "\n"); line != "" {
+			if line, _, _ := strings.Cut(strings.TrimSpace(f[9]), "\n"); line != "" {
 				c.Title = line
 			}
 		}
@@ -243,12 +280,19 @@ func (t *Trib) Status(ctx context.Context, branch string) error {
 		case e != nil:
 		case st.Behind == 0:
 			fmt.Fprintf(t.out, "\n%s: up to date, tag at %s\n", st.Name, short(st.Tagged))
+			if len(st.Outages) > 0 {
+				o := st.Outages[0]
+				fmt.Fprintf(t.out, "  last broken for %s from %s, %s\n",
+					seconds(o.lasted().Seconds()), o.Began.Local().Format("2006-01-02 15:04"), o.how())
+			}
+			st.sayClean(t.out)
 			continue
 		case st.Tagged == "":
 			fmt.Fprintf(t.out, "\n%s: not verified yet\n", st.Name)
 		default:
 			fmt.Fprintf(t.out, "\n%s: tag at %s, %s behind\n", st.Name, short(st.Tagged), commits(st.Behind))
 		}
+		st.sayClean(t.out)
 		if st.State == "passed" {
 			continue // everything that got this far
 		}
@@ -259,7 +303,10 @@ func (t *Trib) Status(ctx context.Context, branch string) error {
 		case "checking":
 			fmt.Fprintf(t.out, "  checking %s now\n", short(st.Target))
 		case "failed":
-			fmt.Fprintf(t.out, "  %s failed\n", short(st.Target))
+			fmt.Fprintf(t.out, "  %s failed; trib explain has the output and how to reproduce it\n", short(st.Target))
+			if len(st.Outages) > 0 && st.Outages[0].Ended == nil {
+				fmt.Fprintf(t.out, "  broken for %s\n", seconds(st.Outages[0].lasted().Seconds()))
+			}
 		case "stuck":
 			fmt.Fprintf(t.out, "  can't check %s: %s\n", cmp.Or(short(st.Target), "it"), st.Error)
 		case "quiet":
@@ -282,10 +329,25 @@ func (t *Trib) Status(ctx context.Context, branch string) error {
 				answer = "finding what broke among " + commits(search.Among)
 			}
 			fmt.Fprintf(t.out, "  %s: %s\n", search.Check, answer)
+			if search.Fix != "" {
+				fmt.Fprintf(t.out, "  %s: %s\n", search.Check, search.Fix)
+			}
 		}
 	}
 	t.sayQueue(s.Queue)
 	return nil
+}
+
+func (s StageSnapshot) sayClean(out io.Writer) {
+	if s.Clean != nil {
+		fmt.Fprintf(out, "  %s (%s)\n", s.Clean, s.Clean.Time.Local().Format(time.DateTime))
+		for _, line := range s.Clean.Broke {
+			fmt.Fprintf(out, "  %s\n", line)
+		}
+	}
+	for _, name := range s.Short {
+		fmt.Fprintf(out, "  %s\n", sayShort(name))
+	}
 }
 
 // say prints what an environment runs, and what is ready to replace it.

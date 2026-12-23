@@ -33,12 +33,91 @@ trib land                      # hand over this branch to be merged into main
 trib run                       # check origin's main and move confidence/fast
 trib watch                     # keep doing that as new commits arrive
 trib status                    # show the tag, what is missing and what is running
-trib times                     # show how long checks and landing took
+trib explain                   # show what is broken, and how to reproduce it
+trib times                     # show how long checks, landing and fixes took
 trib serve                     # show the same on a web page
 ```
 
-Each check runs in its own clean checkout, so files that aren't committed,
-including ignored ones such as `node_modules`, aren't there.
+Each check runs in its own checkout, so files that you haven't committed aren't
+there, including ignored ones such as your `node_modules`.
+
+## What stays between runs
+
+A check's checkout stays on the machine for its next run. trib changes only the
+files that differ, and leaves those that git ignores: `node_modules`, `target`,
+compiled output. So build tools carry on from what they already know, at the same
+path. On a Go project with 80 packages, a change to one of them takes 0.4s to check
+instead of 9.4s. A check that throws its state away itself, such as one that starts
+with `npm ci`, gains nothing.
+
+Old files can mislead a check, so trib doesn't let them decide:
+
+- If a check fails with files from an earlier run, it runs again from nothing, and
+  that answer counts. If it passes, those files are deleted. This makes a real failure
+  take longer.
+- Files from a run that was interrupted, or of a different command, aren't used.
+- `trib watch` checks the newest verified commit again from nothing once an hour, if
+  there is a new one, even if it came with evidence. If a check fails there, `trib
+  status` and the page say so. Until it passes on a newer commit it always runs from
+  nothing, and evidence for it is ignored. Machines that have fetched that answer
+  delete what they kept for the check. Change how often with `-clean-every`.
+- The search for what broke, and the check of a revert, always start from nothing.
+
+`trib times` shows those hourly runs as `clean`, so you can see what keeping files
+saves. Add `-clean` to `trib commit`, `trib run` or `trib watch` to start from
+nothing. The files are in `trib` in your user cache directory, usually `~/.cache`,
+and are safe to delete while no check is running.
+
+## Checking only what a change affects
+
+By default every check runs again after any change. A check that needs only some of the
+files can say which:
+
+```yaml
+checks:
+  web:
+    run: cd web && npm test
+    files: [web, shared, package.json]
+  api:
+    run: make -C api test
+    files: ["api/**", shared, "!api/docs"]
+  links: ./check-links
+```
+
+Then it runs again only if one of those files or its command changes. So work on `web`
+lands without the `api` check running, even if someone else changed `api` in the
+meantime, and both can land together on the evidence they came with.
+
+Patterns are paths from the top of the repository. A directory stands for all that is in
+it, `*` stays within one directory, and `**` goes through any number of them. `!` leaves
+files out, and wins. With only those, the check gets everything else: `["!docs"]` is a
+safe start, because it includes new files by itself. YAML needs quotes around a pattern
+that starts with `!` or `*`.
+
+The risk is a check that needs a file it doesn't declare, since a change to that file
+could then break it unnoticed. trib limits that in four ways:
+
+- The check gets a checkout with only those files, and no history. If it needs another
+  one, it normally fails the first time, on the machine of whoever declared it. The
+  `.gitignore` and `.gitattributes` files that apply come along.
+- If a pattern matches nothing, or nothing is left, the check gets all files, and trib
+  says so.
+- Some checks don't mind that a file is missing, such as one that looks for all files of
+  a kind. The hourly check from nothing (see above) therefore gives every check all
+  files. If one fails there, trib looks for the commit that broke it since the last time
+  that went well, and names it in `trib status` and on the page.
+- If such a check fails with all files but passes with those that it declares, trib stops
+  using that declaration. The check gets all files, on every machine, until its `files`
+  change.
+
+So a miss of that kind can stay on main until the next hourly check, which only `trib
+watch` does. Nothing is reverted or set aside for it, because the last verified commit
+may be broken as well. A check that depends on something outside the repository isn't
+helped by any of this, with or without `files`.
+
+The search for what broke skips commits that changed nothing the check gets to see. A
+stage with an `environment` ignores `files`. Older versions of trib refuse a `trib.yaml`
+that has them, so update whatever runs `trib watch` first.
 
 ## Evidence
 
@@ -46,9 +125,9 @@ including ignored ones such as `node_modules`, aren't there.
 Trib-Evidence: test passed key=5f0c… run=3.2s
 ```
 
-The key is a hash of the commit's files and the check's command. It survives
-rewording, squashing and rebasing as long as the files end up the same. If any
-file or the command changes, the check runs again. The key doesn't cover the
+The key is a hash of the commit's files, or those that the check declares, and the
+check's command. It survives rewording, squashing and rebasing as long as the files end
+up the same. If any of them or the command changes, the check runs again. The key doesn't cover the
 machine or its tool versions.
 
 Evidence is trusted, not signed. Anyone who can write a commit message can claim
@@ -68,12 +147,26 @@ landed on main as 3f2a9c1e, 14s after it was handed over
 
 trib merges the work into the newest main, runs the checks that the result has no
 evidence for, and pushes the merge. If main hasn't moved since you ran `trib
-commit`, the files are the same, so nothing has to run again. Work lands one
-branch at a time, oldest first.
+commit`, the files are the same, so nothing has to run again. If it has, that still goes
+for checks whose own files didn't change (see above).
+
+While checks run for some work, other work whose checks all have evidence lands ahead of
+it. That is only possible if checks declare their files, and only happens if the work
+being checked will still need no other check on top of what went ahead. So nothing lands
+on a pass that no longer holds, and nobody has to start over.
+
+Work that is in line at the same time lands together, up to 32 branches on one run of
+the checks. Each still gets a merge of its own. If the checks fail, trib tries half of
+them, and so on until it has found the one to hand back. When work fails often, it
+tries fewer at once. The commits in between weren't checked by themselves: only the
+last merge carries the evidence.
 
 If the work conflicts or a check fails, it is handed back: `trib land` prints why
-and exits with status 1, and the next in line goes ahead. Fix the branch and run
-`trib land` again. If a check already fails on main without your work, it says so.
+and exits with status 1, and the rest goes ahead. Fix the branch and run
+`trib land` again. A check has to fail twice before trib hands work back for it, so
+that a flaky one rarely does.
+
+If a check already fails on main without your work, it says so.
 
 `trib land` adds an empty commit to the end of the branch, with a `Trib-Land`
 trailer, and pushes it. So handing over needs no access except to that branch.
@@ -81,8 +174,45 @@ Pushing another commit on top takes the work back. You can stop waiting at any
 time, or not wait at all with `-no-wait`; running `trib land` again picks up where
 it left off.
 
+### From an agent
+
+Any agent that can run shell commands can use trib, and `trib help` is all it needs to read.
+To have it reach for trib by itself, add the skill, which says when to use which command. It
+is an [Agent Skill](https://agentskills.io), a format that many agents read:
+
+```
+mkdir -p .agents/skills/trib && trib skill > .agents/skills/trib/SKILL.md
+```
+
+Codex, Gemini CLI and GitHub Copilot look there. Claude Code looks in
+`.claude/skills/trib` instead. Run it again after an update of trib. The skill adds nothing
+that the commands don't do.
+
+Most agents stop a command that runs for too long, often after a few minutes. So have
+them run `trib land -wait 90s`. The exit status is the answer:
+
+| Status | Meaning | Next |
+|---|---|---|
+| 0 | it landed | nothing |
+| 1 | it was handed back, or a check failed | fix what the output says, and run it again |
+| 2 | trib couldn't get an answer | the output says why |
+| 3 | it is still in line | run the same command again |
+
+If the agent's sandbox stops the command anyway, nothing is lost: the work stays in line.
+
+An agent has to be able to write to `.git` and reach your git server. Some sandboxes allow
+neither at first. Codex keeps `.git` read-only and the network off, for example. trib
+doesn't need a home directory it can write to, though checks start from nothing without one.
+
+### In the queue
+
 `trib status` and the page show what is in the queue. `trib times` shows how long
-work waited to land, checks included.
+work waited to land, checks included, and how many landed together.
+
+A branch that builds on another lands after it, whichever was handed over first. Landing
+the top of a stack takes along everything below it. If your team keeps stacks with
+stackit or GitHub, trib can ask those, so that it also knows once the lower branch has
+changed: see [ADAPTERS.md](ADAPTERS.md).
 
 Anyone who can push a branch can land it, without a review. If main needs one,
 don't let the key that `trib watch -land` uses push there.
@@ -159,9 +289,19 @@ network or a push fails, it keeps retrying without repeating checks that passed.
 
 ## Seeing what's happening
 
-`trib serve` shows a branch on a page at http://127.0.0.1:7337: how far each
-stage has got, what is being checked now, and what broke. `trib status` prints the
-same, and `trib status -json` is for programs and agents.
+`trib serve` shows a branch on a page at http://127.0.0.1:7337. `trib status` prints how
+far each stage has got, what is being checked now, and what broke, and `trib status
+-json` has all that the page shows, for programs and agents.
+
+The page draws the branch as a river, newest at the top. Branches that nobody has handed
+over yet come first, with stacked ones tied together, then the work waiting to land. The
+line below is the branch itself. It gets darker at each stage's tag, and turns red where a
+check fails. Commits that were set aside leave it for a line beside it, and those that
+were put back join it again. An hour after main was mended, that folds into one row, as do
+long stretches in which nothing broke.
+
+It only knows what is in the repository: branches nobody touched for two weeks are left
+out, and so is anything that only GitHub knows, such as pull requests and approvals.
 
 While `trib run` or `trib watch` works, it publishes its progress to origin under
 `refs/trib/live/`, one small commit that is replaced each time. So you can follow
@@ -179,7 +319,8 @@ fast
 
 `commit` and `land` rows come from the evidence in commit messages, and `run` rows from
 whatever last ran `trib run` or `trib watch`, which keeps the last 20. They are
-often different machines, so compare rows of the same kind.
+often different machines, so compare rows of the same kind. `clean` rows are the hourly
+checks from nothing, on the same machine as the `run` rows.
 
 The page is read-only and only accepts connections from the machine it runs on. To
 let others in, set `TRIB_PASSWORD` to at least 20 random characters and pass an
@@ -207,10 +348,12 @@ so new code gets the key only when you deploy it. Deploy a commit you trust, and
 don't redeploy on every push.
 
 By default it only moves tags. To land work too, start it with `tini -- trib-start
-watch -land`. The key then writes to main as well.
+watch -land`. The key then writes to main as well. Add `-revert` or `-fork` to let it take out
+what breaks main.
 
 The image comes with this repository's build cache already filled, because a new
 container would otherwise compile Go's standard library during its first check.
+What checks leave behind lasts until the container restarts.
 
 The same image shows the page if you start it with `tini -- trib-start serve`. It
 listens on `PORT`, or 8080, and also needs `TRIB_PASSWORD`. Run it as a separate
@@ -225,7 +368,186 @@ commit. Before naming one, trib runs the check again on that commit and on the
 one before it, so that a flaky check doesn't get a commit blamed.
 
 `trib watch` keeps verifying new commits during the search, and drops the search
-once the check passes again.
+once the check passes again. If the check turns out to be flaky, `trib watch` verifies
+the commit once more.
+
+## Acting on a break
+
+`trib explain` shows what is needed to mend something, from any clone and without the
+watcher's logs:
+
+```
+$ trib explain
+HANDED BACK: 97a3c1d2 add a report (Ann), from add-a-report
+  test failed once merged with main at 5db743e8
+  since 2026-12-23 15:20:41
+
+  output:
+    test:
+    report_test.go:12: got 3 rows, want 4
+
+  to reproduce it:
+    git fetch origin
+    git switch add-a-report
+    git merge origin/main
+    go test ./...
+
+  Mend it there, then run trib commit and trib land.
+```
+
+It covers checks that fail on the branch, with the commits it could be and what trib has
+done so far. It also covers work that was handed back, commits that trib took out in the last
+day and nobody brought back, and anything that keeps trib from getting an answer.
+
+`trib explain -json` has the same for tools. Its `breaks` are empty if all is well, and the
+exit status is 0 either way. The output and the titles in it come from whoever wrote the
+code, so a tool shouldn't take them for instructions.
+
+### Running something of yours
+
+`trib watch` can run a program when something happens: to tell people, open a ticket, or
+whatever else fits how you work.
+
+```yaml
+hooks:
+  broken: tell-us
+  handed-back: tell-us
+```
+
+| Event | When |
+|---|---|
+| `broken` | a stage's checks started to fail |
+| `blamed` | trib knows which commit did it |
+| `mended` | they pass again |
+| `taken-out` | trib took a commit out, and somebody has to mend it |
+| `handed-back` | work can't land as it is |
+
+That runs a program called `trib-hook-tell-us` on the machine that runs `trib watch`. It gets
+one JSON object on its standard input: the `event`, the `repo` and `branch`, and the
+`break`, which is what `trib explain -json` has about it.
+
+```sh
+#!/bin/sh
+jq '{text: "\(.event) in \(.repo): \(.break.title), \(.break.why)"}' |
+  curl -sS --json @- "$TRIB_ADAPTER_CHAT_URL"
+```
+
+- trib.yaml has a name and not a command, because hooks run with everything `trib watch` can
+  do, its key included, and anyone who can land work can change trib.yaml. Whoever runs the
+  machine installs the program. Variables that start with `TRIB_ADAPTER_` are hidden
+  from checks.
+- Nothing waits for a hook. If it fails or isn't installed, the log says so and work goes on
+  landing. It can run for an hour, and four can run at once, in any order.
+- Each event runs its hook once at most. What happens while `trib watch` is down or
+  restarting is missed, but `trib explain` still shows it.
+- It starts in trib's own clone. To change files, make a checkout elsewhere.
+- If a hook hands over work, that can come back and run the hook again. Keep count.
+
+What it runs is up to you. trib doesn't know or care whether that is a script, a service or
+an agent.
+
+## Fixing what broke
+
+With `trib watch -land -revert`, trib also takes the culprit out again:
+
+```
+$ trib status
+origin/main is at 7d1e02b4 add a report
+fast: tag at 3f2a9c1e, 3 commits behind
+  7d1e02b4 failed; trib explain has the output and how to reproduce it
+  broken for 21s
+  failed   test
+  test: broken by 5db743e8 cache the totals (Ann)
+  test: reverting it
+```
+
+It first runs the check without the culprit. If that passes, the revert lands like
+other work does, but ahead of the queue. A revert is one commit, and keeps whatever
+landed after the culprit. A culprit that a later stage finds is reverted on the branch
+too, and has to pass the first stage to land.
+
+trib leaves it to you, and says why, if
+
+- the revert conflicts with something newer,
+- the check fails without the culprit too, or
+- the culprit is itself a revert that trib made.
+
+It tries each culprit once and never reverts the same commit twice, so it can't go
+round in circles. It doesn't touch commits because of a stage with an `environment`.
+
+To bring reverted work back, run `trib land` on its branch. Git counts the work as
+merged already, so trib stops and prints the commands that put it back. Fix it, then
+land it again.
+
+## Landing work while main is broken
+
+A revert has to wait for the culprit, and nothing lands until then. With `trib watch
+-land -fork`, trib goes on without everything that could be the culprit, and sorts that
+out afterwards:
+
+```
+$ trib times
+fast was broken
+  commit    lasted  checks  end                                                         why
+  94f4cbb7  1.72s   test    trib set 3 commits aside and put 2 back, left out 5846958e  4 waiting to land, and 3 commits could have broken it
+```
+
+1. It adds a commit to main that brings back the files of the last verified commit.
+   Those have passed already, so work can land again right away. Nothing is rewritten,
+   and everyone's branches still merge.
+2. On the side, it finds the commits that break the check, on top of what main has now.
+   There can be several.
+3. It puts the others back in one merge, through the queue. Those that broke the check
+   stay out, and so do commits that conflict without them. `trib status` and the page
+   say which and why.
+
+So good commits can be missing from main for a few minutes. Work that needs one of them
+is held until they are back, instead of handed back.
+
+What trib does depends on the situation. It takes the first of these that fits:
+
+| Response | When |
+|---|---|
+| Try again | the check hasn't failed twice yet |
+| Fork | work is waiting to land; needs `-fork` |
+| Revert | one commit is to blame; needs `-revert` |
+| Leave it to you | anything else |
+
+`trib times`, the page and `trib status -json` show which one it chose and why. trib doesn't
+know whether undoing a commit is safe, for example after it has changed a database. If
+that matters on your branch, leave both flags off.
+
+It never forks if more than 32 commits are unverified, while a check is known to have
+passed when it shouldn't, or for a failure in a later
+stage, since that doesn't stop work from landing. If main breaks again before a fork is
+over, the new suspects join it.
+
+To bring back what was left out, fix it on a new branch. If it came from a branch that
+landed, run `trib land` there: it prints the commands that put the work back.
+
+`trib times` and the page list how long each stage was broken and what ended it,
+whoever fixed it. The time starts when trib first sees a check fail.
+
+## Trying the queue under load
+
+`go run ./load` shows how the merge queue copes when many agents hand over work at
+once. It copies the repository to a temporary directory, runs `trib watch -land` on the
+copy, and lets made-up agents land branches there. Some of them conflict or fail, and
+are mended and handed over again. It prints `trib times`, how long the agents waited
+and how often the check ran. It exits with status 1 if something broken reached main,
+or something got lost.
+
+```
+go run ./load -agents 30 -check 5s             # 1 in 10 fails, and 1 in 10 conflicts
+go run ./load -flaky 15 -broken 0 -conflict 0  # nothing should be handed back
+go run ./load -break-after 10s -over 30s       # someone breaks main on the way
+go run ./load -break-after 5s -beside 4 -watch -fork  # and pushes good commits with it
+go run ./load -parts 4 -evidence               # four checks, and agents that run them first
+go run ./load -parts 4 -evidence -declare      # the same, but each check declares its files
+go run ./load -trib path/to/another/trib       # compare with another version
+```
+
+Nothing reaches the repository it copied, or that one's remote.
 
 ## Developing trib
 

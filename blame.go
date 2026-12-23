@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 // searches are the hunts for what broke, one per failing check, because
@@ -15,30 +16,53 @@ import (
 type searches struct {
 	mu      sync.Mutex
 	wg      sync.WaitGroup
-	running map[string]context.CancelFunc // by command; kept once answered
+	running map[string]*search // by what the check asks; kept once answered
+	failing map[string]bool    // what the checks that failed last time ask
+	again   string             // a commit to verify again, since its failure may have been a fluke
+	retried string             // the last commit that was
+}
+
+type search struct {
+	check, asks string
+	cancel      context.CancelFunc
+	found       time.Time // when it had an answer
+	revert      *revert   // takes the culprit out, if that helps
 }
 
 // blame updates the searches after a plan's checks have run. It starts one for
 // each failing check that doesn't have one, and drops those for checks that now
 // pass, whose culprit no longer matters.
-func (t *Trib) blame(ctx context.Context, p *plan, failing []plannedCheck) error {
+func (t *Trib) blame(ctx context.Context, branch string, p *plan, failing []plannedCheck) error {
 	s := &t.searches
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	broken := map[string]bool{}
 	var fresh []plannedCheck
 	for _, c := range failing {
-		broken[c.command] = true
-		if s.running[c.command] == nil {
+		broken[c.asks()] = true
+		one := s.running[c.asks()]
+		if one != nil && one.revert != nil && one.revert.landed != "" {
+			// If the culprit is gone and the check still fails, something else
+			// broke it too.
+			gone, err := t.repo.contains(p.target, one.revert.landed)
+			if err != nil {
+				return err
+			}
+			if gone {
+				one = nil
+			}
+		}
+		if one == nil {
 			fresh = append(fresh, c)
 		}
 	}
-	for command, cancel := range s.running {
-		if !broken[command] {
-			cancel()
-			delete(s.running, command)
+	for asks, one := range s.running {
+		if !broken[asks] {
+			one.cancel()
+			delete(s.running, asks)
 		}
 	}
+	s.failing = broken
 	t.live.update(func(r *Report) {
 		r.Searches = slices.DeleteFunc(r.Searches, func(s SearchStatus) bool { return !broken[s.Command] })
 	})
@@ -53,7 +77,7 @@ func (t *Trib) blame(ctx context.Context, p *plan, failing []plannedCheck) error
 		return err
 	}
 	batch := strings.Fields(out)
-	if len(batch) < 2 {
+	if len(batch) == 0 || len(batch) == 1 && !t.reverts {
 		return nil // the commit that failed is the only suspect
 	}
 	found, _, err := t.repo.evidence(p.target)
@@ -61,15 +85,23 @@ func (t *Trib) blame(ctx context.Context, p *plan, failing []plannedCheck) error
 		return err
 	}
 	if s.running == nil {
-		s.running = map[string]context.CancelFunc{}
+		s.running = map[string]*search{}
 	}
-	fmt.Fprintf(t.out, "finding what broke among %s\n", commits(len(batch)))
+	if len(batch) == 1 {
+		fmt.Fprintf(t.out, "making sure that %s broke it\n", short(p.target))
+	} else {
+		fmt.Fprintf(t.out, "finding what broke among %s\n", commits(len(batch)))
+	}
 	for _, c := range fresh {
 		ctx, cancel := context.WithCancel(ctx)
-		s.running[c.command] = cancel
-		t.live.search(SearchStatus{Check: c.name, Command: c.command, Among: len(batch)})
+		one := &search{check: c.name, asks: c.asks(), cancel: cancel}
+		s.running[c.asks()] = one
+		t.live.search(SearchStatus{Check: c.name, Command: c.asks(), Among: len(batch)})
 		s.wg.Go(func() {
 			line, culprit, settled, err := t.blameOne(ctx, batch, c, found)
+			if culprit != "" && t.reverts {
+				defer t.prepareRevert(ctx, branch, p.target, culprit, c, one)
+			}
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			if ctx.Err() != nil {
@@ -79,14 +111,59 @@ func (t *Trib) blame(ctx context.Context, p *plan, failing []plannedCheck) error
 				line = fmt.Sprintf("couldn't find what broke it: %v", err)
 			}
 			fmt.Fprintf(t.out, "  %s: %s\n", c.name, line)
-			t.live.search(SearchStatus{Check: c.name, Command: c.command, Among: len(batch), Answer: line, Culprit: culprit})
+			t.live.search(SearchStatus{Check: c.name, Command: c.asks(), Among: len(batch), Answer: line, Culprit: culprit})
+			if culprit != "" {
+				t.live.blamed(culprit)
+			}
 			if !settled {
 				cancel()
-				delete(s.running, c.command) // search again if it fails again
+				delete(s.running, c.asks()) // search again if it fails again
+				if s.retried != p.target {
+					t.live.respond("retest", "the failure didn't repeat")
+					s.again = p.target
+				}
 			}
 		})
 	}
 	return nil
+}
+
+// prepareRevert follows up a search that found a culprit. It leaves the revert
+// for the lander.
+func (t *Trib) prepareRevert(ctx context.Context, branch, target, culprit string, c plannedCheck, one *search) {
+	if ctx.Err() != nil {
+		return
+	}
+	t.live.fix(c.asks(), nil, "")
+	r, why, err := t.undo(ctx, branch, target, culprit, c)
+	if err != nil {
+		why = err.Error()
+	}
+	t.searches.mu.Lock()
+	defer t.searches.mu.Unlock()
+	if ctx.Err() != nil {
+		return
+	}
+	if why != "" {
+		fmt.Fprintf(t.out, "  %s: not reverted, because %s\n", c.name, why)
+	}
+	if r != nil {
+		t.live.respond("revert", short(culprit)+" broke it, and the check passes without that")
+	}
+	one.revert, one.found = r, time.Now()
+	t.live.fix(c.asks(), r, why)
+}
+
+// tryAgain says whether to verify a commit again that failed. That happens once,
+// after a search that couldn't reproduce the failure.
+func (s *searches) tryAgain(commit string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.again != commit {
+		return false
+	}
+	s.again, s.retried = "", commit
+	return true
 }
 
 // blameOne searches a batch, oldest first, whose last commit failed a check. It
@@ -95,18 +172,25 @@ func (t *Trib) blame(ctx context.Context, p *plan, failing []plannedCheck) error
 // different results for the same commit.
 func (t *Trib) blameOne(ctx context.Context, batch []string, c plannedCheck, found map[string]string) (line, culprit string, settled bool, err error) {
 	passes := func(commit string) (bool, error) {
-		res, err := t.backend.Run(ctx, Job{Check: c.name, Command: c.command, Commit: commit}, io.Discard)
+		job, err := t.job(c, commit)
+		if err != nil {
+			return false, err
+		}
+		res, err := t.backend.Run(ctx, job, io.Discard)
 		return res.Passed, err
+	}
+	if batch, err = t.changing(c, batch); err != nil {
+		return "", "", false, err
 	}
 	// batch[bad] failed, and everything before batch[good] is taken to pass.
 	good, bad := 0, len(batch)-1
 	for good < bad {
 		mid := (good + bad) / 2
-		tree, err := t.repo.tree(batch[mid])
+		in, err := t.input(c, batch[mid])
 		if err != nil {
 			return "", "", false, err
 		}
-		ok := found[evidenceKey(tree, c.command)] != ""
+		ok := found[in.key(c)] != "" && !t.live.distrusts(c.name)
 		if !ok {
 			if ok, err = passes(batch[mid]); err != nil {
 				return "", "", false, err
@@ -147,4 +231,31 @@ func (t *Trib) blameOne(ctx context.Context, batch []string, c plannedCheck, fou
 		return "", "", false, err
 	}
 	return fmt.Sprintf("broken by %s %s", short(suspect), subject), suspect, true, nil
+}
+
+// changing returns the commits of a batch that changed what a check sees. The others
+// can't have broken it. If none did, it returns the first, for the search to find that
+// the commit before it fails too.
+func (t *Trib) changing(c plannedCheck, batch []string) (changed []string, err error) {
+	if len(c.Files) == 0 || c.all {
+		return batch, nil
+	}
+	last, err := t.input(c, batch[0]+"^1")
+	if err != nil {
+		return nil, err
+	}
+	for _, commit := range batch {
+		in, err := t.input(c, commit)
+		if err != nil {
+			return nil, err
+		}
+		if in.tree != last.tree {
+			changed = append(changed, commit)
+		}
+		last = in
+	}
+	if len(changed) == 0 {
+		return batch[:1], nil
+	}
+	return changed, nil
 }

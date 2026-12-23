@@ -15,31 +15,53 @@ import (
 
 const usage = `trib verifies commits and marks how far verification has got.
 
+To get work onto main, make a branch and stage your changes, then run
+  trib commit -m "what it does"
+  trib land
+
   trib commit [-stage name] -m message   check the staged files, then commit
                                          them with the evidence attached
   trib land [-ref main] [-m title]       hand over the current branch to be merged
                                          into main, and wait until it has landed
-                                         or been handed back; add -no-wait to leave
+                                         or been handed back
+      -wait 90s                          stop waiting after this long, with exit
+                                         status 3; the work stays in line, and trib
+                                         land goes on waiting for it
+      -no-wait                           hand it over and leave, with status 0
   trib run [-ref main] [-stage name]     check the newest commit, skipping what
                                          has evidence, and move the stage's tag
   trib watch [-every 10s]                keep doing that as new commits arrive;
                                          takes the same flags as run; without
                                          -stage, it follows every stage
       -land                              also land the work handed over by trib
-                                         land, one branch at a time
+                                         land, together if they pass together
+      -revert                            also take out commits that break a check;
+                                         needs -land
+      -fork                              also keep work landing when a check breaks,
+                                         by setting aside what may have broken it;
+                                         needs -land
       -check-user name                   run the checks as another user, who
                                          can't read your credentials; needs root
+      -clean-every 1h                    how often to check from nothing what has
+                                         already passed; 0 for never
   trib status [-ref main] [-json]        show each stage's tag, what's missing,
                                          what is being checked and what is waiting
-  trib times [-ref main]                 show how long recent checks took, and how long
-                                         work waited to land
+  trib explain [-ref main] [-json]       show all there is to know about what is
+                                         broken or was handed back: the output, the
+                                         suspects and how to reproduce it
+  trib times [-ref main]                 show how long recent checks took, how long work
+                                         waited to land and what was broken
   trib serve [-addr 127.0.0.1:7337]      show the same on a web page; to let other
                                          machines in, set TRIB_PASSWORD
+  trib skill                             print a skill for coding agents, as SKILL.md
 
 If there is a remote named origin, trib uses its branch and its tags, and
 pushes the tags it moves. Add -local to use only this repository.
 Without -stage, trib uses the first stage in trib.yaml.
-Exit status is 1 if a check failed or work was handed back, and 2 if trib couldn't get an answer.
+Checks start from the files that git ignores in their own last run. Add -clean to
+commit, run or watch to start from nothing.
+Commands say what to do next, and never ask anything. Exit status is 1 if a check failed
+or work was handed back, 2 if trib couldn't get an answer, and 3 if work is still in line.
 `
 
 func main() {
@@ -52,6 +74,9 @@ func main() {
 	case errors.Is(err, errChecksFailed), errors.Is(err, errReturned):
 		fmt.Fprintln(os.Stderr, "trib:", err)
 		os.Exit(1)
+	case errors.Is(err, errWaiting):
+		fmt.Fprintln(os.Stderr, "trib:", err)
+		os.Exit(3)
 	default:
 		fmt.Fprintln(os.Stderr, "trib:", err)
 		os.Exit(2)
@@ -73,35 +98,42 @@ func run(ctx context.Context, args []string) error {
 	var ref, stage, checkUser string
 	var addr string
 	var title string
-	var local, asJSON, landing, noWait bool
-	var every time.Duration
+	var local, asJSON, landing, reverting, forking, noWait, clean bool
+	var every, cleanEvery, limit time.Duration
 	var msgs messages
 	switch args[0] {
 	case "commit":
 		flags.StringVar(&stage, "stage", "", "")
+		flags.BoolVar(&clean, "clean", false, "")
 		flags.Var(&msgs, "m", "")
 	case "land":
 		flags.StringVar(&ref, "ref", "main", "")
 		flags.StringVar(&title, "m", "", "")
 		flags.BoolVar(&noWait, "no-wait", false, "")
+		flags.DurationVar(&limit, "wait", 0, "")
 	case "run", "watch":
 		if args[0] == "watch" {
 			flags.DurationVar(&every, "every", 10*time.Second, "")
+			flags.DurationVar(&cleanEvery, "clean-every", time.Hour, "")
 			flags.BoolVar(&landing, "land", false, "")
+			flags.BoolVar(&reverting, "revert", false, "")
+			flags.BoolVar(&forking, "fork", false, "")
 			flags.StringVar(&checkUser, "check-user", "", "")
 		}
+		flags.BoolVar(&clean, "clean", false, "")
 		flags.StringVar(&ref, "ref", "main", "")
 		flags.StringVar(&stage, "stage", "", "")
 		flags.BoolVar(&local, "local", false, "")
-	case "status", "times", "serve":
+	case "status", "explain", "times", "serve":
 		switch args[0] {
 		case "serve":
 			flags.StringVar(&addr, "addr", "127.0.0.1:7337", "")
-		case "status":
+		case "status", "explain":
 			flags.BoolVar(&asJSON, "json", false, "")
 		}
 		flags.StringVar(&ref, "ref", "main", "")
 		flags.BoolVar(&local, "local", false, "")
+	case "skill":
 	default:
 		return fmt.Errorf("unknown command %q, see trib help", args[0])
 	}
@@ -111,12 +143,26 @@ func run(ctx context.Context, args []string) error {
 	if flags.NArg() > 0 {
 		return fmt.Errorf("unexpected argument %q", flags.Arg(0))
 	}
+	if args[0] == "skill" {
+		fmt.Print(skill)
+		return nil
+	}
 
 	if args[0] == "watch" && every <= 0 {
 		return errors.New("-every must be more than zero")
 	}
+	if limit < 0 || limit > 0 && noWait {
+		return errors.New("-wait must be more than zero, and can't go with -no-wait")
+	}
 	if landing && local {
 		return errors.New("-land needs a remote, so it can't go with -local")
+	}
+
+	if reverting && !landing {
+		return errors.New("-revert needs -land")
+	}
+	if forking && !landing {
+		return errors.New("-fork needs -land")
 	}
 
 	repo, err := openRepo(".")
@@ -130,7 +176,8 @@ func run(ctx context.Context, args []string) error {
 		}
 	}
 	t := newTrib(repo, backend, os.Stdout)
-	t.local = local
+	t.local, t.reverts, t.forks = local, reverting, forking
+	t.clean, t.cleanEvery = clean, cleanEvery
 	switch args[0] {
 	case "commit":
 		if len(msgs) == 0 {
@@ -142,11 +189,13 @@ func run(ctx context.Context, args []string) error {
 		}
 		return t.Commit(ctx, stage, gitArgs)
 	case "land":
-		return t.Land(ctx, ref, title, !noWait, 3*time.Second)
+		return t.Land(ctx, ref, title, !noWait, limit, 3*time.Second)
 	case "run":
 		return t.Run(ctx, ref, stage)
 	case "watch":
 		return t.Watch(ctx, ref, stage, every, landing)
+	case "explain":
+		return t.Explain(ctx, ref, asJSON)
 	case "times":
 		return t.Times(ctx, ref)
 	case "serve":

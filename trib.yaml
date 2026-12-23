@@ -4,7 +4,7 @@ checks:
   test: go test ./...
   # The page is up, can read the repository, and keeps strangers out.
   staging-page: |
-    url=https://page-staging-production.up.railway.app
+    url=https://staging-page-staging.up.railway.app
     curl -fsS --max-time 20 --retry 3 "$url/health" &&
     test "$(curl -s --max-time 20 --retry 3 -o /dev/null -w '%{http_code}' "$url/status.json")" = 401
   production-page: |
@@ -16,7 +16,7 @@ stages:
   - name: fast
     checks: [format, vet, test]
   - name: staging
-    environment: https://page-staging-production.up.railway.app/version
+    environment: https://staging-page-staging.up.railway.app/version
     checks: [staging-page]
   - name: production
     environment: https://page-production-f70a1413.up.railway.app/version

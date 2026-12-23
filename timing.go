@@ -1,9 +1,11 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"text/tabwriter"
 	"time"
 )
@@ -14,7 +16,7 @@ const keepTimings = 20
 // Timing is how long checks took on one commit. Only checks that ran are in it.
 type Timing struct {
 	Commit string      `json:"commit"`
-	By     string      `json:"by"`   // commit, land, or run for trib run and trib watch
+	By     string      `json:"by"`   // commit, land, clean, or run for trib run and trib watch
 	Time   time.Time   `json:"time"` // when they finished
 	Checks []CheckTime `json:"checks"`
 }
@@ -51,7 +53,7 @@ func stageTimings(stage Stage, sources ...[]Timing) []Timing {
 }
 
 // Times shows how long recent checks took, one column for each check, and how long
-// recent work waited to land.
+// recent work waited to land and when checks were failing.
 func (t *Trib) Times(ctx context.Context, branch string) error {
 	s, err := t.Snapshot(ctx, branch)
 	if err != nil {
@@ -80,14 +82,29 @@ func (t *Trib) Times(ctx context.Context, branch string) error {
 			return err
 		}
 	}
+	for _, st := range s.Stages {
+		if len(st.Outages) == 0 {
+			continue
+		}
+		fmt.Fprintf(t.out, "%s was broken\n", st.Name)
+		w := tabwriter.NewWriter(t.out, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(w, "  commit\tnoticed\tlasted\tchecks\tend\twhy")
+		for _, o := range st.Outages {
+			fmt.Fprintf(w, "  %s\t%s\t%s\t%s\t%s\t%s\n", short(o.Commit), o.Began.Local().Format("2006-01-02 15:04"),
+				seconds(o.lasted().Seconds()), strings.Join(o.Checks, ", "), o.how(), cmp.Or(o.Why, "-"))
+		}
+		if err := w.Flush(); err != nil {
+			return err
+		}
+	}
 	if s.Queue == nil || len(s.Queue.Landed) == 0 {
 		return nil
 	}
 	fmt.Fprintln(t.out, "landing")
 	w := tabwriter.NewWriter(t.out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "  commit\tlanded\twaited\tbranch")
+	fmt.Fprintln(w, "  commit\tlanded\twaited\ttogether\tbranch")
 	for _, l := range s.Queue.Landed {
-		fmt.Fprintf(w, "  %s\t%s\t%s\t%s\n", short(l.Commit), l.Time.Local().Format("2006-01-02 15:04"), seconds(l.Waited), l.Branch)
+		fmt.Fprintf(w, "  %s\t%s\t%s\t%d\t%s\n", short(l.Commit), l.Time.Local().Format("2006-01-02 15:04"), seconds(l.Waited), l.Together, l.Branch)
 	}
 	return w.Flush()
 }

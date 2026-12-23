@@ -10,16 +10,16 @@
   <p id="fresh" role="status">Loading</p>
 </header>
 <p id="problem" hidden></p>
-<main id="stages"></main>
-<div id="queue"></div>
-<section id="history" hidden>
-  <h2 id="branch"></h2>
-  <table>
-    <thead><tr id="channels"></tr></thead>
-    <tbody id="commits"></tbody>
-  </table>
-</section>
-<div id="timings"></div>
-<div id="landings"></div>
+<main>
+  <section id="state" aria-live="polite"></section>
+  <div id="river" hidden>
+    <svg id="water" aria-hidden="true"></svg>
+    <div id="rows"></div>
+  </div>
+  <details id="more" hidden>
+    <summary>How long things took</summary>
+    <div id="times"></div>
+  </details>
+</main>
 <noscript>This page needs JavaScript. <code>trib status</code> shows the same in a terminal.</noscript>
 </html>
