@@ -87,6 +87,52 @@ work waited to land, checks included.
 Anyone who can push a branch can land it, without a review. If main needs one,
 don't let the key that `trib watch -land` uses push there.
 
+## Stages and environments
+
+Stages run in order. The first one checks the newest commit on the branch, and is
+what work has to pass to land. Each later stage only takes commits that passed the
+one before it, so it can be slower. `trib watch` follows them all, and the later
+ones never hold up landing.
+
+A stage can check a commit where it runs, instead of its files. Give it an
+`environment`: a URL that answers with the full hash of the commit running there.
+
+```yaml
+stages:
+  - name: fast
+    checks: [vet, test]
+  - name: staging
+    environment: https://staging.example.com/version
+    checks: [staging-up]
+  - name: production
+    environment: https://www.example.com/version
+    checks: [production-up]
+```
+
+trib doesn't deploy anything. It asks each environment what it runs and moves two
+tags:
+
+- `env/staging` is the commit staging runs, whether or not it works.
+- `confidence/staging` is the newest commit that passed its checks there.
+
+If staging deploys whatever lands on main, promoting a commit goes like this:
+
+```
+$ trib status
+staging: running 5db743e8, which passed
+
+production: running d5f8ce69, which passed
+  5db743e8 passed staging and is 2 commits newer
+```
+
+Then deploy 5db743e8 to production in your usual way, and trib checks it there too.
+An environment running something that skipped the stage before it is reported, and
+isn't checked until that has passed.
+
+Checks run on the machine that runs `trib watch`, so they have to be able to reach
+the environment. A check that fails is tried again every 5 minutes, since an
+environment can recover without a new commit.
+
 ## Sharing tags
 
 If the repository has a remote named `origin`, `trib run` and `trib status` work
@@ -96,10 +142,11 @@ commit wins. Pass `-local` to use only your own branch and tags. The next run
 without `-local` replaces them with origin's.
 
 git by itself won't update a tag it already has. To make a plain `git fetch`
-follow the confidence tags too, run this once in your clone:
+follow them too, run this once in your clone:
 
 ```
 git config --add remote.origin.fetch '+refs/tags/confidence/*:refs/tags/confidence/*'
+git config --add remote.origin.fetch '+refs/tags/env/*:refs/tags/env/*'
 ```
 
 ## Watching
@@ -138,6 +185,11 @@ The page is read-only and only accepts connections from the machine it runs on. 
 let others in, set `TRIB_PASSWORD` to at least 20 random characters and pass an
 address such as `-addr 0.0.0.0:7337`. The browser asks for the password, and any
 user name works. Put HTTPS in front of it, or the password travels in the clear.
+
+Two addresses answer without the password, so that a stage can check the page itself:
+`/version` gives the commit it was built from, and `/health` says whether it can read
+the repository. If it was built without git's information, put the commit in
+`TRIB_VERSION`.
 
 ## Watching from a server
 

@@ -74,25 +74,31 @@ func (r *reporter) update(change func(*Report)) {
 	}
 }
 
-// begin starts a report on a new commit. Searches outlive the commit that
-// started them, so they stay. The first report carries on from the timings in the
-// one it replaces, so that they outlive the process.
-func (r *reporter) begin(repo Repo, p *plan, shared bool) {
+// open says which stage the reports are about. They carry on from the timings in
+// the last one that another process sent, and from its problem, which it may not
+// have lived to see the end of.
+func (r *reporter) open(repo Repo, stage string, shared bool) {
 	if r == nil {
 		return
 	}
 	r.mu.Lock()
-	first := r.stage == ""
-	r.stage, r.shared = p.stage.Name, shared
-	r.mu.Unlock()
-	var last Report
-	if first {
-		last, _ = repo.report(p.stage.Name) // losing old timings is no reason to stop
+	defer r.mu.Unlock()
+	if r.stage != "" {
+		return
 	}
+	last, _ := repo.report(stage) // losing old timings is no reason to stop
+	r.stage, r.shared = stage, shared
+	r.report.Timings, r.report.Error = last.Timings, last.Error
+}
+
+// begin starts a report on a new commit. Searches outlive the commit that
+// started them, so they stay.
+func (r *reporter) begin(repo Repo, p *plan, shared bool) {
+	if r == nil {
+		return
+	}
+	r.open(repo, p.stage.Name, shared)
 	r.update(func(rep *Report) {
-		if first {
-			rep.Timings = last.Timings
-		}
 		rep.Target, rep.State, rep.Error, rep.Checks = p.target, "checking", "", checkStatuses(p.checks)
 	})
 }
@@ -113,6 +119,11 @@ func (r *reporter) timed(commit string) {
 			rep.Timings = newest(append([]Timing{timing}, rep.Timings...))
 		}
 	})
+}
+
+// reset takes back what was said about the commit being checked.
+func (r *reporter) reset() {
+	r.update(func(rep *Report) { *rep = Report{Timings: rep.Timings} })
 }
 
 func (r *reporter) state(state string) {
@@ -209,7 +220,7 @@ func (t *Trib) startReporting(ctx context.Context) (stop func()) {
 		<-done
 		if ctx.Err() != nil && r.busy() {
 			// Interrupted, so nothing is being checked any more.
-			r.update(func(rep *Report) { *rep = Report{Timings: rep.Timings} })
+			r.reset()
 		}
 		select {
 		case <-r.wake:

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -98,13 +99,24 @@ func (r Repo) hasRemote() (bool, error) {
 	return slices.Contains(strings.Fields(out), remoteName), err
 }
 
-// fetch updates the remote's branch and makes the local confidence tags, progress
-// reports and copies of its branches match the remote's. It has to force the tags,
+// refLocks holds a lock for each repository, by directory. Two git commands that
+// update the same ref at once can make each other fail.
+var refLocks sync.Map
+
+func (r Repo) lockRefs() (unlock func()) {
+	lock, _ := refLocks.LoadOrStore(r.Dir, new(sync.Mutex))
+	lock.(*sync.Mutex).Lock()
+	return lock.(*sync.Mutex).Unlock
+}
+
+// fetch updates the remote's branch and makes the local tags, progress reports and copies of its branches match the remote's. It has to force the tags,
 // because git otherwise refuses to move a tag it already has.
 func (r Repo) fetch(ctx context.Context, branch string) error {
+	defer r.lockRefs()()
 	_, err := r.remoteGit(ctx, "fetch", "--quiet", "--no-tags", "--prune", remoteName,
 		"+refs/heads/"+branch+":refs/remotes/"+remoteName+"/"+branch,
 		"+refs/tags/confidence/*:refs/tags/confidence/*",
+		"+refs/tags/env/*:refs/tags/env/*",
 		"+"+liveRefs+"*:"+liveRefs+"*",
 		"+"+queueRefs+"*:"+queueRefs+"*",
 		"+refs/heads/*:"+branchRefs+"*")

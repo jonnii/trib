@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 
 	"go.yaml.in/yaml/v3"
@@ -19,13 +20,21 @@ type Config struct {
 }
 
 // Stage is a tag and the checks a commit must pass before the tag moves to it.
+// Every stage but the first only takes commits that passed the one before.
 type Stage struct {
 	Name   string   `yaml:"name"`
 	Checks []string `yaml:"checks"`
+	// Environment is set if the checks are about a commit where it runs, rather
+	// than about its files. It is a URL that answers with the commit running there.
+	Environment string `yaml:"environment"`
 }
 
 // Tag is the git tag marking the newest commit that passed the stage.
 func (s Stage) Tag() string { return "confidence/" + s.Name }
+
+// EnvironmentTag is the git tag marking the commit that the environment runs,
+// whether or not it passed.
+func (s Stage) EnvironmentTag() string { return "env/" + s.Name }
 
 // Names end up in tags and commit trailers, so they can't hold spaces.
 var validName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
@@ -56,7 +65,7 @@ func (c *Config) validate() error {
 		return errors.New("no stages defined")
 	}
 	seen := map[string]bool{}
-	for _, s := range c.Stages {
+	for i, s := range c.Stages {
 		if !validName.MatchString(s.Name) {
 			return fmt.Errorf("stage name %q must be lowercase letters, digits, - or _", s.Name)
 		}
@@ -67,6 +76,16 @@ func (c *Config) validate() error {
 		// A stage with no checks would pass everything.
 		if len(s.Checks) == 0 {
 			return fmt.Errorf("stage %q has no checks", s.Name)
+		}
+		if s.Environment != "" {
+			if u, err := url.Parse(s.Environment); err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
+				return fmt.Errorf("stage %q needs a URL for its environment, not %q", s.Name, s.Environment)
+			}
+			// Work is checked against the first stage before it lands, when it
+			// isn't running anywhere.
+			if i == 0 {
+				return fmt.Errorf("stage %q is the first, so it can't have an environment", s.Name)
+			}
 		}
 		for _, name := range s.Checks {
 			if _, ok := c.Checks[name]; !ok {

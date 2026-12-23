@@ -43,12 +43,24 @@ type Backend interface {
 type Local struct {
 	repo  Repo
 	slots chan struct{}
-	trees sync.Mutex // git can't add a checkout while it removes the last one
-	as    *account   // who checks run as, or nil for the current user
+	trees *sync.Mutex // git can't add a checkout while it removes the last one
+	as    *account    // who checks run as, or nil for the current user
 }
 
 func newLocal(repo Repo, parallel int) *Local {
-	return &Local{repo: repo, slots: make(chan struct{}, parallel)}
+	return &Local{repo: repo, slots: make(chan struct{}, parallel), trees: new(sync.Mutex)}
+}
+
+// apart returns a backend that runs as many jobs as this one does, without
+// competing with it for a slot. Other kinds of backend are shared.
+func apart(b Backend) Backend {
+	l, ok := b.(*Local)
+	if !ok {
+		return b
+	}
+	other := *l
+	other.slots = make(chan struct{}, cap(l.slots))
+	return &other
 }
 
 // account is a user to run checks as. Checks run whatever has been committed, so

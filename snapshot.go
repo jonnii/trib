@@ -1,9 +1,11 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"path"
 	"strings"
 	"time"
@@ -31,15 +33,16 @@ type Commit struct {
 type StageSnapshot struct {
 	Name string `json:"name"`
 	// State is one of:
-	//   passed    the newest commit is verified
-	//   waiting   nothing is checking the commits past the tag yet
+	//   passed    the newest commit that reached this stage is verified
+	//   waiting   nothing is checking what is past the tag yet, or Waiting says
+	//             why there is nothing to check
 	//   checking  Target is being checked
 	//   failed    Target failed, so the tag can't move until something newer passes
 	//   stuck     Error says why the checks can't give an answer
 	//   quiet     Target was being checked, but the reports stopped
 	State    string         `json:"state"`
 	Tagged   string         `json:"tagged,omitempty"` // the newest verified commit
-	Behind   int            `json:"behind"`           // commits past it
+	Behind   int            `json:"behind"`           // commits on the branch past it
 	Since    *time.Time     `json:"since,omitempty"`  // when the oldest of those was committed
 	Target   string         `json:"target,omitempty"` // the commit Checks is about
 	Checks   []CheckStatus  `json:"checks"`
@@ -47,6 +50,18 @@ type StageSnapshot struct {
 	Error    string         `json:"error,omitempty"`
 	Updated  *time.Time     `json:"updated,omitempty"` // when whatever is checking last reported
 	Timings  []Timing       `json:"timings,omitempty"` // how long recent checks took, newest first
+	Waiting  string         `json:"waiting,omitempty"`
+	// Environment is where the stage's commits run, if its checks need them running.
+	Environment *EnvironmentSnapshot `json:"environment,omitempty"`
+}
+
+// EnvironmentSnapshot is what an environment runs and what could replace it.
+type EnvironmentSnapshot struct {
+	Running string `json:"running,omitempty"` // the commit it last said it runs
+	Behind  int    `json:"behind"`            // commits on the branch past that one
+	After   string `json:"after"`             // the stage that commits pass before they come here
+	Ready   string `json:"ready,omitempty"`   // the newest commit that passed it, if that is newer
+	Newer   int    `json:"newer,omitempty"`   // how many commits newer
 }
 
 func (t *Trib) Snapshot(ctx context.Context, branch string) (*Snapshot, error) {
@@ -73,29 +88,70 @@ func (t *Trib) Snapshot(ctx context.Context, branch string) (*Snapshot, error) {
 	}
 	furthest := 0
 	for _, stage := range config.Stages {
-		st, err := t.stageSnapshot(head, stage.Name)
+		st, err := t.stageSnapshot(head, config, stage)
 		if err != nil {
 			return nil, err
 		}
 		s.Stages = append(s.Stages, *st)
 		furthest = max(furthest, st.Behind)
+		if st.Environment != nil {
+			furthest = max(furthest, st.Environment.Behind)
+		}
 	}
 	// Go a little past the last tag, but not through all of a long history.
 	s.Commits, err = t.repo.history(head, 0, min(furthest+8, 100))
 	return s, err
 }
 
-func (t *Trib) stageSnapshot(head, name string) (*StageSnapshot, error) {
-	p, err := t.plan(head, name)
+func (t *Trib) environmentSnapshot(head string, config *Config, stage Stage) (*EnvironmentSnapshot, error) {
+	before, _ := config.before(stage)
+	e := &EnvironmentSnapshot{After: before.Name}
+	var err error
+	if _, e.Running, err = t.repo.tag(stage.EnvironmentTag()); err != nil {
+		return nil, err
+	}
+	if e.Behind, err = t.repo.count(e.Running, head); err != nil {
+		return nil, err
+	}
+	_, passed, err := t.repo.tag(before.Tag())
+	if err != nil || passed == "" {
+		return e, err
+	}
+	if e.Newer, err = t.repo.count(e.Running, passed); err == nil && e.Newer > 0 {
+		e.Ready = passed
+	}
+	return e, err
+}
+
+func (t *Trib) stageSnapshot(head string, config *Config, stage Stage) (*StageSnapshot, error) {
+	p, err := t.plan(head, stage.Name)
 	if err != nil {
 		return nil, err
 	}
-	s := &StageSnapshot{Name: name, State: "passed", Tagged: p.tagged, Behind: p.pending, Target: head, Checks: checkStatuses(p.checks)}
-	rep, err := t.repo.report(name)
+	s := &StageSnapshot{Name: stage.Name, State: "passed", Tagged: p.tagged, Target: p.target, Waiting: p.waiting, Checks: checkStatuses(p.checks)}
+	if s.Behind, err = t.repo.count(p.tagged, head); err != nil {
+		return nil, err
+	}
+	if stage.Environment != "" {
+		if s.Environment, err = t.environmentSnapshot(head, config, stage); err != nil {
+			return nil, err
+		}
+	}
+	rep, err := t.repo.report(stage.Name)
 	if err != nil {
 		return nil, err
 	}
 	s.Timings = stageTimings(p.stage, p.timings, rep.Timings)
+	if stage.Environment != "" && rep.Error != "" {
+		// Without an answer, not even the tags are sure to be right.
+		s.State, s.Error, s.Updated = "stuck", rep.Error, &rep.Updated
+		s.Checks = []CheckStatus{}
+		return s, nil
+	}
+	if p.waiting != "" {
+		s.State = "waiting"
+		return s, nil
+	}
 	if p.pending == 0 {
 		// The tag says these passed, even if no commit carries the evidence.
 		for i := range s.Checks {
@@ -105,7 +161,7 @@ func (t *Trib) stageSnapshot(head, name string) (*StageSnapshot, error) {
 	}
 	s.State = "waiting"
 	if p.tagged != "" {
-		oldest, err := t.repo.history(head, p.pending-1, 1)
+		oldest, err := t.repo.history(p.target, p.pending-1, 1)
 		if err != nil {
 			return nil, err
 		}
@@ -113,7 +169,7 @@ func (t *Trib) stageSnapshot(head, name string) (*StageSnapshot, error) {
 			s.Since = &oldest[0].Time
 		}
 	}
-	if rep.Target == "" {
+	if rep.Target == "" || stage.Environment != "" && rep.Target != p.target {
 		return s, nil
 	}
 	// The report may be about a commit that has since been verified, or that a
@@ -176,7 +232,15 @@ func (t *Trib) Status(ctx context.Context, branch string) error {
 	}
 	fmt.Fprintf(t.out, "%s is at %s %s\n", s.Branch, short(s.Commits[0].SHA), s.Commits[0].Title)
 	for _, st := range s.Stages {
+		e := st.Environment
+		if e != nil {
+			fmt.Fprintf(t.out, "\n%s: ", st.Name)
+			e.say(t.out, st)
+		}
 		switch {
+		case e != nil && st.State == "passed":
+			continue
+		case e != nil:
 		case st.Behind == 0:
 			fmt.Fprintf(t.out, "\n%s: up to date, tag at %s\n", st.Name, short(st.Tagged))
 			continue
@@ -185,13 +249,19 @@ func (t *Trib) Status(ctx context.Context, branch string) error {
 		default:
 			fmt.Fprintf(t.out, "\n%s: tag at %s, %s behind\n", st.Name, short(st.Tagged), commits(st.Behind))
 		}
+		if st.State == "passed" {
+			continue // everything that got this far
+		}
+		if st.Waiting != "" {
+			fmt.Fprintf(t.out, "  waiting, because %s\n", st.Waiting)
+		}
 		switch st.State {
 		case "checking":
 			fmt.Fprintf(t.out, "  checking %s now\n", short(st.Target))
 		case "failed":
 			fmt.Fprintf(t.out, "  %s failed\n", short(st.Target))
 		case "stuck":
-			fmt.Fprintf(t.out, "  can't check %s: %s\n", short(st.Target), st.Error)
+			fmt.Fprintf(t.out, "  can't check %s: %s\n", cmp.Or(short(st.Target), "it"), st.Error)
 		case "quiet":
 			fmt.Fprintf(t.out, "  %s was being checked, but nothing has been heard since %s\n",
 				short(st.Target), st.Updated.Local().Format(time.DateTime))
@@ -216,6 +286,22 @@ func (t *Trib) Status(ctx context.Context, branch string) error {
 	}
 	t.sayQueue(s.Queue)
 	return nil
+}
+
+// say prints what an environment runs, and what is ready to replace it.
+func (e *EnvironmentSnapshot) say(out io.Writer, s StageSnapshot) {
+	switch {
+	case e.Running == "":
+		fmt.Fprint(out, "not known to be running anything")
+	case s.State == "passed":
+		fmt.Fprintf(out, "running %s, which passed", short(e.Running))
+	default:
+		fmt.Fprintf(out, "running %s", short(e.Running))
+	}
+	fmt.Fprintln(out)
+	if e.Ready != "" && e.Running != "" {
+		fmt.Fprintf(out, "  %s passed %s and is %s newer\n", short(e.Ready), e.After, commits(e.Newer))
+	}
 }
 
 // StatusJSON is Status for programs.

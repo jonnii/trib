@@ -10,6 +10,8 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"os"
+	"runtime/debug"
 	"sync"
 	"time"
 )
@@ -23,6 +25,27 @@ const passwordVariable = "TRIB_PASSWORD"
 
 // refreshEvery limits how often viewers can make trib ask the remote for news.
 const refreshEvery = 3 * time.Second
+
+// healthEvery is the same for people without the password.
+const healthEvery = 30 * time.Second
+
+// versionVariable is the environment variable holding the commit this trib was
+// built from, for builds that can't see the repository.
+const versionVariable = "TRIB_VERSION"
+
+func version() string {
+	if v := os.Getenv(versionVariable); v != "" {
+		return v
+	}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range info.Settings {
+			if s.Key == "vcs.revision" {
+				return s.Value
+			}
+		}
+	}
+	return ""
+}
 
 // shortestPassword rules out ones that could be guessed, since nothing limits how
 // often someone can try.
@@ -83,12 +106,9 @@ func (t *Trib) handler(ctx context.Context, branch, password string) http.Handle
 			Problem string `json:"problem,omitempty"` // why the snapshot is old or missing
 		}
 	)
-	mux := http.NewServeMux()
-	mux.Handle("GET /", http.FileServerFS(files))
-	mux.HandleFunc("GET /status.json", func(w http.ResponseWriter, _ *http.Request) {
-		mu.Lock()
-		defer mu.Unlock()
-		if time.Since(last) >= refreshEvery {
+	// refresh needs mu.
+	refresh := func(oldest time.Duration) {
+		if time.Since(last) >= oldest {
 			// Not the request's context, because others may be waiting for this too.
 			if s, err := t.Snapshot(ctx, branch); err != nil {
 				reply.Problem = err.Error()
@@ -97,10 +117,42 @@ func (t *Trib) handler(ctx context.Context, branch, password string) http.Handle
 			}
 			last = time.Now()
 		}
+	}
+	mux := http.NewServeMux()
+	mux.Handle("GET /", http.FileServerFS(files))
+	mux.HandleFunc("GET /status.json", func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		refresh(refreshEvery)
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(reply)
 	})
+	// These answer without a password, so that a stage's checks need no secrets.
+	// They say nothing about what is in the repository.
+	open := http.NewServeMux()
+	open.HandleFunc("GET /version", func(w http.ResponseWriter, _ *http.Request) {
+		v := version()
+		if v == "" {
+			http.Error(w, "unknown", http.StatusServiceUnavailable)
+			return
+		}
+		fmt.Fprintln(w, v)
+	})
+	open.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if refresh(healthEvery); reply.Problem != "" {
+			http.Error(w, "can't read the repository", http.StatusServiceUnavailable)
+			return
+		}
+		fmt.Fprintln(w, "ok")
+	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, pattern := open.Handler(r); pattern != "" && password != "" {
+			w.Header().Set("Cache-Control", "no-store")
+			open.ServeHTTP(w, r)
+			return
+		}
 		if password != "" {
 			if _, given, _ := r.BasicAuth(); !same(given, password) {
 				w.Header().Set("WWW-Authenticate", `Basic realm="trib", charset="UTF-8"`)
@@ -118,6 +170,10 @@ func (t *Trib) handler(ctx context.Context, branch, password string) http.Handle
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Cache-Control", "no-store")
+		if _, pattern := open.Handler(r); pattern != "" {
+			open.ServeHTTP(w, r)
+			return
+		}
 		mux.ServeHTTP(w, r)
 	})
 }

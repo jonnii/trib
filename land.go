@@ -249,14 +249,18 @@ func (l *lander) land(ctx context.Context, head string, q Request) (why, output 
 	if err != nil {
 		return err.Error(), "", nil
 	}
-	if _, err := config.stage(l.stage); err != nil {
+	stage, err := config.stage(l.stage)
+	if err != nil {
 		return err.Error(), "", nil
+	}
+	if stage.Environment != "" {
+		return "", "", fmt.Errorf("%s checks what is running, so it can't check work before it lands", stage.Name)
 	}
 	candidate, err := l.repo.commitLanding(tree, head, q, nil)
 	if err != nil {
 		return "", "", err
 	}
-	p, err := l.plan(candidate, l.stage)
+	p, err := l.planCommit(candidate, config, stage)
 	if err != nil {
 		return "", "", err
 	}
@@ -281,7 +285,10 @@ func (l *lander) land(ctx context.Context, head string, q Request) (why, output 
 	}
 	// This isn't forced, so it can only add to the branch.
 	ref := "refs/heads/" + l.branch
-	if _, pushErr := l.repo.remoteGit(ctx, "push", "--quiet", "--no-verify", remoteName, landing+":"+ref); pushErr != nil {
+	unlock := l.repo.lockRefs()
+	_, pushErr := l.repo.remoteGit(ctx, "push", "--quiet", "--no-verify", remoteName, landing+":"+ref)
+	unlock()
+	if pushErr != nil {
 		if err := l.repo.fetch(ctx, l.branch); err != nil {
 			return "", "", errors.Join(pushErr, err)
 		}
@@ -296,6 +303,7 @@ func (l *lander) land(ctx context.Context, head string, q Request) (why, output 
 		return "", "", nil
 	}
 	fmt.Fprintf(l.out, "landed %s on %s as %s\n", short(q.SHA), l.branch, short(landing))
+	defer l.repo.lockRefs()()
 	_, err = l.repo.git("update-ref", "refs/remotes/"+remoteName+"/"+l.branch, landing)
 	return "", "", err
 }
@@ -310,7 +318,11 @@ func (l *lander) explain(ctx context.Context, head string, failed []plannedCheck
 	}
 	p := &plan{}
 	if err == nil {
-		if p, err = l.plan(head, l.stage); err != nil {
+		stage, err := config.stage(l.stage)
+		if err == nil {
+			p, err = l.planCommit(head, config, stage)
+		}
+		if err != nil {
 			p = &plan{}
 		}
 	}
