@@ -616,3 +616,26 @@ func TestRejectedRequestLeavesBranchAlone(t *testing.T) {
 		t.Fatal("partial submission")
 	}
 }
+
+func TestObserverSeesRequestWithoutBranchMovement(t *testing.T) {
+	a, b := twoMachines(t)
+	a.onTop("work", "origin/main", "x")
+	head := a.git("rev-parse", "HEAD")
+	o := observer{Trib: b.Trib, branch: "main"}
+	known := newKnownWork()
+	known.take(Event{Kind: WorkPushed, Branch: "work", Commit: head})
+	for _, title := range []string{"first", "revised"} {
+		if err := a.Land(context.Background(), "main", title, false, 0, 0); err != nil {
+			t.Fatal(err)
+		}
+		b.queued()
+		events, err := o.changed(known.tips, a.remoteMain(), false)
+		if err != nil || len(events) != 1 || events[0].Kind != WorkHandedOver || events[0].Commit != head || events[0].Title != title {
+			t.Fatalf("events = %+v, %v", events, err)
+		}
+		known.take(events[0])
+		if again, err := o.changed(known.tips, a.remoteMain(), false); err != nil || len(again) != 0 {
+			t.Fatalf("repeated events = %+v, %v", again, err)
+		}
+	}
+}

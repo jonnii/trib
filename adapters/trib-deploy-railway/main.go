@@ -24,6 +24,9 @@ import (
 
 const api = "https://backboard.railway.com/graphql/v2"
 
+// pinLimit keeps what comes after a deployment from holding up the news that it is done.
+const pinLimit = 10 * time.Second
+
 const (
 	tokenVariable    = adapter.PrivatePrefix + "RAILWAY_TOKEN"
 	servicesVariable = adapter.PrivatePrefix + "RAILWAY_SERVICES"
@@ -145,7 +148,100 @@ func (r railway) deploy(ctx context.Context, req adapter.DeployRequest, services
 		return a, nil
 	}
 	a.State = adapter.Deployed
+	var pinned []string
+	for _, name := range services {
+		pinned = append(pinned, ids[name])
+	}
+	if err := r.pin(ctx, at.EnvironmentID, pinned, req.Commit); err != nil {
+		// It runs, and that is what was asked for.
+		a.Why = fmt.Sprintf("a change to its settings in Railway may bring back an older commit, because the one saved there couldn't be updated: %v", err)
+	}
 	return a, nil
+}
+
+type object = map[string]any
+
+// pin updates the commit that Railway has saved for services, without deploying anything.
+// Deploying a commit doesn't do that, and Railway goes back to the saved one when somebody
+// changes a setting. Services without one follow their branch, and are left alone.
+func (r railway) pin(ctx context.Context, environment string, services []string, commit string) error {
+	ctx, cancel := context.WithTimeout(ctx, pinLimit)
+	defer cancel()
+	var now struct {
+		Environment struct {
+			Config struct {
+				Services map[string]struct{ Source struct{ CommitSha string } }
+			}
+		}
+		EnvironmentStagedChanges struct {
+			Status string
+			Patch  object
+		}
+	}
+	if err := r.ask(ctx, `query ($environment: String!) { environment(id: $environment) { config }
+		environmentStagedChanges(environmentId: $environment) { status patch } }`, object{"environment": environment}, &now); err != nil {
+		return err
+	}
+	change := object{}
+	for _, id := range services {
+		if saved := now.Environment.Config.Services[id].Source.CommitSha; saved != "" && saved != commit {
+			change[id] = object{"source": object{"commitSha": commit}}
+		}
+	}
+	if len(change) == 0 {
+		return nil
+	}
+	// Railway only applies everything that is staged, and that can be somebody's unfinished work.
+	if staged := now.EnvironmentStagedChanges; staged.Status != "COMMITTED" && !only(staged.Patch, change) {
+		return errors.New("other changes are staged there")
+	}
+	var stage struct{ EnvironmentStageChanges struct{ Patch object } }
+	if err := r.ask(ctx, `mutation ($environment: String!, $input: EnvironmentConfig!) {
+		environmentStageChanges(environmentId: $environment, input: $input, merge: true) { patch } }`,
+		object{"environment": environment, "input": object{"services": change}}, &stage); err != nil {
+		return err
+	}
+	if !only(stage.EnvironmentStageChanges.Patch, change) {
+		return errors.New("somebody else staged changes at the same time")
+	}
+	var applied struct{ EnvironmentPatchCommitStaged string }
+	return r.ask(ctx, `mutation ($environment: String!, $message: String) {
+		environmentPatchCommitStaged(environmentId: $environment, commitMessage: $message, skipDeploys: true) }`,
+		object{"environment": environment, "message": fmt.Sprintf("trib promoted %.8s", commit)}, &applied)
+}
+
+// only says whether a patch has nothing but the sources of the services in change.
+func only(patch, change object) bool {
+	for key, value := range patch {
+		services, _ := value.(object)
+		if key != "services" || services == nil {
+			if !empty(value) {
+				return false
+			}
+			continue
+		}
+		for id, value := range services {
+			service, _ := value.(object)
+			for key, value := range service {
+				if !(key == "source" && change[id] != nil) && !empty(value) {
+					return false
+				}
+			}
+			if service == nil {
+				return false // null takes the service away
+			}
+		}
+	}
+	return true
+}
+
+// empty says whether part of a patch changes nothing. Null does, because it takes things away.
+func empty(value any) bool {
+	o, ok := value.(object)
+	for _, v := range o {
+		ok = ok && empty(v)
+	}
+	return ok
 }
 
 // judge says how far a service has got with a commit, or nothing if somebody has to start

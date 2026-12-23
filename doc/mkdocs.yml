@@ -1,0 +1,71 @@
+site_name: TRIB
+site_description: Verify Git commits, reuse evidence and land branches through a self-hosted merge queue.
+site_url: https://jonnii.github.io/trib/
+repo_url: https://github.com/jonnii/trib
+repo_name: jonnii/trib
+docs_dir: src
+site_dir: _site
+strict: true
+validation:
+  omitted_files: warn
+  unrecognized_links: warn
+  anchors: warn
+
+nav:
+  - Home: index.md
+  - Get started:
+      - Your first verified commit: quickstart.md
+      - Install and configure: setup.md
+  - Guides:
+      - Checks and evidence: checks.md
+      - Landing and approvals: landing.md
+      - Coding agents: agents.md
+      - Stages and promotion: stages.md
+      - Monitoring: monitoring.md
+      - Recover from failures: recovery.md
+  - Reference:
+      - CLI commands: cli.md
+      - Adapters: adapters.md
+      - Developing TRIB: development.md
+
+theme:
+  name: material
+  logo: assets/trib.svg
+  favicon: assets/trib.svg
+  font: false
+  palette:
+    - scheme: default
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - scheme: slate
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - content.code.copy
+    - navigation.footer
+    - navigation.sections
+    - search.suggest
+    - toc.follow
+extra_css: [assets/site.css]
+extra:
+  generator: false
+plugins:
+  - search
+  - llmstxt:
+      full_output: llms-full.txt
+      sections:
+        Get started: [quickstart.md, setup.md]
+        Guides: [checks.md, landing.md, agents.md, stages.md, monitoring.md, recovery.md]
+        Reference: [cli.md, adapters.md, development.md]
+hooks: [pages.py]
+watch: [../README.md, ../ADAPTERS.md, ../internal/cli]
+markdown_extensions:
+  - attr_list
+  - md_in_html
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - toc:
+      permalink: true

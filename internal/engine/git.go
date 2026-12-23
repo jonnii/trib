@@ -166,6 +166,7 @@ func (r Repo) fetch(ctx context.Context, branch string) error {
 		"+"+liveRefs+"*:"+liveRefs+"*",
 		"+"+requestRefs+"*:"+requestRefs+"*",
 		"+"+queueRefs+"*:"+queueRefs+"*",
+		"+"+eventRefs+"*:"+eventRefs+"*",
 		"+"+promoteRefs+"*:"+promoteRefs+"*",
 		"+refs/heads/*:"+branchRefs+"*")
 	if err == nil {

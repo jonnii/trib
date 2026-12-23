@@ -20,6 +20,10 @@ const File = "trib.yaml"
 type Config struct {
 	Checks map[string]Check `yaml:"checks"` // by name
 	Stages []Stage          `yaml:"stages"`
+	// Ignore has patterns for the files that never need a build. No check gets them, unless
+	// it declares its files itself, and an environment needn't run a commit that changes
+	// nothing else.
+	Ignore []string `yaml:"ignore"`
 	// Adapters connect trib to a project's other tools. Without them it uses only git.
 	Adapters struct {
 		Stacks string `yaml:"stacks"` // the name in trib-stacks-<name>
@@ -69,7 +73,31 @@ func Parse(data []byte) (*Config, error) {
 	if err := c.validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", File, err)
 	}
+	c.ignore()
 	return &c, nil
+}
+
+// ignore gives the checks of files that don't declare any all but the ignored ones.
+func (c *Config) ignore() {
+	for _, s := range c.Stages {
+		if s.Environment != "" {
+			continue // what runs there isn't chosen by files
+		}
+		for _, name := range s.Checks {
+			if check := c.Checks[name]; len(check.Files) == 0 {
+				check.Files = c.Needed()
+				c.Checks[name] = check
+			}
+		}
+	}
+}
+
+// Needed has patterns for all files that aren't ignored, or none if no file is.
+func (c *Config) Needed() (patterns []string) {
+	for _, p := range c.Ignore {
+		patterns = append(patterns, "!"+p)
+	}
+	return patterns
 }
 
 func (c *Config) validate() error {
@@ -84,6 +112,14 @@ func (c *Config) validate() error {
 	for _, a := range [][2]string{{"stacks", c.Adapters.Stacks}, {"the forge", c.Adapters.Forge}} {
 		if a[1] != "" && !validName.MatchString(a[1]) {
 			return fmt.Errorf("the adapter for %s must be a name of lowercase letters, digits, - or _, not %q", a[0], a[1])
+		}
+	}
+	if err := validPatterns(c.Ignore); err != nil {
+		return fmt.Errorf("ignore %w", err)
+	}
+	for _, p := range c.Ignore {
+		if strings.HasPrefix(p, "!") {
+			return fmt.Errorf("ignore can't have %q: it lists what to ignore, and nothing to keep", p)
 		}
 	}
 	if err := validPatterns(c.Approval); err != nil {

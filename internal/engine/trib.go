@@ -62,8 +62,13 @@ type Trib struct {
 
 	searches searches
 	live     *reporter
-	page     *pageAsks // where Watch hears of promotions besides the repository
-	inputs   struct {
+	events   *recorder // nil if nobody else would see them
+	reading  struct {
+		mu  sync.Mutex
+		log *eventLog
+	}
+	page   *pageLink // where Watch hears of promotions besides the repository
+	inputs struct {
 		mu    sync.Mutex
 		known map[string]input // by tree and patterns
 		since time.Time
@@ -112,6 +117,7 @@ func (t *Trib) Here(branch string) string {
 // plan compares the evidence a stage needs with what history already holds.
 type plan struct {
 	target  string // the commit being verified, or empty
+	running string // what the stage's environment runs, which is the same there as target
 	waiting string // why there is none
 	stage   Stage
 	tagRaw  string // what the tag ref holds now
@@ -174,8 +180,17 @@ func (t *Trib) planCommit(target string, config *Config, stage Stage) (*plan, er
 		return nil, err
 	}
 	p.timings = timings
-	p.checks, err = t.planChecks(config, p.stage, target, found)
-	return p, err
+	if stage.Environment == "" {
+		p.checks, err = t.planChecks(config, stage, target, found)
+		return p, err
+	}
+	if _, p.running, err = t.repo.tag(stage.EnvironmentTag()); err != nil {
+		return nil, err
+	}
+	if p.checks, err = t.planChecks(config, stage, p.running, found); err != nil {
+		return nil, err
+	}
+	return p, t.passedThere(p, config)
 }
 
 func (t *Trib) planChecks(config *Config, stage Stage, commit string, found map[string]string) ([]plannedCheck, error) {
@@ -208,6 +223,9 @@ func (t *Trib) planChecks(config *Config, stage Stage, commit string, found map[
 // Run verifies the newest commit that has reached a stage, running only the checks with no
 // evidence, and moves the stage's tag to it if they all pass.
 func (t *Trib) Run(ctx context.Context, branch, stageName string) error {
+	if remote, err := t.repo.hasRemote(); err == nil && remote && !t.local {
+		defer t.startRecording(ctx, branch)()
+	}
 	// The last report says which checks can't be trusted, so planning needs it.
 	defer t.startReporting(ctx)()
 	p, shared, err := t.next(ctx, branch, stageName)
@@ -241,16 +259,26 @@ const maxRetry = 5 * time.Minute
 // verifies the first one that way and follows the others at the same time.
 func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.Duration, land bool) error {
 	fmt.Fprintf(t.out, "watching %s every %s\n", branch, every)
+	remote, err := t.repo.hasRemote()
+	remote = remote && err == nil && !t.local
+	defer t.page.start(ctx)()
+	var seen *observer
+	if remote {
+		defer t.startRecording(ctx, branch)()
+		var wait func()
+		seen, wait = t.startObserving(ctx, branch, every)
+		defer wait()
+	}
 	defer t.startReporting(ctx)()
 	defer t.searches.wg.Wait()
 	wait := every
 	landWait := time.Duration(0)
-	later := followers{}
+	later := &followers{by: map[string]*follower{}}
 	queue := &lander{Trib: t, branch: branch, stage: stageName, later: later, every: every}
 	defer later.close()
 	hooks := newHooks(t)
 	defer hooks.wg.Wait()
-	if remote, err := t.repo.hasRemote(); err == nil && remote && !t.local && stageName == "" {
+	if remote && stageName == "" {
 		defer t.startPromoting(ctx, branch, every)()
 	}
 	for {
@@ -258,6 +286,13 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 		var more bool
 		var landErr error
 		ref, shared, err := t.sync(ctx, branch)
+		if err == nil {
+			seen.look(ctx, every) // if that fails, it says so when it looks by itself
+		}
+		idle := func() {}
+		if err == nil && stageName == "" {
+			idle = later.meanwhile(ctx, t, branch, ref, shared, every)
+		}
 		if err == nil && land {
 			// Trouble with landing is no reason to stop verifying.
 			more, landErr = queue.next(ctx, ref)
@@ -265,12 +300,14 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 		if err == nil {
 			p, err = t.step(ctx, branch, ref, stageName, shared)
 		}
+		idle()
 		if stageName == "" && (err == nil || errors.Is(err, ErrChecksFailed)) {
 			err = errors.Join(err, later.tick(ctx, t, branch, ref, shared, every))
 		}
 		if ctx.Err() != nil {
 			return nil
 		}
+		seen.look(ctx, every) // at what this did
 		if err == nil || errors.Is(err, ErrChecksFailed) {
 			hooks.look(ctx, branch, ref, shared)
 		}
@@ -393,7 +430,7 @@ func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) 
 	_, err := t.runChecks(ctx, p.target, p.checks, t.live.check)
 	t.live.timed(p.target)
 	if p.stage.Environment != "" && (err == nil || errors.Is(err, ErrChecksFailed)) {
-		moved := stillRunning(ctx, p.stage, p.target)
+		moved := stillRunning(ctx, p.stage, p.running)
 		if errors.Is(moved, errMoved) {
 			fmt.Fprintf(t.out, "%s changed during the checks, starting again\n", p.stage.Name)
 			clear(t.passed)

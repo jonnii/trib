@@ -76,6 +76,7 @@ type reporter struct {
 	shared bool
 	report Report
 	wake   chan struct{}
+	events *recorder
 }
 
 func (r *reporter) update(change func(*Report)) {
@@ -83,8 +84,11 @@ func (r *reporter) update(change func(*Report)) {
 		return
 	}
 	r.mu.Lock()
+	was := r.report
+	was.Checks, was.Searches = slices.Clone(was.Checks), slices.Clone(was.Searches)
 	change(&r.report)
 	r.report.Updated = time.Now()
+	r.events.record(stageEvents(r.stage, &was, &r.report)...)
 	r.mu.Unlock()
 	r.poke()
 }
@@ -204,7 +208,7 @@ func checkStatuses(checks []plannedCheck) []CheckStatus {
 // sends the last one. Reports are only for people to look at, so failing to send
 // one is worth a mention but never stops the work.
 func (t *Trib) startReporting(ctx context.Context) (stop func()) {
-	r := &reporter{wake: make(chan struct{}, 1)}
+	r := &reporter{wake: make(chan struct{}, 1), events: t.events}
 	t.live = r
 	quit, done := make(chan struct{}), make(chan struct{})
 	var sent time.Time
@@ -219,6 +223,7 @@ func (t *Trib) startReporting(ctx context.Context) (stop func()) {
 		}
 		if err == nil {
 			err = t.repo.publish(ctx, liveRefs+stage, string(data), shared)
+			t.page.tell()
 		}
 		if err != nil && ctx.Err() == nil && !complained {
 			fmt.Fprintf(t.out, "couldn't share progress: %v\n", err)
@@ -299,7 +304,7 @@ func (r Repo) publish(ctx context.Context, ref, report string, shared bool) erro
 // addReport stores a report in a commit. Git could make the file, the directory and the
 // commit one at a time, but takes all three at once as a pack, which is what it sends when
 // it pushes. See git help format-pack.
-func (r Repo) addReport(ctx context.Context, report string) (commit string, err error) {
+func (r Repo) addReport(ctx context.Context, report string, parents ...string) (commit string, err error) {
 	newHash := sha1.New
 	if config, ok := r.shared("config"); ok && usesSHA256.MatchString(config) {
 		newHash = sha256.New
@@ -328,7 +333,11 @@ func (r Repo) addReport(ctx context.Context, report string) (commit string, err 
 	blob := add(3, "blob", report)
 	tree := add(2, "tree", "100644 "+reportFile+"\x00"+string(blob))
 	by := fmt.Sprintf("trib <trib@localhost> %d +0000", time.Now().Unix())
-	id := add(1, "commit", fmt.Sprintf("tree %x\nauthor %s\ncommitter %s\n\ntrib: progress report\n", tree, by, by))
+	before := ""
+	for _, parent := range parents {
+		before += "parent " + parent + "\n"
+	}
+	id := add(1, "commit", fmt.Sprintf("tree %x\n%sauthor %s\ncommitter %s\n\ntrib: progress report\n", tree, before, by, by))
 	sum := newHash()
 	sum.Write(pack.Bytes())
 	pack.Write(sum.Sum(nil))

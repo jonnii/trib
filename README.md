@@ -17,6 +17,8 @@ at**trib**ution: each commit carries the evidence of the test runs behind it.
 
 ## Use
 
+[Try your first verified commit](doc/src/quickstart.md) in a local repository.
+
 Install with `go install github.com/jonnii/trib@latest`. It needs git 2.38 or
 newer, and Linux or macOS. Then commit a `trib.yaml`:
 
@@ -38,6 +40,7 @@ trib run                       # check origin's main and move confidence/fast
 trib watch                     # keep doing that as new commits arrive
 trib status                    # show the tag, what is missing and what is running
 trib explain                   # show what is broken, and how to reproduce it
+trib events                    # show what happened, one line for each thing
 trib times                     # show how long checks, landing and fixes took
 trib serve                     # show the same on a web page
 ```
@@ -114,13 +117,28 @@ files out, and wins. With only those, the check gets everything else: `["!docs"]
 safe start, because it includes new files by itself. YAML needs quotes around a pattern
 that starts with `!` or `*`.
 
-To let changes to documents through without running anything, give every check in the
-stages that look at files `files: ["!*.md", "!docs"]`, or whatever your documents are.
-Leave in the ones that a check reads. An environment may still deploy such a change, and
-is checked again when it does.
+### Files that never need a build
+
+To let changes to documents through without running anything, list them once at the top of
+`trib.yaml`:
+
+```yaml
+ignore: ["*.md", docs]
+```
+
+- No check gets those files, so a change to only them runs nothing. A check that does need
+  some, such as one for links in documents, declares its own `files`, and those win.
+- They need no deployment either. If an environment runs one commit, and all that landed
+  since only changes ignored files, the newer commit counts as passed there as well. So
+  nobody has to promote it. `env/staging` stays at the commit that really runs.
+- The patterns are the same as for `files`, but without `!`. Leave out whatever ends up in
+  what you build or deploy.
+
+What deploys on every commit goes on doing that until you tell it not to. On Railway,
+give the service watch paths that leave out the same files, such as `/**` and `!/*.md`.
 
 The risk is a check that needs a file it doesn't declare, since a change to that file
-could then break it unnoticed. trib limits that in four ways:
+could then break it unnoticed. trib limits that in four ways, which go for ignored files too:
 
 - The check gets a checkout with only those files, and no history. If it needs another
   one, it normally fails the first time, on the machine of whoever declared it. The
@@ -133,7 +151,7 @@ could then break it unnoticed. trib limits that in four ways:
   that went well, and names it in `trib status` and on the page.
 - If such a check fails with all files but passes with those that it declares, trib stops
   using that declaration. The check gets all files, on every machine, until its `files`
-  change.
+  or what it ignores change.
 
 So a miss of that kind can stay on main until the next hourly check, which only `trib
 watch` does. Nothing is reverted or quarantined for it, because the last verified commit
@@ -142,7 +160,7 @@ helped by any of this, with or without `files`.
 
 The search for what broke skips commits that changed nothing the check gets to see. A
 stage with an `environment` ignores `files`. Older versions of trib refuse a `trib.yaml`
-that has them, so update whatever runs `trib watch` first.
+that has `files` or `ignore`, so update whatever runs `trib watch` first.
 
 ## What a check gets from your shell
 
@@ -225,7 +243,7 @@ landed on main as 3f2a9c1e, 14s after it was handed over
 trib merges the work into the newest main, runs the checks that the result has no
 evidence for, and pushes the merge. If main hasn't moved since you ran `trib
 commit`, the files are the same, so nothing has to run again. If it has, that still goes
-for checks whose own files didn't change (see above).
+for checks whose own files didn't change.
 
 While checks run for some work, other work whose checks all have evidence lands ahead of
 it. That is only possible if checks declare their files, and only happens if the work
@@ -480,6 +498,10 @@ check fails. Commits that were quarantined leave it for a line beside it, and th
 were put back join it again. An hour after main was mended, that folds into one row, as do
 long stretches in which nothing broke.
 
+The address keeps what you are looking at: the stretch, the search and what you opened. So a
+link shows somebody else the same, and the back button and a reload keep your place. A link to
+an open piece of work finds it after it has moved on to another stretch, until it lands.
+
 With an [adapter for your forge](#asking-for-a-persons-approval), each branch also shows its
 pull request. Work that was neither pushed nor announced with `trib start` isn't there, and
 branches nobody touched for two weeks are left out, unless their pull request is open and not
@@ -489,6 +511,15 @@ While `trib run` or `trib watch` works, it publishes its progress to origin unde
 `refs/trib/live/`, one small commit that is replaced each time. So you can follow
 a watcher from any clone, without access to the machine it runs on. A plain
 `git fetch` ignores these refs.
+
+`trib events` shows what happened, one line for each thing: work that was started, pushed,
+handed over, held, handed back or landed, checks and searches that started and ended, tags
+that moved, promotions, and times when the line was stopped. `-follow` keeps going, and
+`-json` prints one object per line for programs, which have to put up with kinds that they
+don't know. `trib run` and `trib watch` write these down under `refs/trib/events/`, in order,
+and keep at least the last 5,000. A watcher that starts again finds out what others did in
+the meantime, but not what happened to checks while it wasn't there. The page shows the same
+under Events, and can search them.
 
 `trib times` lists how long recent checks took, and the page shows the same. Use it
 to see whether a change made your checks faster:
@@ -503,6 +534,11 @@ fast
 whatever last ran `trib run` or `trib watch`, which keeps the last 20. They are
 often different machines, so compare rows of the same kind. `clean` rows are the hourly
 checks from nothing, on the same machine as the `run` rows.
+
+The page changes by itself when there is something new, usually within a second or two of
+trib saying so. For that, `trib watch` needs to know the page (`-page`, as for
+[promoting](#promoting)): it then tells the page whenever it did something. Otherwise, or if
+that doesn't get through, the page looks every few seconds while someone has it open.
 
 The page never writes to the repository and only accepts connections from the machine it runs on. To
 let others in, set `TRIB_PASSWORD` to at least 20 random characters and pass an
@@ -808,6 +844,8 @@ thing that happens. Checks take no real time, only git does. The same seed alway
 same simulation, so a failure prints the command that repeats it.
 
 ## Developing trib
+
+For the documentation site, see [Building the docs](doc/README.md).
 
 Install [mise](https://mise.jdx.dev) and run `mise install` to get the right
 version of Go. To change it, edit `mise.toml`, `go.mod` and `deploy/Dockerfile`

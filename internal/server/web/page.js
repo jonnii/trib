@@ -1,10 +1,12 @@
 // Draws status.json. Everything in it came from someone's commit, so it only
 // ever goes on the page as text.
+import * as events from "./events.js";
 import { drawFlow, layout } from "./flow.js";
 import { isWeb, listMatches, listStretch, matcher, more } from "./lists.js";
-import { act, open as openPromotion, pick, ready, view as viewPromotion } from "./promote.js";
+import { act, open as openPromotion, ready, shownCommit, view as viewPromotion } from "./promote.js";
 import { colorLevels, drawRiver } from "./river.js";
 import { failing, gateOf, headline, openQuarantine, outage, quarantineOf, rows, troubled } from "./rows.js";
+import { go, read, save, start, view } from "./view.js";
 import { needs, piecesOf, stretches } from "./work.js";
 import { age, el, length, plural, short, since } from "./words.js";
 
@@ -100,13 +102,12 @@ function times(data) {
   ];
 }
 
-// put replaces what is in a place, if that changed. It keeps open what someone opened,
-// and the keyboard where it was.
+// put replaces what is in a place, if that changed. It opens what the view says is open,
+// and keeps the keyboard where it was.
 function put(place, nodes) {
   const fresh = place.cloneNode(false);
   fresh.append(...nodes.filter(Boolean));
-  const open = new Set([...place.querySelectorAll("details[open]")].map(d => d.dataset.key));
-  for (const d of fresh.querySelectorAll("details")) d.open = open.has(d.dataset.key);
+  for (const d of fresh.querySelectorAll("details")) d.open = view.open.has(d.dataset.key);
   if (fresh.isEqualNode(place)) return;
   const key = place.contains(document.activeElement) ? document.activeElement.closest("[data-key]")?.dataset.key : null;
   place.replaceChildren(...fresh.childNodes);
@@ -173,36 +174,45 @@ function band(b) {
   node.type = "button";
   node.dataset.key = node.dataset.show = b.key;
   node.style.height = `${b.height}px`;
-  node.setAttribute("aria-pressed", String(b.key === shown && !matcher($("find").value)));
+  node.setAttribute("aria-pressed", String(b.key === view.show && !matcher(view.find)));
   return node;
 }
 
-const unfolded = new Set();
-let data, reached = 0, drawn = [], shown, plan;
+let data, reached = 0, drawn = [], plan, arrived = false;
+
+// follow goes after the work that a link has open, if it has moved on since.
+function follow(upper) {
+  const has = s => s.pieces.some(p => view.open.has(`piece ${p.name}`)), here = upper.find(s => s.key === view.show);
+  if (here && !view.find && !has(here)) view.show = upper.find(has)?.key ?? view.show;
+}
 
 // drawWork draws the river of all work and the list beside it.
 function drawWork(bad) {
   const pieces = piecesOf(data);
   // Where work stops is only there if some did, or if people were looking at it.
-  const upper = data.queue ? stretches(data, pieces).filter(s => !s.side || s.pieces.length || s.key === shown) : [], bands = [...upper, ...branchBands(data)];
+  const upper = data.queue ? stretches(data, pieces).filter(s => !s.side || s.pieces.length || s.key === view.show) : [], bands = [...upper, ...branchBands(data)];
   // What people look at stays, whatever happens in it.
-  shown ??= !bad && pieces.some(p => ["ready", "held", "checking"].includes(p.state)) ? "line" : "main";
-  if (shown !== "promote" && !bands.some(b => b.key === shown)) shown = "main";
+  if (!view.show) start(!bad && pieces.some(p => ["ready", "held", "checking"].includes(p.state)) ? "line" : "main");
+  if (!arrived) follow(upper);
+  if (!["promote", "events"].includes(view.show) && !bands.some(b => b.key === view.show)) view.show = "main";
   $("work").hidden = false;
   put($("asks"), asks([...needs(data, pieces), ...ready(data)], bad));
 
-  const matches = upper.length ? matcher($("find").value) : null, stretch = upper.find(s => s.key === shown);
+  const eventful = view.show === "events", matches = upper.length && !eventful ? matcher(view.find) : null, stretch = upper.find(s => s.key === view.show);
   plan = layout($("flow").clientWidth, bands);
   put($("bands"), plan.bands.map(band));
   drawFlow($("dots"), plan, matches);
 
-  const promoting = !matches && shown === "promote";
-  $("tools").hidden = !pieces.length || promoting;
+  const promoting = !matches && view.show === "promote";
+  $("tools").hidden = !pieces.length && !eventful || promoting;
+  $("find").placeholder = eventful ? "Find events" : "Find work";
+  $("events").setAttribute("aria-pressed", String(eventful));
+  if (eventful) events.look(draw);
   $("by").hidden = !matches && !stretch;
-  put($("list"), promoting ? viewPromotion(data) : matches ? listMatches(upper, matches, $("by").value) : stretch ? listStretch(data, stretch, pieces, $("by").value) : []);
-  const history = !matches && !stretch && !promoting;
+  put($("list"), eventful ? events.draw() : promoting ? viewPromotion(data) : matches ? listMatches(upper, matches, view.by) : stretch ? listStretch(data, stretch, pieces, view.by) : []);
+  const history = !matches && !stretch && !promoting && !eventful;
   $("river").hidden = !history;
-  drawn = history ? rows(data, unfolded) : [];
+  drawn = history ? rows(data, view.unfold) : [];
   if (!history) return;
   put($("rows"), drawn.map(row));
   drawRiver($("water"), $("rows"), drawn);
@@ -210,7 +220,7 @@ function drawWork(bad) {
 
 function draw() {
   $("fresh").textContent = !reached ? "Loading"
-    : since(reached) > 15 ? `Lost touch with trib serve ${age(since(reached))} ago` : "Live";
+    : since(reached) > 40 ? `Lost touch with trib serve ${age(since(reached))} ago` : "Live";
   if (!data) return;
   $("problem").hidden = !data.problem;
   $("problem").textContent = data.problem ?? "";
@@ -224,12 +234,18 @@ function draw() {
   drawWork(h.bad);
   put($("times"), times(data));
   $("more").hidden = !$("times").children.length;
+  if (arrived) return;
+  arrived = true;
+  const opened = [...view.open].find(key => key.startsWith("piece "));
+  if (opened) reveal(opened.slice(6));
+  revealStage();
 }
 
 $("rows").addEventListener("click", e => {
   const key = e.target.closest("[data-fold]")?.dataset.fold;
   if (key == null) return;
-  if (!unfolded.delete(key)) unfolded.add(key);
+  if (!view.unfold.delete(key)) view.unfold.add(key);
+  save();
   draw();
 });
 new ResizeObserver(() => { if (drawn.length) drawRiver($("water"), $("rows"), drawn); }).observe($("rows"));
@@ -239,14 +255,36 @@ new ResizeObserver(() => {
   width = $("flow").clientWidth;
 }).observe($("flow"));
 
+// fill puts the view in the fields.
+function fill() {
+  $("find").value = view.find;
+  $("by").value = view.by;
+  if ($("by").selectedIndex < 0) $("by").value = view.by = "";
+  $("more").open = view.open.has("times");
+}
+
+// reveal opens a piece of work in the list, and all that it is in. It says whether it is there.
+function reveal(name) {
+  const piece = [...$("list").querySelectorAll("details")].find(d => d.dataset.key === `piece ${name}`);
+  for (let d = piece; d && d !== $("list"); d = d.parentElement) {
+    if (!d.matches("details")) continue;
+    d.open = true;
+    view.open.add(d.dataset.key);
+  }
+  piece?.scrollIntoView({ block: "nearest" });
+  return piece != null;
+}
+
+function revealStage() {
+  if (view.show.startsWith("stage ")) [...$("rows").children][drawn.findIndex(r => r.stage === view.show.slice(6))]?.scrollIntoView({ block: "nearest" });
+}
+
 // show lists another stretch, and one piece of work in it if that is given.
-function show(key, name) {
-  shown = key;
-  $("find").value = $("by").value = "";
+function show(key, name, stage) {
+  go(key, stage);
+  fill();
   draw();
-  const piece = name && [...$("list").querySelectorAll("details")].find(d => d.dataset.key === `piece ${name}`);
-  for (let d = piece; d && d !== $("list"); d = d.parentElement) if (d.matches("details")) d.open = true;
-  if (piece) piece.scrollIntoView({ block: "nearest" });
+  if (name && reveal(name)) save();
   // On a narrow screen the list is below the river.
   else if ($("pane").offsetTop > $("flow").offsetTop + $("flow").offsetHeight / 2) $("pane").scrollIntoView({ block: "start" });
 }
@@ -258,18 +296,27 @@ function under(e) {
   return plan.dots.find(d => Math.hypot(d.x - x, d.y - y) < 7);
 }
 
+// drawPromotion also puts the commit in the address, so that a link stays about that one.
+function drawPromotion() {
+  if (view.show === "promote" && shownCommit()) {
+    view.commit = shownCommit();
+    save();
+  }
+  draw();
+}
+
 $("work").addEventListener("click", e => {
   const promote = e.target.closest("[data-promote]")?.dataset.promote, what = e.target.closest("[data-act]")?.dataset.act;
   if (what) return void act(what);
   if (promote) {
-    openPromotion(promote, null, draw);
-    return show("promote");
+    openPromotion(promote, null, drawPromotion);
+    return show("promote", null, promote);
   }
   const to = e.target.closest("[data-show]")?.dataset;
   if (!to) return;
-  const dot = under(e), stage = to.show.startsWith("stage ") ? to.show.slice(6) : null;
+  const dot = under(e);
   show(to.show, to.piece ?? (dot && dot.piece.state !== "out" ? dot.piece.name : null));
-  if (stage) [...$("rows").children][drawn.findIndex(r => r.stage === stage)]?.scrollIntoView({ block: "nearest" });
+  revealStage();
 });
 $("flow").addEventListener("pointermove", e => {
   const dot = under(e), tip = $("tip");
@@ -280,13 +327,65 @@ $("flow").addEventListener("pointermove", e => {
   tip.style.top = `${dot.y + 12}px`;
 });
 $("flow").addEventListener("pointerleave", () => { $("tip").hidden = true; });
-$("find").addEventListener("input", draw);
-$("by").addEventListener("change", draw);
+$("find").addEventListener("input", () => {
+  // The back button undoes a search, not each letter of it.
+  const step = !view.find;
+  view.find = $("find").value;
+  save(step);
+  draw();
+});
+$("by").addEventListener("change", () => {
+  view.by = $("by").value;
+  save(true);
+  draw();
+});
+// This event doesn't bubble.
+document.addEventListener("toggle", e => {
+  const key = e.target.dataset?.key;
+  if (key == null) return;
+  if (e.target.open) view.open.add(key);
+  else view.open.delete(key);
+  save();
+}, true);
 $("list").addEventListener("change", e => {
-  if (e.target.id === "choice") pick(e.target.value, draw);
+  if (e.target.id !== "choice") return;
+  view.commit = e.target.value;
+  save(true);
+  openPromotion(view.stage, view.commit, drawPromotion);
 });
 
+$("events").addEventListener("click", () => show(view.show === "events" ? "main" : "events"));
+$("list").addEventListener("click", e => {
+  const act = e.target.closest("[data-events]")?.dataset.events;
+  if (act) events[act](draw);
+});
+
+// listen lets trib serve say when there is something new. The browser connects again by
+// itself, unless it was told not to.
+let told = 0;
+function listen() {
+  const live = new EventSource("live");
+  const on = (kind, act) => live.addEventListener(kind, e => {
+    told = reached = Date.now();
+    act?.(e.data);
+    draw();
+  });
+  on("status", text => { data = JSON.parse(text); });
+  on("happened", text => events.happened(JSON.parse(text)));
+  on("ping");
+  live.addEventListener("open", () => events.fresh(draw));
+  live.addEventListener("error", () => {
+    if (live.readyState === EventSource.CLOSED) setTimeout(listen, 30_000);
+  });
+}
+
+// poll asks for news, but only while nobody says when there is some.
 async function poll() {
+  if (since(told) < 40) {
+    draw();
+    return void setTimeout(poll, 3000);
+  }
+  if (told) events.fresh(draw);
   try {
     const reply = await fetch("status.json", { signal: AbortSignal.timeout(150_000) });
     if (!reply.ok) throw new Error(reply.status);
@@ -299,4 +398,15 @@ async function poll() {
   setTimeout(poll, 3000);
 }
 
+// arrive shows what the address says.
+function arrive() {
+  read();
+  fill();
+  if (view.show === "promote") openPromotion(view.stage, view.commit || null, drawPromotion);
+  draw();
+}
+
+addEventListener("popstate", arrive);
+arrive();
 poll();
+listen();

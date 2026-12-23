@@ -177,8 +177,8 @@ func TestAFailedDeployment(t *testing.T) {
 		p := a.promoted()
 		return p.State == "deploying" && strings.Contains(p.Why, "isn't right")
 	})
-	b.deploying("deployed")
-	eventually(t, "it is there", func() bool { return a.promoted().State == "done" })
+	b.answers("deploy", `{"state": "deployed", "why": "but look at this"}`)
+	eventually(t, "it is there", func() bool { p := a.promoted(); return p.State == "done" && p.Why == "but look at this" })
 }
 
 func CheckPromoteOnThePage(t *testing.T, handler func(context.Context, *Trib, string, string) http.Handler) {
@@ -217,7 +217,7 @@ func CheckPromoteOnThePage(t *testing.T, handler func(context.Context, *Trib, st
 	if _, err = newPageAsks("http://page.example", password); err == nil {
 		t.Error("would send the password in the clear")
 	}
-	if b.page, err = newPageAsks(page.URL, password); err != nil {
+	if err = b.WatchPage(page.URL, password); err != nil {
 		t.Fatal(err)
 	}
 	b.deploying("deployed")

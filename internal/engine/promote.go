@@ -314,13 +314,17 @@ func (p Promotion) String() string {
 type promoter struct {
 	*Trib
 	branch string
-	page   *pageAsks
+	page   *pageLink
 	said   string // the last problem, so that it is only mentioned once
 }
 
 // startPromoting does that until ctx is cancelled. The returned function waits for the end.
 func (t *Trib) startPromoting(ctx context.Context, branch string, every time.Duration) (wait func()) {
 	p := &promoter{Trib: newTrib(t.repo, t.backend, t.out), branch: branch, page: t.page}
+	var asked bell // nobody rings it without a page
+	if p.page != nil {
+		asked = p.page.asked
+	}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -337,6 +341,7 @@ func (t *Trib) startPromoting(ctx context.Context, branch string, every time.Dur
 			select {
 			case <-ctx.Done():
 				return
+			case <-asked:
 			case <-time.After(every):
 			}
 		}
@@ -438,7 +443,7 @@ func (p *promoter) advance(ctx context.Context, config *Config, ref string, stag
 			} else if running != now.Commit {
 				now.Why = fmt.Sprintf("%s says it is there, but the environment says that it runs %s", stage.Deploy, short(running))
 			} else {
-				now.end("done", "")
+				now.end("done", answer.Why)
 			}
 		}
 	}
@@ -465,7 +470,9 @@ func (p *promoter) report(ctx context.Context, stage Stage, rep PromotionReport)
 	if err != nil {
 		return err
 	}
-	return p.repo.publish(ctx, doneRefs+stage.Name, string(data), true)
+	err = p.repo.publish(ctx, doneRefs+stage.Name, string(data), true)
+	p.page.tell()
+	return err
 }
 
 // refuse says why something can't be promoted, if it can't. Whoever asked was told the same,
@@ -508,7 +515,7 @@ type StageAsk struct {
 // pageAsks is where trib watch hears what people decided on the page. The page can't write
 // to the repository, and trib watch listens to nobody, so it asks.
 type pageAsks struct {
-	url, password string
+	base, password string // the page's address has no slash at the end
 }
 
 func newPageAsks(page, password string) (*pageAsks, error) {
@@ -519,7 +526,7 @@ func newPageAsks(page, password string) (*pageAsks, error) {
 	if password == "" {
 		return nil, fmt.Errorf("-page needs the page's password, in %s", PasswordVariable)
 	}
-	return &pageAsks{strings.TrimSuffix(page, "/") + AskedPath, password}, nil
+	return &pageAsks{strings.TrimSuffix(page, "/"), password}, nil
 }
 
 // pageClient doesn't follow redirects, since it brings the password along.
@@ -529,11 +536,10 @@ func (p *promoter) collect(ctx context.Context, config *Config) error {
 	if p.page == nil {
 		return nil
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.page.url, nil)
+	req, err := p.page.request(ctx, http.MethodGet, AskedPath)
 	if err != nil {
 		return err
 	}
-	req.SetBasicAuth("trib-watch", p.page.password)
 	res, err := pageClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("asking the page: %w", err)
@@ -580,7 +586,7 @@ func Loopback(host string) bool {
 func (t *Trib) WatchPage(page, password string) error {
 	client, err := newPageAsks(page, password)
 	if err == nil {
-		t.page = client
+		t.page = newPageLink(client)
 	}
 	return err
 }

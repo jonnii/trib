@@ -152,7 +152,11 @@ func (r Repo) about(args []string) (about string, ok bool) {
 	var said strings.Builder
 	said.WriteString(command)
 	found := false
-	for _, arg := range args {
+	for i, arg := range args {
+		if arg == "--" && (command == "log" || command == "rev-list") {
+			said.WriteString("\x00" + strings.Join(args[i:], "\x00")) // only paths come after this
+			break
+		}
 		if arg == "--stdin" || arg == "--" || arg == "--all" {
 			return "", false
 		}
