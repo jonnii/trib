@@ -26,12 +26,25 @@ If Stackit is unavailable, prefer a plain Git worktree, for example
 cloud environment with an isolated checkout, working directly on a task
 branch there is fine. Leave other agents' checkouts and changes alone.
 
+## Announce the work
+
+As soon as you are on the task branch and know the scope, announce it
+before editing, regardless of how you created the branch. For example,
+
+```sh
+script/trib start "Fix queue ordering"
+```
+
+The announcement clears when the branch lands. If you abandon the work,
+run `script/trib drop` on that branch.
+
 ## Use TRIB to build TRIB
 
 Use `script/trib` for this repository's development workflow. It builds the
 CLI from `confidence/fast`, falling back to HEAD if the tag is absent.
 See [the TRIB skill](skills/trib/SKILL.md) for retries, review and recovery.
-Use `script/trib` wherever the skill says `trib`.
+Use `script/trib` wherever the skill says `trib`. This project requires the
+announcement that the general skill describes as optional.
 
 - Stage only your changes with `git add`, then run
   `script/trib commit -wait 90s -m "Describe the change"` to check and commit
