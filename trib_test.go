@@ -835,6 +835,8 @@ func TestConfigRejectsMistakes(t *testing.T) {
 		"absolute files":     "checks: {a: {run: b, files: [/c]}}\nstages: [{name: fast, checks: [a]}]",
 		"files outside":      "checks: {a: {run: b, files: [c, \"!../d\"]}}\nstages: [{name: fast, checks: [a]}]",
 		"adapter is a path":  "checks: {a: b}\nstages: [{name: x, checks: [a]}]\nadapters: {stacks: ../x}",
+		"unknown event":      "checks: {a: b}\nstages: [{name: x, checks: [a]}]\nhooks: {boom: x}",
+		"hook is a command":  "checks: {a: b}\nstages: [{name: x, checks: [a]}]\nhooks: {broken: rm -rf}",
 		"unknown adapter":    "checks: {a: b}\nstages: [{name: x, checks: [a]}]\nadapters: {forge: github}",
 		"duplicate stage":    "checks: {a: b}\nstages: [{name: x, checks: [a]}, {name: x, checks: [a]}]",
 	} {

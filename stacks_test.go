@@ -9,15 +9,21 @@ import (
 )
 
 // testAdapter installs an adapter that answers with what a test put in its
-// repository, and returns where.
+// repository, and hooks that write down what they hear there. It returns where.
 func testAdapter(dir string) string {
 	dir = filepath.Join(dir, "bin")
 	script := "#!/bin/sh\ncat > .git/asked\ntest -n \"$TRIB_ADAPTER_SECRET\" && cat .git/stacks\n"
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		panic(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "trib-stacks-test"), []byte(script), 0o755); err != nil {
-		panic(err)
+	for name, script := range map[string]string{
+		"trib-stacks-test": script,
+		"trib-hook-test":   "#!/bin/sh\ntest -n \"$TRIB_ADAPTER_SECRET\" && printf '%s\\n' \"$(cat)\" >> .git/told\n",
+		"trib-hook-stuck":  "#!/bin/sh\ntouch .git/stuck\nsleep 600\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
+			panic(err)
+		}
 	}
 	return dir
 }

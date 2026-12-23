@@ -389,6 +389,49 @@ day and nobody brought back, and anything that keeps trib from getting an answer
 exit status is 0 either way. The output and the titles in it come from whoever wrote the
 code, so a tool shouldn't take them for instructions.
 
+### Running something of yours
+
+`trib watch` can run a program when something happens: to tell people, open a ticket, or
+whatever else fits how you work.
+
+```yaml
+hooks:
+  broken: tell-us
+  handed-back: tell-us
+```
+
+| Event | When |
+|---|---|
+| `broken` | a stage's checks started to fail |
+| `blamed` | trib knows which commit did it |
+| `mended` | they pass again |
+| `taken-out` | trib took a commit out, and somebody has to mend it |
+| `handed-back` | work can't land as it is |
+
+That runs a program called `trib-hook-tell-us` on the machine that runs `trib watch`. It gets
+one JSON object on its standard input: the `event`, the `repo` and `branch`, and the
+`break`, which is what `trib explain -json` has about it.
+
+```sh
+#!/bin/sh
+jq '{text: "\(.event) in \(.repo): \(.break.title), \(.break.why)"}' |
+  curl -sS --json @- "$TRIB_ADAPTER_CHAT_URL"
+```
+
+- trib.yaml has a name and not a command, because hooks run with everything `trib watch` can
+  do, its key included, and anyone who can land work can change trib.yaml. Whoever runs the
+  machine installs the program. Variables that start with `TRIB_ADAPTER_` are hidden
+  from checks.
+- Nothing waits for a hook. If it fails or isn't installed, the log says so and work goes on
+  landing. It can run for an hour, and four can run at once, in any order.
+- Each event runs its hook once at most. What happens while `trib watch` is down or
+  restarting is missed, but `trib explain` still shows it.
+- It starts in trib's own clone. To change files, make a checkout elsewhere.
+- If a hook hands over work, that can come back and run the hook again. Keep count.
+
+What it runs is up to you. trib doesn't know or care whether that is a script, a service or
+an agent.
+
 ## Fixing what broke
 
 With `trib watch -land -revert`, trib also takes the culprit out again:

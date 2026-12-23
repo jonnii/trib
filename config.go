@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -21,6 +23,9 @@ type Config struct {
 	Adapters struct {
 		Stacks string `yaml:"stacks"` // the name in trib-stacks-<name>
 	} `yaml:"adapters"`
+	// Hooks are programs that Watch runs when something happens, by event. Like an
+	// adapter's, these are only the names: a hook called x runs trib-hook-x.
+	Hooks map[string]string `yaml:"hooks"`
 }
 
 // Stage is a tag and the checks a commit must pass before the tag moves to it.
@@ -67,6 +72,14 @@ func (c *Config) validate() error {
 	}
 	if name := c.Adapters.Stacks; name != "" && !validName.MatchString(name) {
 		return fmt.Errorf("the adapter for stacks must be a name of lowercase letters, digits, - or _, not %q", name)
+	}
+	for event, name := range c.Hooks {
+		if !slices.Contains(hookEvents, event) {
+			return fmt.Errorf("no event called %q for a hook, only %s", event, strings.Join(hookEvents, ", "))
+		}
+		if !validName.MatchString(name) {
+			return fmt.Errorf("the hook for %s must be a name of lowercase letters, digits, - or _, not %q", event, name)
+		}
 	}
 	if len(c.Stages) == 0 {
 		return errors.New("no stages defined")
