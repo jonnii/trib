@@ -231,14 +231,14 @@ type Outage struct {
 	Latest string `json:"latest,omitempty"`
 	Output string `json:"output,omitempty"`
 	// Response is the last thing trib did about it, if anything: retest, revert or
-	// fork. Why is what it went by.
+	// quarantine. Why is what it went by.
 	Response string `json:"response,omitempty"`
 	Why      string `json:"why,omitempty"`
-	// The rest is about a fork.
-	Aside string   `json:"aside,omitempty"` // the commit that set others aside
-	Among int      `json:"among,omitempty"` // how many it set aside
-	Back  string   `json:"back,omitempty"`  // the merge that put the good ones back
-	Out   []string `json:"out,omitempty"`   // those that stay out
+	// The rest is about a quarantine.
+	Quarantine string   `json:"quarantine,omitempty"` // the commit that quarantined others
+	Among      int      `json:"among,omitempty"`      // how many it quarantined
+	Back       string   `json:"back,omitempty"`       // the merge that put the good ones back
+	Out        []string `json:"out,omitempty"`        // those that stay there
 }
 
 func (o Outage) lasted() time.Duration {
@@ -253,8 +253,8 @@ func (o Outage) how() string {
 	switch {
 	case o.Ended == nil:
 		return "still broken"
-	case o.Aside != "":
-		return o.forked()
+	case o.Quarantine != "":
+		return o.quarantined()
 	case o.Reverted != "":
 		return "trib reverted " + short(o.Culprit)
 	case o.Fixed == o.Commit:
@@ -263,8 +263,8 @@ func (o Outage) how() string {
 	return "fixed by " + short(o.Fixed)
 }
 
-func (o Outage) forked() string {
-	how := "trib set " + commits(o.Among) + " aside"
+func (o Outage) quarantined() string {
+	how := "trib quarantined " + commits(o.Among)
 	if o.Back != "" {
 		how += fmt.Sprintf(" and put %d back", o.Among-len(o.Out))
 	}
@@ -273,7 +273,7 @@ func (o Outage) forked() string {
 		for _, commit := range o.Out {
 			out = append(out, short(commit))
 		}
-		how += ", left out " + strings.Join(out, ", ")
+		how += ", kept " + strings.Join(out, ", ")
 	}
 	return how
 }

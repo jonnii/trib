@@ -167,7 +167,7 @@ func (t *Trib) brokenStage(s *Snapshot, st StageSnapshot, config *Config) (*Brea
 // takenOut explains the commits that trib took out during an outage, unless someone
 // brought them back since. After a day it stops reminding people.
 func (t *Trib) takenOut(s *Snapshot, stage string, o Outage, config *Config) (found []Break, err error) {
-	if o.Ended == nil || time.Since(*o.Ended) > showFork {
+	if o.Ended == nil || time.Since(*o.Ended) > showQuarantine {
 		return nil, nil
 	}
 	add := func(commit, removed, why, bring string) error {
@@ -192,9 +192,9 @@ func (t *Trib) takenOut(s *Snapshot, stage string, o Outage, config *Config) (fo
 		}
 	}
 	for _, commit := range o.Out {
-		why := fmt.Sprintf("trib set it aside in %s when %s broke, and left it out", short(o.Aside), strings.Join(o.Checks, ", "))
-		if s.Queue != nil && s.Queue.Fork != nil {
-			for _, l := range s.Queue.Fork.Out {
+		why := fmt.Sprintf("trib quarantined it in %s when %s broke, and kept it there", short(o.Quarantine), strings.Join(o.Checks, ", "))
+		if s.Queue != nil && s.Queue.Quarantine != nil {
+			for _, l := range s.Queue.Quarantine.Out {
 				if l.Commit == commit {
 					why += ": " + l.Why
 				}
@@ -204,14 +204,14 @@ func (t *Trib) takenOut(s *Snapshot, stage string, o Outage, config *Config) (fo
 		if err != nil {
 			return nil, err
 		}
-		if err := add(commit, o.Aside, why, pick); err != nil {
+		if err := add(commit, o.Quarantine, why, pick); err != nil {
 			return nil, err
 		}
 	}
 	return found, nil
 }
 
-// pick returns the command that puts back a commit that was set aside. It leaves a note
+// pick returns the command that puts back a commit that was quarantined. It leaves a note
 // of that in the message, for brought to find.
 func (r Repo) pick(commit string) (string, error) {
 	parents, err := r.git("log", "-1", "--format=%P", commit)

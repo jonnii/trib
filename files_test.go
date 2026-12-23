@@ -284,7 +284,7 @@ stages: [{name: fast, checks: [web]}]
 `)
 	a.git("push", "-q", "origin", "main")
 	b.cleanEvery = time.Millisecond
-	b.forks, b.reverts = true, true
+	b.quarantines, b.reverts = true, true
 	stop := b.watch()
 	clean := func(commit string) func() bool {
 		return func() bool { c := a.see().Clean; return c != nil && c.Commit == commit }

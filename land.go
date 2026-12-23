@@ -71,11 +71,11 @@ type Landing struct {
 
 // Queue is the work on its way to a branch.
 type Queue struct {
-	Branches []Branch  `json:"branches"`        // not handed over yet, newest first
-	Requests []Request `json:"requests"`        // in the order they land
-	Landed   []Landing `json:"landed"`          // newest first
-	Error    string    `json:"error,omitempty"` // why nothing can land
-	Fork     *Fork     `json:"fork,omitempty"`  // the last one, while there is something to say about it
+	Branches   []Branch    `json:"branches"`             // not handed over yet, newest first
+	Requests   []Request   `json:"requests"`             // in the order they land
+	Landed     []Landing   `json:"landed"`               // newest first
+	Error      string      `json:"error,omitempty"`      // why nothing can land
+	Quarantine *Quarantine `json:"quarantine,omitempty"` // the last one, while there is something to say about it
 	// Stacks is where trib learned what builds on what, if not from the commits.
 	Stacks *StackSource `json:"stacks,omitempty"`
 }
@@ -83,14 +83,14 @@ type Queue struct {
 // QueueReport is what the machine landing work last said about it. Work is known
 // by its request, so handing it over again starts afresh.
 type QueueReport struct {
-	Checking *Verdict  `json:"checking,omitempty"` // the first of the work being checked
-	With     []string  `json:"with,omitempty"`     // the requests being checked along with it
-	Returned []Verdict `json:"returned,omitempty"`
-	Held     []Verdict `json:"held,omitempty"`
-	Behind   []Verdict `json:"behind,omitempty"` // held for a branch below it
-	Stacks   *Stacks   `json:"stacks,omitempty"`
-	Fork     *Fork     `json:"fork,omitempty"`
-	Error    string    `json:"error,omitempty"`
+	Checking   *Verdict    `json:"checking,omitempty"` // the first of the work being checked
+	With       []string    `json:"with,omitempty"`     // the requests being checked along with it
+	Returned   []Verdict   `json:"returned,omitempty"`
+	Held       []Verdict   `json:"held,omitempty"`
+	Behind     []Verdict   `json:"behind,omitempty"` // held for a branch below it
+	Stacks     *Stacks     `json:"stacks,omitempty"`
+	Quarantine *Quarantine `json:"quarantine,omitempty"`
+	Error      string      `json:"error,omitempty"`
 }
 
 type Verdict struct {
@@ -223,8 +223,8 @@ func (t *Trib) queue(branch, head string) (*Queue, error) {
 	if rep.Stacks != nil {
 		q.Stacks = &rep.Stacks.StackSource
 	}
-	if f := rep.Fork; f.open() || f != nil && len(f.Out) > 0 && time.Since(*f.Ended) < showFork {
-		q.Fork = f
+	if f := rep.Quarantine; f.open() || f != nil && len(f.Out) > 0 && time.Since(*f.Ended) < showQuarantine {
+		q.Quarantine = f
 	}
 	return q, nil
 }
@@ -262,7 +262,7 @@ type lander struct {
 	asked      time.Time       // when the adapter for stacks last had to answer
 	askedAbout map[string]bool // the requests there were then
 
-	// These are about the fork in the report, while that is open.
+	// These are about the quarantine in the report, while that is open.
 	triage      *triage // nil unless it is under way or has an answer
 	stopTriage  func()
 	triageAfter time.Time
@@ -284,7 +284,7 @@ func (l *lander) next(ctx context.Context, ref string) (busy bool, err error) {
 		l.repo.readReport(queueRefs+l.branch, &l.report)
 		data, _ := json.Marshal(l.report)
 		l.published = string(data)
-		if l.forks {
+		if l.quarantines {
 			if err := l.resume(ref); err != nil {
 				return false, err
 			}
@@ -311,7 +311,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	if l.forks {
+	if l.quarantines {
 		if err := l.tend(ctx, head); err != nil {
 			return false, err
 		}
@@ -344,8 +344,8 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		return verdict(l.report.Returned, q.SHA) != nil || verdict(l.report.Held, q.SHA) != nil ||
 			verdict(l.report.Behind, q.SHA) != nil
 	})
-	if l.forks && len(waiting) > 0 && head == l.failed {
-		if busy, err := l.fork(ctx, head, len(waiting)); busy || err != nil {
+	if l.quarantines && len(waiting) > 0 && head == l.failed {
+		if busy, err := l.quarantine(ctx, head, len(waiting)); busy || err != nil {
 			return busy, err
 		}
 	}
@@ -384,7 +384,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	}
 	if a.landed {
 		if l.back != nil && contains(a.work, l.back.SHA) {
-			l.endFork(a.commits[slices.IndexFunc(a.work, func(q Request) bool { return q.SHA == l.back.SHA })])
+			l.endQuarantine(a.commits[slices.IndexFunc(a.work, func(q Request) bool { return q.SHA == l.back.SHA })])
 		}
 		l.landed += len(a.work)
 		l.suspects = slices.DeleteFunc(l.suspects, func(request string) bool { return contains(a.work, request) })
@@ -428,15 +428,15 @@ func (l *lander) refuse(v Verdict) error {
 		l.notPutBack(v)
 		return nil
 	}
-	if wait, err := l.waitsForFork(v.Request); err != nil {
+	if wait, err := l.waitsForQuarantine(v.Request); err != nil {
 		return err
 	} else if wait {
-		fmt.Fprintf(l.out, "%s waits for what was set aside: %s\n", short(v.Request), v.Why)
-		v.Why += ". It builds on commits that are set aside, so it waits until trib has decided about those"
+		fmt.Fprintf(l.out, "%s waits for what is in quarantine: %s\n", short(v.Request), v.Why)
+		v.Why += ". It builds on commits that are in quarantine, so it waits until trib has decided about those"
 		l.report.Held = append(l.report.Held, v)
 		return nil
 	}
-	l.explainFork(&v)
+	l.explainQuarantine(&v)
 	l.handBack(v)
 	return nil
 }
@@ -574,7 +574,7 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 	// A revert has already got its own check to pass. If others were failing before
 	// it, they have their own culprits.
 	if errors.As(err, &f) && !(a.work[0].reverts != "" && l.knownBroken(head, f.checks)) {
-		if l.forks && head != l.failed && slices.ContainsFunc(f.checks, func(c plannedCheck) bool { return !l.passes(head, c) }) {
+		if l.quarantines && head != l.failed && slices.ContainsFunc(f.checks, func(c plannedCheck) bool { return !l.passes(head, c) }) {
 			// It may be the branch that is broken. Verifying it comes next, and if it
 			// fails, the work can land without what broke it.
 			fmt.Fprintf(l.out, "%s failed, so %s has to be verified first\n", describe(a.work), short(head))
@@ -836,17 +836,17 @@ func (t *Trib) Land(ctx context.Context, target, title string, wait bool, limit,
 		return fmt.Errorf("work on this branch broke %s and was reverted in %s, so landing it again would leave that work out\n"+
 			"bring it back with: git merge %s && git revert %s\nthen fix it and run trib land again", target, short(merge), ref, short(merge)+"^2")
 	}
-	if s, err := t.repo.aside(head, ref); err != nil {
+	if s, err := t.repo.quarantined(head, ref); err != nil {
 		return err
 	} else if s != "" {
 		var rep QueueReport
 		if err := t.repo.readReport(queueRefs+target, &rep); err != nil {
 			return err
 		}
-		if rep.Fork.open() && !rep.Fork.leftOut(s) {
-			return fmt.Errorf("%s was set aside, because %s broke, and it has work from this branch; run trib land again once trib status says whether it is back", short(s), target)
+		if rep.Quarantine.open() && !rep.Quarantine.keeps(s) {
+			return fmt.Errorf("%s was quarantined, because %s broke, and it has work from this branch; run trib land again once trib status says whether it is back", short(s), target)
 		}
-		return fmt.Errorf("work on this branch was set aside in %s after %s broke, so landing it again would leave that work out\n"+
+		return fmt.Errorf("work on this branch was quarantined in %s after %s broke, so landing it again would leave that work out\n"+
 			"bring it back with: git merge %s && git cherry-pick -x -m 1 %s\nthen fix it and run trib land again", target, target, ref, short(s))
 	}
 	request, err := t.request(ctx, head, ref, target, title)
@@ -1017,7 +1017,7 @@ func seconds(s float64) string {
 
 // sayQueue prints the work on its way to a branch.
 func (t *Trib) sayQueue(q *Queue) {
-	if q == nil || len(q.Requests)+len(q.Landed) == 0 && q.Error == "" && q.Fork == nil {
+	if q == nil || len(q.Requests)+len(q.Landed) == 0 && q.Error == "" && q.Quarantine == nil {
 		return
 	}
 	fmt.Fprint(t.out, "\nqueue: ")
@@ -1033,10 +1033,10 @@ func (t *Trib) sayQueue(q *Queue) {
 	if q.Error != "" {
 		fmt.Fprintf(t.out, "  nothing can land: %s\n", q.Error)
 	}
-	if f := q.Fork; f != nil {
+	if f := q.Quarantine; f != nil {
 		fmt.Fprintf(t.out, "  %s\n", f)
 		for _, o := range f.Out {
-			fmt.Fprintf(t.out, "  %-8s %s (%s)\n           %s\n", "left out", o.Title, short(o.Commit), o.Why)
+			fmt.Fprintf(t.out, "  %s (%s) stays there\n           %s\n", o.Title, short(o.Commit), o.Why)
 		}
 	}
 	if s := q.Stacks; s != nil && s.Error != "" {

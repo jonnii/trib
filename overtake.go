@@ -35,8 +35,8 @@ func (l *lander) overtake(ctx context.Context, head, batch string, checks []plan
 			o.runs[c.key] = true
 		}
 	}
-	// While the branch is broken, or some of it is set aside, there is enough going on.
-	if !declared || len(o.runs) == 0 || head == l.failed || l.back != nil || l.report.Fork.open() {
+	// While the branch is broken, or some of it is in quarantine, there is enough going on.
+	if !declared || len(o.runs) == 0 || head == l.failed || l.back != nil || l.report.Quarantine.open() {
 		return func() string { return head }
 	}
 	go func() {

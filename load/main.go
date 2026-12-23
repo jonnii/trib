@@ -525,7 +525,7 @@ func (l *load) breakMain(ctx context.Context, w *work) error {
 }
 
 // settle waits for the watcher to verify the last of what landed, and to put back what
-// it set aside.
+// it quarantined.
 func (l *load) settle(ctx context.Context) {
 	for range 60 + int(20*l.check.Seconds()) {
 		main, err := l.git(ctx, l.remote, "rev-parse", "main")

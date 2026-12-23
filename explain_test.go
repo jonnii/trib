@@ -94,17 +94,17 @@ func TestExplainWhatWasReverted(t *testing.T) {
 	}
 }
 
-func TestExplainWhatWasLeftOut(t *testing.T) {
-	a, b := forking(t, talks, "x", "broken", "y")
+func TestExplainWhatStaysInQuarantine(t *testing.T) {
+	a, b := quarantining(t, talks, "x", "broken", "y")
 	culprit := a.git("rev-parse", "main~1")
 	a.git("fetch", "-q", "origin", "tag", "confidence/fast", "--force")
 	a.waiting("one", "one")
 	stop := b.watch()
 	defer stop()
-	eventually(t, "the fork is over", func() bool { return a.files() == "one trib.yaml x y" && b.verified("fast") && a.forkOver() })
+	eventually(t, "the quarantine is over", func() bool { return a.files() == "one trib.yaml x y" && b.verified("fast") && a.quarantineOver() })
 	var got []Break
 	eventually(t, "it is explained", func() bool { got = a.explained(); return len(got) == 1 })
-	if got[0].Kind != "taken-out" || got[0].Commit != culprit || !strings.Contains(got[0].Why, "left it out: broke good") || !strings.Contains(got[0].Output, "it is broken") {
+	if got[0].Kind != "taken-out" || got[0].Commit != culprit || !strings.Contains(got[0].Why, "kept it there: broke good") || !strings.Contains(got[0].Output, "it is broken") {
 		t.Errorf("explained %+v", got)
 	}
 	a.reproduces(got[0])

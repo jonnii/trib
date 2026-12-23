@@ -37,8 +37,8 @@ To get work onto main, make a branch and stage your changes, then run
                                          land, together if they pass together
       -revert                            also take out commits that break a check;
                                          needs -land
-      -fork                              also keep work landing when a check breaks,
-                                         by setting aside what may have broken it;
+      -quarantine                        also keep work landing when a check breaks,
+                                         by quarantining what may have broken it;
                                          needs -land
       -check-user name                   run the checks as another user, who
                                          can't read your credentials; needs root
@@ -102,7 +102,7 @@ func run(ctx context.Context, args []string) error {
 	var ref, stage, checkUser string
 	var addr string
 	var title, only string
-	var local, asJSON, landing, reverting, forking, noWait, clean bool
+	var local, asJSON, landing, reverting, quarantining, noWait, clean bool
 	var every, cleanEvery, limit time.Duration
 	var msgs messages
 	jobs := runtime.NumCPU()
@@ -123,7 +123,7 @@ func run(ctx context.Context, args []string) error {
 			flags.DurationVar(&cleanEvery, "clean-every", time.Hour, "")
 			flags.BoolVar(&landing, "land", false, "")
 			flags.BoolVar(&reverting, "revert", false, "")
-			flags.BoolVar(&forking, "fork", false, "")
+			flags.BoolVar(&quarantining, "quarantine", false, "")
 			flags.StringVar(&checkUser, "check-user", "", "")
 		}
 		flags.BoolVar(&clean, "clean", false, "")
@@ -174,8 +174,8 @@ func run(ctx context.Context, args []string) error {
 	if reverting && !landing {
 		return errors.New("-revert needs -land")
 	}
-	if forking && !landing {
-		return errors.New("-fork needs -land")
+	if quarantining && !landing {
+		return errors.New("-quarantine needs -land")
 	}
 
 	repo, err := openRepo(".")
@@ -189,7 +189,7 @@ func run(ctx context.Context, args []string) error {
 		}
 	}
 	t := newTrib(repo, backend, os.Stdout)
-	t.local, t.reverts, t.forks = local, reverting, forking
+	t.local, t.reverts, t.quarantines = local, reverting, quarantining
 	t.clean, t.cleanEvery = clean, cleanEvery
 	switch args[0] {
 	case "commit":
