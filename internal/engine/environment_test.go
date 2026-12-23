@@ -4,7 +4,9 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -107,6 +109,33 @@ func TestPromotion(t *testing.T) {
 	eventually(t, "the tag goes back", func() bool { return a.shared("env/staging") == first })
 	if a.shared("confidence/staging") != second {
 		t.Error("going back undid what had passed")
+	}
+}
+
+func TestEnvironmentChangesDuringALanding(t *testing.T) {
+	a, b, staging, _ := withEnvironments(t)
+	gate := filepath.Join(t.TempDir(), "gate")
+	a.write("trib.yaml", strings.Replace(a.git("show", "HEAD:trib.yaml"), "test ! -e broken", "while test -e slow -a ! -e "+gate+"; do sleep 0.05; done", 1))
+	a.git("commit", "-q", "-m", "wait for the gate")
+	a.git("push", "-q", "origin", "main")
+	first := a.git("rev-parse", "main")
+	staging.running.Store(first)
+	stop := b.watch()
+	defer stop()
+	defer os.WriteFile(gate, nil, 0o644) // or stopping takes as long as the check may
+	eventually(t, "staging passes", func() bool { return a.shared("confidence/staging") == first })
+	a.push("x")
+	second := a.git("rev-parse", "main")
+	eventually(t, "fast passes", func() bool { return a.shared("confidence/fast") == second })
+	a.work("task", "slow", "")
+	a.handOver()
+	eventually(t, "the work is being checked", func() bool {
+		return slices.ContainsFunc(a.queued().Requests, func(q Request) bool { return q.State == "checking" })
+	})
+	staging.running.Store(second)
+	eventually(t, "staging passes meanwhile", func() bool { return a.shared("confidence/staging") == second })
+	if a.remoteMain() != second {
+		t.Error("the work landed before that")
 	}
 }
 
