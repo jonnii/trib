@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -26,24 +27,25 @@ var (
 func simulation(seed uint64) simOptions {
 	draw := func(what string, n int) int { return int(pick(seed, what) % uint64(n)) }
 	o := simOptions{
-		seed:     seed,
-		clients:  2 + draw("clients", 5),
-		works:    1 + draw("works", 3),
-		forks:    draw("forks", 4) > 0,
-		reverts:  draw("reverts", 2) > 0,
-		declared: draw("declared", 2) > 0,
-		later:    draw("later", 3) == 0,
-		flaky:    []int{0, 0, 5, 15}[draw("flaky", 4)],
-		net:      []int{0, 0, 2, 5}[draw("net", 4)],
-		bugs:     []int{10, 25, 50}[draw("bugs", 3)],
-		crashes:  draw("crashes", 4),
-		pushes:   draw("pushes", 5),
-		stacks:   draw("stacks", 2) > 0,
-		amends:   draw("amends", 2) > 0,
-		vanish:   draw("vanish", 3) == 0,
+		seed:        seed,
+		clients:     2 + draw("clients", 5),
+		works:       1 + draw("works", 3),
+		quarantines: draw("quarantine", 4) > 0,
+		reverts:     draw("reverts", 2) > 0,
+		declared:    draw("declared", 2) > 0,
+		later:       draw("later", 3) == 0,
+		flaky:       []int{0, 0, 5, 15}[draw("flaky", 4)],
+		net:         []int{0, 0, 2, 5}[draw("net", 4)],
+		bugs:        []int{10, 25, 50}[draw("bugs", 3)],
+		crashes:     draw("crashes", 4),
+		pushes:      draw("pushes", 5),
+		stacks:      draw("stacks", 2) > 0,
+		amends:      draw("amends", 2) > 0,
+		vanish:      draw("vanish", 3) == 0,
+		outages:     max(0, draw("outages", 6)-3),
 	}
 	if *simHard {
-		o.forks, o.clients, o.pushes, o.crashes = true, 4+draw("hard clients", 4), 4+draw("hard pushes", 4), 3+draw("hard crashes", 4)
+		o.quarantines, o.clients, o.pushes, o.crashes, o.outages = true, 3+draw("hard clients", 4), 3+draw("hard pushes", 4), 3+draw("hard crashes", 4), draw("hard outages", 3)
 	}
 	return o
 }
@@ -55,7 +57,11 @@ func simulate(t *testing.T, o simOptions) (w *world) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		w = &world{simOptions: o, t: t, ctx: ctx, dir: dir, start: time.Now(),
-			seen: map[string]int{}, nth: map[string]int{}, codes: map[string]code{}, answers: map[string]answer{}, indexes: map[string]string{}, racing: o.pushes}
+			seen: map[string]int{}, nth: map[string]int{}, codes: map[string]code{}, answers: map[string]answer{}, indexes: map[string]string{}, returned: map[string]Verdict{}, out: map[string]string{}, racing: o.pushes}
+		for i := range o.outages {
+			from := time.Minute + time.Duration(pick(o.seed, "outage", i)%uint64(25*time.Minute))
+			w.outage = append(w.outage, outage{from, from + 30*time.Second + time.Duration(pick(o.seed, "lasts", i)%uint64(12*time.Minute))})
+		}
 		w.setUp(dir, "init", "--quiet", "--bare", "--initial-branch=main", "remote.git")
 		w.judge = w.join("judge")
 		here := w.judge.repo.Dir
@@ -136,7 +142,7 @@ func (w *world) open(clients []*client) string {
 		}
 	}
 	rep := p.queue()
-	if rep.Fork.open() {
+	if rep.Quarantine.open() {
 		return "a quarantine is open"
 	}
 	requests, err := p.repo.requests("main", head)
@@ -240,10 +246,51 @@ func (w *world) verdict(clients []*client, settled bool) {
 	}
 
 	// Nobody was blamed for what they didn't do. A flaky check can make that happen.
-	if w.flaky == 0 {
-		for _, t := range outNow {
-			w.guilty(t)
+	for _, t := range outNow {
+		w.guilty(t)
+	}
+	for _, m := range w.moves {
+		if m.kind == "quarantine" {
+			if parent := w.setUp(p.repo.Dir, "rev-parse", m.commit+"^1"); p.read(parent).fails("all") == "" {
+				w.unfair("%.8s put commits in quarantine, but nothing was wrong with %.8s", m.commit, parent)
+			}
 		}
+	}
+	for _, request := range slices.Sorted(maps.Keys(w.returned)) {
+		w.rightly(w.returned[request])
+	}
+}
+
+// unfair notes that somebody has to look into something for no reason. That can't always
+// be avoided if checks are flaky.
+func (w *world) unfair(format string, args ...any) {
+	if w.flaky == 0 {
+		w.fail(format, args...)
+		return
+	}
+	w.count("unfair, with flaky checks")
+	w.say("judge", fmt.Sprintf(format, args...))
+}
+
+var mergedWith = regexp.MustCompile(` failed once merged with main at ([0-9a-f]{8})(, where)?`)
+
+// rightly makes sure that work that was handed back for failing did so on its own account.
+func (w *world) rightly(v Verdict) {
+	m := mergedWith.FindStringSubmatch(v.Why)
+	if m == nil {
+		return // a conflict, about which git is right
+	}
+	p := w.judge
+	if m[2] != "" {
+		w.count("handed back because main was broken")
+		if w.quarantines {
+			w.unfair("%.8s was handed back because main was broken, in spite of the quarantine: %s", v.Request, v.Why)
+		}
+		return
+	}
+	tree := strings.Fields(w.setUp(p.repo.Dir, "merge-tree", "--write-tree", "--no-messages", m[1], v.Request))[0]
+	if p.read(tree).fails("all") == "" {
+		w.unfair("%.8s was handed back, and nothing was wrong with it: %s", v.Request, v.Why)
 	}
 }
 
@@ -275,13 +322,21 @@ func (w *world) compare(want, now code) {
 
 // guilty makes sure that a commit that stayed out of main had something wrong with it.
 func (w *world) guilty(t taken) {
+	why := w.out[t.commit]
+	if t.how == "quarantine" && !strings.HasPrefix(why, "broke ") {
+		w.count("good commits left out")
+		w.say("judge", fmt.Sprintf("%.8s stayed in quarantine: %s", t.commit, why))
+		return
+	}
 	p := w.judge
 	parent := w.setUp(p.repo.Dir, "rev-parse", t.commit+"^1")
 	before, after := p.read(parent), p.read(t.commit)
-	if before.fails("all") == "" && after.fails("all") == "" && after.fails("deep") == "" {
-		w.count("good commits left out")
-		w.say("judge", fmt.Sprintf("%s left out %.8s, which was good", t.how, t.commit))
+	for _, check := range []string{"a", "b", "deep"} {
+		if after.fails(check) != "" && after.fails(check) != before.fails(check) {
+			return
+		}
 	}
+	w.unfair("%.8s was taken out by a %s, but nothing was wrong with it", t.commit, t.how)
 }
 
 func TestSimulation(t *testing.T) {
@@ -314,7 +369,9 @@ func TestSimulation(t *testing.T) {
 		t.Run("", func(t *testing.T) {
 			t.Parallel()
 			for seed, ok := next(); ok; seed, ok = next() {
+				began := time.Now()
 				w := simulate(t, simulation(seed))
+				t.Logf("seed %d took %s for %d minutes", seed, time.Since(began).Round(time.Second/10), w.seen["simulated minutes"])
 				mu.Lock()
 				total["simulations"]++
 				for what, n := range w.seen {

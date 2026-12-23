@@ -487,7 +487,7 @@ func (c *client) checkOn() {
 	c.mu.Unlock()
 	for _, w := range c.mine {
 		c.fetch()
-		if c.queue().Fork.open() || c.ctx.Err() != nil {
+		if c.queue().Quarantine.open() || c.ctx.Err() != nil {
 			return // it may come back by itself
 		}
 		on := w.on(c.main())
@@ -495,7 +495,7 @@ func (c *client) checkOn() {
 			continue
 		}
 		c.say(c.name, fmt.Sprintf("main has %s of %s (%s)", on, w.id, w))
-		if on != "none" && (c.forks || c.reverts) && c.one(2) {
+		if on != "none" && (c.quarantines || c.reverts) && c.one(2) {
 			continue // trib may be about to take it out
 		}
 		if on != "all" && on != "an old version" && !c.explained(w) {
@@ -524,7 +524,7 @@ type taken struct{ commit, how string }
 
 // takenOut lists those, by the branch's history alone.
 func (p *party) takenOut(ref string) (all []taken) {
-	out, err := p.repo.git("log", "--first-parent", "--reverse", "--format=%(trailers:key="+asideTrailer+
+	out, err := p.repo.git("log", "--first-parent", "--reverse", "--format=%(trailers:key="+quarantineTrailer+
 		",valueonly,separator=%x20)%x00%(trailers:key="+backTrailer+",valueonly,separator=%x20)%x00%(trailers:key="+revertTrailer+",valueonly,separator=%x20)", ref)
 	if err != nil {
 		p.fail("%v", err)

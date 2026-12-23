@@ -23,17 +23,18 @@ import (
 
 // simOptions says what happens in a simulation. Zero values are a quiet one.
 type simOptions struct {
-	seed           uint64
-	clients, works int  // how many clients there are, and how much each of them does
-	forks, reverts bool // what the watcher does about a broken main
-	declared       bool // checks say which files they need
-	later          bool // there is a second, slower stage
-	flaky, net     int  // percentage of checks, and of fetches and pushes, that fail for no reason
-	bugs           int  // percentage of the work that has one
-	crashes        int  // how often the watcher stops halfway
-	pushes         int  // how often someone pushes to main without asking
-	stacks, amends bool
-	vanish         bool // some clients never come back
+	seed                 uint64
+	clients, works       int  // how many clients there are, and how much each of them does
+	quarantines, reverts bool // what the watcher does about a broken main
+	declared             bool // checks say which files they need
+	later                bool // there is a second, slower stage
+	flaky, net           int  // percentage of checks, and of fetches and pushes, that fail for no reason
+	bugs                 int  // percentage of the work that has one
+	crashes              int  // how often the watcher stops halfway
+	pushes               int  // how often someone pushes to main without asking
+	stacks, amends       bool
+	vanish               bool // some clients never come back
+	outages              int  // how often checks fail on everything for a while
 }
 
 // world is one simulation. It runs inside a synctest bubble, whose clock only moves
@@ -47,24 +48,36 @@ type world struct {
 	start time.Time
 	judge *party
 
-	mu      sync.Mutex
-	log     []string
-	wrong   []string
-	seen    map[string]int // how often things happened, to know what a run covered
-	nth     map[string]int
-	codes   map[string]code
-	answers map[string]answer
-	indexes map[string]string // what was read into each index
-	moves   []move
-	extra   []*work // pushed right before the watcher did, and nobody's yet
-	busy    atomic.Int32
-	racing  int
-	sorting bool // a quarantine is open
+	mu       sync.Mutex
+	log      []string
+	wrong    []string
+	seen     map[string]int // how often things happened, to know what a run covered
+	nth      map[string]int
+	codes    map[string]code
+	answers  map[string]answer
+	indexes  map[string]string // what was read into each index
+	moves    []move
+	extra    []*work // pushed right before the watcher did, and nobody's yet
+	busy     atomic.Int32
+	racing   int
+	sorting  bool // a quarantine is open
+	stopped  bool // the line is
+	outage   []outage
+	returned map[string]Verdict // work that was handed back
+	out      map[string]string  // why commits stay in quarantine
 }
 
 // move is a push that changed a ref that everybody shares.
 type move struct {
 	by, kind, ref, commit string
+}
+
+// outage is a time during which the environment makes checks fail.
+type outage struct{ from, to time.Duration }
+
+func (w *world) down() bool {
+	now := time.Since(w.start)
+	return slices.ContainsFunc(w.outage, func(o outage) bool { return o.from <= now && now < o.to })
 }
 
 // party is somebody with a clone. All of its git commands go through run.
@@ -296,7 +309,7 @@ func (p *party) kind(ref, commit string) string {
 	case ref == "refs/heads/main" && p.name == "watcher":
 		message := p.message(commit)
 		switch {
-		case strings.Contains(message, "\n"+asideTrailer+": "):
+		case strings.Contains(message, "\n"+quarantineTrailer+": "):
 			p.count("quarantines")
 			return "quarantine"
 		case strings.Contains(message, "\n"+backTrailer+": "):
@@ -345,14 +358,8 @@ func (p *party) moved(kind, ref, commit string) {
 	}
 }
 
-// look keeps track of whether a quarantine is open, by what the watcher says.
+// look takes in what the watcher says.
 func (p *party) look(commit string) {
-	p.mu.Lock()
-	sorting := p.sorting
-	p.mu.Unlock()
-	if !sorting {
-		return
-	}
 	cmd := exec.Command("git", "cat-file", "blob", commit+":"+reportFile)
 	cmd.Dir = p.repo.Dir
 	out, err := cmd.Output()
@@ -363,19 +370,26 @@ func (p *party) look(commit string) {
 	if err != nil {
 		p.fail("reading the queue: %v", err)
 	}
-	if rep.Fork == nil || rep.Fork.open() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, v := range rep.Returned {
+		p.returned[v.Request] = v
+	}
+	if stopped := rep.Stopped != nil; stopped != p.stopped {
+		if p.stopped = stopped; stopped {
+			p.seen["stops"]++
+		}
+	}
+	if rep.Quarantine == nil || rep.Quarantine.open() || !p.sorting {
 		return
 	}
 	culprits := 0
-	for _, o := range rep.Fork.Out {
+	for _, o := range rep.Quarantine.Out {
+		p.out[o.Commit] = o.Why
 		if strings.HasPrefix(o.Why, "broke ") {
 			culprits++
-		} else {
-			p.say("judge", fmt.Sprintf("left out %s: %s", short(o.Commit), o.Why))
 		}
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
 	p.sorting = false
 	if culprits > 1 {
 		p.seen["quarantines with several culprits"]++
@@ -510,6 +524,10 @@ func (b simBackend) Run(ctx context.Context, job Job, out io.Writer) (res Result
 		b.count("check runs")
 		res.Run += took
 		why := b.read(job.Commit).fails(job.Check)
+		if why == "" && b.down() {
+			b.count("failures in an outage")
+			why = "the service it needs is down"
+		}
 		if why == "" && b.chance(b.flaky, "flaky", key, n) {
 			b.count("flaky failures")
 			why = "failed for no reason"
@@ -645,7 +663,7 @@ func (w *world) watch() {
 			}()
 		}
 		t := newTrib(p.repo, simBackend{p}, &voice{world: w, who: "watcher"})
-		t.forks, t.reverts, t.cleanEvery = w.forks, w.reverts, 20*time.Minute
+		t.quarantines, t.reverts, t.cleanEvery = w.quarantines, w.reverts, 20*time.Minute
 		w.say("watcher", "starts")
 		w.mu.Lock()
 		if w.sorting {
