@@ -32,9 +32,9 @@ type Commit struct {
 	Waited   float64 `json:"waited,omitempty"`   // seconds since it was handed over
 	Together int     `json:"together,omitempty"` // how much landed on the same checks, this included
 	// These name the commits that this one deals with, if trib made it to do that.
-	Aside   []string `json:"aside,omitempty"`   // it set these aside
-	Back    []string `json:"back,omitempty"`    // it put these back
-	Reverts string   `json:"reverts,omitempty"` // it took this one out
+	Quarantined []string `json:"quarantined,omitempty"` // it quarantined these
+	Back        []string `json:"back,omitempty"`        // it put these back
+	Reverts     string   `json:"reverts,omitempty"`     // it took this one out
 }
 
 // StageSnapshot is how far a stage has got and what is happening to the rest.
@@ -226,8 +226,8 @@ func trailers(key string) string {
 
 // history lists commits from a ref back, following first parents.
 func (r Repo) history(ref string, skip, n int) ([]Commit, error) {
-	out, err := r.gitAbout([]string{ref}, "log", "--first-parent", fmt.Sprint("--skip=", skip), fmt.Sprint("--max-count=", n),
-		"-z", "--format=%H%n%P%n%an%n%cI%n"+trailers(landedTrailer)+"%n"+trailers(asideTrailer)+"%n"+
+	out, err := r.git("log", "--first-parent", fmt.Sprint("--skip=", skip), fmt.Sprint("--max-count=", n),
+		"-z", "--format=%H%n%P%n%an%n%cI%n"+trailers(landedTrailer)+"%n"+trailers(quarantineTrailer)+"%n"+
 			trailers(backTrailer)+"%n"+trailers(revertTrailer)+"%n%s%n%b", ref)
 	if err != nil {
 		return nil, err
@@ -243,7 +243,7 @@ func (r Repo) history(ref string, skip, n int) ([]Commit, error) {
 			return nil, err
 		}
 		c := Commit{SHA: f[0], Author: f[2], Time: when, Title: f[8],
-			Aside: strings.Fields(f[5]), Back: strings.Fields(f[6]), Reverts: f[7]}
+			Quarantined: strings.Fields(f[5]), Back: strings.Fields(f[6]), Reverts: f[7]}
 		if f[4] != "" {
 			l := Landing{Together: 1}
 			l.read(f[4])

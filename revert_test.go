@@ -42,8 +42,7 @@ func (f *fixture) verified(stage string) bool {
 
 // files lists what is on the remote's main.
 func (f *fixture) files() string {
-	f.git("fetch", "-q", "origin", "main")
-	return strings.ReplaceAll(f.git("ls-tree", "--name-only", "origin/main"), "\n", " ")
+	return strings.ReplaceAll(f.remote("ls-tree", "--name-only", "main"), "\n", " ")
 }
 
 func TestCulpritIsReverted(t *testing.T) {
@@ -66,9 +65,10 @@ func TestCulpritIsReverted(t *testing.T) {
 		t.Errorf("landed = %+v", q.Landed)
 	}
 	// The first commit, the batch with and without kept files, two to search it, two
-	// to be sure, and one without the culprit. Landing and verifying that take no more.
-	if a.runs() != 8 {
-		t.Errorf("ran the check %d times, want 8:\n%s", a.runs(), b.out)
+	// to be sure, one without the culprit, and one on the last verified commit to rule out
+	// the environment. Landing and verifying that take no more.
+	if a.runs() != 9 {
+		t.Errorf("ran the check %d times, want 9:\n%s", a.runs(), b.out)
 	}
 }
 

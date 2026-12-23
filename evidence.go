@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -59,19 +60,58 @@ func parseTrailers(message string) []evidence {
 	return found
 }
 
+// pastCommit is a commit in recent history.
+type pastCommit struct {
+	sha, tree, date string
+	parents         []string
+	message         string
+}
+
+// mostPast is how many commits recent history has.
+const mostPast = 1000
+
+// recent has the arguments of git for the recent history of a commit.
+func recent(ref string) []string {
+	return []string{"log", fmt.Sprint("--max-count=", mostPast), "--format=%H%n%T%n%P%n%cI%n%B%x00", ref}
+}
+
+// past lists the recent history of a commit, itself first.
+func (r Repo) past(ref string) ([]pastCommit, error) {
+	out, err := r.git(recent(ref)...)
+	return parsePast(out), err
+}
+
+// mentions says whether a trailer may be in the history of a commit. It is there to not
+// search a history for something that most don't have.
+func (r Repo) mentions(ref, trailer string) bool {
+	past, err := r.past(ref)
+	return err != nil || len(past) == mostPast || slices.ContainsFunc(past, func(c pastCommit) bool {
+		return strings.Contains(c.message, trailer+":")
+	})
+}
+
+func parsePast(out string) (past []pastCommit) {
+	for entry := range strings.SplitSeq(out, "\x00") {
+		f := strings.SplitN(strings.TrimPrefix(entry, "\n"), "\n", 5)
+		if len(f) == 5 {
+			past = append(past, pastCommit{f[0], f[1], f[3], strings.Fields(f[2]), strings.TrimSpace(f[4])})
+		}
+	}
+	return past
+}
+
 // evidence maps each key recorded in recent history to the commit recording it. It
 // also returns how long those checks took, newest first.
 func (r Repo) evidence(ref string) (found map[string]string, timings []Timing, err error) {
-	out, err := r.gitAbout([]string{ref}, "log", "-n", "1000", "--format=%H %cI%n%B%x00", ref)
+	past, err := r.past(ref)
 	if err != nil {
 		return nil, nil, err
 	}
 	found = map[string]string{}
-	for entry := range strings.SplitSeq(out, "\x00") {
-		header, message, _ := strings.Cut(strings.TrimSpace(entry), "\n")
-		commit, date, _ := strings.Cut(header, " ")
+	for _, c := range past {
+		commit, message := c.sha, c.message
 		timing := Timing{Commit: commit, By: "commit"}
-		timing.Time, _ = time.Parse(time.RFC3339, date)
+		timing.Time, _ = time.Parse(time.RFC3339, c.date)
 		if strings.Contains(message, "\n"+landedTrailer+": ") {
 			timing.By = "land"
 		}

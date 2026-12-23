@@ -162,7 +162,7 @@ func TestWorkInDifferentPartsLandsOnItsOwnEvidence(t *testing.T) {
 	if err := b.tick(); err != nil {
 		t.Fatal(err)
 	}
-	if got := a.files(); !strings.Contains(a.git("ls-tree", "-r", "--name-only", "origin/main"), "web/new") || len(a.queued().Requests) != 0 {
+	if got := a.files(); !strings.Contains(a.remote("ls-tree", "-r", "--name-only", "main"), "web/new") || len(a.queued().Requests) != 0 {
 		t.Errorf("main has %s", got)
 	}
 	if got := a.ran(); got != "" {
@@ -212,7 +212,7 @@ func TestProvenWorkOvertakesWhatIsBeingChecked(t *testing.T) {
 				a.handOver()
 			}
 			files := func() string {
-				return a.git("--git-dir="+a.git("remote", "get-url", "origin"), "ls-tree", "-r", "--name-only", "main")
+				return a.remote("ls-tree", "-r", "--name-only", "main")
 			}
 			// Two that need the web check to run together, and one that needs nothing.
 			hand("web/one")
@@ -284,7 +284,7 @@ stages: [{name: fast, checks: [web]}]
 `)
 	a.git("push", "-q", "origin", "main")
 	b.cleanEvery = time.Millisecond
-	b.forks, b.reverts = true, true
+	b.quarantines, b.reverts = true, true
 	stop := b.watch()
 	clean := func(commit string) func() bool {
 		return func() bool { c := a.see().Clean; return c != nil && c.Commit == commit }
@@ -317,7 +317,7 @@ stages: [{name: fast, checks: [web]}]
 	next := a.remoteMain()
 	eventually(t, "the next commit fails", func() bool { return a.see().State == "failed" })
 	eventually(t, "nobody is blamed for it", func() bool {
-		return strings.Contains(b.out.String(), "nothing in this batch broke it") || strings.Contains(b.out.String(), "already fails at")
+		return strings.Contains(b.said(), "nothing in this batch broke it") || strings.Contains(b.said(), "already fails at")
 	})
 	if a.remoteMain() != next {
 		t.Errorf("main moved to %s", a.git("log", "-1", "--format=%B", a.remoteMain()))

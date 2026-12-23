@@ -18,6 +18,7 @@ type searches struct {
 	wg      sync.WaitGroup
 	running map[string]*search // by what the check asks; kept once answered
 	failing map[string]bool    // what the checks that failed last time ask
+	anew    bool               // whether to verify whatever failed again, since that may not have been its fault
 	again   string             // a commit to verify again, since its failure may have been a fluke
 	retried string             // the last commit that was
 }
@@ -159,10 +160,10 @@ func (t *Trib) prepareRevert(ctx context.Context, branch, target, culprit string
 func (s *searches) tryAgain(commit string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.again != commit {
+	if s.again != commit && !s.anew {
 		return false
 	}
-	s.again, s.retried = "", commit
+	s.again, s.anew, s.retried = "", false, commit
 	return true
 }
 

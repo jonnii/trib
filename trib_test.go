@@ -5,12 +5,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime/debug"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,15 +24,20 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "commit" {
+		main() // a test has started this to run the checks of a commit
+		return
+	}
 	// Checkouts are kept here, and not with the ones of whoever runs the tests.
 	cache, err := os.MkdirTemp("", "trib-test-")
 	if err != nil {
 		panic(err)
 	}
 	// The repositories here are too young to need cleaning, and git would start a program
-	// after every fetch and push to find that out.
+	// after every fetch and push to find that out. Nor do they borrow objects, which a push
+	// would start two more to look into.
 	config := filepath.Join(cache, "gitconfig")
-	if err := os.WriteFile(config, []byte("[maintenance]\n\tauto = false\n[receive]\n\tautogc = false\n[pack]\n\tthreads = 1\n"), 0o644); err != nil {
+	if err := os.WriteFile(config, []byte("[maintenance]\n\tauto = false\n[receive]\n\tautogc = false\n[pack]\n\tthreads = 1\n[core]\n\talternateRefsCommand = true\n"), 0o644); err != nil {
 		panic(err)
 	}
 	for k, v := range map[string]string{
@@ -39,9 +50,220 @@ func TestMain(m *testing.M) {
 	os.Setenv("XDG_CACHE_HOME", cache)
 	os.Setenv("PATH", testAdapter(cache)+":"+os.Getenv("PATH"))
 	os.Setenv(adapter.PrivatePrefix+"SECRET", "hush")
+	runGit = skipFetches(runGit)
+	debug.SetGCPercent(400) // there is little to collect, and the processors have enough to do
 	code := m.Run()
 	os.RemoveAll(cache)
 	os.Exit(code)
+}
+
+// gitRan counts how often trib and the tests ran git, by directory.
+var gitRan sync.Map
+
+func gitRuns(dir string) int {
+	if n, ok := gitRan.Load(dir); ok {
+		return int(n.(*atomic.Int64).Load())
+	}
+	return 0
+}
+
+// skipFetches leaves out a fetch that has nothing to bring, which is most of them when
+// something polls many times a second. It takes a look at both sides to know that.
+func skipFetches(run func(*exec.Cmd) error) func(*exec.Cmd) error {
+	return func(cmd *exec.Cmd) error {
+		n, _ := gitRan.LoadOrStore(cmd.Dir, new(atomic.Int64))
+		n.(*atomic.Int64).Add(1)
+		here, args := Repo{cmd.Dir}, cmd.Args[2:]
+		switch cmd.Args[1] {
+		case "fetch":
+			if reports, there, ok := toFetch(here, args); ok && (len(reports) == 0 || again(here, "fetch") && copyReports(there, here, reports)) {
+				return nil
+			}
+		case "push":
+			if report, there, ok := toPush(here, args); ok && again(here, "push") && copyReports(here, there, report) {
+				return nil
+			}
+		}
+		return run(cmd)
+	}
+}
+
+// Reports are most of what trib pushes and fetches, and git starts about eight programs
+// for each. So the first time a test pushes one, or fetches some, it is with git, and after
+// that they are copied, as long as nothing else has to come along.
+
+var hadReports sync.Map
+
+func again(r Repo, command string) bool {
+	_, before := hadReports.LoadOrStore(command+" "+r.Dir, true)
+	return before
+}
+
+// toPush returns the report that a push brings to the remote, by ref, if that is all.
+func toPush(r Repo, args []string) (report map[string]string, there Repo, ok bool) {
+	if len(args) != 5 || !slices.Equal(args[:4], []string{"--quiet", "--no-verify", "--force", "origin"}) {
+		return nil, there, false
+	}
+	id, ref, _ := strings.Cut(args[4], ":")
+	config, _ := r.shared("config")
+	url := originURL.FindStringSubmatch(config)
+	if url == nil || !isReport(ref) {
+		return nil, there, false
+	}
+	if _, err := os.Stat(filepath.Join(url[1], "hooks")); err == nil {
+		return nil, there, false // one could refuse it
+	}
+	return map[string]string{ref: id}, Repo{url[1]}, true
+}
+
+func isReport(ref string) bool {
+	return strings.HasPrefix(ref, liveRefs) || strings.HasPrefix(ref, queueRefs)
+}
+
+// copyReports does what git would to bring reports to another repository. It reports false
+// if it can't, and then git still can.
+func copyReports(from, to Repo, reports map[string]string) bool {
+	for ref, id := range reports {
+		_, commit, ok := from.object(id)
+		if !ok {
+			return false
+		}
+		tree := strings.TrimPrefix(strings.SplitN(string(commit), "\n", 2)[0], "tree ")
+		_, entry, ok := from.object(tree)
+		start := len("100644 " + reportFile + "\x00")
+		if !ok || len(entry) != start+len(id)/2 {
+			return false
+		}
+		for _, id := range []string{fmt.Sprintf("%x", entry[start:]), tree, id} {
+			if !copyObject(from, to, id) {
+				return false
+			}
+		}
+		if !setRef(to, ref, id) {
+			return false
+		}
+	}
+	return true
+}
+
+func copyObject(from, to Repo, id string) bool {
+	source, _ := from.gitDirs()
+	target, ok := to.gitDirs()
+	if !ok {
+		return false
+	}
+	name := filepath.Join("objects", id[:2], id[2:])
+	at := filepath.Join(target[1], name)
+	if _, err := os.Stat(at); err == nil {
+		return true
+	}
+	// Another name for the same file will do, since objects never change.
+	os.MkdirAll(filepath.Dir(at), 0o755)
+	err := os.Link(filepath.Join(source[1], name), at)
+	return err == nil || errors.Is(err, os.ErrExist)
+}
+
+// setRef takes the lock that git does.
+func setRef(r Repo, ref, id string) bool {
+	dirs, _ := r.gitDirs()
+	at := filepath.Join(dirs[1], ref)
+	os.MkdirAll(filepath.Dir(at), 0o755)
+	lock, err := os.OpenFile(at+".lock", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		return false
+	}
+	_, err = lock.WriteString(id + "\n")
+	if err := errors.Join(err, lock.Close()); err != nil {
+		os.Remove(at + ".lock")
+		return false
+	}
+	return os.Rename(at+".lock", at) == nil
+}
+
+var originURL = regexp.MustCompile(`(?m)^\[remote "origin"\]\n\turl = (/.*)$`)
+
+// toFetch returns the reports that a fetch would bring from the remote, by ref, if that is
+// all. It only knows some ways to fetch.
+func toFetch(r Repo, args []string) (reports map[string]string, remote Repo, ok bool) {
+	reports = map[string]string{}
+	prune, tags := false, true
+	for len(args) > 0 && args[0] != "origin" {
+		switch args[0] {
+		case "-q", "--quiet":
+		case "--no-tags":
+			tags = false
+		case "--prune":
+			prune = true
+		default:
+			return nil, remote, false
+		}
+		args = args[1:]
+	}
+	if len(args) == 0 {
+		return nil, remote, false
+	}
+	specs := args[1:]
+	if slices.Contains(specs, "tag") {
+		return nil, remote, false
+	}
+	if len(specs) == 0 {
+		specs = []string{"refs/heads/*"}
+	}
+	config, _ := r.shared("config")
+	url := originURL.FindStringSubmatch(config)
+	if url == nil {
+		return nil, remote, false
+	}
+	here, ok := r.refs()
+	if !ok {
+		return nil, remote, false
+	}
+	remote = Repo{url[1]}
+	there, ok := remote.refs()
+	if !ok {
+		return nil, remote, false
+	}
+	for _, spec := range specs {
+		from, to, copies := strings.Cut(strings.TrimPrefix(spec, "+"), ":")
+		if !strings.HasPrefix(from, "refs/") {
+			from = "refs/heads/" + from
+		}
+		from, all := strings.CutSuffix(from, "*")
+		to = strings.TrimSuffix(to, "*")
+		found := false
+		for name := range there {
+			rest, ok := strings.CutPrefix(name, from)
+			if !ok || !all && rest != "" {
+				continue
+			}
+			found = true
+			if copies && here.id(to+rest) != there.id(name) {
+				if to+rest == name && isReport(name) {
+					reports[name] = there.id(name)
+					continue
+				}
+				return nil, remote, false
+			}
+			// Git updates its usual copy of a branch too, wherever it was asked to put it.
+			if branch, ok := strings.CutPrefix(name, "refs/heads/"); ok && here.id("refs/remotes/origin/"+branch) != there.id(name) {
+				return nil, remote, false
+			}
+		}
+		if !found && !all {
+			return nil, remote, false // which is an error
+		}
+		for name := range here {
+			if rest, ok := strings.CutPrefix(name, to); ok && prune && copies && all && there[from+rest] == "" {
+				return nil, remote, false
+			}
+		}
+	}
+	for name := range there {
+		if tags && strings.HasPrefix(name, "refs/tags/") && here[name] == "" {
+			return nil, remote, false
+		}
+	}
+	return reports, remote, true
 }
 
 // fixture is a throwaway repository. Its check appends to a log outside the
@@ -59,10 +281,32 @@ func newFixture(t *testing.T) *fixture {
 	repo := Repo{t.TempDir()}
 	out := &bytes.Buffer{}
 	f := &fixture{newTrib(repo, newLocal(repo, 2), out), t, out, filepath.Join(t.TempDir(), "log")}
-	f.git("init", "-q", "-b", "main")
+	f.copy(filepath.Join(templates(), "work"), repo.Dir)
 	f.write("trib.yaml", "checks:\n  good: echo ran >> "+f.log+"; test ! -e broken\nstages:\n  - name: fast\n    checks: [good]\n")
 	f.git("commit", "-q", "-m", "first")
 	return f
+}
+
+// templates holds two new repositories, since copying one is quicker than making it.
+var templates = sync.OnceValue(func() string {
+	dir := filepath.Join(os.Getenv("XDG_CACHE_HOME"), "templates")
+	for _, args := range [][]string{{"work"}, {"--bare", "bare"}} {
+		args = append([]string{"init", "-q", "-b", "main", "--template="}, args...)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			panic(err)
+		}
+		if _, err := (Repo{dir}).run(args...); err != nil {
+			panic(err)
+		}
+	}
+	return dir
+})
+
+func (f *fixture) copy(from, to string) {
+	f.t.Helper()
+	if err := os.CopyFS(to, os.DirFS(from)); err != nil {
+		f.t.Fatal(err)
+	}
 }
 
 func (f *fixture) git(args ...string) string {
@@ -137,12 +381,33 @@ func TestRunMovesTagOnlyWhenChecksPass(t *testing.T) {
 func twoMachines(t *testing.T) (a, b *fixture) {
 	t.Helper()
 	a = newFixture(t)
-	remote := t.TempDir()
-	a.git("init", "-q", "--bare", "-b", "main", remote)
-	a.git("remote", "add", "origin", remote)
-	a.git("push", "-q", "origin", "main")
-	dir := t.TempDir()
-	a.git("clone", "-q", remote, dir)
+	head := a.git("rev-parse", "--verify", "main") + "\n"
+	// This comes to the same as a push and a clone, which take about 15 programs.
+	remote, dir := t.TempDir(), t.TempDir()
+	a.copy(filepath.Join(templates(), "bare"), remote)
+	a.copy(filepath.Join(a.repo.Dir, ".git", "objects"), filepath.Join(remote, "objects"))
+	put := func(at, more string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		file, err := os.OpenFile(at, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		if _, err := file.WriteString(more); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(filepath.Join(remote, "refs", "heads", "main"), head)
+	own := filepath.Join(a.repo.Dir, ".git")
+	put(filepath.Join(own, "config"), "[remote \"origin\"]\n\turl = "+remote+"\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n")
+	put(filepath.Join(own, "refs", "remotes", "origin", "main"), head)
+	a.copy(a.repo.Dir, dir)
+	own = filepath.Join(dir, ".git")
+	put(filepath.Join(own, "config"), "[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n")
+	put(filepath.Join(own, "refs", "remotes", "origin", "HEAD"), "ref: refs/remotes/origin/main\n")
 	repo, out := Repo{dir}, &bytes.Buffer{}
 	b = &fixture{newTrib(repo, newLocal(repo, 2), out), t, out, a.log}
 	return a, b
@@ -238,6 +503,14 @@ func TestRefusedPushIsAnError(t *testing.T) {
 	}
 }
 
+// said is what trib printed so far. It can still be running.
+func (f *fixture) said() string {
+	w := f.Trib.out.(*lockedWriter)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return f.out.String()
+}
+
 // watch runs Watch until the returned function is called.
 func (f *fixture) watch() (stop func()) {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -266,7 +539,22 @@ func eventually(t *testing.T, what string, ok func() bool) {
 // atRemote is what a ref of the remote holds, or empty. It looks right there, because
 // tests that wait for something ask often, and ls-remote takes several programs.
 func (f *fixture) atRemote(ref string) string {
-	return f.git("--git-dir="+f.git("config", "remote.origin.url"), "for-each-ref", "--format=%(objectname)", ref)
+	f.t.Helper()
+	commit, err := Repo{f.git("remote", "get-url", "origin")}.ref(ref)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return commit
+}
+
+// remote runs git in the remote.
+func (f *fixture) remote(args ...string) string {
+	f.t.Helper()
+	out, err := Repo{f.git("remote", "get-url", "origin")}.git(args...)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return out
 }
 
 // sharedTag is the commit the remote's tag points at.

@@ -25,6 +25,7 @@ type Break struct {
 	// Kind is one of:
 	//   broken       a stage's checks fail on what is there now
 	//   stuck        trib can't get an answer, or can't land anything
+	//   stopped      checks fail on a commit that passed before, so nothing lands
 	//   taken-out    a commit broke a check, and trib took it out again
 	//   handed-back  work that was handed over can't land
 	//   leftovers    a check only passes with files that earlier runs left
@@ -51,6 +52,7 @@ type BrokenCheck struct {
 	Name    string   `json:"name"`
 	Command string   `json:"command"`
 	Files   []string `json:"files,omitempty"` // all it sees, if it declares that
+	Env     []string `json:"env,omitempty"`   // the variables it gets, besides the usual ones, if it declares those
 }
 
 const landIt = "Mend it there, then run trib commit and trib land."
@@ -91,6 +93,13 @@ func (t *Trib) explanation(s *Snapshot) (*Explanation, error) {
 		if q.Error != "" {
 			e.Breaks = append(e.Breaks, Break{Kind: "stuck", Why: "nothing can land: " + q.Error})
 		}
+		if stop := q.Stopped; stop != nil {
+			e.Breaks = append(e.Breaks, Break{Kind: "stopped", Commit: stop.Commit, Title: t.repo.title(stop.Commit), Since: &stop.Since,
+				Why: stop.String(), Checks: brokenChecks(config, stop.Checks), Output: stop.Output,
+				Found:     []string{"nothing lands or is taken out until that passes, and trib tries it again by itself"},
+				Reproduce: append([]string{"git worktree add --detach ../" + short(stop.Commit) + " " + stop.Commit, "cd ../" + short(stop.Commit)}, commandsOf(config, stop.Checks)...),
+				Next:      "Mend the machine or the service that the check needs. If it takes a change to the repository, land that: trib tries new work once while the line is stopped."})
+		}
 		for _, r := range q.Requests {
 			if r.State == "returned" {
 				e.Breaks = append(e.Breaks, t.handedBack(s.Branch, r, config))
@@ -98,7 +107,7 @@ func (t *Trib) explanation(s *Snapshot) (*Explanation, error) {
 		}
 	}
 	e.Breaks = append(e.Breaks, gone...)
-	urgent := []string{"stuck", "broken", "taken-out", "handed-back", "leftovers"}
+	urgent := []string{"stopped", "stuck", "broken", "taken-out", "handed-back", "leftovers"}
 	slices.SortStableFunc(e.Breaks, func(a, b Break) int {
 		return slices.Index(urgent, a.Kind) - slices.Index(urgent, b.Kind)
 	})
@@ -167,7 +176,7 @@ func (t *Trib) brokenStage(s *Snapshot, st StageSnapshot, config *Config) (*Brea
 // takenOut explains the commits that trib took out during an outage, unless someone
 // brought them back since. After a day it stops reminding people.
 func (t *Trib) takenOut(s *Snapshot, stage string, o Outage, config *Config) (found []Break, err error) {
-	if o.Ended == nil || time.Since(*o.Ended) > showFork {
+	if o.Ended == nil || time.Since(*o.Ended) > showQuarantine {
 		return nil, nil
 	}
 	add := func(commit, removed, why, bring string) error {
@@ -192,9 +201,9 @@ func (t *Trib) takenOut(s *Snapshot, stage string, o Outage, config *Config) (fo
 		}
 	}
 	for _, commit := range o.Out {
-		why := fmt.Sprintf("trib set it aside in %s when %s broke, and left it out", short(o.Aside), strings.Join(o.Checks, ", "))
-		if s.Queue != nil && s.Queue.Fork != nil {
-			for _, l := range s.Queue.Fork.Out {
+		why := fmt.Sprintf("trib quarantined it in %s when %s broke, and kept it there", short(o.Quarantine), strings.Join(o.Checks, ", "))
+		if s.Queue != nil && s.Queue.Quarantine != nil {
+			for _, l := range s.Queue.Quarantine.Out {
 				if l.Commit == commit {
 					why += ": " + l.Why
 				}
@@ -204,14 +213,14 @@ func (t *Trib) takenOut(s *Snapshot, stage string, o Outage, config *Config) (fo
 		if err != nil {
 			return nil, err
 		}
-		if err := add(commit, o.Aside, why, pick); err != nil {
+		if err := add(commit, o.Quarantine, why, pick); err != nil {
 			return nil, err
 		}
 	}
 	return found, nil
 }
 
-// pick returns the command that puts back a commit that was set aside. It leaves a note
+// pick returns the command that puts back a commit that was quarantined. It leaves a note
 // of that in the message, for brought to find.
 func (r Repo) pick(commit string) (string, error) {
 	parents, err := r.git("log", "-1", "--format=%P", commit)
@@ -241,13 +250,16 @@ func (t *Trib) handedBack(onto string, r Request, config *Config) Break {
 	b := Break{Kind: "handed-back", Branch: r.Branch, Commit: r.SHA, Title: r.Title, Author: r.Author, Since: &r.Since, Why: why,
 		Checks: brokenChecks(config, r.Checks), Output: r.Log, Next: landIt,
 		Reproduce: append([]string{"git fetch origin", "git switch " + quote(r.Branch), "git merge " + quote(onto)}, commandsOf(config, r.Checks)...)}
+	if strings.HasSuffix(why, restacking) {
+		b.Next = "Restack or mend it there, then run trib commit and trib land."
+	}
 	return b
 }
 
 func brokenChecks(config *Config, names []string) (found []BrokenCheck) {
 	for _, name := range names {
 		if c, ok := config.Checks[name]; ok {
-			found = append(found, BrokenCheck{name, c.Run, c.Files})
+			found = append(found, BrokenCheck{name, c.Run, c.Files, c.Env})
 		}
 	}
 	return found
@@ -306,7 +318,7 @@ func (t *Trib) Explain(ctx context.Context, branch, only string, asJSON bool) er
 }
 
 func (b Break) say(out io.Writer) {
-	what := map[string]string{"broken": "BROKEN", "stuck": "STUCK", "taken-out": "TAKEN OUT", "handed-back": "HANDED BACK", "leftovers": "LEFTOVERS"}[b.Kind]
+	what := map[string]string{"broken": "BROKEN", "stuck": "STUCK", "stopped": "STOPPED", "taken-out": "TAKEN OUT", "handed-back": "HANDED BACK", "leftovers": "LEFTOVERS"}[b.Kind]
 	fmt.Fprintf(out, "%s: ", what)
 	if b.Commit != "" && b.Title != "" {
 		fmt.Fprintf(out, "%s %s", short(b.Commit), b.Title)
@@ -328,6 +340,9 @@ func (b Break) say(out io.Writer) {
 	for _, c := range b.Checks {
 		if len(c.Files) > 0 {
 			fmt.Fprintf(out, "  %s sees only %s\n", c.Name, strings.Join(c.Files, " "))
+		}
+		if c.Env != nil {
+			fmt.Fprintf(out, "  %s gets no variables but the usual ones and %q\n", c.Name, c.Env)
 		}
 	}
 	section := func(title string, lines ...string) {

@@ -7,8 +7,10 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
 	"runtime"
+	"strconv"
 	"syscall"
 	"time"
 )
@@ -24,7 +26,11 @@ To get work onto main, make a branch and stage your changes, then run
   trib drop                              stop showing it, if it won't land; its commits
                                          stay, and pushing another brings it back
   trib commit [-stage name] -m message   check the staged files, then commit
-                                         them with the evidence attached
+                                         them with the evidence attached; stops at the
+                                         first failure, and run again shows the rest
+      -wait 90s                          stop waiting after this long, with exit
+                                         status 3; the checks go on, and the same
+                                         command waits for them and commits
   trib land [-ref main] [-m title]       hand over the current branch to be merged
                                          into main, and wait until it has landed
                                          or been handed back
@@ -41,8 +47,8 @@ To get work onto main, make a branch and stage your changes, then run
                                          land, together if they pass together
       -revert                            also take out commits that break a check;
                                          needs -land
-      -fork                              also keep work landing when a check breaks,
-                                         by setting aside what may have broken it;
+      -quarantine                        also keep work landing when a check breaks,
+                                         by quarantining what may have broken it;
                                          needs -land
       -check-user name                   run the checks as another user, who
                                          can't read your credentials; needs root
@@ -70,7 +76,8 @@ commit, run or watch to start from nothing.
 They run as many checks at once as the machine has cores. Add -jobs 2 to run fewer, if the
 checks keep all cores busy themselves.
 Commands say what to do next, and never ask anything. Exit status is 1 if a check failed
-or work was handed back, 2 if trib couldn't get an answer, and 3 if work is still in line.
+or work was handed back, 2 if trib couldn't get an answer, and 3 if checks
+are still running or work is still in line.
 `
 
 func main() {
@@ -83,7 +90,7 @@ func main() {
 	case errors.Is(err, errChecksFailed), errors.Is(err, errReturned):
 		fmt.Fprintln(os.Stderr, "trib:", err)
 		os.Exit(1)
-	case errors.Is(err, errWaiting):
+	case errors.Is(err, errWaiting), errors.Is(err, errChecking):
 		fmt.Fprintln(os.Stderr, "trib:", err)
 		os.Exit(3)
 	default:
@@ -107,7 +114,7 @@ func run(ctx context.Context, args []string) error {
 	var ref, stage, checkUser string
 	var addr string
 	var title, only string
-	var local, asJSON, landing, reverting, forking, noWait, clean bool
+	var local, asJSON, landing, reverting, quarantining, noWait, clean, worker bool
 	var every, cleanEvery, limit time.Duration
 	var msgs messages
 	jobs := runtime.NumCPU()
@@ -117,6 +124,8 @@ func run(ctx context.Context, args []string) error {
 		flags.BoolVar(&clean, "clean", false, "")
 		flags.IntVar(&jobs, "jobs", jobs, "")
 		flags.Var(&msgs, "m", "")
+		flags.DurationVar(&limit, "wait", 0, "")
+		flags.BoolVar(&worker, "worker", false, "") // for trib itself, see steps.go
 	case "start", "drop":
 		flags.StringVar(&ref, "ref", "main", "")
 	case "land":
@@ -130,7 +139,7 @@ func run(ctx context.Context, args []string) error {
 			flags.DurationVar(&cleanEvery, "clean-every", time.Hour, "")
 			flags.BoolVar(&landing, "land", false, "")
 			flags.BoolVar(&reverting, "revert", false, "")
-			flags.BoolVar(&forking, "fork", false, "")
+			flags.BoolVar(&quarantining, "quarantine", false, "")
 			flags.StringVar(&checkUser, "check-user", "", "")
 		}
 		flags.BoolVar(&clean, "clean", false, "")
@@ -186,8 +195,8 @@ func run(ctx context.Context, args []string) error {
 	if reverting && !landing {
 		return errors.New("-revert needs -land")
 	}
-	if forking && !landing {
-		return errors.New("-fork needs -land")
+	if quarantining && !landing {
+		return errors.New("-quarantine needs -land")
 	}
 
 	repo, err := openRepo(".")
@@ -201,10 +210,13 @@ func run(ctx context.Context, args []string) error {
 		}
 	}
 	t := newTrib(repo, backend, os.Stdout)
-	t.local, t.reverts, t.forks = local, reverting, forking
+	t.local, t.reverts, t.quarantines = local, reverting, quarantining
 	t.clean, t.cleanEvery = clean, cleanEvery
 	switch args[0] {
 	case "commit":
+		if worker {
+			return t.CheckStaged(ctx, stage)
+		}
 		if len(msgs) == 0 {
 			return errors.New("commit needs a message, with -m")
 		}
@@ -212,7 +224,13 @@ func run(ctx context.Context, args []string) error {
 		for _, m := range msgs {
 			gitArgs = append(gitArgs, "-m", m)
 		}
-		return t.Commit(ctx, stage, gitArgs)
+		return t.CommitInSteps(ctx, stage, gitArgs, limit, func() *exec.Cmd {
+			self, err := os.Executable()
+			if err != nil {
+				self = os.Args[0]
+			}
+			return exec.Command(self, "commit", "-worker", "-stage", stage, "-jobs", strconv.Itoa(jobs), fmt.Sprintf("-clean=%t", clean))
+		})
 	case "start":
 		return t.Start(ctx, ref, title)
 	case "drop":

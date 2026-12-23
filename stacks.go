@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/jonnii/trib/adapter"
@@ -100,15 +99,14 @@ type unlanded struct {
 }
 
 func (r Repo) unlanded(target, head string, requests []Request) (*unlanded, error) {
-	out, err := r.git("for-each-ref", "--no-merged="+head, "--format=%(objectname) %(refname)", branchRefs)
+	tips, err := r.tips(head)
 	if err != nil {
 		return nil, err
 	}
 	u := &unlanded{target: target, tips: map[string]string{}, asks: map[string]bool{}, commits: map[string]workCommit{}, parents: map[string][]string{}, below: map[string]map[string]bool{}}
-	for line := range strings.Lines(out) {
-		tip, ref, _ := strings.Cut(strings.TrimSpace(line), " ")
-		if name := strings.TrimPrefix(ref, branchRefs); name != target {
-			u.tips[name] = tip
+	for _, tip := range tips {
+		if tip.branch != target {
+			u.tips[tip.branch] = tip.sha
 		}
 	}
 	for _, q := range requests {
@@ -117,7 +115,7 @@ func (r Repo) unlanded(target, head string, requests []Request) (*unlanded, erro
 	if len(u.tips) == 0 {
 		return u, nil
 	}
-	if u.work, err = r.work(head, slices.Collect(maps.Values(u.tips))...); err != nil {
+	if u.work, err = r.work(head, slices.Sorted(maps.Values(u.tips))...); err != nil {
 		return nil, err
 	}
 	for _, c := range u.work {
@@ -254,4 +252,22 @@ func (l *lander) holdBack(u *unlanded, head string, requests []Request) error {
 	}
 	l.report.Behind = behind
 	return nil
+}
+
+// restacking ends what trib says about work that may be better off restacked than merged.
+const restacking = "instead of merging into it"
+
+// restack is what to add about work that conflicts. If the branch below it changed and
+// then landed, the work still has the old commits, and those are what conflicts. Merging
+// would mean sorting that out by hand.
+func (l *lander) restack(q Request) string {
+	s := l.report.Stacks
+	if s == nil {
+		return ""
+	}
+	on := s.On[q.Branch]
+	if on == "" || on == l.branch {
+		return ""
+	}
+	return fmt.Sprintf(". It was built on %s. If that changed since, restack this with %s, %s", on, s.From, restacking)
 }
