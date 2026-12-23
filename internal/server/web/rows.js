@@ -82,6 +82,7 @@ export function headline(data) {
   const unasked = (q?.requests ?? []).filter(r => r.state === "held" && r.why?.includes("Open a pull request")).length;
   const todo = [
     unasked ? `${plural(unasked, "piece")} of work ${unasked > 1 ? "need" : "needs"} a pull request before a person can approve ${unasked > 1 ? "them" : "it"}.` : "",
+    data.skipped?.length ? `trib watch doesn’t know ${list(data.skipped)} in trib.yaml and goes on without ${data.skipped.length > 1 ? "them; they need" : "it; it needs"} a newer trib there.` : "",
     q?.forge?.error ? `trib can’t ask ${q.forge.from} about pull requests, so new work waits.` : "",
     missing.length ? `Work is waiting for ${missing.length > 3 ? `${missing.length} branches` : list(missing)}, which ${missing.length > 1 ? "aren’t" : "isn’t"} handed over.` : ""];
   if (gate && !gate.tagged) return say("Nothing is verified yet", false, ...todo);

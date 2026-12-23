@@ -111,6 +111,10 @@ const (
 	SearchAnswered     = "search-answered"
 	EnvironmentChanged = "environment-changed"
 	PromotionChanged   = "promotion-changed" // State has what it is now
+
+	// About settings in trib.yaml that trib watch is too old for.
+	SettingsSkipped = "settings-skipped"
+	SettingsKnown   = "settings-known" // it knows all of them again
 )
 
 // eventLog is what a process has read of the events of a branch.
@@ -740,6 +744,10 @@ func (e Event) String() string {
 		said = fmt.Sprintf("%s: runs %s now", e.Stage, short(e.Commit))
 	case PromotionChanged:
 		said = fmt.Sprintf("%s: promotion to %s by %s: %s", e.Stage, short(e.Commit), e.By, e.State)
+	case SettingsSkipped:
+		said = "settings skipped"
+	case SettingsKnown:
+		said = "no settings are skipped any more"
 	default:
 		said = strings.TrimSpace(e.Kind + " " + work)
 	}

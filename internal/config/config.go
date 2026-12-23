@@ -34,6 +34,11 @@ type Config struct {
 	// Hooks are programs that Watch runs when something happens, by event. Like an
 	// adapter's, these are only the names: a hook called x runs trib-hook-x.
 	Hooks map[string]string `yaml:"hooks"`
+	// Optional names settings that a version of trib may go on without if it doesn't know
+	// them, see settings.go. It refuses the file for any others.
+	Optional []string `yaml:"optional"`
+	// Skipped has the ones that this version goes without.
+	Skipped []string `yaml:"-"`
 }
 
 // Stage is a tag and the checks a commit must pass before the tag moves to it.
@@ -65,11 +70,19 @@ var validName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 // Parse decodes and validates a trib.yaml file.
 func Parse(data []byte) (*Config, error) {
 	var c Config
+	var file yaml.Node
 	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-	if err := dec.Decode(&c); err != nil {
+	if err := dec.Decode(&file); err != nil {
 		return nil, fmt.Errorf("%s: %w", File, err)
 	}
+	skipped, err := skipUnknown(&file)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", File, err)
+	}
+	if err := file.Decode(&c); err != nil {
+		return nil, fmt.Errorf("%s: %w", File, err)
+	}
+	c.Skipped = skipped
 	if err := c.validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", File, err)
 	}
@@ -129,9 +142,6 @@ func (c *Config) validate() error {
 		return errors.New("approval needs an adapter for the forge, which knows who approved what")
 	}
 	for event, name := range c.Hooks {
-		if !slices.Contains(HookEvents, event) {
-			return fmt.Errorf("no event called %q for a hook, only %s", event, strings.Join(HookEvents, ", "))
-		}
 		if !validName.MatchString(name) {
 			return fmt.Errorf("the hook for %s must be a name of lowercase letters, digits, - or _, not %q", event, name)
 		}
