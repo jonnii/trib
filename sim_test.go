@@ -62,7 +62,7 @@ func simulate(t *testing.T, o simOptions) (w *world) {
 			from := time.Minute + time.Duration(pick(o.seed, "outage", i)%uint64(12*time.Minute))
 			w.outage = append(w.outage, outage{from, from + 30*time.Second + time.Duration(pick(o.seed, "lasts", i)%uint64(12*time.Minute))})
 		}
-		w.setUp(dir, "init", "--quiet", "--bare", "--initial-branch=main", "remote.git")
+		w.setUp(dir, "init", "--quiet", "--bare", "--template=", "--initial-branch=main", "remote.git")
 		w.judge = w.join("judge")
 		here := w.judge.repo.Dir
 		if err := newCode().write(here); err != nil {

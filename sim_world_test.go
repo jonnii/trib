@@ -142,7 +142,7 @@ func (p *party) run(cmd *exec.Cmd) error {
 		return errNet
 	}
 	if !push {
-		return p.fetch(cmd)
+		return p.start(cmd)
 	}
 	kind := p.kind(ref, commit)
 	if kind == "main" && p.name == "watcher" && p.racing > 0 && fault%4 == 0 {
@@ -178,17 +178,12 @@ func (p *party) arrived(kind string, refs []pushed) {
 	}
 }
 
+// start runs git, if it takes git to do that.
 func (p *party) start(cmd *exec.Cmd) error {
-	p.count("git commands")
-	return cmd.Run()
-}
-
-// fetch runs git fetch, unless it has nothing to bring.
-func (p *party) fetch(cmd *exec.Cmd) error {
-	if upToDate(p.repo, cmd.Args[2:]) {
-		return nil
-	}
-	return p.start(cmd)
+	return skipFetches(func(cmd *exec.Cmd) error {
+		p.count("git commands")
+		return cmd.Run()
+	})(cmd)
 }
 
 // onTime tells git what time it is, because it can't know this clock.
