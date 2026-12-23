@@ -44,13 +44,13 @@ func (r Repo) askStacks(ctx context.Context, name, target string, branches []str
 }
 
 // learn asks the project's adapters for what they know about the work.
-func (l *lander) learn(ctx context.Context, head string, u *unlanded, requests []Request) {
+func (l *lander) learn(ctx context.Context, head string, u *unlanded, requests []Request) error {
 	config, err := l.repo.config(head)
 	if err != nil {
-		return // whoever needs the rest of it says so
+		return nil // whoever needs the rest of it says so
 	}
 	l.learnStacks(ctx, config, u, requests)
-	l.learnPulls(ctx, config, u, requests)
+	return l.learnPulls(ctx, config, u, requests)
 }
 
 // learnStacks asks the project's adapter what builds on what, if the last answer is

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jonnii/trib/adapter"
 	"github.com/jonnii/trib/internal/config"
@@ -227,4 +228,45 @@ func TestApprovalNeedsAForge(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "needs an adapter for the forge") {
 		t.Errorf("err = %v", err)
 	}
+}
+
+// The forge doesn't say what a comment is about, so it is about what was on the branch.
+func TestACommentApprovesWhatWasThere(t *testing.T) {
+	a, b := withForge(t, "")
+	a.onTop("work", "origin/main", "one")
+	said := func(at time.Time) []adapter.Review {
+		return []adapter.Review{{By: "ann", Says: adapter.Approved, Time: at}}
+	}
+	b.pulls(adapter.Pull{Branch: "work"})
+	b.mustTick()
+	comment := time.Now()
+	a.write("later", "")
+	a.git("commit", "-q", "-m", "later")
+	a.git("push", "-q", "origin", "work")
+	a.handOver()
+	b.pulls(adapter.Pull{Branch: "work", Reviews: said(comment)})
+	b.mustTick()
+	a.wantState("held", "has changed since ann approved it")
+	b.mustTick()
+	a.wantState("held", "has changed since ann approved it")
+
+	// trib may not have seen yet what this is about.
+	b.pulls(adapter.Pull{Branch: "work", Reviews: said(time.Now().Add(time.Hour))})
+	b.mustTick()
+	a.wantState("held", "needs a person's approval")
+
+	b.pulls(adapter.Pull{Branch: "work", Reviews: said(time.Now())})
+	b.mustTick()
+	a.wantLanded("work")
+}
+
+func TestACommentCanComeBeforeHandingOver(t *testing.T) {
+	a, b := withForge(t, "")
+	a.onTop("work", "origin/main", "one")
+	b.pulls(adapter.Pull{Branch: "work"})
+	b.mustTick()
+	b.pulls(adapter.Pull{Branch: "work", Reviews: []adapter.Review{{By: "ann", Says: adapter.Approved, Time: time.Now()}}})
+	a.handOver()
+	b.mustTick()
+	a.wantLanded("work")
 }

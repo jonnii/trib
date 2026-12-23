@@ -22,6 +22,13 @@ type ForgeSource struct {
 type Pulls struct {
 	ForgeSource
 	Open map[string]adapter.Pull `json:"open,omitempty"` // by branch
+	Seen map[string]seenWork     `json:"seen,omitempty"` // what is on those branches
+}
+
+// seenWork is what is on a branch, and since when trib knows that.
+type seenWork struct {
+	Commit string    `json:"commit"`
+	Since  time.Time `json:"since"`
 }
 
 // Pull is the pull request of a branch, and what trib makes of its reviews.
@@ -60,13 +67,16 @@ func (a *asking) asked(requests []Request) {
 
 // learnPulls asks the project's forge which pull requests are open. If that fails, trib
 // goes by the last answer. That can't be right for newer work, so that is held.
-func (l *lander) learnPulls(ctx context.Context, config *Config, u *unlanded, requests []Request) {
+func (l *lander) learnPulls(ctx context.Context, config *Config, u *unlanded, requests []Request) error {
 	name := config.Adapters.Forge
 	if name == "" {
 		l.report.Pulls = nil
-		return
+		return nil
 	}
-	was := l.report.Pulls
+	was, now := l.report.Pulls, time.Now()
+	if err := l.see(u, now); err != nil {
+		return err
+	}
 	if was != nil && was.From != name {
 		was, l.pullsKnown = nil, nil
 	}
@@ -79,7 +89,7 @@ func (l *lander) learnPulls(ctx context.Context, config *Config, u *unlanded, re
 				Remote: remoteName, Target: l.branch, Branches: slices.Sorted(maps.Keys(u.tips))}, &answer)
 		}
 		if ctx.Err() != nil {
-			return
+			return nil
 		}
 		l.askPulls.asked(requests)
 		if err != nil {
@@ -97,11 +107,24 @@ func (l *lander) learnPulls(ctx context.Context, config *Config, u *unlanded, re
 					if p.Open == nil {
 						p.Open = map[string]adapter.Pull{}
 					}
+					var early bool
+					if a.Reviews, early = l.seen[a.Branch].settle(a.Reviews, now); early {
+						l.askPulls.at = time.Time{}
+					}
 					p.Open[a.Branch] = a
 				}
 			}
 		}
 		l.report.Pulls = p
+	}
+	l.report.Pulls.Seen = nil
+	for branch := range l.report.Pulls.Open {
+		if s, ok := l.seen[branch]; ok {
+			if l.report.Pulls.Seen == nil {
+				l.report.Pulls.Seen = map[string]seenWork{}
+			}
+			l.report.Pulls.Seen[branch] = s
+		}
 	}
 	if config.Adapters.Stacks == "" {
 		// What a pull request goes into is what it is stacked on.
@@ -111,6 +134,50 @@ func (l *lander) learnPulls(ctx context.Context, config *Config, u *unlanded, re
 			l.report.Stacks.On[branch] = pull.Into
 		}
 	}
+	return nil
+}
+
+// see notes what is on each branch. Handing work over doesn't make it other work.
+func (l *lander) see(u *unlanded, now time.Time) error {
+	if l.seen == nil && l.report.Pulls != nil {
+		l.seen = l.report.Pulls.Seen // from an earlier process
+	}
+	seen := map[string]seenWork{}
+	for branch, tip := range u.tips {
+		s, ok := l.seen[branch]
+		if ok && s.Commit != tip {
+			same, err := l.repo.sameWork(tip)
+			if err != nil {
+				return err
+			}
+			ok = slices.Contains(same, s.Commit)
+		}
+		if !ok {
+			s.Since = now
+		}
+		s.Commit = tip
+		seen[branch] = s
+	}
+	l.seen = seen
+	return nil
+}
+
+// settle finds out what people looked at who only left a time: what is on the branch, if
+// that was there before. Otherwise they may have looked at something older, which doesn't
+// count. If they said it after trib looked at the branch, there may be newer work that
+// trib hasn't seen, so that is left out for now.
+func (s seenWork) settle(reviews []adapter.Review, looked time.Time) (settled []adapter.Review, early bool) {
+	for _, r := range reviews {
+		if r.Commit == "" && r.Time.After(looked) {
+			early = true
+			continue
+		}
+		if r.Commit == "" && !r.Time.Before(s.Since) {
+			r.Commit = s.Commit
+		}
+		settled = append(settled, r)
+	}
+	return settled, early
 }
 
 // pull says how the pull request of a branch is doing, or returns nil if it has none.

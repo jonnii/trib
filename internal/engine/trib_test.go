@@ -57,7 +57,7 @@ func TestMain(m *testing.M) {
 	os.Setenv("XDG_CACHE_HOME", cache)
 	os.Setenv("PATH", testAdapter(cache)+":"+os.Getenv("PATH"))
 	os.Setenv(adapter.PrivatePrefix+"SECRET", "hush")
-	runGit = skipFetches(runGit)
+	runGit = simulated(skipFetches(runGit))
 	debug.SetGCPercent(400) // there is little to collect, and the processors have enough to do
 	code := m.Run()
 	os.RemoveAll(cache)
@@ -124,7 +124,7 @@ func toPush(r Repo, args []string) (report map[string]string, there Repo, ok boo
 }
 
 func isReport(ref string) bool {
-	return strings.HasPrefix(ref, liveRefs) || strings.HasPrefix(ref, queueRefs)
+	return strings.HasPrefix(ref, liveRefs) || strings.HasPrefix(ref, queueRefs) || strings.HasPrefix(ref, promoteRefs)
 }
 
 // copyReports does what git would to bring reports to another repository. It reports false
@@ -1101,5 +1101,56 @@ func TestCommitGoesOnWhereItStopped(t *testing.T) {
 	}
 	if got := len(parseTrailers(f.git("log", "-1", "--format=%B"))); got != 2 {
 		t.Errorf("the commit has evidence of %d checks, want 2", got)
+	}
+}
+
+// A stage can fail because of something outside the repository, and then no commit may
+// come that has it verified again.
+func TestVerifiesAgainWhatNothingInTheRepositoryBroke(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		adds  string // a file that the last commit adds
+		again bool
+	}{{"outside", "other", true}, {"a commit", "broken", false}} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture(t)
+			down := filepath.Join(t.TempDir(), "down")
+			f.write("trib.yaml", "checks:\n  good: echo ran >> "+f.log+"; test ! -e broken && test ! -e "+down+"\nstages:\n  - name: fast\n    checks: [good]\n")
+			f.git("commit", "-q", "-m", "needs a service")
+			if err := f.run(); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"one", tt.adds} {
+				f.write(name, "")
+				f.git("commit", "-q", "-m", name)
+			}
+			if tt.again {
+				if err := os.WriteFile(down, nil, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			step := func() error {
+				_, err := f.step(context.Background(), "main", "main", "fast", false)
+				f.searches.wg.Wait()
+				return err
+			}
+			if err := step(); !errors.Is(err, ErrChecksFailed) {
+				t.Fatalf("err = %v, want ErrChecksFailed", err)
+			}
+			os.Remove(down)
+			before := f.runs()
+			if err := step(); err != nil || f.runs() != before {
+				t.Fatalf("it was verified again at once: %v", err)
+			}
+			f.since = f.since.Add(-recheckAfter)
+			if err := step(); err != nil {
+				t.Fatal(err)
+			}
+			if tt.again {
+				f.wantTag("main")
+			} else if f.runs() != before {
+				t.Error("it was verified again, though it is known what broke it")
+			}
+		})
 	}
 }

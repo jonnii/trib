@@ -2,6 +2,7 @@
 // ever goes on the page as text.
 import { drawFlow, layout } from "./flow.js";
 import { isWeb, listMatches, listStretch, matcher, more } from "./lists.js";
+import { act, open as openPromotion, pick, ready, view as viewPromotion } from "./promote.js";
 import { colorLevels, drawRiver } from "./river.js";
 import { failing, gateOf, headline, openQuarantine, outage, quarantineOf, rows, troubled } from "./rows.js";
 import { needs, piecesOf, stretches } from "./work.js";
@@ -27,6 +28,14 @@ function button(label, key) {
   return b;
 }
 
+function promoteButton(stage) {
+  const b = el("button", "fold", "What would change");
+  b.type = "button";
+  b.dataset.promote = stage;
+  b.dataset.key = `look ${stage}`;
+  return b;
+}
+
 function row(r) {
   if (r.group) return el("h2", "group", r.group, r.note ? el("span", "detail", ` ${r.note}`) : null);
   const checks = r.checks?.length ? el("ul", "checks", ...r.checks.map(check)) : null;
@@ -36,7 +45,8 @@ function row(r) {
     return el("div", r.bad ? "row tag bad" : "row tag", el("div", "body",
       el("p", "", name, el("span", "detail", ` ${r.text}`)),
       ...(r.notes ?? []).filter(Boolean).map(n => el("p", "why", n)),
-      checks ? more(r.key, "Checks", checks, r.clean ? el("p", "detail", r.clean) : null) : null));
+      checks ? more(r.key, "Checks", checks, r.clean ? el("p", "detail", r.clean) : null) : null,
+      r.promote ? promoteButton(r.promote) : null));
   }
   const items = r.items ? more(`${r.key} items`, `Show all ${r.items.length}`,
     el("ul", "items", ...r.items.map(([title, note]) => el("li", "", title, " ", el("span", "detail", note))))) : null;
@@ -111,7 +121,11 @@ const asksAtFirst = () => innerWidth < 900 ? 2 : 3;
 
 function ask(n) {
   let go;
-  if (n.pull && isWeb(n.pull.url)) {
+  if (n.promote) {
+    go = el("button", "go", n.go);
+    go.type = "button";
+    go.dataset.promote = n.promote;
+  } else if (n.pull && isWeb(n.pull.url)) {
     go = el("a", "go", `Review #${n.pull.number}`);
     go.href = n.pull.url;
   } else {
@@ -173,19 +187,20 @@ function drawWork(bad) {
   const upper = data.queue ? stretches(data, pieces).filter(s => !s.side || s.pieces.length || s.key === shown) : [], bands = [...upper, ...branchBands(data)];
   // What people look at stays, whatever happens in it.
   shown ??= !bad && pieces.some(p => ["ready", "held", "checking"].includes(p.state)) ? "line" : "main";
-  if (!bands.some(b => b.key === shown)) shown = "main";
+  if (shown !== "promote" && !bands.some(b => b.key === shown)) shown = "main";
   $("work").hidden = false;
-  put($("asks"), asks(needs(data, pieces), bad));
+  put($("asks"), asks([...needs(data, pieces), ...ready(data)], bad));
 
   const matches = upper.length ? matcher($("find").value) : null, stretch = upper.find(s => s.key === shown);
   plan = layout($("flow").clientWidth, bands);
   put($("bands"), plan.bands.map(band));
   drawFlow($("dots"), plan, matches);
 
-  $("tools").hidden = !pieces.length;
+  const promoting = !matches && shown === "promote";
+  $("tools").hidden = !pieces.length || promoting;
   $("by").hidden = !matches && !stretch;
-  put($("list"), matches ? listMatches(upper, matches, $("by").value) : stretch ? listStretch(data, stretch, pieces, $("by").value) : []);
-  const history = !matches && !stretch;
+  put($("list"), promoting ? viewPromotion(data) : matches ? listMatches(upper, matches, $("by").value) : stretch ? listStretch(data, stretch, pieces, $("by").value) : []);
+  const history = !matches && !stretch && !promoting;
   $("river").hidden = !history;
   drawn = history ? rows(data, unfolded) : [];
   if (!history) return;
@@ -244,6 +259,12 @@ function under(e) {
 }
 
 $("work").addEventListener("click", e => {
+  const promote = e.target.closest("[data-promote]")?.dataset.promote, what = e.target.closest("[data-act]")?.dataset.act;
+  if (what) return void act(what);
+  if (promote) {
+    openPromotion(promote, null, draw);
+    return show("promote");
+  }
   const to = e.target.closest("[data-show]")?.dataset;
   if (!to) return;
   const dot = under(e), stage = to.show.startsWith("stage ") ? to.show.slice(6) : null;
@@ -261,6 +282,9 @@ $("flow").addEventListener("pointermove", e => {
 $("flow").addEventListener("pointerleave", () => { $("tip").hidden = true; });
 $("find").addEventListener("input", draw);
 $("by").addEventListener("change", draw);
+$("list").addEventListener("change", e => {
+  if (e.target.id === "choice") pick(e.target.value, draw);
+});
 
 async function poll() {
   try {

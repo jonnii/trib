@@ -16,6 +16,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 )
 
 // Version changes when an older adapter would misunderstand a request. New fields
@@ -82,14 +83,49 @@ type Pull struct {
 // there are newer commits is up to trib.
 type Review struct {
 	By     string `json:"by"`
-	Says   string `json:"says"`   // Approved or Changes
-	Commit string `json:"commit"` // what they looked at, in full
+	Says   string `json:"says"`             // Approved or Changes
+	Commit string `json:"commit,omitempty"` // what they looked at, in full
+	// Time is when they said it, if the forge doesn't know what they looked at. trib then
+	// takes what was on the branch, if that hasn't changed since.
+	Time time.Time `json:"time,omitzero"`
 }
 
 const (
 	Approved = "approved"
 	Changes  = "changes" // they asked for some
 )
+
+// DeployRequest asks for a commit to run in a stage's environment. trib asks the same
+// again every few seconds until the answer is Deployed or Failed, maybe from another
+// process, since trib can be what is being deployed. So the adapter only starts what isn't
+// under way yet, and answers right away.
+type DeployRequest struct {
+	Version int    `json:"version"`
+	Ask     string `json:"ask"`    // "deploy"
+	Stage   string `json:"stage"`  // its name in trib.yaml
+	Commit  string `json:"commit"` // in full
+	// Since is when somebody asked for this. A deployment of the same commit that failed
+	// before then doesn't count, because they want another try.
+	Since time.Time `json:"since"`
+}
+
+// DeployAnswer is how far that has got.
+type DeployAnswer struct {
+	State string `json:"state"`         // Deploying, Deployed or Failed
+	Why   string `json:"why,omitempty"` // what it waits for, or why it failed
+	URL   string `json:"url,omitempty"` // where a person can follow it
+}
+
+const (
+	Deploying = "deploying"
+	Deployed  = "deployed" // everything runs that commit
+	Failed    = "failed"
+)
+
+// Deploy is the main function of an adapter that answers DeployRequests.
+func Deploy(answer func(context.Context, DeployRequest) (DeployAnswer, error)) {
+	run(func(ctx context.Context) error { return serve(ctx, os.Stdin, os.Stdout, "deploy", answer) })
+}
 
 // Stacks is the main function of an adapter that answers StacksRequests.
 func Stacks(answer func(context.Context, StacksRequest) (StacksAnswer, error)) {

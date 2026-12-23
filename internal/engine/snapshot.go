@@ -73,6 +73,10 @@ type EnvironmentSnapshot struct {
 	After   string `json:"after"`             // the stage that commits pass before they come here
 	Ready   string `json:"ready,omitempty"`   // the newest commit that passed it, if that is newer
 	Newer   int    `json:"newer,omitempty"`   // how many commits newer
+	// Deploys says that trib can put a commit here, if somebody promotes it.
+	Deploys bool `json:"deploys,omitempty"`
+	// Promotions are the ones that trib carried out or refused, newest first.
+	Promotions []Promotion `json:"promotions,omitempty"`
 }
 
 func (t *Trib) Snapshot(ctx context.Context, branch string) (*Snapshot, error) {
@@ -124,8 +128,12 @@ func (t *Trib) snapshot(branch, ref string, shared bool) (*Snapshot, error) {
 
 func (t *Trib) environmentSnapshot(head string, config *Config, stage Stage) (*EnvironmentSnapshot, error) {
 	before, _ := config.Before(stage)
-	e := &EnvironmentSnapshot{After: before.Name}
-	var err error
+	e := &EnvironmentSnapshot{After: before.Name, Deploys: stage.Deploy != ""}
+	rep, err := t.repo.promotions(stage.Name)
+	if err != nil {
+		return nil, err
+	}
+	e.Promotions = rep.Past
 	if _, e.Running, err = t.repo.tag(stage.EnvironmentTag()); err != nil {
 		return nil, err
 	}
@@ -366,6 +374,14 @@ func (e *EnvironmentSnapshot) say(out io.Writer, s StageSnapshot) {
 	fmt.Fprintln(out)
 	if e.Ready != "" && e.Running != "" {
 		fmt.Fprintf(out, "  %s passed %s and is %s newer\n", short(e.Ready), e.After, commits(e.Newer))
+		if e.Deploys {
+			fmt.Fprintf(out, "  see what that would change with trib promote %s\n", s.Name)
+		}
+	}
+	if len(e.Promotions) > 0 {
+		if p := e.Promotions[0]; p.Ended == nil || p.State != "done" && time.Since(*p.Ended) < 24*time.Hour {
+			fmt.Fprintf(out, "  %s\n", p)
+		}
 	}
 }
 

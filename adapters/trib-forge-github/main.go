@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jonnii/trib/adapter"
 	"github.com/jonnii/trib/adapters/internal/github"
@@ -22,18 +23,36 @@ import (
 // atOnce is how many requests to GitHub run at the same time.
 const atOnce = 8
 
-// approve is what the author of a pull request writes at the start of a review to approve
-// it. GitHub doesn't let them press the button, which would leave a person whose agents
-// work under their own name without any way to approve.
-const approve = "/approve"
-
 // review is the part of a review that matters here. See
 // https://docs.github.com/en/rest/pulls/reviews.
 type review struct {
 	User   *github.User
 	State  string // APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED or PENDING
 	Body   string
-	Commit string `json:"commit_id"`
+	Commit string    `json:"commit_id"`
+	Time   time.Time `json:"submitted_at"`
+}
+
+// comment is the same for an ordinary comment, which isn't about any commit. See
+// https://docs.github.com/en/rest/issues/comments.
+type comment struct {
+	User *github.User
+	Body string
+	// Editing a comment doesn't change this, so it can't move an approval to newer work.
+	Time time.Time `json:"created_at"`
+}
+
+// approves says whether a text approves a pull request. GitHub doesn't let its author press
+// the button, which would leave a person whose agents work under their own name without
+// any way to approve. Without the slash there can't be anything else in the text, because
+// "approved once the tests pass" isn't an approval.
+func approves(text string) bool {
+	words := strings.Fields(strings.ToLower(text))
+	if len(words) == 0 {
+		return false
+	}
+	word := strings.TrimRight(words[0], ".!")
+	return word == "/approve" || word == "/approved" || len(words) == 1 && (word == "approve" || word == "approved")
 }
 
 func main() { adapter.Forge(pulls) }
@@ -59,8 +78,16 @@ func answer(ctx context.Context, repo github.Repo, req adapter.PullsRequest) (a 
 	}
 	said := make([][]adapter.Review, len(chosen))
 	if err := each(ctx, len(chosen), func(ctx context.Context, i int) error {
-		all, err := github.List[review](ctx, repo, fmt.Sprintf("/pulls/%d/reviews", chosen[i].Number))
-		said[i] = lastWords(all, chosen[i].User)
+		reviews, err := github.List[review](ctx, repo, fmt.Sprintf("/pulls/%d/reviews", chosen[i].Number))
+		if err != nil {
+			return err
+		}
+		comments, err := github.List[comment](ctx, repo, fmt.Sprintf("/issues/%d/comments", chosen[i].Number))
+		for _, c := range comments {
+			reviews = append(reviews, review{User: c.User, State: "COMMENTED", Body: c.Body, Time: c.Time})
+		}
+		slices.SortStableFunc(reviews, func(a, b review) int { return a.Time.Compare(b.Time) })
+		said[i] = lastWords(reviews)
 		return err
 	}); err != nil {
 		return a, err
@@ -99,7 +126,7 @@ func choose(pulls []github.Pull, target string) *github.Pull {
 }
 
 // lastWords returns what each person last decided. The reviews are oldest first.
-func lastWords(all []review, author *github.User) (last []adapter.Review) {
+func lastWords(all []review) (last []adapter.Review) {
 	for _, r := range all {
 		if r.User == nil || r.User.Type != "User" {
 			continue
@@ -112,7 +139,7 @@ func lastWords(all []review, author *github.User) (last []adapter.Review) {
 			says = adapter.Changes
 		case "DISMISSED":
 		case "COMMENTED":
-			if words := strings.Fields(r.Body); author == nil || author.Login != r.User.Login || len(words) == 0 || words[0] != approve {
+			if !approves(r.Body) {
 				continue
 			}
 			says = adapter.Approved
@@ -121,7 +148,11 @@ func lastWords(all []review, author *github.User) (last []adapter.Review) {
 		}
 		last = slices.DeleteFunc(last, func(l adapter.Review) bool { return l.By == r.User.Login })
 		if says != "" {
-			last = append(last, adapter.Review{By: r.User.Login, Says: says, Commit: r.Commit})
+			word := adapter.Review{By: r.User.Login, Says: says, Commit: r.Commit}
+			if r.Commit == "" {
+				word.Time = r.Time
+			}
+			last = append(last, word)
 		}
 	}
 	return last

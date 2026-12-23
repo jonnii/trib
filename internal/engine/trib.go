@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -56,10 +57,12 @@ type Trib struct {
 	passed map[string]time.Duration // how long checks this process has seen pass took, by key
 	failed string                   // the last commit this process saw fail
 	since  time.Time                // when it did
+	tries  int                      // how often in a row
 	sure   bool                     // whether it failed twice
 
 	searches searches
 	live     *reporter
+	page     *pageAsks // where Watch hears of promotions besides the repository
 	inputs   struct {
 		mu    sync.Mutex
 		known map[string]input // by tree and patterns
@@ -96,6 +99,14 @@ func (t *Trib) sync(ctx context.Context, branch string) (ref string, shared bool
 		return "", false, fmt.Errorf("%w\n(use -local to stay offline)", err)
 	}
 	return remoteName + "/" + branch, true, nil
+}
+
+// Here is the ref that sync returns, without asking the remote for news.
+func (t *Trib) Here(branch string) string {
+	if shared, err := t.repo.hasRemote(); err == nil && shared && !t.local {
+		return remoteName + "/" + branch
+	}
+	return branch
 }
 
 // plan compares the evidence a stage needs with what history already holds.
@@ -239,6 +250,9 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 	defer later.close()
 	hooks := newHooks(t)
 	defer hooks.wg.Wait()
+	if remote, err := t.repo.hasRemote(); err == nil && remote && !t.local && stageName == "" {
+		defer t.startPromoting(ctx, branch, every)()
+	}
 	for {
 		var p *plan
 		var more bool
@@ -295,10 +309,28 @@ func (t *Trib) step(ctx context.Context, branch, ref, stageName string, shared b
 		}
 		return p, nil
 	}
-	if p.target == t.failed && !t.searches.tryAgain(p.target) && (p.stage.Environment == "" || time.Since(t.since) < recheckAfter) {
-		return p, nil
+	if p.target == t.failed && !t.searches.tryAgain(p.target) {
+		if time.Since(t.since) < t.recheckIn(p) {
+			return p, nil
+		}
+		if p.stage.Environment == "" {
+			fmt.Fprintf(t.out, "trying %s once more, since what failed may not have been its fault\n", short(p.target))
+		}
 	}
 	return p, t.verify(ctx, branch, p, shared)
+}
+
+// recheckIn returns how long after a commit failed it is verified again. The cause can be
+// outside the repository, and then no newer commit may come. Once a search has found what
+// broke it, only a newer commit helps.
+func (t *Trib) recheckIn(p *plan) time.Duration {
+	if p.stage.Environment != "" {
+		return recheckAfter
+	}
+	if t.searches.explained(p.target) {
+		return math.MaxInt64
+	}
+	return min(recheckAfter<<min(t.tries-1, 10), maxRecheck)
 }
 
 // outcome tells people how a step went, and returns how long to wait before the
@@ -375,7 +407,11 @@ func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) 
 	if err != nil {
 		var f *failure
 		if errors.As(err, &f) {
+			if t.failed != p.target {
+				t.tries = 0
+			}
 			t.failed, t.since, t.sure = p.target, time.Now(), f.twice
+			t.tries++
 			t.live.state("failed")
 			t.live.broke(p.target, f.checks, f.output)
 			if p.stage.Environment != "" {
@@ -387,6 +423,9 @@ func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) 
 			}
 		}
 		return err
+	}
+	if t.failed == p.target {
+		t.failed = "" // even if nobody can be told yet, or the lander would still act on it
 	}
 	if err := t.blame(ctx, branch, p, nil); err != nil {
 		return err

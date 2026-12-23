@@ -165,8 +165,20 @@ func (r Repo) fetch(ctx context.Context, branch string) error {
 		"+refs/tags/env/*:refs/tags/env/*",
 		"+"+liveRefs+"*:"+liveRefs+"*",
 		"+"+queueRefs+"*:"+queueRefs+"*",
+		"+"+promoteRefs+"*:"+promoteRefs+"*",
 		"+refs/heads/*:"+branchRefs+"*")
+	if err == nil {
+		fetched.Store(r.Dir, time.Now())
+	}
 	return err
+}
+
+// fetched has when each repository was last fetched into, by directory.
+var fetched sync.Map
+
+func (r Repo) fetchedWithin(d time.Duration) bool {
+	when, ok := fetched.Load(r.Dir)
+	return ok && time.Since(when.(time.Time)) < d
 }
 
 // pushTag points the remote's tag at commit, unless someone moved it from old
@@ -188,13 +200,14 @@ func (r Repo) config(tree string) (*Config, error) {
 
 // cleanEnv is the environment without the variables git sets for hooks and
 // aliases, which would point a check's own git commands at the wrong repository. It
-// also leaves out what only adapters should see.
+// also leaves out what only adapters should see, and the page's password.
 func cleanEnv() []string {
 	var env []string
 	for _, kv := range os.Environ() {
 		switch name, _, _ := strings.Cut(kv, "="); name {
 		case "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX",
-			"GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES":
+			"GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+			PasswordVariable:
 		default:
 			if strings.HasPrefix(name, adapter.PrivatePrefix) {
 				continue

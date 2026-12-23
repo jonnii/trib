@@ -15,7 +15,8 @@ can say that one branch builds on another, but not that something should land.
 | [Stacks](#stacks) | what does each branch build on? | goes by the commits | works, with stackit and GitHub |
 | [Forge](#forge) | which pull requests are open, and who approved what? | shows branches; anyone who can push can land | works, with GitHub |
 | [Builds](#builds) | run this check on this commit | runs it on this machine | design |
-| [Deployment](#deployment) | which commit runs there? later: deploy this one | asks a URL, and never deploys | design |
+| [Deployment](#deployment) | put this commit there | asks a URL what runs, and never deploys | works, with Railway |
+| [Manifest](#manifest) | what else should a person know before promoting this? | goes by the commits and their evidence | design |
 
 A seam is settled once two real tools use it. Until then, expect it to change.
 
@@ -105,7 +106,8 @@ That runs `trib-forge-github` for `adapters: {forge: github}`. Give at most one 
 request for each branch: the one into the target, or else the newest.
 
 `reviews` has the last word of each person who may change the repository: `approved` or
-`changes`, and the full hash of the commit they looked at. Leave out comments, programs, and
+`changes`, and the full hash of the commit they looked at. If the forge doesn't know that, give
+the `time` they said it instead of the `commit`. Leave out comments, programs, and
 people who can only read. Whether an approval still counts after another push is for trib
 to decide, and so is [whether the work needs one](README.md#asking-for-a-persons-approval).
 
@@ -118,14 +120,18 @@ anyway, that one counts.
 - Install it with `go install github.com/jonnii/trib/adapters/trib-forge-github@latest`.
 - It needs `TRIB_ADAPTER_GITHUB_TOKEN`: a fine-grained token for the repository, with
   read-only access to pull requests. It never writes.
-- It makes one request for every 100 open pull requests, one for each branch's reviews, and
-  one for each person in them. GitHub allows 5,000 an hour, which is enough for about 70
-  branches with a pull request.
+- It makes one request for every 100 open pull requests, two for each branch's reviews
+  and comments, and one for each person who approved. GitHub allows 5,000 an hour, which is
+  enough for about 35 branches with a pull request.
 - Pull requests from forks aren't shown, because trib only lands branches of the repository.
-- **Your own pull requests.** GitHub doesn't let you approve those, and that includes the ones
-  your agents open with your account. Instead, choose "Review changes", then "Comment", and
-  start the text with `/approve`. It counts for the commit you looked at. An agent with your
-  account can do the same, so give agents an account of their own if you want to rule that out.
+- **Approving.** Press "Approve", or write `approve`, `approved` or `/approve` and nothing else,
+  in a review or an ordinary comment. After `/approve` there can be more text. GitHub doesn't
+  let you press the button on your own pull requests, which include those that your agents
+  open with your account. An agent with your account can write it too, so give agents an
+  account of their own if you want to rule that out.
+- A comment doesn't say which commit it is about. It counts for what trib had seen on the
+  branch by then, and only until that changes. If you comment within seconds of a push, trib
+  may ask for another approval.
 - When trib lands the work, GitHub shows the pull request as merged. That only goes for its
   base branch, and GitHub refuses to change the base afterwards. So trib holds a stacked pull
   request until its base is the branch that the work lands on. GitHub changes that
@@ -155,15 +161,57 @@ local backend. Another one brings its own.
 
 ## Deployment
 
-A stage's `environment` is a seam already: any tool fits if what it deploys can say its own
-commit at a URL. So an adapter is only needed for software that can't, where Octopus or
-Railway has to be asked instead, and to deploy.
+What runs somewhere needs no adapter: a stage's `environment` is a URL that answers with the
+commit. To also put commits there with [`trib promote`](README.md#promoting), name an adapter
+in the stage. `deploy: railway` runs `trib-deploy-railway`.
 
-Deploying would be a second question: put this commit there. trib would ask that only for
-commits that passed the stage before, and then watch the environment as it does now.
+```json
+{"version": 1, "ask": "deploy", "stage": "production", "commit": "5db743e8…",
+ "since": "2026-12-23T21:30:00Z"}
+```
+
+```json
+{"state": "deploying", "why": "page is building", "url": "https://railway.com/project/…"}
+```
+
+`state` is `deploying`, `deployed` or `failed`. trib asks the same again every few seconds, so
+the answer has to come right away and asking must do no harm: start the deployment only if it
+isn't there or under way. The next question may come from another process, because trib can be
+what is being deployed. `since` is when trib took the request on. A deployment of that commit
+that failed before then doesn't count.
+
+trib decides what may be deployed, and only asks for commits that passed the stage before. It
+believes `deployed` once the environment's URL says the same. It gives up after 30 minutes,
+or after 5 if the adapter only fails.
+
+**With Railway:**
+
+- Install it with `go install github.com/jonnii/trib/adapters/trib-deploy-railway@latest`.
+- It needs `TRIB_ADAPTER_RAILWAY_TOKEN`: a project token, which works for one environment. That
+  has to have the name of the stage. The token can do more there than deploy, such as change
+  variables, because Railway has none that can do less.
+- `TRIB_ADAPTER_RAILWAY_SERVICES` has the services to deploy, such as `page,watcher`. Each has to
+  run the commit before the next one starts, and if one fails the rest stay as they are. If
+  `trib watch` is one of them, put it last.
+- The services have to be connected to the repository, and shouldn't deploy new commits by
+  themselves.
+- trib's own production is deployed this way. Its page and its `trib watch` took under two
+  minutes together, and `trib watch` went on with the promotion after it was replaced itself.
+
+## Manifest
+
+What a person sees before they promote something is a manifest. `trib promote -json production`
+prints it: the commits it goes from and to, each `change` with who `made` it, its `files` and
+its `proof`, what is worth a `look`, and how much differs in the end. trib makes it from git and
+the evidence alone.
+
+An adapter would get that on its standard input and answer with more: the tickets or goals
+behind each change, a release note, or another reason to look. It would add to the manifest and
+not take anything away, since what isn't proven has to show whatever a tool thinks of it. It
+would run where the page or the command runs, because a person waits for the answer.
 
 ## Where trib assumes a tool today
 
 The program itself assumes only git, with a remote called `origin`. `deploy/` assumes
-GitHub, because it is how trib runs for its own repository. It has the adapter for the forge,
-and passes only that one's token on.
+GitHub and Railway, because it is how trib runs for its own repository. It has the adapters
+for the forge and for deploying, and passes only their settings on.

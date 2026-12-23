@@ -19,6 +19,7 @@ func testAdapter(dir string) string {
 	for name, script := range map[string]string{
 		"trib-stacks-test": script,
 		"trib-forge-test":  strings.ReplaceAll(strings.ReplaceAll(script, "stacks", "pulls"), "asked", "asked-pulls"),
+		"trib-deploy-test": strings.ReplaceAll(strings.ReplaceAll(script, "stacks", "deploy"), "asked", "asked-deploy"),
 		"trib-hook-test":   "#!/bin/sh\ntest -n \"$TRIB_ADAPTER_SECRET\" && printf '%s\\n' \"$(cat)\" >> .git/told\n",
 		"trib-hook-stuck":  "#!/bin/sh\ntouch .git/stuck\nsleep 600\n",
 	} {

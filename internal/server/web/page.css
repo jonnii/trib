@@ -119,6 +119,22 @@ summary::-webkit-details-marker { display: none; }
 .waiting .mark { color: var(--quiet); }
 pre { margin: .25rem 0; font: .8125rem/1.5 ui-monospace, monospace; white-space: pre-wrap; max-height: 20rem; overflow: auto; }
 
+/* What a promotion would change. */
+#choice { width: 100%; min-height: 44px; margin: .5rem 0; padding: 0 .75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--ground); color: inherit; font: inherit; }
+.look li { padding: .1875rem 0 .1875rem .75rem; border-left: 3px solid var(--water); margin-top: .25rem; font-size: .9375rem; overflow-wrap: anywhere; }
+.decide { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-top: 1rem; }
+.decide .fold { min-height: 44px; }
+.decide > p, .decide > pre { flex-basis: 100%; }
+#list .change > summary { grid-template-columns: minmax(0, 1fr) auto; }
+#list .change > summary .title { grid-area: 1 / 1; }
+#list .change > summary .time { grid-area: 1 / 2; text-align: right; }
+#list .change > summary .by { grid-area: 2 / 1 / 2 / -1; }
+.change > :not(summary) { margin-left: 0; }
+.files li { font: .8125rem/1.5 ui-monospace, monospace; }
+.diff span { display: block; min-height: 1.5em; }
+.diff .plus { color: var(--good); }
+.diff .minus { color: var(--bad); }
+
 #more { margin-top: 2rem; }
 #more > summary { min-height: 44px; font-size: 1rem; }
 .timings { margin-top: 1.5rem; }
