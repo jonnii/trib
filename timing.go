@@ -15,7 +15,7 @@ const keepTimings = 20
 // Timing is how long checks took on one commit. Only checks that ran are in it.
 type Timing struct {
 	Commit string      `json:"commit"`
-	By     string      `json:"by"`   // commit, land, or run for trib run and trib watch
+	By     string      `json:"by"`   // commit, land, clean, or run for trib run and trib watch
 	Time   time.Time   `json:"time"` // when they finished
 	Checks []CheckTime `json:"checks"`
 }

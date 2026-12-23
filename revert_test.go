@@ -65,10 +65,10 @@ func TestCulpritIsReverted(t *testing.T) {
 	if q := a.queued(); len(q.Landed) != 1 || q.Landed[0].Title != `Revert "add broken"` {
 		t.Errorf("landed = %+v", q.Landed)
 	}
-	// The first commit, the batch, two to search it, two to be sure, and one
-	// without the culprit. Landing and verifying that take no more.
-	if a.runs() != 7 {
-		t.Errorf("ran the check %d times, want 7:\n%s", a.runs(), b.out)
+	// The first commit, the batch with and without kept files, two to search it, two
+	// to be sure, and one without the culprit. Landing and verifying that take no more.
+	if a.runs() != 8 {
+		t.Errorf("ran the check %d times, want 8:\n%s", a.runs(), b.out)
 	}
 }
 
@@ -243,6 +243,7 @@ func TestRevertedWorkCanBeBroughtBack(t *testing.T) {
 
 func TestFlukeIsVerifiedAgain(t *testing.T) {
 	a, b := healing(t, "checks:\n  good: echo ran >> LOG; test $(wc -l < LOG) -ne 2\nstages:\n  - name: fast\n    checks: [good]\n")
+	b.clean = true // or the failure would be put down to kept files right away
 	runs := a.runs()
 	if runs != 1 {
 		t.Fatalf("ran the check %d times, want 1", runs)

@@ -8,6 +8,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -33,6 +34,12 @@ type Trib struct {
 	// reverts takes commits that break a check out of the branch again. Only
 	// Watch does that, and only if it lands work.
 	reverts bool
+	// clean runs every check from nothing. Otherwise checks can start from what
+	// earlier runs left, and Watch checks without that once every cleanEvery.
+	clean      bool
+	cleanEvery time.Duration
+	cleanTried time.Time
+	cleaning   atomic.Bool
 
 	passed map[string]time.Duration // how long checks this process has seen pass took, by key
 	failed string                   // the last commit this process saw fail
@@ -88,6 +95,7 @@ type plan struct {
 type plannedCheck struct {
 	name, command, key string
 	evidence           string // commit holding passing evidence, or empty
+	keep               bool   // whether it may start from what earlier runs left
 }
 
 // plan looks at the newest commit that has reached a stage. The config on the
@@ -149,7 +157,7 @@ func planChecks(config *Config, stage Stage, subject string, found map[string]st
 	for _, name := range stage.Checks {
 		command := config.Checks[name]
 		key := evidenceKey(subject, command)
-		checks = append(checks, plannedCheck{name, command, key, found[key]})
+		checks = append(checks, plannedCheck{name, command, key, found[key], stage.Environment == ""})
 	}
 	return checks
 }
@@ -237,11 +245,15 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 // step verifies what has reached a stage, unless it failed already.
 func (t *Trib) step(ctx context.Context, branch, ref, stageName string, shared bool) (*plan, error) {
 	p, err := t.look(ctx, ref, stageName, shared)
-	if err == nil && p.pending == 0 && p.waiting == "" {
-		t.live.mended(p.tagged) // someone else verified it, or took it back
-	}
-	if err != nil || p.pending == 0 {
+	if err != nil {
 		return p, err
+	}
+	t.checkClean(ctx, p)
+	if p.pending == 0 {
+		if p.waiting == "" {
+			t.live.mended(p.tagged) // someone else verified it, or took it back
+		}
+		return p, nil
 	}
 	if p.target == t.failed && !t.searches.tryAgain(p.target) && (p.stage.Environment == "" || time.Since(t.since) < recheckAfter) {
 		return p, nil
@@ -408,24 +420,27 @@ func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedChe
 		mu.Lock()
 		took, seen := t.passed[c.key]
 		mu.Unlock()
-		if seen {
+		// Unless it turned out that this check can pass when it shouldn't.
+		distrusted := t.live.distrusts(c.name)
+		if seen && !distrusted {
 			note(i, func(s *CheckStatus) { s.State = "passed" })
 			if c.evidence == "" {
 				trailers[i] = trailer(c.name, c.key, took)
 			}
 			continue
 		}
-		if c.evidence != "" {
+		if c.evidence != "" && !distrusted {
 			mu.Lock()
 			fmt.Fprintf(t.out, "  skip  %-12s already passed, evidence in %s\n", c.name, short(c.evidence))
 			mu.Unlock()
 			continue
 		}
 		started := time.Now()
-		note(i, func(s *CheckStatus) { s.State, s.Started = "running", &started })
+		note(i, func(s *CheckStatus) { s.State, s.Started, s.Evidence = "running", &started, "" })
 		wg.Go(func() {
 			var output bytes.Buffer
-			res, err := t.backend.Run(ctx, Job{Check: c.name, Command: c.command, Commit: commit}, &output)
+			res, err := t.backend.Run(ctx, Job{Check: c.name, Command: c.command, Commit: commit,
+				Keep: c.keep && !t.clean && !distrusted, Forget: distrusted}, &output)
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
@@ -441,11 +456,18 @@ func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedChe
 			if res.Passed {
 				output.Reset() // only failures are worth reading
 			}
-			fmt.Fprintf(t.out, "  %s  %-12s run %s, setup %s, queue %s\n%s",
-				word, c.name, round(res.Run), round(res.Setup), round(res.Queue), output.Bytes())
+			fmt.Fprintf(t.out, "  %s  %-12s run %s, setup %s, queue %s\n",
+				word, c.name, round(res.Run), round(res.Setup), round(res.Queue))
+			if res.Note != "" {
+				fmt.Fprintf(t.out, "        %s\n", res.Note)
+			}
+			t.out.Write(output.Bytes())
 			if !res.Passed {
 				fmt.Fprintf(&printed, "%s:\n%s\n", c.name, output.Bytes())
 				return
+			}
+			if distrusted {
+				t.live.trust(c.name)
 			}
 			if t.passed == nil {
 				t.passed = map[string]time.Duration{}
@@ -501,6 +523,10 @@ func (t *Trib) Commit(ctx context.Context, stageName string, gitArgs []string) e
 		return err
 	}
 	fmt.Fprintf(t.out, "%s: checking staged files\n", stage.Name)
+	// Nothing is reported from here, but the last report that was fetched says which
+	// checks have to run from nothing.
+	t.live = &reporter{wake: make(chan struct{}, 1)}
+	t.live.open(t.repo, stage.Name, false)
 	trailers, err := t.runChecks(ctx, candidate, planChecks(config, stage, tree, nil), nil)
 	if err != nil {
 		return err

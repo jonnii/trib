@@ -52,6 +52,7 @@ type StageSnapshot struct {
 	Timings  []Timing       `json:"timings,omitempty"` // how long recent checks took, newest first
 	Outages  []Outage       `json:"outages,omitempty"` // when its checks were failing, newest first
 	Waiting  string         `json:"waiting,omitempty"`
+	Clean    *CleanCheck    `json:"clean,omitempty"` // the last time a verified commit was checked from nothing
 	// Environment is where the stage's commits run, if its checks need them running.
 	Environment *EnvironmentSnapshot `json:"environment,omitempty"`
 }
@@ -142,11 +143,11 @@ func (t *Trib) stageSnapshot(head string, config *Config, stage Stage) (*StageSn
 	if err != nil {
 		return nil, err
 	}
-	s.Timings = stageTimings(p.stage, p.timings, rep.Timings)
 	s.Outages = rep.Outages
 	if p.waiting == "" && p.pending == 0 && rep.outage() != nil {
 		s.Outages = s.Outages[1:] // it is over, but whoever reported it hasn't noticed
 	}
+	s.Timings, s.Clean = stageTimings(p.stage, p.timings, rep.Timings), rep.Clean
 	if stage.Environment != "" && rep.Error != "" {
 		// Without an answer, not even the tags are sure to be right.
 		s.State, s.Error, s.Updated = "stuck", rep.Error, &rep.Updated
@@ -253,12 +254,14 @@ func (t *Trib) Status(ctx context.Context, branch string) error {
 				fmt.Fprintf(t.out, "  last broken for %s from %s, %s\n",
 					seconds(o.lasted().Seconds()), o.Began.Local().Format("2006-01-02 15:04"), o.how())
 			}
+			st.sayClean(t.out)
 			continue
 		case st.Tagged == "":
 			fmt.Fprintf(t.out, "\n%s: not verified yet\n", st.Name)
 		default:
 			fmt.Fprintf(t.out, "\n%s: tag at %s, %s behind\n", st.Name, short(st.Tagged), commits(st.Behind))
 		}
+		st.sayClean(t.out)
 		if st.State == "passed" {
 			continue // everything that got this far
 		}
@@ -302,6 +305,12 @@ func (t *Trib) Status(ctx context.Context, branch string) error {
 	}
 	t.sayQueue(s.Queue)
 	return nil
+}
+
+func (s StageSnapshot) sayClean(out io.Writer) {
+	if s.Clean != nil {
+		fmt.Fprintf(out, "  %s (%s)\n", s.Clean, s.Clean.Time.Local().Format(time.DateTime))
+	}
 }
 
 // say prints what an environment runs, and what is ready to replace it.
