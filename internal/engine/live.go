@@ -52,11 +52,12 @@ type Report struct {
 
 // CheckStatus is how far one check has got on one commit.
 type CheckStatus struct {
-	Name     string     `json:"name"`
-	State    string     `json:"state"`              // waiting, running, passed or failed
-	Evidence string     `json:"evidence,omitempty"` // the commit that proves it, if it didn't have to run
-	Started  *time.Time `json:"started,omitempty"`
-	Seconds  float64    `json:"seconds,omitempty"`
+	TypicalSeconds float64    `json:"typical_seconds,omitempty"`
+	Name           string     `json:"name"`
+	State          string     `json:"state"`              // waiting, running, passed or failed
+	Evidence       string     `json:"evidence,omitempty"` // the commit that proves it, if it didn't have to run
+	Started        *time.Time `json:"started,omitempty"`
+	Seconds        float64    `json:"seconds,omitempty"`
 }
 
 // SearchStatus is a hunt for the commit that broke a check.

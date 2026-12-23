@@ -1,0 +1,169 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"runtime/debug"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Version identifies the binary, never the repository it is watching.
+func Version() string {
+	if v := os.Getenv("TRIB_VERSION"); v != "" {
+		return v
+	}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range info.Settings {
+			if s.Key == "vcs.revision" {
+				return s.Value
+			}
+		}
+	}
+	return ""
+}
+
+// Heartbeats are disposable. Keeping them separate from the event log keeps
+// an idle queue from accumulating a permanent event every minute.
+const workerRefs = tribRefs + "workers/"
+
+type Worker struct {
+	Version      string        `json:"version,omitempty"`
+	Updated      time.Time     `json:"updated"`
+	Capabilities []string      `json:"capabilities"`
+	State        string        `json:"state"`
+	Request      string        `json:"request,omitempty"`
+	Checks       []CheckStatus `json:"checks,omitempty"`
+}
+
+type workerReporter struct {
+	mu      sync.Mutex
+	request string
+	checks  []CheckStatus
+	wake    chan struct{}
+}
+
+func (w *workerReporter) progress(request string, checks []CheckStatus) {
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if request == "" && w.request == "" {
+		return
+	}
+	w.request, w.checks = request, slices.Clone(checks)
+	select {
+	case w.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (l *lander) reportWorker(ctx context.Context) func() {
+	ctx, cancel := context.WithCancel(ctx)
+	w := &workerReporter{wake: make(chan struct{}, 1)}
+	l.worker = w
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		timer := time.NewTimer(0)
+		defer timer.Stop()
+		var sent time.Time
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-w.wake:
+				timer.Reset(max(settle, between-time.Since(sent)))
+				continue
+			case <-timer.C:
+			}
+			w.mu.Lock()
+			report := Worker{Version: Version(), Updated: time.Now(), Capabilities: []string{"request-refs"}, Request: w.request, Checks: w.checks}
+			w.mu.Unlock()
+			data, err := json.Marshal(report)
+			if err == nil {
+				err = l.repo.publish(ctx, workerRefs+l.branch, string(data), true)
+			}
+			if err != nil && ctx.Err() == nil {
+				fmt.Fprintf(l.out, "couldn't report worker status: %v\n", err)
+			}
+			sent = time.Now()
+			timer.Reset(beat)
+		}
+	}()
+	return func() { cancel(); <-done }
+}
+
+func (r Repo) workerStatus(branch string, checking *Verdict) *Worker {
+	var w Worker
+	if err := r.readReport(workerRefs+branch, &w); err != nil || w.Updated.IsZero() {
+		return nil
+	}
+	w.State = "online"
+	if checking == nil || checking.Request != w.Request {
+		w.Checks = nil
+		w.Request = ""
+	}
+	if checking != nil {
+		w.State = "checking"
+	}
+	if time.Since(w.Updated) > quietAfter {
+		w.State = "quiet"
+		w.Checks = nil
+	}
+	return &w
+}
+
+func (w *Worker) summary() string {
+	version := short(w.Version)
+	if version == "" {
+		version = "unknown version"
+	}
+	return fmt.Sprintf("worker %s, %s, last report %s ago, capabilities %s", version, w.State, max(0, time.Since(w.Updated)).Round(time.Second), strings.Join(w.Capabilities, ", "))
+}
+
+func (w *Worker) progressText() string {
+	if w == nil {
+		return ""
+	}
+	if w.State == "quiet" {
+		return "worker reports stopped"
+	}
+	var parts []string
+	for _, c := range w.Checks {
+		state := c.State
+		if c.Evidence != "" {
+			state = "proven"
+		}
+		if c.State == "running" && c.Started != nil {
+			state += " " + max(0, time.Since(*c.Started)).Round(time.Second).String()
+			if c.TypicalSeconds > 0 {
+				state += " (typically " + seconds(c.TypicalSeconds) + ")"
+			}
+		}
+		parts = append(parts, c.Name+" "+state)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// Use the median of recent successful runs. A single slow run can skew a mean.
+func typicalDuration(name string, timings []Timing) float64 {
+	var runs []float64
+	for _, t := range timings {
+		for _, c := range t.Checks {
+			if c.Name == name && c.Seconds > 0 && c.State == "passed" {
+				runs = append(runs, c.Seconds)
+			}
+		}
+	}
+	if len(runs) < 3 {
+		return 0
+	}
+	slices.Sort(runs)
+	return (runs[(len(runs)-1)/2] + runs[len(runs)/2]) / 2
+}

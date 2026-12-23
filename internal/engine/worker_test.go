@@ -1,0 +1,67 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestWorkerReportsBuild(t *testing.T) {
+	t.Setenv("TRIB_VERSION", "deployed")
+	if Version() != "deployed" {
+		t.Fatal("did not use deployed version")
+	}
+}
+
+func TestWorkerHeartbeat(t *testing.T) {
+	a, b := twoMachines(t)
+	if a.queued().Worker != nil {
+		t.Fatal("unexpected worker")
+	}
+	l := lander{Trib: b.Trib, branch: "main"}
+	stop := l.reportWorker(context.Background())
+	defer stop()
+	eventually(t, "idle heartbeat", func() bool {
+		w := a.queued().Worker
+		return w != nil && w.State == "online" && strings.Contains(w.summary(), "request-refs")
+	})
+	now := time.Now()
+	checks := []CheckStatus{{Name: "test", State: "running", Started: &now, TypicalSeconds: 12}}
+	l.worker.progress("first", checks)
+	checks[0].State = "failed"
+	eventually(t, "running checks", func() bool {
+		if err := a.repo.fetch(context.Background(), "main"); err != nil {
+			return false
+		}
+		w := a.repo.workerStatus("main", &Verdict{Request: "first"})
+		return w != nil && strings.Contains(w.progressText(), "test running") && strings.Contains(w.progressText(), "typically 12s")
+	})
+	if w := a.repo.workerStatus("main", &Verdict{Request: "retry"}); len(w.Checks) > 0 {
+		t.Fatal("retry inherited previous checks")
+	}
+}
+
+func TestQuietWorker(t *testing.T) {
+	a, b := twoMachines(t)
+	data, _ := json.Marshal(Worker{Version: "123456789", Updated: time.Now().Add(-quietAfter), Checks: []CheckStatus{{State: "running"}}})
+	if err := b.repo.publish(context.Background(), workerRefs+"main", string(data), true); err != nil {
+		t.Fatal(err)
+	}
+	w := a.queued().Worker
+	if w == nil || w.State != "quiet" || len(w.Checks) > 0 || !strings.Contains(w.summary(), "12345678") {
+		t.Fatalf("worker = %+v", w)
+	}
+}
+
+func TestTypicalDuration(t *testing.T) {
+	runs := []Timing{{Checks: []CheckTime{{"test", "passed", 9}, {"test", "failed", 12}, {"vet", "passed", 13}, {"test", "passed", 1}}}}
+	if typicalDuration("test", runs) != 0 {
+		t.Fatal("too few samples")
+	}
+	runs = append(runs, Timing{Checks: []CheckTime{{"test", "passed", 11}, {"test", "passed", 90}}})
+	if got := typicalDuration("test", runs); got != 10 {
+		t.Fatalf("median = %v", got)
+	}
+}
