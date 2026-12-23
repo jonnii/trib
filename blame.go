@@ -25,6 +25,9 @@ type searches struct {
 
 type search struct {
 	check, asks string
+	target      string // the commit that failed
+	done        bool
+	culprit     string // what broke it, if that was found
 	cancel      context.CancelFunc
 	found       time.Time // when it had an answer
 	revert      *revert   // takes the culprit out, if that helps
@@ -95,7 +98,7 @@ func (t *Trib) blame(ctx context.Context, branch string, p *plan, failing []plan
 	}
 	for _, c := range fresh {
 		ctx, cancel := context.WithCancel(ctx)
-		one := &search{check: c.name, asks: c.asks(), cancel: cancel}
+		one := &search{check: c.name, asks: c.asks(), target: p.target, cancel: cancel}
 		s.running[c.asks()] = one
 		t.live.search(SearchStatus{Check: c.name, Command: c.asks(), Among: len(batch)})
 		s.wg.Go(func() {
@@ -111,9 +114,11 @@ func (t *Trib) blame(ctx context.Context, branch string, p *plan, failing []plan
 			if err != nil {
 				line = fmt.Sprintf("couldn't find what broke it: %v", err)
 			}
+			one.done = true
 			fmt.Fprintf(t.out, "  %s: %s\n", c.name, line)
 			t.live.search(SearchStatus{Check: c.name, Command: c.asks(), Among: len(batch), Answer: line, Culprit: culprit})
 			if culprit != "" {
+				one.culprit = culprit
 				t.live.blamed(culprit)
 			}
 			if !settled {
@@ -164,6 +169,20 @@ func (s *searches) tryAgain(commit string) bool {
 		return false
 	}
 	s.again, s.anew, s.retried = "", false, commit
+	return true
+}
+
+// explained says whether it is known what broke a commit, for each check that failed, or
+// still being looked for.
+func (s *searches) explained(commit string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for asks := range s.failing {
+		one := s.running[asks]
+		if one == nil || one.target != commit || one.culprit == "" && one.done {
+			return false
+		}
+	}
 	return true
 }
 

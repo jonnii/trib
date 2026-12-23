@@ -400,8 +400,12 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	if l.report.Stopped != nil {
 		return l.tryNew(ctx, head, waiting)
 	}
-	if l.quarantines && len(waiting) > 0 && head == l.failed {
-		if busy, err := l.quarantine(ctx, head, len(waiting)); busy || err != nil {
+	held := 0
+	if q := l.report.Quarantine; q.open() && l.back == nil {
+		held = len(q.undecided()) // trib can't tell what to put back on a broken branch
+	}
+	if l.quarantines && len(waiting)+held > 0 && head == l.failed {
+		if busy, err := l.quarantine(ctx, head, len(waiting)+held); busy || err != nil {
 			return busy, err
 		}
 	}
@@ -635,7 +639,7 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 	// A revert has already got its own check to pass. If others were failing before
 	// it, they have their own culprits.
 	if errors.As(err, &f) && !(a.work[0].reverts != "" && l.knownBroken(head, f.checks)) {
-		if l.quarantines && head != l.failed && slices.ContainsFunc(f.checks, func(c plannedCheck) bool { return !l.passes(head, c) }) {
+		if l.quarantines && head != l.failed && head != p.tagged && slices.ContainsFunc(f.checks, func(c plannedCheck) bool { return !l.passes(head, c) }) {
 			// It may be the branch that is broken. Verifying it comes next, and if it
 			// fails, the work can land without what broke it.
 			fmt.Fprintf(l.out, "%s failed, so %s has to be verified first\n", describe(a.work), short(head))
@@ -721,6 +725,12 @@ func (l *lander) push(ctx context.Context, head, commit string) (moved bool, err
 		}
 		if now == head {
 			return false, pushErr // the branch didn't move, so that isn't the reason
+		}
+		if on, err := l.repo.contains(now, commit); err != nil {
+			return false, err
+		} else if on {
+			l.published = string(data)
+			return false, nil // it got there, and only the answer was lost
 		}
 		fmt.Fprintf(l.out, "%s moved in the meantime, trying again\n", l.branch)
 		return true, nil
@@ -931,6 +941,14 @@ func (t *Trib) Land(ctx context.Context, target, title string, wait bool, limit,
 		return fmt.Errorf("work on this branch was quarantined in %s after %s broke, so landing it again would leave that work out\n"+
 			"bring it back with: git merge %s && git cherry-pick -x -m 1 %s\nthen fix it and run trib land again", target, target, ref, short(s))
 	}
+	if asked, err := t.repo.asked(branch, head, target); err != nil {
+		return err
+	} else if asked != "" {
+		if _, err := t.repo.git("update-ref", "-m", "trib land", "refs/heads/"+branch, asked, head); err != nil {
+			return err
+		}
+		head = asked
+	}
 	request, err := t.request(ctx, head, ref, branch, target, title)
 	if err != nil {
 		return err
@@ -958,6 +976,17 @@ func (t *Trib) Land(ctx context.Context, target, title string, wait bool, limit,
 		defer cancel()
 	}
 	return t.await(ctx, target, branch, head, every)
+}
+
+// asked returns the commit with which head was handed over already, if the branch here
+// doesn't have it. That happens if trib land pushed it but never heard that it did.
+func (r Repo) asked(branch, head, target string) (string, error) {
+	tip, err := r.git("for-each-ref", "--format=%(objectname) %(parent) %(contents:trailers:key="+requestTrailer+",valueonly,separator=%x2C)", branchRefs+branch)
+	f := strings.Fields(tip)
+	if err != nil || len(f) != 3 || f[1] != head || f[2] != target {
+		return "", err
+	}
+	return f[0], nil
 }
 
 // request returns the commit that asks for head to land. That is head itself if it

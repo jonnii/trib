@@ -2,6 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -189,6 +193,13 @@ func outlives(t *testing.T, reported bool) {
 }
 
 func TestMainBreaksAgainBeforeTheQuarantineIsOver(t *testing.T) {
+	t.Run("with work waiting", func(t *testing.T) { breaksAgain(t, "one") })
+	// Then there is still what has to be put back, and trib can't tell what that is on a
+	// broken branch.
+	t.Run("with none", func(t *testing.T) { breaksAgain(t) })
+}
+
+func breaksAgain(t *testing.T, waiting ...string) {
 	a, b := quarantining(t, twoWays, "x", "broken")
 	ctx := context.Background()
 	if _, _, err := b.sync(ctx, "main"); err != nil {
@@ -205,9 +216,12 @@ func TestMainBreaksAgainBeforeTheQuarantineIsOver(t *testing.T) {
 	a.git("pull", "-q", "--ff-only", "origin", "main")
 	a.pushAll("broken2", "y")
 	a.git("fetch", "-q", "origin", "tag", "confidence/fast", "--force")
-	a.waiting("one", "one")
+	for _, branch := range waiting {
+		a.waiting(branch, branch)
+	}
+	files := strings.Join(append(waiting, "trib.yaml x y"), " ")
 	stop := b.watch()
-	eventually(t, "the good ones are back", func() bool { return a.files() == "one trib.yaml x y" && a.quarantineOver() && b.verified("fast") })
+	eventually(t, "the good ones are back", func() bool { return a.files() == files && a.quarantineOver() && b.verified("fast") })
 	stop()
 	if out := a.queued().Quarantine.Out; len(out) != 2 {
 		t.Errorf("kept %+v\n%s", out, b.out)
@@ -247,5 +261,74 @@ func TestWorkThatWasQuarantinedCanBeBroughtBack(t *testing.T) {
 	}
 	if got := a.files(); got != "kept one trib.yaml" {
 		t.Errorf("files = %s", got)
+	}
+}
+
+// A check that failed from nothing counts for less on the branch, but verifying that again
+// would change nothing.
+func TestBrokenWorkIsHandedBackAfterACheckFromNothingFailed(t *testing.T) {
+	a, b := twoMachines(t)
+	b.quarantines = true
+	if err := b.run(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(Report{State: "passed", Clean: &CleanCheck{Commit: a.remoteMain(), Failed: []string{"good"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.repo.publish(context.Background(), liveRefs+"fast", string(data), true); err != nil {
+		t.Fatal(err)
+	}
+	a.work("work", "broken", "")
+	a.handOver()
+	stop := b.watch()
+	defer stop()
+	eventually(t, "it is handed back", func() bool {
+		q := a.queued().Requests
+		return len(q) == 1 && q[0].State == "returned"
+	})
+}
+
+// Once a commit has passed after all, it isn't put in quarantine because the tag couldn't be
+// pushed at that moment.
+func TestWhatPassedInTheEndIsNotQuarantined(t *testing.T) {
+	a, b := twoMachines(t)
+	down := filepath.Join(t.TempDir(), "down")
+	a.write("trib.yaml", "checks:\n  good: test ! -e "+down+"\nstages:\n  - name: fast\n    checks: [good]\n")
+	a.git("commit", "-q", "-m", "needs a service")
+	a.git("push", "-q", "origin", "main")
+	b.quarantines = true
+	if err := b.run(); err != nil {
+		t.Fatal(err)
+	}
+	a.write("x", "")
+	a.git("commit", "-q", "-m", "add x")
+	a.git("push", "-q", "origin", "main")
+	if err := os.WriteFile(down, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.run(); !errors.Is(err, errChecksFailed) {
+		t.Fatalf("err = %v, want errChecksFailed", err)
+	}
+	b.searches.wg.Wait()
+	os.Remove(down)
+	hook := filepath.Join(strings.TrimSpace(a.git("remote", "get-url", "origin")), "hooks", "pre-receive")
+	if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.run(); err == nil {
+		t.Fatal("the tag was pushed all the same")
+	}
+	os.Remove(hook)
+	a.work("work", "y", "")
+	a.handOver()
+	if err := tickWith(b.Trib); err != nil {
+		t.Fatal(err)
+	}
+	if out := b.out.String(); strings.Contains(out, "quarantined") {
+		t.Errorf("good commits were put in quarantine:\n%s", out)
 	}
 }

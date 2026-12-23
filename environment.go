@@ -16,6 +16,9 @@ import (
 // environment. Unlike files, an environment can recover without a new commit.
 const recheckAfter = 5 * time.Minute
 
+// maxRecheck is how long that gets for other stages, where it doubles each time.
+const maxRecheck = time.Hour
+
 var environmentClient = &http.Client{Timeout: 10 * time.Second}
 
 var commitID = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
