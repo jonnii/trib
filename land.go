@@ -29,7 +29,10 @@ const (
 	queueRefs = "refs/trib/queue/"
 )
 
-var errReturned = errors.New("the work was handed back")
+var (
+	errReturned = errors.New("the work was handed back")
+	errWaiting  = errors.New("the work hasn't landed yet")
+)
 
 // Request is work that was handed over and hasn't landed.
 type Request struct {
@@ -737,8 +740,9 @@ func (discard) Write(p []byte) (int, error) { return len(p), nil }
 
 // Land hands over the current branch, to be merged into the target branch by
 // whichever machine runs `trib watch -land`, and waits for the answer. Running it
-// again carries on waiting, unless the work was handed back: then it tries again.
-func (t *Trib) Land(ctx context.Context, target, title string, wait bool, every time.Duration) error {
+// again carries on waiting, unless the work was handed back: then it tries again. It
+// waits for as long as limit says, or until there is an answer if that is 0.
+func (t *Trib) Land(ctx context.Context, target, title string, wait bool, limit, every time.Duration) error {
 	branch, err := t.repo.git("symbolic-ref", "--quiet", "--short", "HEAD")
 	if err != nil {
 		return errors.New("not on a branch, so there is nothing to hand over; make one with git switch -c")
@@ -799,7 +803,13 @@ func (t *Trib) Land(ctx context.Context, target, title string, wait bool, every 
 		head = request
 	}
 	if !wait {
+		fmt.Fprintln(t.out, "not waiting; to see whether it landed, run trib land again")
 		return nil
+	}
+	if limit > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, limit)
+		defer cancel()
 	}
 	return t.await(ctx, target, branch, head, every)
 }
@@ -863,8 +873,8 @@ func (t *Trib) await(ctx context.Context, target, branch, request string, every 
 		}
 		select {
 		case <-ctx.Done():
-			fmt.Fprintln(t.out, "stopped waiting, but the work is still in line")
-			return ctx.Err()
+			fmt.Fprintln(t.out, "stopped waiting, but the work is still in line; to go on waiting, run trib land again")
+			return errWaiting
 		case <-time.After(every):
 		}
 	}

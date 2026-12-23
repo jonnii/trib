@@ -15,11 +15,19 @@ import (
 
 const usage = `trib verifies commits and marks how far verification has got.
 
+To get work onto main, make a branch and stage your changes, then run
+  trib commit -m "what it does"
+  trib land
+
   trib commit [-stage name] -m message   check the staged files, then commit
                                          them with the evidence attached
   trib land [-ref main] [-m title]       hand over the current branch to be merged
                                          into main, and wait until it has landed
-                                         or been handed back; add -no-wait to leave
+                                         or been handed back
+      -wait 90s                          stop waiting after this long, with exit
+                                         status 3; the work stays in line, and trib
+                                         land goes on waiting for it
+      -no-wait                           hand it over and leave, with status 0
   trib run [-ref main] [-stage name]     check the newest commit, skipping what
                                          has evidence, and move the stage's tag
   trib watch [-every 10s]                keep doing that as new commits arrive;
@@ -48,7 +56,8 @@ pushes the tags it moves. Add -local to use only this repository.
 Without -stage, trib uses the first stage in trib.yaml.
 Checks start from the files that git ignores in their own last run. Add -clean to
 commit, run or watch to start from nothing.
-Exit status is 1 if a check failed or work was handed back, and 2 if trib couldn't get an answer.
+Commands say what to do next, and never ask anything. Exit status is 1 if a check failed
+or work was handed back, 2 if trib couldn't get an answer, and 3 if work is still in line.
 `
 
 func main() {
@@ -61,6 +70,9 @@ func main() {
 	case errors.Is(err, errChecksFailed), errors.Is(err, errReturned):
 		fmt.Fprintln(os.Stderr, "trib:", err)
 		os.Exit(1)
+	case errors.Is(err, errWaiting):
+		fmt.Fprintln(os.Stderr, "trib:", err)
+		os.Exit(3)
 	default:
 		fmt.Fprintln(os.Stderr, "trib:", err)
 		os.Exit(2)
@@ -83,7 +95,7 @@ func run(ctx context.Context, args []string) error {
 	var addr string
 	var title string
 	var local, asJSON, landing, reverting, forking, noWait, clean bool
-	var every, cleanEvery time.Duration
+	var every, cleanEvery, limit time.Duration
 	var msgs messages
 	switch args[0] {
 	case "commit":
@@ -94,6 +106,7 @@ func run(ctx context.Context, args []string) error {
 		flags.StringVar(&ref, "ref", "main", "")
 		flags.StringVar(&title, "m", "", "")
 		flags.BoolVar(&noWait, "no-wait", false, "")
+		flags.DurationVar(&limit, "wait", 0, "")
 	case "run", "watch":
 		if args[0] == "watch" {
 			flags.DurationVar(&every, "every", 10*time.Second, "")
@@ -128,6 +141,9 @@ func run(ctx context.Context, args []string) error {
 
 	if args[0] == "watch" && every <= 0 {
 		return errors.New("-every must be more than zero")
+	}
+	if limit < 0 || limit > 0 && noWait {
+		return errors.New("-wait must be more than zero, and can't go with -no-wait")
 	}
 	if landing && local {
 		return errors.New("-land needs a remote, so it can't go with -local")
@@ -164,7 +180,7 @@ func run(ctx context.Context, args []string) error {
 		}
 		return t.Commit(ctx, stage, gitArgs)
 	case "land":
-		return t.Land(ctx, ref, title, !noWait, 3*time.Second)
+		return t.Land(ctx, ref, title, !noWait, limit, 3*time.Second)
 	case "run":
 		return t.Run(ctx, ref, stage)
 	case "watch":
