@@ -226,7 +226,7 @@ func trailers(key string) string {
 
 // history lists commits from a ref back, following first parents.
 func (r Repo) history(ref string, skip, n int) ([]Commit, error) {
-	out, err := r.git("log", "--first-parent", fmt.Sprint("--skip=", skip), fmt.Sprint("--max-count=", n),
+	out, err := r.gitAbout([]string{ref}, "log", "--first-parent", fmt.Sprint("--skip=", skip), fmt.Sprint("--max-count=", n),
 		"-z", "--format=%H%n%P%n%an%n%cI%n"+trailers(landedTrailer)+"%n"+trailers(quarantineTrailer)+"%n"+
 			trailers(backTrailer)+"%n"+trailers(revertTrailer)+"%n%s%n%b", ref)
 	if err != nil {

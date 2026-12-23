@@ -44,6 +44,8 @@ type Trib struct {
 	cleanEvery time.Duration
 	cleanTried time.Time
 	cleaning   atomic.Bool
+	cleanStop  func()    // stops the one that is running, unless that was done
+	putOff     time.Time // when one first had to give way, since the last that didn't
 
 	// remembers makes checks that pass count for later runs of trib commit too.
 	remembers bool
@@ -476,6 +478,7 @@ func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedChe
 			mu.Unlock()
 			continue
 		}
+		t.giveWay()
 		started := time.Now()
 		note(i, func(s *CheckStatus) { s.State, s.Started, s.Evidence = "running", &started, "" })
 		wg.Go(func() {

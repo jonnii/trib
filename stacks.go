@@ -1,14 +1,9 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
-	"os"
-	"os/exec"
 	"slices"
 	"strings"
 	"time"
@@ -16,12 +11,8 @@ import (
 	"github.com/jonnii/trib/adapter"
 )
 
-const (
-	// adapterTimeout is how long an adapter gets to answer. Landing waits for it.
-	adapterTimeout = 30 * time.Second
-	// askAgain is how long an answer about stacks lasts if no more work is handed over.
-	askAgain = time.Minute
-)
+// askAgain is how long an answer from an adapter lasts if no more work is handed over.
+const askAgain = time.Minute
 
 // StackSource says where trib learned what builds on what, if a project uses a tool
 // for that. Commits alone don't show it once the lower branch has changed.
@@ -36,39 +27,13 @@ type Stacks struct {
 	On map[string]string `json:"on,omitempty"` // for each branch the tool knows, what it builds on
 }
 
-// askStacks runs a project's adapter for stacks. trib.yaml only has its name: which
-// program that is depends on the machine, because it can hold credentials that
-// whoever changes trib.yaml shouldn't get.
+// askStacks asks a project's adapter what each branch builds on.
 func (r Repo) askStacks(ctx context.Context, name, target string, branches []string) (map[string]string, error) {
-	program := "trib-stacks-" + name
-	question, err := json.Marshal(adapter.StacksRequest{
-		Version: adapter.Version, Ask: "stacks", Remote: remoteName, Target: target, Branches: branches})
+	var answer adapter.StacksAnswer
+	err := r.askAdapter(ctx, "trib-stacks-"+name, adapter.StacksRequest{
+		Version: adapter.Version, Ask: "stacks", Remote: remoteName, Target: target, Branches: branches}, &answer)
 	if err != nil {
 		return nil, err
-	}
-	ctx, cancel := context.WithTimeout(ctx, adapterTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, program)
-	cmd.Dir, cmd.Env = r.Dir, append(cleanEnv(), adapterEnv()...)
-	cmd.Stdin = bytes.NewReader(question)
-	cmd.WaitDelay = time.Second
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		if errors.Is(err, exec.ErrNotFound) {
-			return nil, fmt.Errorf("%s isn't installed where trib watch runs", program)
-		}
-		if ctx.Err() == context.DeadlineExceeded {
-			return nil, fmt.Errorf("%s didn't answer within %s", program, adapterTimeout)
-		}
-		if said := strings.TrimSpace(stderr.String()); said != "" {
-			return nil, errors.New(tail(said))
-		}
-		return nil, fmt.Errorf("%s: %w", program, err)
-	}
-	var answer adapter.StacksAnswer
-	if err := json.Unmarshal(stdout.Bytes(), &answer); err != nil {
-		return nil, fmt.Errorf("%s gave an answer that isn't right: %w", program, err)
 	}
 	on := map[string]string{}
 	for _, b := range answer.Branches {
@@ -77,11 +42,6 @@ func (r Repo) askStacks(ctx context.Context, name, target string, branches []str
 		}
 	}
 	return on, nil
-}
-
-// adapterEnv is the part of the environment that only adapters get.
-func adapterEnv() []string {
-	return slices.DeleteFunc(os.Environ(), func(kv string) bool { return !strings.HasPrefix(kv, adapter.PrivatePrefix) })
 }
 
 // learnStacks asks the project's adapter what builds on what, if the last answer is
