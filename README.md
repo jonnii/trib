@@ -17,7 +17,7 @@ at**trib**ution: each commit carries the evidence of the test runs behind it.
 
 ## Use
 
-[Try your first verified commit](doc/src/quickstart.md) in a local repository.
+[Read the docs](https://jonnii.github.io/trib/) or [try your first verified commit](doc/src/quickstart.md) in a local repository.
 
 Install with `go install github.com/jonnii/trib@latest`. It needs git 2.38 or
 newer, and Linux or macOS. Then commit a `trib.yaml`:
@@ -528,7 +528,7 @@ checks from nothing, on the same machine as the `run` rows.
 
 The page changes by itself when there is something new, usually within a second or two of
 trib saying so. For that, `trib watch` needs to know the page (`-page`, as for
-[promoting](#promoting)): it then tells the page whenever it did something. Otherwise, or if
+[promoting](https://jonnii.github.io/trib/stages/#promoting)): it then tells the page whenever it did something. Otherwise, or if
 that doesn't get through, the page looks every few seconds while someone has it open.
 
 The page never writes to the repository and only accepts connections from the machine it runs on. To
