@@ -36,3 +36,6 @@ stages:
   - name: production
     environment: https://page-production-f70a1413.up.railway.app/version
     checks: [production-page]
+    # Whoever promotes hears of changes to how it is deployed.
+    deploy: railway
+    notice: [deploy]
