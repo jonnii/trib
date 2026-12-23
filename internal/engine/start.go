@@ -129,13 +129,10 @@ func (t *Trib) Start(ctx context.Context, target, title string) error {
 	if err != nil {
 		return err
 	}
-	if len(work) > 0 && work[0].asks == target {
-		// Another commit on top would take it out of the line.
-		var rep QueueReport
-		if err := t.repo.readReport(queueRefs+target, &rep); err != nil {
+	if len(work) > 0 {
+		if _, pending, err := t.repo.pending(target, branch, work); err != nil {
 			return err
-		}
-		if verdict(rep.Returned, head) == nil {
+		} else if pending {
 			return fmt.Errorf("the work on %s is still in line to land, and this would take it back\n"+
 				"wait for it with trib land, or use another branch for what comes next", branch)
 		}

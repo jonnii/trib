@@ -154,7 +154,7 @@ func (w *world) open(clients []*client) string {
 		return err.Error()
 	}
 	for _, q := range requests {
-		if verdict(rep.Returned, q.SHA) == nil {
+		if verdict(rep.Returned, q.id()) == nil {
 			return fmt.Sprintf("%s from %s is still in line", short(q.SHA), q.Branch)
 		}
 	}

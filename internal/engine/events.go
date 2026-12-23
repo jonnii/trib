@@ -55,7 +55,7 @@ type Event struct {
 	Seconds  float64  `json:"seconds,omitempty"`
 	Among    int      `json:"among,omitempty"`   // how many commits, or pieces of work, it is one of
 	Commits  []string `json:"commits,omitempty"` // others that it deals with
-	ID       string   `json:"id,omitempty"`      // of a promotion or a pull request
+	ID       string   `json:"id,omitempty"`      // of a promotion, pull request or landing request
 	State    string   `json:"state,omitempty"`
 	URL      string   `json:"url,omitempty"`
 	// Changes has what else is different from then on in each report, by its ref without

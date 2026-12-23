@@ -118,6 +118,10 @@ func toPush(r Repo, args []string) (reports map[string]string, there Repo, ok bo
 	if _, err := os.Stat(filepath.Join(there.Dir, "hooks")); err == nil {
 		return nil, there, false // one could refuse it
 	}
+	// Copying reports to a missing remote would recreate it during an outage.
+	if _, err := os.Stat(filepath.Join(there.Dir, "HEAD")); err != nil {
+		return nil, there, false
+	}
 	free := map[string]bool{} // what may be there already
 	for _, arg := range args[:at] {
 		lease, leased := strings.CutPrefix(arg, "--force-with-lease=")

@@ -225,7 +225,7 @@ that comes to nothing does no harm:
 - `trib drop` clears it right away, and takes it out of the queue if it was handed over. The
   branch and its commits stay, and pushing another commit brings it back.
 
-Like handing work over, this puts an empty commit on the branch and pushes it, with a
+Starting or dropping work puts an empty commit on the branch and pushes it, with a
 `Trib-Start` or `Trib-Drop` trailer. So it needs no access except to that branch. It also
 pushes the commits below it that you hadn't pushed yet.
 
@@ -264,11 +264,20 @@ that a flaky one rarely does.
 
 If a check already fails on main without your work, it says so.
 
-`trib land` adds an empty commit to the end of the branch, with a `Trib-Land`
-trailer, and pushes it. So handing over needs no access except to that branch.
-Pushing another commit on top takes the work back. You can stop waiting at any
-time, or not wait at all with `-no-wait`; running `trib land` again picks up where
-it left off.
+`trib land` pushes your branch and a request under `refs/trib/requests/<target>/<branch>`
+together. It leaves your commits alone. The request points to a temporary commit whose
+parent is the exact tip you submitted. Only that tip becomes the second parent of the
+merge. Pushing another commit takes the work out of line. The worker removes the request
+when it lands or sees that the branch has changed or gone away.
+
+You can stop waiting at any time, or skip the wait with `-no-wait`. Running `trib land`
+again picks up where it left off. If the work was handed back, it starts a new attempt.
+
+The worker still accepts older clients' `Trib-Land` trailers. If an existing queue
+report comes from an older worker, clients print a notice and use the old empty commit
+until the worker upgrades. With no report yet, clients use request refs, so start new
+queues with an updated worker. The remote must support atomic pushes and let clients write
+request refs. The worker needs permission to delete those refs.
 
 ### From an agent
 

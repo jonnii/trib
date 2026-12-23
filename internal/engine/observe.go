@@ -44,7 +44,10 @@ func (k *knownWork) take(e Event) {
 		k.tips[e.Branch] = e.Commit
 		delete(k.handed, e.Branch)
 		if e.Kind == WorkHandedOver {
-			k.handed[e.Branch] = e.Commit
+			k.handed[e.Branch] = e.ID
+			if e.ID == "" {
+				k.handed[e.Branch] = e.Commit
+			}
 		}
 	case WorkGone:
 		delete(k.tips, e.Branch)
@@ -112,7 +115,7 @@ func (o *observer) look(ctx context.Context, every time.Duration) error {
 		}
 	}
 	refs, err := o.repo.git("for-each-ref", "--format=%(objectname) %(refname)", "refs/remotes/"+remoteName+"/"+o.branch,
-		"refs/tags/confidence", "refs/tags/env", doneRefs, branchRefs)
+		"refs/tags/confidence", "refs/tags/env", doneRefs, branchRefs, requestPrefix(o.branch))
 	if err != nil || refs == o.looked {
 		return err
 	}
@@ -254,9 +257,9 @@ func (o *observer) changed(before, handed map[string]string, head string, first 
 	if err != nil {
 		return nil, err
 	}
-	asks := map[string]bool{}
+	asks := map[string]Request{}
 	for _, q := range requests {
-		asks[q.Branch+" "+q.SHA] = true
+		asks[q.Branch+" "+q.SHA] = q
 	}
 	gone := maps.Clone(before)
 	for _, tip := range tips {
@@ -265,8 +268,8 @@ func (o *observer) changed(before, handed map[string]string, head string, first 
 		}
 		delete(gone, tip.branch)
 		was, seen := before[tip.branch]
-		asked := asks[tip.branch+" "+tip.sha]
-		if was == tip.sha && (!asked || handed[tip.branch] == tip.sha) {
+		q, asked := asks[tip.branch+" "+tip.sha]
+		if was == tip.sha && (!asked || handed[tip.branch] == q.id()) {
 			continue
 		}
 		e := Event{Kind: WorkPushed, Branch: tip.branch, Commit: tip.sha, Title: tip.title, By: tip.author}
@@ -286,7 +289,10 @@ func (o *observer) changed(before, handed map[string]string, head string, first 
 		}
 		switch c := u.commits[tip.sha]; {
 		case asked:
-			e.Kind = WorkHandedOver
+			e.Kind, e.ID, e.Title = WorkHandedOver, q.marker, q.Title
+			if first {
+				e.Time = q.Time
+			}
 		case c.drops == tip.branch:
 			e.Kind = WorkDropped
 		case started != nil && started.sha == tip.sha:
