@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +18,13 @@ import (
 // says, they travel through the repository: a ref leads to the newest ones, in a commit
 // whose parent has the ones before. A push only gets there if it adds to what is there, so
 // two machines can't write over each other's events, and everybody sees them in one order.
+//
+// The state of the queue and of the stages follows from them: each event also has what it
+// changed in those reports. The refs that hold the reports are there so that nobody has to
+// go through all events to know how things are, and get there in the same push.
+
+// tribRefs is where trib keeps what it shares.
+const tribRefs = "refs/trib/"
 
 // eventRefs holds the events of each branch that work lands on.
 const eventRefs = "refs/trib/events/"
@@ -50,10 +58,19 @@ type Event struct {
 	ID       string   `json:"id,omitempty"`      // of a promotion, pull request or landing request
 	State    string   `json:"state,omitempty"`
 	URL      string   `json:"url,omitempty"`
+	// Changes has what else is different from then on in each report, by its ref without
+	// "refs/trib/".
+	Changes map[string][]edit `json:"changes,omitempty"`
+
+	about string // the ref of a report, if that changed
+	now   []byte // and what it says from then on
 }
 
 // The kinds of events. More can come, so readers have to put up with ones they don't know.
 const (
+	// Noted is an event that only matters for what it changes in a report. It isn't shown.
+	Noted = "noted"
+
 	// About work that hasn't landed. Commit is the newest one on its branch.
 	WorkStarted    = "work-started" // it was announced
 	WorkPushed     = "work-pushed"
@@ -103,11 +120,30 @@ type eventLog struct {
 
 	mu     sync.Mutex
 	tip    string  // the commit that has the newest of these
-	events []Event // oldest first
+	events []Event // oldest first, without the ones that aren't shown and without changes
+	last   int64   // the number of the newest one, shown or not
+	since  int     // how many there are, shown or not, since the log was cut short
+	state  state
+}
+
+// state has what the reports say after some events, by what Changes calls them.
+type state map[string]any
+
+func (s state) take(e Event) error {
+	for name, changes := range e.Changes {
+		for _, change := range changes {
+			now, err := change.make(s[name])
+			if err != nil {
+				return fmt.Errorf("event %d, %s: %w", e.N, name, err)
+			}
+			s[name] = now
+		}
+	}
+	return nil
 }
 
 func newEventLog(repo Repo, branch string) *eventLog {
-	return &eventLog{repo: repo, ref: eventRefs + branch}
+	return &eventLog{repo: repo, ref: eventRefs + branch, state: state{}}
 }
 
 // read takes in what was fetched since the last time, and returns all there is. Nobody may
@@ -126,28 +162,57 @@ func (l *eventLog) catchUp() error {
 		return err
 	}
 	if tip == "" {
-		l.tip, l.events = "", nil
+		l.clear()
 		return nil
 	}
 	added, err := l.repo.eventsSince(l.tip, tip)
 	if err != nil && l.tip != "" {
 		// What was read before may be gone since the log was cut short.
+		l.clear()
 		added, err = l.repo.eventsSince("", tip)
 	}
 	if err != nil {
 		return err
 	}
+	if err := l.take(added); err != nil {
+		l.clear()
+		return err
+	}
+	l.tip = tip
+	return nil
+}
+
+func (l *eventLog) clear() {
+	l.tip, l.events, l.last, l.since, l.state = "", nil, 0, 0, state{}
+}
+
+func (l *eventLog) take(added []Event) error {
 	events := l.events
 	for _, e := range added {
-		if len(events) == 0 || e.N > events[len(events)-1].N {
-			events = append(events, e)
+		if e.N <= l.last {
+			// The log was cut short, and starts again with what was here already.
+			events, l.last, l.since, l.state = nil, 0, 0, state{}
+		}
+		if err := l.state.take(e); err != nil {
+			return err
+		}
+		l.last = e.N
+		l.since++
+		if e.Kind != Noted {
+			events = append(events, e.plain())
 		}
 	}
 	if len(events) > 2*keepEvents {
 		events = slices.Clone(events[len(events)-keepEvents:])
 	}
-	l.tip, l.events = tip, events
+	l.events = events
 	return nil
+}
+
+// plain leaves out what an event changes in the reports.
+func (e Event) plain() Event {
+	e.Changes, e.about, e.now = nil, "", nil
+	return e
 }
 
 // eventsSince returns what the commits that lead to one have, oldest first. It leaves out
@@ -224,61 +289,150 @@ func parseEvents(datas []string) (all []Event, err error) {
 	return all, nil
 }
 
-// add writes events down, after all that others wrote.
-func (l *eventLog) add(ctx context.Context, events []Event) error {
+// alongside is what has to reach the remote together with some events, or not at all.
+type alongside struct {
+	leases  []string // flags for git push
+	refs    []string // what to push
+	updates string   // for git update-ref --stdin, once that is done
+}
+
+// add writes events down after all that others wrote, and shares the reports that they
+// change.
+func (l *eventLog) add(ctx context.Context, events []Event, with alongside) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	reports := map[string]string{} // the commit that holds each one, by ref
 	for try := 0; ; try++ {
 		if err := l.catchUp(); err != nil {
 			return err
 		}
-		last := int64(0)
-		if len(l.events) > 0 {
-			last = l.events[len(l.events)-1].N
-		}
-		batch := slices.Clone(events)
-		for i := range batch {
-			batch[i].N = last + 1 + int64(i)
-		}
-		var before []string
-		if l.tip != "" {
-			before = []string{l.tip}
-		}
-		all := append(l.events, batch...)
-		if len(all) > 2*keepEvents {
-			all = slices.Clone(all[len(all)-keepEvents:])
-			batch, before = all, nil // start again without the older ones
-		}
-		data, err := json.Marshal(batch)
+		batch, now, err := l.batch(events)
 		if err != nil {
 			return err
 		}
-		commit, err := l.repo.addReport(ctx, string(data), before...)
-		if err != nil {
-			return err
+		push := append([]string{"push", "--quiet", "--no-verify", "--atomic"}, with.leases...)
+		refs, updates := slices.Clone(with.refs), with.updates
+		tip := l.tip
+		if len(batch) > 0 {
+			before := []string{tip}
+			if l.since+len(batch) > 2*keepEvents {
+				batch, before = l.shorten(batch, now), nil
+			} else if tip == "" {
+				before = nil
+			}
+			data, err := json.Marshal(batch)
+			if err != nil {
+				return err
+			}
+			if tip, err = l.repo.addReport(ctx, string(data), before...); err != nil {
+				return err
+			}
+			// It only gets there if nobody else wrote something in the meantime.
+			push = append(push, "--force-with-lease="+l.ref+":"+l.tip)
+			refs = append(refs, tip+":"+l.ref)
+			updates += "update " + l.ref + " " + tip + "\n"
 		}
-		// It only gets there if nobody else wrote something in the meantime.
-		_, pushErr := l.repo.remoteGit(ctx, "push", "--quiet", "--no-verify", "--force-with-lease="+l.ref+":"+l.tip, remoteName, commit+":"+l.ref)
+		for _, e := range events {
+			if e.about == "" {
+				continue
+			}
+			ref := tribRefs + e.about
+			if reports[ref] == "" {
+				data, err := json.Marshal(now[e.about])
+				if err != nil {
+					return err
+				}
+				if reports[ref], err = l.repo.addReport(ctx, string(data)); err != nil {
+					return err
+				}
+			}
+			refs = append(refs, "+"+reports[ref]+":"+ref)
+			updates += "update " + ref + " " + reports[ref] + "\n"
+		}
+		if len(refs) == 0 {
+			return nil
+		}
+		unlock := func() {}
+		if len(with.refs) > 0 {
+			unlock = l.repo.lockRefs() // git also updates its own copy of a branch
+		}
+		_, pushErr := l.repo.remoteGit(ctx, slices.Concat(push, []string{remoteName}, refs)...)
+		unlock()
 		if pushErr != nil {
 			if err := l.repo.fetchEvents(ctx, l.ref); err != nil {
 				return pushErr // which may also be because there are none yet
 			}
-			now, err := l.repo.ref(l.ref)
+			there, err := l.repo.ref(l.ref)
 			if err != nil {
 				return err
 			}
-			if now != commit { // otherwise it got there, and only the answer was lost
-				if now == l.tip || try == 5 {
-					return pushErr
-				}
+			if there == l.tip || there != tip && try == 5 {
+				return pushErr
+			} else if there != tip {
 				continue
 			}
-		} else if err := l.repo.setRef(l.ref, commit); err != nil {
+			// It got there, and only the answer was lost.
+		}
+		// The next fetch would do this too, but this way it has nothing to bring.
+		if err := l.repo.updateRefs(updates); err != nil {
 			return err
 		}
-		l.tip, l.events = commit, all
+		if len(batch) > 0 {
+			if first := batch[0].N; first <= l.last {
+				l.events, l.since = nil, 0 // the batch has them again
+			}
+			for _, e := range batch {
+				if e.Kind != Noted {
+					l.events = append(l.events, e.plain())
+				}
+			}
+			l.tip, l.last = tip, batch[len(batch)-1].N
+			l.since += len(batch)
+		}
+		l.state = now
 		return nil
 	}
+}
+
+// batch numbers events and works out what they change, and has the reports as they are
+// after that. It leaves out what changes nothing. It needs mu.
+func (l *eventLog) batch(events []Event) (batch []Event, now state, err error) {
+	now = maps.Clone(l.state)
+	for _, e := range events {
+		if e.about != "" {
+			var report any
+			if err := json.Unmarshal(e.now, &report); err != nil {
+				return nil, nil, err
+			}
+			if changes := edits(now[e.about], report); len(changes) > 0 {
+				e.Changes = map[string][]edit{e.about: changes}
+			}
+			now[e.about] = report
+		}
+		if e.Kind == Noted && len(e.Changes) == 0 {
+			continue
+		}
+		e.N = l.last + 1 + int64(len(batch))
+		batch = append(batch, e)
+	}
+	return batch, now, nil
+}
+
+// shorten returns what the log starts again with: the last events, and then all that the
+// reports say. It needs mu.
+func (l *eventLog) shorten(batch []Event, now state) (kept []Event) {
+	for _, e := range slices.Concat(l.events, batch) {
+		if e.Kind != Noted {
+			kept = append(kept, e.plain())
+		}
+	}
+	kept = slices.Clone(kept[max(0, len(kept)-keepEvents):])
+	last := batch[len(batch)-1]
+	all := Event{N: last.N + 1, Time: last.Time, Kind: Noted, Changes: map[string][]edit{}}
+	for name, report := range now {
+		all.Changes[name] = []edit{{To: report}}
+	}
+	return append(kept, all)
 }
 
 func (r Repo) fetchEvents(ctx context.Context, ref string) error {
@@ -287,9 +441,10 @@ func (r Repo) fetchEvents(ctx context.Context, ref string) error {
 	return err
 }
 
-func (r Repo) setRef(ref, commit string) error {
+// updateRefs does what git update-ref --stdin takes.
+func (r Repo) updateRefs(updates string) error {
 	defer r.lockRefs()()
-	_, err := r.git("update-ref", ref, commit)
+	_, err := r.gitInput(context.Background(), updates, "update-ref", "--stdin")
 	return err
 }
 
@@ -297,9 +452,14 @@ func (r Repo) setRef(ref, commit string) error {
 // does nothing.
 type recorder struct {
 	log     *eventLog
+	sending sync.Mutex // so that they are written down in order
 	mu      sync.Mutex
 	pending []Event
 	wake    chan struct{}
+}
+
+func newRecorder(repo Repo, branch string) *recorder {
+	return &recorder{log: newEventLog(repo, branch), wake: make(chan struct{}, 1)}
 }
 
 // record notes that something happened. Events without a time happened now.
@@ -308,13 +468,7 @@ func (r *recorder) record(events ...Event) {
 		return
 	}
 	r.mu.Lock()
-	for _, e := range events {
-		if e.Time.IsZero() {
-			e.Time = time.Now()
-		}
-		e.Time = e.Time.UTC().Truncate(time.Millisecond)
-		r.pending = append(r.pending, e)
-	}
+	r.pending = follow(r.pending, events)
 	if extra := len(r.pending) - maxPending; extra > 0 {
 		r.pending = slices.Delete(r.pending, 0, extra)
 	}
@@ -322,19 +476,50 @@ func (r *recorder) record(events ...Event) {
 	r.poke()
 }
 
-// flush writes down what is pending.
-func (r *recorder) flush(ctx context.Context) error {
+// follow puts events after others that weren't written down yet. What those said about a
+// report no longer matters if it changed again.
+func follow(pending, events []Event) []Event {
+	for _, e := range events {
+		if e.Time.IsZero() {
+			e.Time = time.Now()
+		}
+		e.Time = e.Time.UTC().Truncate(time.Millisecond)
+		if e.about != "" {
+			if i := slices.IndexFunc(pending, func(p Event) bool { return p.about == e.about }); i >= 0 {
+				if pending[i].about, pending[i].now = "", nil; pending[i].Kind == Noted {
+					pending = slices.Delete(pending, i, i+1)
+				}
+			}
+		}
+		pending = append(pending, e)
+	}
+	return pending
+}
+
+// changing says that some events are how a report got to be what it is now. There may be
+// nothing else to say about it.
+func changing(events []Event, about string, now []byte) []Event {
+	if len(events) == 0 {
+		events = []Event{{Kind: Noted}}
+	}
+	last := &events[len(events)-1]
+	last.about, last.now = about, now
+	return events
+}
+
+// flush writes down what is pending, and then some events that only happen if what is
+// alongside gets there too.
+func (r *recorder) flush(ctx context.Context, with alongside, events ...Event) error {
+	r.sending.Lock()
+	defer r.sending.Unlock()
 	r.mu.Lock()
-	events := r.pending
+	pending := r.pending
 	r.pending = nil
 	r.mu.Unlock()
-	if len(events) == 0 {
-		return nil
-	}
-	err := r.log.add(ctx, events)
+	err := r.log.add(ctx, follow(slices.Clone(pending), events), with)
 	if err != nil {
 		r.mu.Lock()
-		r.pending = append(events, r.pending...)
+		r.pending = follow(pending, r.pending)
 		r.mu.Unlock()
 	}
 	return err
@@ -343,12 +528,12 @@ func (r *recorder) flush(ctx context.Context) error {
 // startRecording makes t write down what it does, until the returned function is called.
 // Trouble with that is worth a mention, but never stops the work.
 func (t *Trib) startRecording(ctx context.Context, branch string) (stop func()) {
-	r := &recorder{log: newEventLog(t.repo, branch), wake: make(chan struct{}, 1)}
+	r := newRecorder(t.repo, branch)
 	t.events = r
 	quit, done := make(chan struct{}), make(chan struct{})
 	complained := false
 	send := func(ctx context.Context) bool {
-		err := r.flush(ctx)
+		err := r.flush(ctx, alongside{})
 		if err != nil && ctx.Err() == nil && !complained {
 			fmt.Fprintf(t.out, "couldn't write down what happened: %v\n", err)
 		}

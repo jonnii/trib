@@ -87,7 +87,7 @@ func skipFetches(run func(*exec.Cmd) error) func(*exec.Cmd) error {
 				return nil
 			}
 		case "push":
-			if report, there, ok := toPush(here, args); ok && again(here, "push") && copyReports(here, there, report) {
+			if reports, there, ok := toPush(here, args); ok && again(here, "push") && copyReports(here, there, reports) {
 				return nil
 			}
 		}
@@ -106,37 +106,52 @@ func again(r Repo, command string) bool {
 	return before
 }
 
-// toPush returns the report that a push brings to the remote, by ref, if that is all.
-func toPush(r Repo, args []string) (report map[string]string, there Repo, ok bool) {
-	if len(args) != 5 || args[0] != "--quiet" || args[1] != "--no-verify" || args[3] != "origin" {
-		return nil, there, false
-	}
-	lease, leased := strings.CutPrefix(args[2], "--force-with-lease=")
-	if !leased && args[2] != "--force" {
-		return nil, there, false
-	}
-	id, ref, _ := strings.Cut(args[4], ":")
+// toPush returns the reports that a push brings to the remote, by ref, if that is all.
+func toPush(r Repo, args []string) (reports map[string]string, there Repo, ok bool) {
+	at := slices.Index(args, "origin")
 	config, _ := r.shared("config")
 	url := originURL.FindStringSubmatch(config)
-	if url == nil || !isReport(ref) {
-		return nil, there, false
-	}
-	if _, err := os.Stat(filepath.Join(url[1], "hooks")); err == nil {
-		return nil, there, false // one could refuse it
-	}
-	// A missing remote has no hooks either. Copying reports there would
-	// recreate it during the outage and prevent the real repository returning.
-	if _, err := os.Stat(filepath.Join(url[1], "HEAD")); err != nil {
+	if at < 0 || url == nil {
 		return nil, there, false
 	}
 	there = Repo{url[1]}
-	if leased {
-		refs, ok := there.refs()
-		if name, was, _ := strings.Cut(lease, ":"); !ok || name != ref || refs.id(ref) != was {
+	if _, err := os.Stat(filepath.Join(there.Dir, "hooks")); err == nil {
+		return nil, there, false // one could refuse it
+	}
+	// Copying reports to a missing remote would recreate it during an outage.
+	if _, err := os.Stat(filepath.Join(there.Dir, "HEAD")); err != nil {
+		return nil, there, false
+	}
+	free := map[string]bool{} // what may be there already
+	for _, arg := range args[:at] {
+		lease, leased := strings.CutPrefix(arg, "--force-with-lease=")
+		switch {
+		case leased:
+			refs, ok := there.refs()
+			name, was, _ := strings.Cut(lease, ":")
+			if !ok || refs.id(name) != was {
+				return nil, there, false
+			}
+			free[name] = true
+		case arg == "--force":
+			for _, spec := range args[at+1:] {
+				_, ref, _ := strings.Cut(spec, ":")
+				free[ref] = true
+			}
+		case arg != "--quiet" && arg != "--no-verify" && arg != "--atomic":
 			return nil, there, false
 		}
 	}
-	return map[string]string{ref: id}, there, true
+	reports = map[string]string{}
+	for _, spec := range args[at+1:] {
+		spec, forced := strings.CutPrefix(spec, "+")
+		id, ref, _ := strings.Cut(spec, ":")
+		if !isReport(ref) || !forced && !free[ref] {
+			return nil, there, false
+		}
+		reports[ref] = id
+	}
+	return reports, there, true
 }
 
 func isReport(ref string) bool {

@@ -12,7 +12,7 @@ import (
 // Each request ref points at a disposable commit whose sole parent is the
 // submitted tip. Only the parent goes into the merge. Escape slashes so a
 // target like release/next cannot overlap requests for release.
-const requestRefs = "refs/trib/requests/"
+const requestRefs = tribRefs + "requests/"
 
 func requestPrefix(target string) string { return requestRefs + url.PathEscape(target) + "/" }
 

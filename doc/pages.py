@@ -40,7 +40,20 @@ def on_files(files, config):
     add("landing", "# Landing and approvals\n" + section(landing, agents) + section(queue, stages))
     add("agents", "# Coding agents\n" + section(agents, queue))
     add("stages", "# Stages and promotion\n" + section(stages, monitoring))
-    add("monitoring", "# Monitoring\n" + section(monitoring, recovery))
+    add("monitoring", """# Monitoring
+
+Run `trib serve` and open [the dashboard](http://127.0.0.1:7337/).
+In this sample repository, select **In line** to see the four branches
+that will share the next run of the checks.
+
+[![Four branches in the merge queue](assets/demos/queue.png)](assets/demos/queue.png)
+
+Select **main** to compare stages. Here `integration` is one commit behind
+and `smoke` is three behind. Choose **Checks** to inspect a stage.
+
+[![Stage labels along the commit history](assets/demos/stages.png)](assets/demos/stages.png)
+
+""" + section(monitoring, recovery))
     add("recovery", "# Recover from failures\n" + section(recovery, development))
     add("development", "# Developing TRIB\n" + section(development))
 
