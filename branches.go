@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -23,11 +24,15 @@ type Branch struct {
 	Commits int    `json:"commits"`      // how many it would land, if it isn't squashed
 	On      string `json:"on,omitempty"` // the branch it is stacked on, if that hasn't landed either
 	Pull    *Pull  `json:"pull,omitempty"`
+	// Folders are the ones at the top of the repository that it changes files in, and "."
+	// for files outside of any.
+	Folders []string `json:"folders,omitempty"`
 }
 
 const (
-	// showBranches is the most branches a snapshot has.
-	showBranches = 20
+	// showBranches is the most branches a snapshot has. More than that can't be told
+	// apart on the page.
+	showBranches = 500
 	// quietBranch is when it becomes worth saying that nothing has happened for a while.
 	quietBranch = 2 * time.Hour
 	// dormantBranch is when a branch stops getting a line of its own.
@@ -121,6 +126,58 @@ func (r Repo) branches(u *unlanded, head string, keep func(branch string) bool) 
 		}
 	}
 	return found, nil
+}
+
+// folders fills in what the work in a queue touches. Work that builds on other work
+// doesn't touch what only that changes.
+func (r Repo) folders(head string, q *Queue) error {
+	u := q.unlanded
+	if len(u.work) == 0 {
+		return nil
+	}
+	out, err := r.log(head, slices.Sorted(maps.Values(u.tips)), "--name-only", "--format=%x00%H")
+	if err != nil {
+		return err
+	}
+	touched := map[string][]string{} // by commit
+	for entry := range strings.SplitSeq(out, "\x00") {
+		commit, files, _ := strings.Cut(entry, "\n")
+		for file := range strings.Lines(files) {
+			file = strings.TrimSuffix(file, "\n")
+			if name, err := strconv.Unquote(file); err == nil {
+				file = name // git quotes unusual ones
+			}
+			if file == "" {
+				continue
+			}
+			folder, _, inside := strings.Cut(file, "/")
+			if !inside {
+				folder = "."
+			}
+			touched[commit] = append(touched[commit], folder)
+		}
+	}
+	of := func(tip, on string) []string {
+		var below map[string]bool
+		if on != "" {
+			below = u.reach(u.tips[on])
+		}
+		var found []string
+		for commit := range u.reach(tip) {
+			if !below[commit] {
+				found = append(found, touched[commit]...)
+			}
+		}
+		slices.Sort(found)
+		return slices.Compact(found)
+	}
+	for i := range q.Branches {
+		q.Branches[i].Folders = of(q.Branches[i].SHA, q.Branches[i].On)
+	}
+	for i := range q.Requests {
+		q.Requests[i].Folders = of(q.Requests[i].SHA, q.Requests[i].On)
+	}
+	return nil
 }
 
 // on returns the unlanded branch that another builds on. What a project's own tool

@@ -12,9 +12,28 @@
 <p id="problem" hidden></p>
 <main>
   <section id="state" aria-live="polite"></section>
-  <div id="river" hidden>
-    <svg id="water" aria-hidden="true"></svg>
-    <div id="rows"></div>
+  <div id="work" hidden>
+    <section id="asks"></section>
+    <div id="flow">
+      <svg id="dots" aria-hidden="true"></svg>
+      <div id="bands" role="group" aria-label="Show the work in"></div>
+      <p id="tip" hidden></p>
+    </div>
+    <section id="pane">
+      <div id="tools">
+        <input id="find" type="search" placeholder="Find work" aria-label="Find work, a name or a folder" autocomplete="off">
+        <select id="by" aria-label="Group by">
+          <option value="">In order</option>
+          <option value="author">By author</option>
+          <option value="folder">By folder</option>
+        </select>
+      </div>
+      <div id="list"></div>
+      <div id="river" hidden>
+        <svg id="water" aria-hidden="true"></svg>
+        <div id="rows"></div>
+      </div>
+    </section>
   </div>
   <details id="more" hidden>
     <summary>How long things took</summary>

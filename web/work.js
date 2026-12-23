@@ -1,0 +1,129 @@
+// Sorts the work that hasn't landed into the stretches of the river that it goes
+// through, and says what of it needs a person.
+//
+// A piece of work is a branch, whether it was handed over or not. Its state is draft,
+// back, review, held, ready or checking.
+import { age, list, plural, since } from "./words.js";
+
+// Work that was handed back is for whoever made it, until nobody has touched it this long.
+const forgottenAfter = 3 * 3600;
+
+// asks says whether only a person can move a pull request on.
+export const asks = pull => ["review", "changed"].includes(pull?.state);
+
+// aboutPull says whether its own pull request is all that holds work back. The link to that
+// says so already.
+function aboutPull(r) {
+  const by = r.pull?.by ?? [];
+  return r.pull != null && r.pull.state !== "approved" && [`pull request #${r.pull.number} `,
+    `${list(by)} asked for changes`, `${by.join(" and ")} asked for changes`].some(w => r.why?.startsWith(w));
+}
+
+export function linkOf(p) {
+  const by = list(p?.by ?? []);
+  return p && { text: `#${p.number}`, url: p.url, note: {
+    draft: "is a draft", review: "waits for an approval", changed: `has changed since ${by} approved it`,
+    refused: `${by} asked for changes`, approved: `approved by ${by}` }[p.state] };
+}
+
+// piecesOf lists all work that hasn't landed. What is in line is in the order it lands.
+export function piecesOf(data) {
+  const q = data.queue;
+  if (!q) return [];
+  const pieces = (q.requests ?? []).map(r => {
+    const state = r.state === "held" && asks(r.pull) && aboutPull(r) ? "review" : { returned: "back", held: "held", checking: "checking" }[r.state] ?? "ready";
+    return { ...r, state, handed: true, name: r.branch, at: state === "ready" ? r.time : r.since, why: aboutPull(r) ? "" : r.why };
+  });
+  for (const b of q.branches ?? []) {
+    pieces.push({ ...b, state: asks(b.pull) ? "review" : "draft", title: asks(b.pull) ? b.pull.title : b.title, at: b.time,
+      dormant: b.state === "dormant", quiet: b.state === "quiet" });
+  }
+  const names = new Map(pieces.map(p => [p.name, p])), over = new Map();
+  for (const p of pieces) if (p.on && names.has(p.on)) over.set(p.on, [...over.get(p.on) ?? [], p]);
+  // An adapter says what builds on what, so it could go round in circles.
+  const above = (p, seen = new Set()) => {
+    for (const o of over.get(p.name) ?? []) if (o !== p && !seen.has(o)) above(o, seen.add(o));
+    return seen;
+  };
+  for (const p of pieces) {
+    p.above = [...above(p)];
+    p.below = names.get(p.on);
+    p.forgotten = p.state === "back" && since(p.at) > forgottenAfter;
+  }
+  return pieces;
+}
+
+// needs lists what only a person can move on, starting with what holds up the most.
+export function needs(data, pieces) {
+  const out = (data.queue?.quarantine?.out ?? []).map(o => ({ key: `out ${o.commit}`, title: o.title, note: `in quarantine: ${o.why}`, to: "main" }));
+  return [...out, ...pieces.filter(p => p.state === "review" || p.forgotten)
+    .sort((a, b) => b.above.length - a.above.length || new Date(a.at) - new Date(b.at))
+    .map(p => ({ key: `ask ${p.name}`, title: p.title, piece: p, pull: p.state === "review" ? p.pull : null, to: "back",
+      note: [p.author, p.forgotten ? `handed back ${age(since(p.at))} ago, not picked up` : p.pull.state === "changed" ? linkOf(p.pull).note : `waiting ${age(since(p.at))}`,
+        p.above.length ? `holds up ${p.above.length}` : ""].filter(Boolean).join(" · ") }))];
+}
+
+// stacked puts work that builds on other work right after that.
+function stacked(pieces) {
+  const all = new Set(pieces), sorted = new Set();
+  const add = p => {
+    if (sorted.has(p)) return;
+    sorted.add(p);
+    pieces.filter(o => o.below === p).forEach(add);
+  };
+  pieces.filter(p => !all.has(p.below)).forEach(add);
+  pieces.forEach(add);
+  return [...sorted];
+}
+
+// runLength is how many seconds the checks usually take when work lands, or 0.
+function runLength(data) {
+  const gate = data.stages.find(s => !s.environment);
+  const times = (gate?.timings ?? []).filter(t => ["land", "run"].includes(t.by)).slice(0, 9)
+    .map(t => Math.max(...t.checks.map(c => c.seconds))).sort((a, b) => a - b);
+  return times[Math.floor(times.length / 2)] ?? 0;
+}
+
+const about = seconds => seconds < 50 ? `about ${Math.max(5, Math.ceil(seconds / 10) * 10)}s` : `about ${Math.round(seconds / 60) || 1}m`;
+
+// runsOf splits the work that is ready into what lands on each run of the checks, and
+// says when that is, if nothing fails.
+export function runsOf(data, pieces) {
+  const q = data.queue, ready = pieces.filter(p => p.state === "ready"), checking = pieces.filter(p => p.state === "checking");
+  const took = runLength(data), gate = data.stages.find(s => !s.environment);
+  const blocked = q?.stopped || q?.error || gate?.state === "failed" && !(q?.quarantine && !q.quarantine.ended);
+  const left = checking.length ? Math.max(0, took - since(checking[0].at)) : 0;
+  const runs = [], size = q?.together || 32;
+  for (let i = 0; i < ready.length; i += size) {
+    const wait = left + took * (runs.length + 1);
+    runs.push({ pieces: ready.slice(i, i + size), wait, note: blocked ? "once work can land again" : took ? `lands in ${about(wait)}` : "" });
+  }
+  return { runs, left: checking.length && took && !blocked ? left : null, checking: checking.length };
+}
+
+// landing says when all that is in line will have landed.
+export function landing(data) {
+  const pieces = piecesOf(data), { runs, left, checking } = runsOf(data, pieces);
+  const n = checking + runs.reduce((sum, r) => sum + r.pieces.length, 0), took = runLength(data);
+  if (!n) return "";
+  const times = runs.length + (checking ? 1 : 0), on = `on ${plural(times, "run")} of the checks`;
+  return `${plural(n, "piece")} of work ${took ? `will land in ${about(runs.at(-1)?.wait ?? left)}, ${on}` : `will land ${on}`}, if nothing fails.`;
+}
+
+// stretches are the parts of the river above the branch, from the top. Those at the side
+// are where work has stopped. Blocks are drawn apart from each other.
+export function stretches(data, pieces) {
+  const of = state => pieces.filter(p => p.state === state), q = data.queue;
+  const drafts = [...stacked(of("draft").filter(p => !p.dormant)), ...of("draft").filter(p => p.dormant)];
+  const asleep = drafts.filter(p => p.dormant).length, back = of("back"), forgotten = back.filter(p => p.forgotten).length;
+  const review = of("review"), over = new Set(review.flatMap(p => p.above)).size;
+  const held = of("held"), { runs, left } = runsOf(data, pieces), checking = of("checking"), stuck = q?.stopped || q?.error;
+  return [
+    { key: "drafts", name: "In progress", pieces: drafts, blocks: [drafts], note: asleep ? `${asleep} quiet for a day` : "not handed over" },
+    { key: "back", name: "Handed back", pieces: back, blocks: [back], side: true, bad: back.length > 0, note: forgotten ? `${forgotten} not picked up` : "to whoever made it" },
+    { key: "review", name: "To approve", pieces: review, blocks: [review], side: true, note: q?.forge?.error ? `can’t ask ${q.forge.from}` : over ? `${over > 1 ? "hold" : "holds"} up ${over} more` : "by a person" },
+    { key: "line", name: "In line", pieces: [...runs.flatMap(r => r.pieces), ...held], blocks: [held, ...runs.map(r => r.pieces).reverse()].filter(b => b.length),
+      note: stuck ? "nothing can land" : held.length ? `${held.length} held` : "next to be checked" },
+    { key: "checking", name: "Checking", pieces: checking, blocks: [checking], note: stuck ? "stopped" : left != null ? left < 5 ? "lands any moment" : `lands in ${about(left)}` : checking.length ? "lands if it passes" : "" },
+  ];
+}

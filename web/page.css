@@ -5,6 +5,9 @@
   --quiet: light-dark(#5f6368, #a3a7ab);
   --line: light-dark(#e2e2e2, #343434);
   --bed: light-dark(#d5d9de, #41464c);
+  --shoal: light-dark(#e6f0fb, #1d2c3c);
+  --hollow: light-dark(#7d8894, #8b96a1);
+  --picked: light-dark(#f3f4f5, #242628);
   --new: light-dark(#c3ccd6, #4b535c);
   /* The water gets deeper with each stage that it has passed. */
   --shallow: light-dark(#7fb8f5, #9accff);
@@ -18,7 +21,7 @@
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
 body {
-  max-width: 48rem; margin: 0 auto; padding: 1.5rem 1rem 4rem;
+  max-width: 72rem; margin: 0 auto; padding: 1.5rem 1rem 4rem;
   background: var(--ground); color: var(--ink);
   font: 1rem/1.45 system-ui, sans-serif;
 }
@@ -37,7 +40,59 @@ h1 { font-size: 1rem; }
 a { color: var(--link); }
 :focus-visible { outline: 2px solid var(--water); outline-offset: 2px; }
 
-#river { position: relative; margin-top: 1rem; }
+#asks { margin-top: 1.25rem; }
+h2 { font-size: 1.0625rem; line-height: 1.3; }
+#asks li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .5rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.go { flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 .875rem; border: 0; border-radius: 8px; background: light-dark(#0f4c97, #2b69b5); color: #fff; font: inherit; font-size: .9375rem; font-weight: 600; text-decoration: none; cursor: pointer; }
+
+/* All work: a dot for each piece, over buttons for each stretch of the river. */
+#flow { position: relative; margin-top: 1rem; }
+#dots { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 1; }
+#dots circle { stroke-width: 1.5; transition: transform .9s cubic-bezier(.4, 0, .2, 1), opacity .3s; }
+#dots .dim { opacity: .16; }
+.band { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; width: 100%; padding: 0 0 0 .625rem; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.band[aria-pressed=true] { background: var(--picked); }
+.band > * { max-width: 7.625rem; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.band b { font-size: .9375rem; }
+.band .detail { font-size: .8125rem; }
+.band.bad b { color: var(--bad); }
+#tip { position: absolute; z-index: 2; pointer-events: none; max-width: 15rem; padding: .25rem .5rem; border-radius: 6px; background: var(--ink); color: var(--ground); font-size: .8125rem; line-height: 1.35; }
+
+#pane { margin-top: 1.25rem; scroll-margin-top: 1rem; }
+#tools { display: flex; gap: .5rem; margin-bottom: .875rem; }
+#find { flex: 1; }
+#find, #by { min-height: 44px; padding: 0 .75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--ground); color: inherit; font: inherit; }
+#find::placeholder { color: var(--quiet); opacity: 1; }
+.part { padding: 1rem 0 .25rem; font-size: .875rem; font-weight: 600; }
+.none { padding: .75rem 0; color: var(--quiet); }
+#list summary { min-height: 44px; }
+.piece { border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+#list .piece > summary { display: grid; grid-template-columns: 1.125rem minmax(0, 1fr) auto; column-gap: .375rem; align-items: baseline; align-content: center; padding: .5rem 0; color: inherit; font-size: 1rem; }
+.piece .time { grid-area: 1 / 3; }
+.piece .by { grid-column: 2 / -1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.piece.bad .by { color: var(--bad); }
+.piece > :not(summary) { margin-left: 1.5rem; }
+.piece > :last-child:not(summary) { margin-bottom: .75rem; }
+.dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--c); background: var(--c); --c: var(--water); }
+.dot.draft, .dot.held { background: none; }
+.dot.draft { --c: var(--hollow); }
+.dot.dormant { border-style: dotted; }
+.dot.review { --c: var(--ink); }
+.dot.back { --c: var(--bad); }
+.dot.checking { --c: var(--deep); }
+
+@media (min-width: 900px) {
+  #state h2 { font-size: 2.25rem; }
+  #work { display: grid; grid-template-columns: 26rem minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 0 3rem; margin-top: .5rem; }
+  #flow { grid-row: 1 / 3; align-self: start; position: sticky; top: 1rem; }
+  .band > * { max-width: 9rem; }
+  #list .piece > summary { grid-template-columns: 1.125rem minmax(0, 1fr) minmax(0, 17rem) 3.5rem; }
+  .piece .by { grid-area: 1 / 3; }
+  .piece .time { grid-area: 1 / 4; text-align: right; }
+}
+
+/* The branch, with what happened on it. */
+#river { position: relative; }
 #water { position: absolute; left: 0; top: 0; width: 76px; pointer-events: none; overflow: visible; }
 #water .mark { font-size: 12px; font-weight: 600; }
 .group { padding: 1.25rem 0 .25rem 76px; font-size: .875rem; overflow-wrap: anywhere; }
@@ -77,4 +132,4 @@ pre { margin: .25rem 0; font: .8125rem/1.5 ui-monospace, monospace; white-space:
 
 .moving { animation: flow .9s linear infinite; }
 @keyframes flow { to { stroke-dashoffset: -14; } }
-@media (prefers-reduced-motion: reduce) { .moving { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .moving { animation: none; } #dots circle { transition: none; } }
