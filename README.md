@@ -326,7 +326,9 @@ stacked pull request has to go into main by the time it lands. trib says so when
 all that is missing: a forge can't show it as merged otherwise.
 
 If trib can't reach the forge, work it already knew about carries on as before. Newer work
-waits, because someone may want to look at it. See [ADAPTERS.md](ADAPTERS.md#forge) for what
+waits, because someone may want to look at it. That includes a token that expired. If it can't
+be replaced soon, take `forge` out of `trib.yaml` with a push to main or your forge's merge
+button, since that change would wait in the queue as well. See [ADAPTERS.md](ADAPTERS.md#forge) for what
 GitHub needs, and for how to approve a pull request that your agent opened as you.
 
 ## Stages and environments
