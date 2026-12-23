@@ -150,7 +150,7 @@ func (l *lander) revert(ctx context.Context, ref, head string) (busy bool, err e
 		from = append(from, l.Trib)
 	}
 	// Later stages are too slow to wait for in the same way.
-	for _, f := range l.later {
+	for _, f := range l.later.all() {
 		from = append(from, f.Trib)
 	}
 	for _, t := range from {
