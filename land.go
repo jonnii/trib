@@ -51,6 +51,8 @@ type Request struct {
 	// Checks are the ones that failed, if it was handed back for that.
 	Checks []string `json:"checks,omitempty"`
 	Pull   *Pull    `json:"pull,omitempty"`
+	// Folders are the same as a Branch has.
+	Folders []string `json:"folders,omitempty"`
 
 	email   string
 	reverts string // the commit that this takes out again, if trib made it to do that
@@ -81,6 +83,10 @@ type Queue struct {
 	// Stacks is where trib learned what builds on what, if not from the commits.
 	Stacks *StackSource `json:"stacks,omitempty"`
 	Forge  *ForgeSource `json:"forge,omitempty"` // the same for pull requests
+	// Together is the most that lands on one run of the checks.
+	Together int `json:"together"`
+
+	unlanded *unlanded
 }
 
 // QueueReport is what the machine landing work last said about it. Work is known
@@ -209,7 +215,7 @@ func (t *Trib) queue(branch, head string) (*Queue, error) {
 			q.State, q.Since = "checking", rep.Checking.Time
 		}
 	}
-	q := &Queue{Stopped: rep.Stopped, Requests: requests, Landed: landed, Error: rep.Error}
+	q := &Queue{Stopped: rep.Stopped, Requests: requests, Landed: landed, Error: rep.Error, Together: maxTogether, unlanded: u}
 	asksForReview := func(branch string) bool {
 		if rep.Pulls == nil {
 			return false

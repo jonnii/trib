@@ -399,17 +399,28 @@ network or a push fails, it keeps retrying without repeating checks that passed.
 far each stage has got, what is being checked now, and what broke, and `trib status
 -json` has all that the page shows, for programs and agents.
 
-The page draws the branch as a river, newest at the top. Branches that nobody has handed
-over yet come first, with stacked ones tied together, then the work waiting to land. The
-line below is the branch itself. It gets darker at each stage's tag, and turns red where a
+The page starts with what needs a person: pull requests to approve, commits left in
+quarantine, and work that was handed back and that nobody touched for three hours. What holds
+up the most other work comes first.
+
+Below that is a river of all work, with a dot for each piece, so that it still fits on a
+phone with hundreds of them. The river is as wide as the work in it: first what nobody has
+handed over yet, with stacked branches tied together, then what is in line, in groups that
+land on the same run of the checks, and then what is being checked. Work that was handed back
+or that waits for an approval sits at the side. Choose a stretch to list what is in it, or
+search for a title, an author or a folder to see where it is. The time until work lands is
+an estimate from recent runs, and assumes that nothing fails.
+
+The river ends in the branch and its later stages. Choose one of those to see what happened
+there, newest at the top. The line gets darker at each stage's tag, and turns red where a
 check fails. Commits that were quarantined leave it for a line beside it, and those that
 were put back join it again. An hour after main was mended, that folds into one row, as do
 long stretches in which nothing broke.
 
 With an [adapter for your forge](#asking-for-a-persons-approval), each branch also shows its
-pull request, and those that wait for a person are together. Work that was neither pushed
-nor announced with `trib start` isn't there, and branches nobody touched for two weeks are
-left out, unless their pull request is open and not a draft.
+pull request. Work that was neither pushed nor announced with `trib start` isn't there, and
+branches nobody touched for two weeks are left out, unless their pull request is open and not
+a draft.
 
 While `trib run` or `trib watch` works, it publishes its progress to origin under
 `refs/trib/live/`, one small commit that is replaced each time. So you can follow

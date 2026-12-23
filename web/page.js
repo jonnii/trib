@@ -1,7 +1,10 @@
 // Draws status.json. Everything in it came from someone's commit, so it only
 // ever goes on the page as text.
+import { drawFlow, layout } from "./flow.js";
+import { isWeb, listMatches, listStretch, matcher, more } from "./lists.js";
 import { colorLevels, drawRiver } from "./river.js";
-import { headline, rows, troubled } from "./rows.js";
+import { failing, gateOf, headline, openQuarantine, outage, quarantineOf, rows, troubled } from "./rows.js";
+import { needs, piecesOf, stretches } from "./work.js";
 import { age, el, length, plural, short, since } from "./words.js";
 
 const $ = id => document.getElementById(id);
@@ -17,26 +20,11 @@ function check(c) {
   return el("li", c.state, mark, c.name, el("span", "detail", note));
 }
 
-// more hides something until people ask for it. Its key keeps it open from then on.
-function more(key, label, ...content) {
-  const d = el("details", "", el("summary", "", label), ...content);
-  d.dataset.key = key;
-  return d;
-}
-
 function button(label, key) {
   const b = el("button", "fold", label);
   b.type = "button";
   b.dataset.key = b.dataset.fold = key;
   return b;
-}
-
-// linked draws a pull request. Its address comes from an adapter, so it has to be a web one.
-function linked(l) {
-  if (!l) return null;
-  const name = /^https?:\/\//.test(l.url) ? el("a", "", l.text) : el("span", "", l.text);
-  if (name.matches("a")) name.href = l.url;
-  return el("p", "detail", name, ` ${l.note}`);
 }
 
 function row(r) {
@@ -51,11 +39,10 @@ function row(r) {
       checks ? more(r.key, "Checks", checks, r.clean ? el("p", "detail", r.clean) : null) : null));
   }
   const items = r.items ? more(`${r.key} items`, `Show all ${r.items.length}`,
-    el("ul", "items", ...r.items.map(([title, note, link]) => el("li", "", title, " ", el("span", "detail", note), linked(link))))) : null;
+    el("ul", "items", ...r.items.map(([title, note]) => el("li", "", title, " ", el("span", "detail", note))))) : null;
   return el("div", r.bad ? "row bad" : "row", el("div", "body",
     el("div", "head", el("h3", "", r.title), r.time ? el("span", "time", r.time) : null),
     ...r.meta.filter(Boolean).map(m => el("p", "detail", m)),
-    linked(r.link),
     r.why ? el("p", "why", r.why) : null,
     checks, items,
     r.output ? more(`${r.key} output`, "Output", el("pre", "", r.output)) : null,
@@ -118,8 +105,93 @@ function put(place, nodes) {
   (again?.matches("details") ? again.firstElementChild : again)?.focus({ preventScroll: true });
 }
 
+// asksAtFirst is how much of what needs a person shows before they ask for the rest. On a
+// narrow screen the river is below that.
+const asksAtFirst = () => innerWidth < 900 ? 2 : 3;
+
+function ask(n) {
+  let go;
+  if (n.pull && isWeb(n.pull.url)) {
+    go = el("a", "go", `Review #${n.pull.number}`);
+    go.href = n.pull.url;
+  } else {
+    go = el("button", "go", "See why");
+    go.type = "button";
+    go.dataset.show = n.pull ? "review" : n.to;
+    if (n.piece) go.dataset.piece = n.piece.name;
+  }
+  go.dataset.key = n.key;
+  return el("li", "", el("div", "", el("h3", "", n.title), el("p", "detail", n.note)), go);
+}
+
+function asks(all, bad) {
+  if (!all.length) return bad ? [] : [el("h2", "", "Nothing needs you")];
+  const rest = all.slice(asksAtFirst());
+  return [el("h2", "", `${plural(all.length, "thing")} ${all.length > 1 ? "need" : "needs"} you`,
+    all.length > 1 && all.some(n => n.piece?.above.length) ? el("span", "detail", " biggest blocker first") : null),
+  el("ul", "", ...all.slice(0, asksAtFirst()).map(ask)),
+  rest.length ? more("asks", `Show ${rest.length} more`, el("ul", "", ...rest.map(ask))) : null];
+}
+
+// branchBands are the branch and its later stages, below the work that is on its way there.
+function branchBands(data) {
+  const gate = gateOf(data), name = data.branch.replace(/^origin\//, ""), broken = gate && (gate.state === "failed" || outage(gate) && gate.behind > 0);
+  const note = !gate ? "" : broken ? `${(failing(gate).length ? failing(gate) : outage(gate)?.checks ?? []).join(", ") || gate.name} failed`
+    : gate.state === "stuck" ? "can’t be checked" : gate.state === "quiet" ? "gone quiet" : !gate.tagged ? "nothing has passed yet"
+      : gate.behind ? `${plural(gate.behind)} ${gate.state === "checking" ? "being checked" : "to check"}` : "all of it passes";
+  const bands = [{ key: "main", name, note, level: 0, broken, bad: broken || gate && troubled(gate), moving: gate?.state === "checking" && !broken }];
+  const q = quarantineOf(data), left = openQuarantine(data) ? openQuarantine(data).suspects : q?.out?.map(o => o.commit) ?? [];
+  if (left.length) {
+    const out = left.map(sha => ({ name: `commit ${sha}`, title: data.commits.find(c => c.sha === sha)?.title ?? short(sha), author: "in quarantine", state: "out" }));
+    bands.push({ key: "quarantine", name: "Quarantine", count: out.length, note: openQuarantine(data) ? "being sorted out" : "to be fixed", side: true, below: true, bad: true, pieces: [], blocks: [out] });
+  }
+  data.stages.forEach((s, i) => {
+    if (s.name === gate?.name) return;
+    const behind = s.environment ? s.environment.behind : s.behind, known = s.environment ? s.environment.running : s.tagged;
+    bands.push({ key: `stage ${s.name}`, name: s.name, level: i, bad: troubled(s), broken: s.state === "failed",
+      note: s.state === "failed" ? `${failing(s).join(", ")} failed` : !known ? s.environment ? "not known to run" : "nothing has passed yet" : behind ? `${plural(behind)} behind` : "up to date" });
+  });
+  return bands;
+}
+
+function band(b) {
+  const node = el("button", b.bad ? "band bad" : "band", el("b", "", b.name, b.pieces || b.count ? ` ${b.count ?? b.pieces.length}` : ""), b.note ? el("span", "detail", b.note) : null);
+  node.type = "button";
+  node.dataset.key = node.dataset.show = b.key;
+  node.style.height = `${b.height}px`;
+  node.setAttribute("aria-pressed", String(b.key === shown && !matcher($("find").value)));
+  return node;
+}
+
 const unfolded = new Set();
-let data, reached = 0, drawn = [];
+let data, reached = 0, drawn = [], shown, plan;
+
+// drawWork draws the river of all work and the list beside it.
+function drawWork(bad) {
+  const pieces = piecesOf(data);
+  // Where work stops is only there if some did, or if people were looking at it.
+  const upper = data.queue ? stretches(data, pieces).filter(s => !s.side || s.pieces.length || s.key === shown) : [], bands = [...upper, ...branchBands(data)];
+  // What people look at stays, whatever happens in it.
+  shown ??= !bad && pieces.some(p => ["ready", "held", "checking"].includes(p.state)) ? "line" : "main";
+  if (!bands.some(b => b.key === shown)) shown = "main";
+  $("work").hidden = false;
+  put($("asks"), asks(needs(data, pieces), bad));
+
+  const matches = upper.length ? matcher($("find").value) : null, stretch = upper.find(s => s.key === shown);
+  plan = layout($("flow").clientWidth, bands);
+  put($("bands"), plan.bands.map(band));
+  drawFlow($("dots"), plan, matches);
+
+  $("tools").hidden = !pieces.length;
+  $("by").hidden = !matches && !stretch;
+  put($("list"), matches ? listMatches(upper, matches, $("by").value) : stretch ? listStretch(data, stretch, pieces, $("by").value) : []);
+  const history = !matches && !stretch;
+  $("river").hidden = !history;
+  drawn = history ? rows(data, unfolded) : [];
+  if (!history) return;
+  put($("rows"), drawn.map(row));
+  drawRiver($("water"), $("rows"), drawn);
+}
 
 function draw() {
   $("fresh").textContent = !reached ? "Loading"
@@ -133,11 +205,8 @@ function draw() {
   const h = headline(data);
   $("state").className = h.bad ? "bad" : "";
   put($("state"), [el("h2", "", h.title), h.text ? el("p", "", h.text) : null]);
-  colorLevels($("river"), data.stages);
-  drawn = rows(data, unfolded);
-  put($("rows"), drawn.map(row));
-  $("river").hidden = false;
-  drawRiver($("water"), $("rows"), drawn);
+  colorLevels($("work"), data.stages);
+  drawWork(h.bad);
   put($("times"), times(data));
   $("more").hidden = !$("times").children.length;
 }
@@ -149,6 +218,49 @@ $("rows").addEventListener("click", e => {
   draw();
 });
 new ResizeObserver(() => { if (drawn.length) drawRiver($("water"), $("rows"), drawn); }).observe($("rows"));
+let width = 0;
+new ResizeObserver(() => {
+  if (width !== $("flow").clientWidth && plan) draw();
+  width = $("flow").clientWidth;
+}).observe($("flow"));
+
+// show lists another stretch, and one piece of work in it if that is given.
+function show(key, name) {
+  shown = key;
+  $("find").value = $("by").value = "";
+  draw();
+  const piece = name && [...$("list").querySelectorAll("details")].find(d => d.dataset.key === `piece ${name}`);
+  for (let d = piece; d && d !== $("list"); d = d.parentElement) if (d.matches("details")) d.open = true;
+  if (piece) piece.scrollIntoView({ block: "nearest" });
+  // On a narrow screen the list is below the river.
+  else if ($("pane").offsetTop > $("flow").offsetTop + $("flow").offsetHeight / 2) $("pane").scrollIntoView({ block: "start" });
+}
+
+// under returns the dot that a mouse is on.
+function under(e) {
+  if (!plan || e.pointerType !== "mouse") return null;
+  const box = $("flow").getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top;
+  return plan.dots.find(d => Math.hypot(d.x - x, d.y - y) < 7);
+}
+
+$("work").addEventListener("click", e => {
+  const to = e.target.closest("[data-show]")?.dataset;
+  if (!to) return;
+  const dot = under(e), stage = to.show.startsWith("stage ") ? to.show.slice(6) : null;
+  show(to.show, to.piece ?? (dot && dot.piece.state !== "out" ? dot.piece.name : null));
+  if (stage) [...$("rows").children][drawn.findIndex(r => r.stage === stage)]?.scrollIntoView({ block: "nearest" });
+});
+$("flow").addEventListener("pointermove", e => {
+  const dot = under(e), tip = $("tip");
+  tip.hidden = !dot;
+  if (!dot) return;
+  tip.textContent = `${dot.piece.title}, ${dot.piece.author}`;
+  tip.style.left = `${Math.max(0, Math.min(dot.x + 10, $("flow").clientWidth - tip.offsetWidth))}px`;
+  tip.style.top = `${dot.y + 12}px`;
+});
+$("flow").addEventListener("pointerleave", () => { $("tip").hidden = true; });
+$("find").addEventListener("input", draw);
+$("by").addEventListener("change", draw);
 
 async function poll() {
   try {

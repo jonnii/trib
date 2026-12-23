@@ -1,15 +1,16 @@
-// Turns a snapshot into the rows of the river, newest first. Work flows in at the
-// top, lands on the branch, and runs down through the stages it has passed.
+// Turns a snapshot into the rows of the branch, newest first. It runs down through the
+// stages it has passed. Work that hasn't landed is in work.js.
 //
 // A row is a group's heading, a stage's tag, or something that happened. These say how
 // it is drawn:
-//   lane   0 for the branch, 1 for what was quarantined, "in" for work that hasn't landed
+//   lane   0 for the branch, 1 for what was quarantined
 //   level  the last stage the water below it has passed, or -1
 //   below  the same for a tag, whose level is that of its own stage
 //   water  "bad" or "maybe" where the branch was or may be broken, "moving" where it is
 //          being checked
 //   mark   what its dot shows, count included
 import { age, clock, length, list, plural, short, since } from "./words.js";
+import { asks, landing } from "./work.js";
 
 // Something is news for an hour. After that, it folds up.
 const news = 3600;
@@ -17,16 +18,12 @@ const news = 3600;
 const unfolded = 8;
 // Fewer commits than this aren't worth folding.
 const worthFolding = 4;
-// More work than this in the same state is one row, so that the branch stays in sight.
-const crowd = 4;
-// The same for work that isn't in line yet, which is where people see what is going on.
-const crowdOfDrafts = 10;
 
 export const troubled = s => ["failed", "stuck", "quiet"].includes(s.state) || s.clean?.failed?.length > 0;
-const failing = s => s.checks.filter(c => c.state === "failed").map(c => c.name);
-const outage = s => s.outages?.[0] && !s.outages[0].ended ? s.outages[0] : null;
+export const failing = s => s.checks.filter(c => c.state === "failed").map(c => c.name);
+export const outage = s => s.outages?.[0] && !s.outages[0].ended ? s.outages[0] : null;
 const lasted = o => o.ended ? (new Date(o.ended) - new Date(o.began)) / 1000 : since(o.began);
-const quarantineOf = data => data.queue?.quarantine ?? null;
+export const quarantineOf = data => data.queue?.quarantine ?? null;
 
 // justQuarantined returns the commit that quarantined others, if the last report is still
 // about those.
@@ -35,35 +32,16 @@ function justQuarantined(data) {
   return s?.behind && i >= 0 && data.commits.findIndex(c => c.sha === s.target) > i ? data.commits[i] : null;
 }
 
-function openQuarantine(data) {
+export function openQuarantine(data) {
   const quarantine = quarantineOf(data), just = justQuarantined(data);
   if (quarantine && !quarantine.ended) return quarantine;
   return just ? { commit: just.sha, suspects: just.quarantined } : null;
 }
 
 // gateOf returns the stage that work has to pass to land.
-function gateOf(data) {
+export function gateOf(data) {
   const gate = data.stages.find(s => !s.environment);
   return justQuarantined(data) ? { ...gate, state: "waiting", target: "", searches: [], outages: gate.outages?.filter(o => o.ended), checks: gate.checks.map(c => ({ name: c.name, state: "waiting" })) } : gate;
-}
-
-// asks says whether only a person can move a pull request on.
-const asks = pull => ["review", "changed"].includes(pull?.state);
-// waitsForPerson says the same of work in line. It can also wait for something else first.
-const waitsForPerson = r => r.state === "held" && asks(r.pull) && aboutPull(r);
-// aboutPull says whether its own pull request is all that holds work back. The link to that
-// says so already.
-const aboutPull = r => r.pull != null && r.pull.state !== "approved" && [`pull request #${r.pull.number} `, `${list(r.pull.by ?? [])} asked for changes`, `${(r.pull.by ?? []).join(" and ")} asked for changes`].some(w => r.why?.startsWith(w));
-
-function linkOf(p) {
-  const by = list(p?.by ?? []);
-  return p && { text: `#${p.number}`, url: p.url, note: {
-    draft: "is a draft", review: "waits for an approval", changed: `has changed since ${by} approved it`,
-    refused: `${by} asked for changes`, approved: `approved by ${by}` }[p.state] };
-}
-
-export function rows(data, opened = new Set()) {
-  return [...incoming(data), ...branch(data, opened)];
 }
 
 // headline says in a few words how things are, and whether they need someone.
@@ -97,22 +75,17 @@ export function headline(data) {
   if (quarantine) return say("Work can land again", false,
     `${plural(quarantine.suspects.length)} ${quarantine.suspects.length > 1 ? "are" : "is"} in quarantine while trib finds out what broke ${name}. The good ones come back by themselves.`, unharmed);
 
-  const back = (q?.requests ?? []).filter(r => r.state === "returned").length;
-  const out = quarantineOf(data)?.out ?? [];
   // Nothing moves these until someone hands over the branch below them.
-  const stranded = (q?.requests ?? []).filter(r => r.state === "held" && r.on && !q.requests.some(b => b.branch === r.on)).map(r => r.on);
-  const asking = [...(q?.branches ?? []).filter(b => asks(b.pull)), ...(q?.requests ?? []).filter(waitsForPerson)].length;
+  const missing = [...new Set((q?.requests ?? []).filter(r => r.state === "held" && r.on && !q.requests.some(b => b.branch === r.on)).map(r => r.on))]
+    .filter(on => !q.branches?.some(b => b.name === on && asks(b.pull)));
   const unasked = (q?.requests ?? []).filter(r => r.state === "held" && r.why?.includes("Open a pull request")).length;
   const todo = [
-    asking ? `${plural(asking, "pull request")} ${asking > 1 ? "wait" : "waits"} for a person’s approval.` : "",
     unasked ? `${plural(unasked, "piece")} of work ${unasked > 1 ? "need" : "needs"} a pull request before a person can approve ${unasked > 1 ? "them" : "it"}.` : "",
     q?.forge?.error ? `trib can’t ask ${q.forge.from} about pull requests, so new work waits.` : "",
-    ...new Set(stranded.map(on => `Work is waiting for ${on}, which isn’t handed over.`)),
-    back ? `${plural(back, "piece")} of work ${back > 1 ? "were" : "was"} handed back.` : "",
-    ...out.map(o => `“${o.title}” is in quarantine until someone fixes it.`)];
+    missing.length ? `Work is waiting for ${missing.length > 3 ? `${missing.length} branches` : list(missing)}, which ${missing.length > 1 ? "aren’t" : "isn’t"} handed over.` : ""];
   if (gate && !gate.tagged) return say("Nothing is verified yet", false, ...todo);
   const pending = gate?.behind && gate.state !== "passed" ? `${plural(gate.behind)} ${gate.behind > 1 ? "aren’t" : "isn’t"} checked yet.` : "";
-  return say(`${name} is healthy`, false, pending, ...(todo.some(Boolean) ? todo : ["Nothing needs you."]));
+  return say(`${name} is healthy`, false, pending, landing(data), ...todo);
 }
 
 const lacks = check => `${check} needs files that it doesn’t declare, so it gets all of them until its files in trib.yaml change.`;
@@ -128,90 +101,8 @@ export function why(s) {
     : `${q.check}: finding what broke among ${plural(q.among)}`).join("\n");
 }
 
-// progress says how far work has got that nobody has handed over.
-function progress(b) {
-  const parts = [b.started ? `started ${age(since(b.started))} ago` : "", b.commits ? plural(b.commits) : "no commits yet"];
-  if (b.state === "quiet") parts.push(`no activity for ${age(since(b.time))}`);
-  else if (b.commits || !b.started) parts.push(`last active ${age(since(b.time))} ago`);
-  return parts.filter(Boolean).join(" · ");
-}
-
-// incoming is the work that hasn't landed. What is next is closest to the branch.
-function incoming(data) {
-  const q = data.queue, rows = [];
-  if (!q) return rows;
-  const stacks = q.stacks && q.stacks.from !== q.forge?.from && (q.stacks.error ? `can’t ask ${q.stacks.from} about stacks: ${q.stacks.error}` : `stacks from ${q.stacks.from}`);
-  const asking = [
-    ...(q.branches ?? []).filter(b => asks(b.pull)).map(b => ({ key: `branch ${b.name}`, title: b.pull.title, pull: b.pull, meta: `${b.name} · ${b.author} · not handed over yet` })),
-    ...(q.requests ?? []).filter(waitsForPerson).map(r => ({ key: `request ${r.sha}`, title: r.title, pull: r.pull, meta: `${r.branch} · ${r.author} · lands once it is approved` })),
-  ].map(a => ({ key: a.key, lane: "in", kind: "asking", title: a.title, link: linkOf(a.pull), meta: [a.meta] }));
-  const draft = b => ({
-    key: `branch ${b.name}`, lane: "in", kind: "draft", title: b.title, on: b.on,
-    meta: [`${b.name} · ${b.author} · ${progress(b)}`, b.on ? `builds on ${b.on}` : ""], link: linkOf(b.pull) });
-  const drafts = stacked((q.branches ?? []).filter(b => b.state !== "dormant" && !asks(b.pull))).map(draft);
-  drafts.forEach((d, i) => {
-    d.tied = d.on != null && drafts[i + 1]?.key === `branch ${d.on}`;
-    if (d.tied) d.meta.pop();
-  });
-  const items = drafts => drafts.map(d => [d.title, d.on ? `${d.meta[0]} · on ${d.on}` : d.meta[0], d.link]);
-  const branches = n => n === 1 ? "1 branch" : `${n} branches`;
-  // Nobody is waiting for these, so they never get more than a line.
-  const dormant = (q.branches ?? []).filter(b => b.state === "dormant" && !asks(b.pull)).map(draft);
-  const asleep = dormant.length ? [{ key: "dormant", lane: "in", kind: "draft", title: `${branches(dormant.length)} with nothing new for over a day`, meta: [], items: items(dormant) }] : [];
-  const note = ["not handed over yet", stacks].filter(Boolean).join(" · ");
-  // Where work is coming from matters less when something is wrong.
-  if (drafts.length > crowdOfDrafts || drafts.length > 1 && (headline(data).bad || openQuarantine(data))) {
-    rows.push({ key: "branches", lane: "in", kind: "draft", title: `${branches(drafts.length)} being worked on`, meta: [note], items: items(drafts) }, ...asleep);
-  } else if (drafts.length) {
-    rows.push({ key: "branches", group: "Being worked on", note }, ...drafts, ...asleep);
-  } else rows.push(...asleep);
-  if (asking.length) {
-    const forge = q.forge?.error ? `can’t ask ${q.forge.from}: ${q.forge.error}` : "a person has to look at these";
-    rows.push({ key: "asking", group: "Waiting for approval", note: forge });
-    if (asking.length <= crowd) rows.push(...asking);
-    else rows.push({ key: "asking all", lane: "in", kind: "asking", count: asking.length, title: plural(asking.length, "pull request"), meta: [],
-      items: asking.map(a => [a.title, a.meta[0], a.link]) });
-  }
-  const words = {
-    returned: r => `handed back ${age(since(r.since))} ago`,
-    held: r => `held for ${age(since(r.since))}`,
-    waiting: r => `waiting for ${age(since(r.time))}`,
-    checking: r => `being checked for ${length(Math.max(1, Math.floor(since(r.since))))}`,
-  };
-  const add = (group, note, ...states) => {
-    const these = (q.requests ?? []).filter(r => states.includes(r.state) && !waitsForPerson(r)).reverse();
-    if (!these.length) return;
-    rows.push({ key: group, group, note });
-    // What holds work back already names the branch below it.
-    const line = r => [r.branch, r.author, words[r.state](r), r.on && r.state !== "held" ? `builds on ${r.on}` : ""].filter(Boolean).join(" · ");
-    if (these.length > crowd && !states.includes("returned")) {
-      rows.push({ key: `${group} all`, lane: "in", kind: these[0].state, count: these.length, title: `${plural(these.length, "piece")} of work`,
-        meta: [words[these.at(-1).state](these.at(-1))], items: these.map(r => [r.title, r.why && !aboutPull(r) ? `${line(r)}: ${r.why}` : line(r), linkOf(r.pull)]) });
-      return;
-    }
-    for (const r of these) {
-      rows.push({ key: `request ${r.sha}`, lane: "in", kind: r.state, title: r.title,
-        meta: [line(r)], link: linkOf(r.pull), why: aboutPull(r) ? null : r.why, output: r.output });
-    }
-  };
-  add("Handed back", "to whoever made it", "returned");
-  add("Waiting to land", "", "held", "waiting");
-  add("Being checked", "lands if it passes", "checking");
-  return rows;
-}
-
-// stacked puts branches right above the ones they build on.
-function stacked(branches) {
-  const names = new Set(branches.map(b => b.name)), sorted = [];
-  const add = b => {
-    branches.filter(c => c.on === b.name).forEach(add);
-    sorted.push(b);
-  };
-  branches.filter(b => !names.has(b.on)).forEach(add);
-  return sorted;
-}
-
-function branch(data, opened) {
+// rows is what happened on the branch and how far each stage has got.
+export function rows(data, opened = new Set()) {
   const { commits, stages } = data, gate = gateOf(data);
   const at = new Map(commits.map((c, i) => [c.sha, i]));
   const level = i => stages.findLastIndex(s => s.tagged && i >= s.behind);

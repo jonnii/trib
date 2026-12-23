@@ -1,4 +1,4 @@
-// Draws the water beside the rows. See rows.js for what a row says about that.
+// Draws the branch beside its rows. See rows.js for what a row says about that.
 const branchAt = 14, sideAt = 38, wide = 8, thin = 4;
 
 function shape(tag, attributes, text) {
@@ -53,33 +53,13 @@ export function drawRiver(svg, box, rows) {
     flow(`${start}V${open ? sorting.y : first.y}`, "var(--bad)", thin, open);
   }
 
-  // Work on its way in joins the top of the branch.
-  const next = points.filter(p => p.kind === "checking"), queue = points.filter(p => ["held", "waiting"].includes(p.kind));
-  const join = (these, stroke, dashed) => {
-    if (!these.length || !main.length) return;
-    const last = these.at(-1).y;
-    flow(`M${sideAt} ${these[0].y}V${last}${curve(sideAt, last, branchAt, main[0].y)}`, stroke, 3, dashed);
-  };
-  if (next.length && queue.length) flow(`M${sideAt} ${queue[0].y}V${next[0].y}`, "var(--new)", 3);
-  else join(queue, "var(--new)");
-  join(next, "var(--water)", true);
-
   const size = count => Math.max(11, 6 + 4 * String(count).length);
   const dot = (x, y, r, stroke, text, ink = "var(--ink)") => {
     dots.push(shape("circle", { cx: x, cy: y, r, fill: "var(--ground)", stroke, "stroke-width": 2.5 }));
     if (text) dots.push(shape("text", { x, y: y + 4, "text-anchor": "middle", class: "mark", fill: ink }, text));
   };
-  points.forEach((p, i) => {
+  points.forEach(p => {
     if (p.stage) return dots.push(shape("path", { d: `M${branchAt - 9} ${p.y}H70`, stroke: p.bad ? "var(--bad)" : color(p.level), "stroke-width": 2.5 }));
-    if (p.lane === "in") {
-      if (p.kind === "draft") {
-        if (p.tied) flow(`M${sideAt} ${p.y}V${points[i + 1].y}`, "var(--new)", 2);
-        return dots.push(shape("circle", { cx: sideAt, cy: p.y, r: 5.5, fill: "var(--ground)", stroke: "var(--quiet)", "stroke-width": 2, "stroke-dasharray": "3 3" }));
-      }
-      if (p.kind === "asking" && !p.count) return dot(sideAt, p.y, 9, "var(--quiet)", "!");
-      if (p.kind === "returned") return dot(sideAt, p.y, 9, "var(--bad)", "×", "var(--bad)");
-      return dot(sideAt, p.y, p.count ? size(p.count) : 5.5, p.kind === "checking" ? "var(--water)" : "var(--quiet)", p.count);
-    }
     if (p.lane == null) return;
     const x = p.lane ? sideAt : branchAt, bad = p.bad || p.water && p.water !== "moving";
     if (p.mark) return dot(x, p.y, 9, "var(--bad)", p.mark, p.mark === "↻" ? "var(--ink)" : "var(--bad)");
