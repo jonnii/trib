@@ -62,7 +62,7 @@ func (l *lander) learnStacks(ctx context.Context, config *Config, u *unlanded, r
 		l.report.Stacks = nil
 		return
 	}
-	if l.report.Stacks != nil && l.report.Stacks.From == name && !l.askStacks.due(requests) {
+	if l.report.Stacks != nil && l.report.Stacks.From == name && !l.askStacks.due(requests, askAgain) {
 		return
 	}
 	s := &Stacks{StackSource: StackSource{From: name}}

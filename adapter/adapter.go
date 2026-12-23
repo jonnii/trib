@@ -8,6 +8,7 @@
 package adapter
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -95,6 +96,33 @@ const (
 	Changes  = "changes" // they asked for some
 )
 
+// NewsRequest is what someone sent to the page's /hooks/forge. Anyone can do that, so the
+// first thing to find out is whether it does come from the forge.
+type NewsRequest struct {
+	Version int               `json:"version"`
+	Ask     string            `json:"ask"`     // "news"
+	Headers map[string]string `json:"headers"` // their names are in lower case
+	Body    []byte            `json:"body"`    // in base64, because a signature is about each byte
+}
+
+// NewsAnswer says what it is about. trib only takes it as a reason to look, so it does no
+// harm if something comes twice or late.
+type NewsAnswer struct {
+	Refused bool   `json:"refused,omitempty"` // it isn't from the forge
+	News    []News `json:"news"`
+}
+
+// News is something that changed on the forge.
+type News struct {
+	Kind   string `json:"kind"`             // Pushed or PullChanged
+	Branch string `json:"branch,omitempty"` // if that is known
+}
+
+const (
+	Pushed      = "pushed"
+	PullChanged = "pull-changed" // or what people said about it did
+)
+
 // DeployRequest asks for a commit to run in a stage's environment. trib asks the same
 // again every few seconds until the answer is Deployed or Failed, maybe from another
 // process, since trib can be what is being deployed. So the adapter only starts what isn't
@@ -135,6 +163,22 @@ func Stacks(answer func(context.Context, StacksRequest) (StacksAnswer, error)) {
 // Forge is the main function of an adapter that answers PullsRequests.
 func Forge(answer func(context.Context, PullsRequest) (PullsAnswer, error)) {
 	run(func(ctx context.Context) error { return serve(ctx, os.Stdin, os.Stdout, "pulls", answer) })
+}
+
+// ForgeWithNews is Forge for an adapter that can also read what the forge sends.
+func ForgeWithNews(pulls func(context.Context, PullsRequest) (PullsAnswer, error), news func(context.Context, NewsRequest) (NewsAnswer, error)) {
+	run(func(ctx context.Context) error {
+		data, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			return fmt.Errorf("reading the request: %w", err)
+		}
+		var what struct{ Ask string }
+		json.Unmarshal(data, &what) // serve says it if that doesn't work
+		if what.Ask == "news" {
+			return serve(ctx, bytes.NewReader(data), os.Stdout, "news", news)
+		}
+		return serve(ctx, bytes.NewReader(data), os.Stdout, "pulls", pulls)
+	})
 }
 
 func run(serve func(context.Context) error) {

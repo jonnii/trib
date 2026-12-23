@@ -17,7 +17,7 @@ at**trib**ution: each commit carries the evidence of the test runs behind it.
 
 ## Use
 
-[Try your first verified commit](doc/src/quickstart.md) in a local repository.
+[Read the docs](https://jonnii.github.io/trib/) or [try your first verified commit](doc/src/quickstart.md) in a local repository.
 
 Install with `go install github.com/jonnii/trib@latest`. It needs git 2.38 or
 newer, and Linux or macOS. Then commit a `trib.yaml`:
@@ -537,7 +537,7 @@ checks from nothing, on the same machine as the `run` rows.
 
 The page changes by itself when there is something new, usually within a second or two of
 trib saying so. For that, `trib watch` needs to know the page (`-page`, as for
-[promoting](#promoting)): it then tells the page whenever it did something. Otherwise, or if
+[promoting](https://jonnii.github.io/trib/stages/#promoting)): it then tells the page whenever it did something. Otherwise, or if
 that doesn't get through, the page looks every few seconds while someone has it open.
 
 The page never writes to the repository and only accepts connections from the machine it runs on. To
@@ -574,6 +574,22 @@ and `TRIB_PASSWORD` to its password.
 trib itself does hold the key. It is built into the image rather than from main,
 so new code gets the key only when you deploy it. Deploy a commit you trust, and
 don't redeploy on every push.
+
+**Hearing from GitHub.** Without this, trib looks for new work every 10 seconds. With a webhook,
+GitHub tells the page, and the page passes it on to the watcher over a connection that the
+watcher opened, so the watcher still has no address. The watcher needs `TRIB_PAGE` and
+`TRIB_PASSWORD` for that, as for promoting.
+
+1. Make a secret, for example with `openssl rand -hex 32`. Set it as
+   `TRIB_ADAPTER_GITHUB_WEBHOOK_SECRET` where the page runs.
+2. In the repository's settings on GitHub, add a webhook. Its URL is the page's address with
+   `/hooks/forge` at the end, its content type `application/json`, and its secret the same one.
+3. Pick these events: pushes, pull requests, pull request reviews and issue comments.
+
+While that works, trib only looks by itself every 30 seconds, and asks about pull requests every
+5 minutes. If it then finds something that GitHub didn't tell it about, or the connection is
+gone, it looks as often as before until it hears from GitHub again. So a message that is
+lost, late or repeated does no harm. The page refuses what isn't signed with the secret.
 
 By default it only moves tags. To land work too, start it with `tini -- trib-start
 watch -land`. The key then writes to main as well. Add `-revert` or `-quarantine` to let it take out

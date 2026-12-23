@@ -10,3 +10,7 @@ import (
 func TestPromoteOnThePage(t *testing.T) {
 	engine.CheckPromoteOnThePage(t, server.Handler)
 }
+
+func TestNewsThroughThePage(t *testing.T) {
+	engine.CheckNewsThroughThePage(t, server.Handler)
+}

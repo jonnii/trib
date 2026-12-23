@@ -63,7 +63,11 @@ func (k *knownWork) take(e Event) {
 func (t *Trib) startObserving(ctx context.Context, branch string, every time.Duration) (o *observer, wait func()) {
 	// It is a Trib of its own, because checks can keep the other one busy.
 	o = &observer{Trib: newTrib(t.repo, t.backend, t.out), branch: branch}
-	o.events = t.events
+	o.events, o.page = t.events, t.page
+	var nudged bell
+	if o.page != nil {
+		nudged = o.page.seen
+	}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -79,6 +83,7 @@ func (t *Trib) startObserving(ctx context.Context, branch string, every time.Dur
 			select {
 			case <-ctx.Done():
 				return
+			case <-nudged:
 			case <-time.After(every):
 			}
 		}
@@ -95,7 +100,8 @@ func (o *observer) look(ctx context.Context, every time.Duration) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	// The rest of Watch fetches too, unless it is busy with something.
-	if !o.repo.fetchedWithin(2 * every) {
+	if !o.repo.fetchedWithin(2*every) && !(o.page.quiet() && o.repo.fetchedWithin(catchUp)) || o.page.unread() {
+		o.page.looking()
 		if err := o.repo.fetch(ctx, o.branch); err != nil {
 			return err
 		}
@@ -124,6 +130,7 @@ func (o *observer) look(ctx context.Context, every time.Duration) error {
 		o.known.take(e)
 	}
 	o.events.record(events...)
+	o.page.found(events)
 	o.looked = refs
 	return nil
 }

@@ -823,10 +823,12 @@ func (l *lander) tell(report string) {
 	json.Unmarshal([]byte(l.told), &was)
 	json.Unmarshal([]byte(report), &now)
 	l.told = report
-	l.events.record(queueEvents(&was, &now, func(kind, request string) Event {
+	events := queueEvents(&was, &now, func(kind, request string) Event {
 		q := l.about[request]
 		return Event{Kind: kind, Commit: q.SHA, Branch: q.Branch, Title: q.Title, By: q.Author}
-	})...)
+	})
+	l.events.record(events...)
+	l.page.found(events)
 }
 
 // noteChecks writes down how the checks of some work are getting on.

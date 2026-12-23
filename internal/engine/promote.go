@@ -359,7 +359,7 @@ func (p *promoter) round(ctx context.Context, every time.Duration) error {
 		return nil
 	}
 	// The rest of Watch fetches too, unless it is busy with something.
-	if p.repo.fetchedWithin(2 * every) {
+	if p.repo.fetchedWithin(2*every) || p.page.quiet() && p.repo.fetchedWithin(catchUp) {
 		// what is here is new enough
 	} else if err := p.repo.fetch(ctx, p.branch); err != nil {
 		return err

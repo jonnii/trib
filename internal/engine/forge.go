@@ -54,8 +54,8 @@ type asking struct {
 }
 
 // due says whether to ask again: the last answer is old, or it doesn't cover some work.
-func (a *asking) due(requests []Request) bool {
-	return time.Since(a.at) >= askAgain || slices.ContainsFunc(requests, func(q Request) bool { return !a.about[q.id()] })
+func (a *asking) due(requests []Request, after time.Duration) bool {
+	return time.Since(a.at) >= after || slices.ContainsFunc(requests, func(q Request) bool { return !a.about[q.id()] })
 }
 
 func (a *asking) asked(requests []Request) {
@@ -80,7 +80,7 @@ func (l *lander) learnPulls(ctx context.Context, config *Config, u *unlanded, re
 	if was != nil && was.From != name {
 		was, l.pullsKnown = nil, nil
 	}
-	if was == nil || l.askPulls.due(requests) {
+	if was == nil || l.askPulls.due(requests, l.page.askAfter()) {
 		p := &Pulls{ForgeSource: ForgeSource{From: name}}
 		var answer adapter.PullsAnswer
 		var err error
