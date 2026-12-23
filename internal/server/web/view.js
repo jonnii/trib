@@ -1,8 +1,8 @@
 // Keeps what someone looks at in the page's address, so that a reload, the back button
 // and a link all bring it back. Only what people do changes it. News never does.
 
-// show is a stretch of the river, or "promote" for what a promotion would change. That is
-// about a stage and a commit. Open has the keys of what someone opened, and unfold those of
+// show is a stretch of the river, "events", or "promote" for what a promotion would change.
+// That is about a stage and a commit. Open has the keys of what someone opened, and unfold those of
 // the history that they unfolded.
 export const view = { show: "", stage: "", commit: "", find: "", by: "", open: new Set(), unfold: new Set() };
 const single = ["show", "stage", "commit", "find", "by"], several = ["open", "unfold"];

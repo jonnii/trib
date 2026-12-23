@@ -17,6 +17,8 @@ at**trib**ution: each commit carries the evidence of the test runs behind it.
 
 ## Use
 
+[Try your first verified commit](doc/src/quickstart.md) in a local repository.
+
 Install with `go install github.com/jonnii/trib@latest`. It needs git 2.38 or
 newer, and Linux or macOS. Then commit a `trib.yaml`:
 
@@ -38,6 +40,7 @@ trib run                       # check origin's main and move confidence/fast
 trib watch                     # keep doing that as new commits arrive
 trib status                    # show the tag, what is missing and what is running
 trib explain                   # show what is broken, and how to reproduce it
+trib events                    # show what happened, one line for each thing
 trib times                     # show how long checks, landing and fixes took
 trib serve                     # show the same on a web page
 ```
@@ -240,7 +243,7 @@ landed on main as 3f2a9c1e, 14s after it was handed over
 trib merges the work into the newest main, runs the checks that the result has no
 evidence for, and pushes the merge. If main hasn't moved since you ran `trib
 commit`, the files are the same, so nothing has to run again. If it has, that still goes
-for checks whose own files didn't change (see above).
+for checks whose own files didn't change.
 
 While checks run for some work, other work whose checks all have evidence lands ahead of
 it. That is only possible if checks declare their files, and only happens if the work
@@ -502,6 +505,15 @@ While `trib run` or `trib watch` works, it publishes its progress to origin unde
 a watcher from any clone, without access to the machine it runs on. A plain
 `git fetch` ignores these refs.
 
+`trib events` shows what happened, one line for each thing: work that was started, pushed,
+handed over, held, handed back or landed, checks and searches that started and ended, tags
+that moved, promotions, and times when the line was stopped. `-follow` keeps going, and
+`-json` prints one object per line for programs, which have to put up with kinds that they
+don't know. `trib run` and `trib watch` write these down under `refs/trib/events/`, in order,
+and keep at least the last 5,000. A watcher that starts again finds out what others did in
+the meantime, but not what happened to checks while it wasn't there. The page shows the same
+under Events, and can search them.
+
 `trib times` lists how long recent checks took, and the page shows the same. Use it
 to see whether a change made your checks faster:
 
@@ -515,6 +527,11 @@ fast
 whatever last ran `trib run` or `trib watch`, which keeps the last 20. They are
 often different machines, so compare rows of the same kind. `clean` rows are the hourly
 checks from nothing, on the same machine as the `run` rows.
+
+The page changes by itself when there is something new, usually within a second or two of
+trib saying so. For that, `trib watch` needs to know the page (`-page`, as for
+[promoting](#promoting)): it then tells the page whenever it did something. Otherwise, or if
+that doesn't get through, the page looks every few seconds while someone has it open.
 
 The page never writes to the repository and only accepts connections from the machine it runs on. To
 let others in, set `TRIB_PASSWORD` to at least 20 random characters and pass an
@@ -820,6 +837,8 @@ thing that happens. Checks take no real time, only git does. The same seed alway
 same simulation, so a failure prints the command that repeats it.
 
 ## Developing trib
+
+For the documentation site, see [Building the docs](doc/README.md).
 
 Install [mise](https://mise.jdx.dev) and run `mise install` to get the right
 version of Go. To change it, edit `mise.toml`, `go.mod` and `deploy/Dockerfile`

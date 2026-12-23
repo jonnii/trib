@@ -1,0 +1,9 @@
+[project]
+name = "trib-docs"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "mkdocs>=1.6,<2",
+    "mkdocs-material>=9.5,<10",
+    "mkdocs-llmstxt>=0.3,<1",
+]

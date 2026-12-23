@@ -108,7 +108,11 @@ func again(r Repo, command string) bool {
 
 // toPush returns the report that a push brings to the remote, by ref, if that is all.
 func toPush(r Repo, args []string) (report map[string]string, there Repo, ok bool) {
-	if len(args) != 5 || !slices.Equal(args[:4], []string{"--quiet", "--no-verify", "--force", "origin"}) {
+	if len(args) != 5 || args[0] != "--quiet" || args[1] != "--no-verify" || args[3] != "origin" {
+		return nil, there, false
+	}
+	lease, leased := strings.CutPrefix(args[2], "--force-with-lease=")
+	if !leased && args[2] != "--force" {
 		return nil, there, false
 	}
 	id, ref, _ := strings.Cut(args[4], ":")
@@ -120,17 +124,37 @@ func toPush(r Repo, args []string) (report map[string]string, there Repo, ok boo
 	if _, err := os.Stat(filepath.Join(url[1], "hooks")); err == nil {
 		return nil, there, false // one could refuse it
 	}
-	return map[string]string{ref: id}, Repo{url[1]}, true
+	there = Repo{url[1]}
+	if leased {
+		refs, ok := there.refs()
+		if name, was, _ := strings.Cut(lease, ":"); !ok || name != ref || refs.id(ref) != was {
+			return nil, there, false
+		}
+	}
+	return map[string]string{ref: id}, there, true
 }
 
 func isReport(ref string) bool {
-	return strings.HasPrefix(ref, liveRefs) || strings.HasPrefix(ref, queueRefs) || strings.HasPrefix(ref, promoteRefs)
+	return strings.HasPrefix(ref, liveRefs) || strings.HasPrefix(ref, queueRefs) || strings.HasPrefix(ref, eventRefs) || strings.HasPrefix(ref, promoteRefs)
 }
 
 // copyReports does what git would to bring reports to another repository. It reports false
 // if it can't, and then git still can.
 func copyReports(from, to Repo, reports map[string]string) bool {
 	for ref, id := range reports {
+		if !copyReport(from, to, id) || !setRef(to, ref, id) {
+			return false
+		}
+	}
+	return true
+}
+
+// copyReport also brings the reports before that one, for events.
+func copyReport(from, to Repo, id string) bool {
+	for id != "" {
+		if _, _, there := to.object(id); there {
+			return true
+		}
 		_, commit, ok := from.object(id)
 		if !ok {
 			return false
@@ -146,9 +170,8 @@ func copyReports(from, to Repo, reports map[string]string) bool {
 				return false
 			}
 		}
-		if !setRef(to, ref, id) {
-			return false
-		}
+		_, before, _ := strings.Cut(string(commit), "\nparent ")
+		id, _, _ = strings.Cut(before, "\n")
 	}
 	return true
 }
