@@ -105,15 +105,20 @@ func TestHandingOverAgainAfterALostReply(t *testing.T) {
 	a.work("work", "x", "")
 	before := a.git("rev-parse", "HEAD")
 	a.handOver()
-	asked := a.git("rev-parse", "HEAD")
-	time.Sleep(1100 * time.Millisecond) // or a new request would be the same commit
-	a.git("update-ref", "refs/heads/work", before)
+	name := requestPrefix("main") + "work"
+	asked := a.atRemote(name)
+	if asked == "" || a.git("rev-parse", "HEAD") != before || a.atRemote("refs/heads/work") != before {
+		t.Fatal("submission must publish a request and leave the branch unchanged")
+	}
 	a.handOver()
-	if got := a.git("rev-parse", "HEAD"); got != asked {
+	if got := a.atRemote(name); got != asked {
 		t.Errorf("handed over %s, want the %s that is in line", got, asked)
 	}
 	if err := b.tick(); err != nil {
 		t.Fatal(err)
+	}
+	if a.atRemote(name) != "" || b.git("rev-parse", a.remoteMain()+"^2") != before {
+		t.Error("landing must consume the request and merge only the original branch")
 	}
 	if q := a.queued(); len(q.Requests) != 0 || len(q.Landed) != 1 {
 		t.Errorf("queue = %+v", q)
@@ -480,5 +485,134 @@ func TestLandingCountsIfTheReplyIsLost(t *testing.T) {
 	}
 	if out := b.out.String(); strings.Contains(out, "trying again") || !strings.Contains(out, "landed ") {
 		t.Errorf("want it to know that the work landed:\n%s", out)
+	}
+}
+
+func TestRetryKeepsWorkAndTitle(t *testing.T) {
+	a, b := twoMachines(t)
+	a.work("topic/fix", "trib.yaml", "stages: []\n")
+	head := a.git("rev-parse", "HEAD")
+	if err := a.Land(context.Background(), "main", "A better title", false, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	b.mustTick()
+	a.wantState("returned", "no stages")
+	name := requestPrefix("main") + "topic/fix"
+	first := a.atRemote(name)
+	a.handOver()
+	q := a.queued()
+	if len(q.Requests) != 1 || len(q.Branches) != 0 || q.Requests[0].Title != "A better title" || q.Requests[0].State != "waiting" || q.Requests[0].SHA != head || a.atRemote(name) == first {
+		t.Fatalf("retry = %+v", q)
+	}
+}
+
+func TestWithdrawDuringChecks(t *testing.T) {
+	a, b := twoMachines(t)
+	base := a.remoteMain()
+	a.work("work", "one", "")
+	a.handOver()
+	batch := b.queued().Requests
+	if len(batch) != 1 {
+		t.Fatal("missing request")
+	}
+	a.write("two", "")
+	a.git("commit", "-q", "-m", "more")
+	a.git("push", "-q", "origin", "work")
+	l := lander{Trib: b.Trib, branch: "main"}
+	if result, err := l.land(context.Background(), base, batch); err != nil || result.landed {
+		t.Fatalf("outdated batch = %+v, %v", result, err)
+	}
+	b.mustTick()
+	if a.remoteMain() != base || a.atRemote(requestPrefix("main")+"work") != "" {
+		t.Fatal("withdrawn work landed or its request survived")
+	}
+	a.handOver()
+	b.mustTick()
+	a.wantLanded("work")
+}
+
+func TestLegacyTrailerAlongsideRequestRef(t *testing.T) {
+	a, b := twoMachines(t)
+	a.work("legacy", "one", "")
+	a.git("commit", "-q", "--allow-empty", "-m", "old client\n\nTrib-Land: main")
+	legacy := a.git("rev-parse", "HEAD")
+	a.git("push", "-q", "origin", "legacy")
+	a.work("current", "two", "")
+	a.handOver()
+	b.mustTick()
+	if len(a.queued().Landed) != 2 {
+		t.Fatal("both clients should land")
+	}
+	a.git("merge-base", "--is-ancestor", legacy, a.remoteMain())
+}
+
+func TestReplacingRequestProtectsItFromCleanup(t *testing.T) {
+	a, b := twoMachines(t)
+	a.work("work", "x", "")
+	a.handOver()
+	a.git("commit", "--allow-empty", "-qm", "withdraw")
+	a.git("push", "-q", "origin", "work")
+	b.queued()
+	_, stale, err := b.repo.scan("main", a.remoteMain())
+	if err != nil || len(stale) != 1 {
+		t.Fatalf("stale requests = %v, %v", stale, err)
+	}
+	a.handOver()
+	name := requestPrefix("main") + "work"
+	replacement := a.atRemote(name)
+	l := lander{Trib: b.Trib, branch: "main"}
+	l.cleanRequests(context.Background(), stale)
+	if a.atRemote(name) != replacement {
+		t.Fatal("deleted the replacement")
+	}
+	b.mustTick()
+	a.wantLanded("work")
+}
+
+func TestUpgradeWorkerAfterClient(t *testing.T) {
+	a, b := twoMachines(t)
+	if err := b.repo.publish(context.Background(), queueRefs+"main", "{}", true); err != nil {
+		t.Fatal(err)
+	}
+	a.work("old", "one", "")
+	before := a.git("rev-parse", "HEAD")
+	a.handOver()
+	legacy := a.git("rev-parse", "HEAD")
+	if legacy == before || a.atRemote(requestPrefix("main")+"old") != "" {
+		t.Fatal("old worker needs a trailer")
+	}
+	a.git("update-ref", "refs/heads/old", before)
+	a.handOver()
+	if a.git("rev-parse", "HEAD") != legacy {
+		t.Fatal("did not recover the legacy push")
+	}
+	b.mustTick()
+	a.wantLanded("old")
+	a.work("new", "two", "")
+	head := a.git("rev-parse", "HEAD")
+	a.handOver()
+	if a.git("rev-parse", "HEAD") != head || a.atRemote(requestPrefix("main")+"new") == "" {
+		t.Fatal("upgraded worker should receive a request ref")
+	}
+	b.mustTick()
+}
+
+func TestRejectedRequestLeavesBranchAlone(t *testing.T) {
+	a, _ := twoMachines(t)
+	a.work("work", "x", "")
+	head := a.git("rev-parse", "HEAD")
+	hook := filepath.Join(a.git("remote", "get-url", "origin"), "hooks", "update")
+	if err := os.MkdirAll(filepath.Dir(hook), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\ncase $1 in refs/trib/requests/*) exit 1;; esac\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	err := a.Land(context.Background(), "main", "", false, 0, 0)
+	if err == nil || !strings.Contains(err.Error(), "hook declined") {
+		t.Fatalf("expected request rejection, got %v", err)
+	}
+	if a.git("rev-parse", "HEAD") != head || a.atRemote("refs/heads/work") != "" {
+		t.Fatal("partial submission")
 	}
 }

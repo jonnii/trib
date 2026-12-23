@@ -104,7 +104,7 @@ func (r Repo) branches(u *unlanded, head string, keep func(branch string) bool) 
 		} else if time.Since(tip.time) > staleBranch {
 			continue
 		}
-		if tip.lands != "" || u.commits[tip.sha].drops != "" || slices.ContainsFunc(found, func(b Branch) bool { return b.SHA == tip.sha }) {
+		if u.asks[tip.sha] != "" || tip.lands != "" || u.commits[tip.sha].drops != "" || slices.ContainsFunc(found, func(b Branch) bool { return b.SHA == tip.sha }) {
 			continue
 		}
 		found = append(found, Branch{SHA: tip.sha, Name: name, Time: tip.time, Author: tip.author, Title: tip.title, State: state})

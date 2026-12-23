@@ -112,7 +112,7 @@ func (o *overtaking) look(ctx context.Context) error {
 		if o.stopped() {
 			break // the batch shouldn't have to wait for this
 		}
-		if o.seen[q.SHA+o.head] || verdict(o.report.Returned, q.SHA) != nil || verdict(o.report.Held, q.SHA) != nil || verdict(o.report.Behind, q.SHA) != nil {
+		if o.seen[q.SHA+o.head] || verdict(o.report.Returned, q.id()) != nil || verdict(o.report.Held, q.id()) != nil || verdict(o.report.Behind, q.id()) != nil {
 			continue
 		}
 		next, tree, err := o.with(tip, q, nil)
@@ -142,7 +142,7 @@ func (o *overtaking) look(ctx context.Context) error {
 			return err
 		}
 	}
-	if moved, err := o.push(ctx, o.head, landing); err != nil || moved {
+	if moved, err := o.push(ctx, o.head, landing, work...); err != nil || moved {
 		return err
 	}
 	o.head, o.batch, o.count = landing, batch, o.count+len(work)

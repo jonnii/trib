@@ -55,13 +55,13 @@ type asking struct {
 
 // due says whether to ask again: the last answer is old, or it doesn't cover some work.
 func (a *asking) due(requests []Request) bool {
-	return time.Since(a.at) >= askAgain || slices.ContainsFunc(requests, func(q Request) bool { return !a.about[q.SHA] })
+	return time.Since(a.at) >= askAgain || slices.ContainsFunc(requests, func(q Request) bool { return !a.about[q.id()] })
 }
 
 func (a *asking) asked(requests []Request) {
 	a.at, a.about = time.Now(), map[string]bool{}
 	for _, q := range requests {
-		a.about[q.SHA] = true
+		a.about[q.id()] = true
 	}
 }
 
@@ -268,7 +268,7 @@ func (l *lander) approval(u *unlanded, config *Config, head string, q Request) (
 	if p == nil {
 		return nil, nil
 	}
-	if p.Error != "" && !l.pullsKnown[q.SHA] {
+	if p.Error != "" && !l.pullsKnown[q.id()] {
 		return &Verdict{Why: fmt.Sprintf("it isn't known whether this has a pull request, because trib can't ask %s: %s", p.From, p.Error)}, nil
 	}
 	seen := map[string]bool{}

@@ -164,6 +164,7 @@ func (r Repo) fetch(ctx context.Context, branch string) error {
 		"+refs/tags/confidence/*:refs/tags/confidence/*",
 		"+refs/tags/env/*:refs/tags/env/*",
 		"+"+liveRefs+"*:"+liveRefs+"*",
+		"+"+requestRefs+"*:"+requestRefs+"*",
 		"+"+queueRefs+"*:"+queueRefs+"*",
 		"+"+promoteRefs+"*:"+promoteRefs+"*",
 		"+refs/heads/*:"+branchRefs+"*")

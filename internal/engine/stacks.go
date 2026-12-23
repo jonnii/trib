@@ -91,7 +91,7 @@ func (l *lander) learnStacks(ctx context.Context, config *Config, u *unlanded, r
 type unlanded struct {
 	target  string
 	tips    map[string]string          // the newest commit of each branch
-	asks    map[string]bool            // the commits that hand work over
+	asks    map[string]string          // request ID by submitted commit
 	work    []workCommit               // a commit comes before its parents
 	commits map[string]workCommit      // the same by commit
 	parents map[string][]string        // of each commit
@@ -103,14 +103,14 @@ func (r Repo) unlanded(target, head string, requests []Request) (*unlanded, erro
 	if err != nil {
 		return nil, err
 	}
-	u := &unlanded{target: target, tips: map[string]string{}, asks: map[string]bool{}, commits: map[string]workCommit{}, parents: map[string][]string{}, below: map[string]map[string]bool{}}
+	u := &unlanded{target: target, tips: map[string]string{}, asks: map[string]string{}, commits: map[string]workCommit{}, parents: map[string][]string{}, below: map[string]map[string]bool{}}
 	for _, tip := range tips {
 		if tip.branch != target {
 			u.tips[tip.branch] = tip.sha
 		}
 	}
 	for _, q := range requests {
-		u.asks[q.SHA] = true
+		u.asks[q.SHA] = q.id()
 	}
 	if len(u.tips) == 0 {
 		return u, nil
@@ -214,9 +214,9 @@ func (l *lander) waitsFor(u *unlanded, config *Config, head string, q Request) (
 		return l.approval(u, config, head, q)
 	}
 	why := "it builds on " + on
-	if tip := u.tips[on]; !u.asks[tip] {
+	if id := u.asks[u.tips[on]]; id == "" {
 		why += ", which has commits that this doesn't and isn't handed over. Hand it over too, or bring this up to date with it"
-	} else if v := verdict(l.report.Behind, tip); verdict(l.report.Returned, tip) != nil || v != nil && v.Refused {
+	} else if v := verdict(l.report.Behind, id); verdict(l.report.Returned, id) != nil || v != nil && v.Refused {
 		why += ", which was handed back"
 	} else {
 		why += ", which lands first"
@@ -232,7 +232,7 @@ func (l *lander) holdBack(u *unlanded, head string, requests []Request) error {
 	}
 	var behind []Verdict
 	for _, q := range requests {
-		if verdict(l.report.Returned, q.SHA) != nil {
+		if verdict(l.report.Returned, q.id()) != nil {
 			continue
 		}
 		v, err := l.waitsFor(u, config, head, q)
@@ -242,8 +242,8 @@ func (l *lander) holdBack(u *unlanded, head string, requests []Request) error {
 		if v == nil {
 			continue
 		}
-		v.Request, v.Time = q.SHA, time.Now()
-		if was := verdict(l.report.Behind, q.SHA); was != nil && was.Why == v.Why {
+		v.Request, v.Time = q.id(), time.Now()
+		if was := verdict(l.report.Behind, q.id()); was != nil && was.Why == v.Why {
 			v.Time = was.Time
 		} else {
 			fmt.Fprintf(l.out, "%s from %s waits: %s\n", short(q.SHA), q.Branch, v.Why)
