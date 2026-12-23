@@ -161,7 +161,7 @@ func (t *Trib) explain(ctx context.Context, c plannedCheck, passed, target strin
 }
 
 func sayShort(check string) string {
-	return check + " needs files that it doesn't declare, so it gets all of them until its files in " + config.File + " change"
+	return check + " needs files that it doesn't declare, so it gets all of them until its files or what to ignore in " + config.File + " change"
 }
 
 func (c CleanCheck) String() string {
