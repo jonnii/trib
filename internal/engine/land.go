@@ -266,7 +266,7 @@ const maxTogether = 32
 type lander struct {
 	*Trib
 	branch, stage string
-	later         followers // they find commits to revert too
+	later         *followers // they find commits to revert too
 	report        QueueReport
 	loaded        bool
 	published     string // the report the remote has

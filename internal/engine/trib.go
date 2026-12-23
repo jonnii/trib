@@ -273,7 +273,7 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 	defer t.searches.wg.Wait()
 	wait := every
 	landWait := time.Duration(0)
-	later := followers{}
+	later := &followers{by: map[string]*follower{}}
 	queue := &lander{Trib: t, branch: branch, stage: stageName, later: later, every: every}
 	defer later.close()
 	hooks := newHooks(t)
@@ -289,6 +289,10 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 		if err == nil {
 			seen.look(ctx, every) // if that fails, it says so when it looks by itself
 		}
+		idle := func() {}
+		if err == nil && stageName == "" {
+			idle = later.meanwhile(ctx, t, branch, ref, shared, every)
+		}
 		if err == nil && land {
 			// Trouble with landing is no reason to stop verifying.
 			more, landErr = queue.next(ctx, ref)
@@ -296,6 +300,7 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 		if err == nil {
 			p, err = t.step(ctx, branch, ref, stageName, shared)
 		}
+		idle()
 		if stageName == "" && (err == nil || errors.Is(err, ErrChecksFailed)) {
 			err = errors.Join(err, later.tick(ctx, t, branch, ref, shared, every))
 		}
