@@ -1,0 +1,48 @@
+# Working on TRIB
+
+## Choose a worktree before editing
+
+Check for Stackit with `command -v stackit`. When available, use a Stackit
+worktree per independent task. Reuse the one assigned to the task if it
+already exists. Keep related branches in the same worktree.
+
+For a new stack, start from a clean checkout of `main`. If Stackit has yet
+to be initialized in this clone, run `stackit init --trunk main --no-interactive`
+once. Replace the example names below with names for your task.
+
+```sh
+stackit worktree create queue-fix --no-open --no-interactive &&
+cd "$(stackit worktree open queue-fix)" &&
+stackit create fix/queue-order --no-interactive
+```
+
+Leave the anchor branch clean. Run `stackit create` before editing so it
+creates a branch without committing staged changes. For a dependent change,
+commit the parent with TRIB first, then create another branch from it.
+Use `stackit log` to check the stack.
+
+If Stackit is unavailable, prefer a plain Git worktree, for example
+`git worktree add -b fix/queue-order ../trib-queue-fix main`. In a dedicated
+cloud environment with an isolated checkout, working directly on a task
+branch there is fine. Leave other agents' checkouts and changes alone.
+
+## Use TRIB to build TRIB
+
+Use `script/trib` for this repository's development workflow. It builds the
+CLI from `confidence/fast`, falling back to HEAD if the tag is absent.
+See [the TRIB skill](skills/trib/SKILL.md) for retries, review and recovery.
+Use `script/trib` wherever the skill says `trib`.
+
+- Stage only your changes with `git add`, then run
+  `script/trib commit -wait 90s -m "Describe the change"` to check and commit
+  them with evidence. Use this for follow-up commits too.
+- When authorized to land, use `script/trib land -wait 90s`. Landing a
+  branch includes its ancestors, so check that every change below it is
+  ready and authorized. Never merge or push directly to main.
+- Use `script/trib status` to follow progress and `script/trib explain` to
+  investigate failures.
+
+If TRIB lacks a capability you need, pause before working around it.
+Check `script/trib help` and consider implementing and testing the feature
+in TRIB first. If that would expand the task, flag the gap and explain
+the proposed next step before proceeding.

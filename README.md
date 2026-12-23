@@ -810,6 +810,9 @@ lives in `internal/cli`. Both the CLI and the web server in `internal/server`
 use `internal/engine` for verification, landing, and repository status.
 The server embeds its assets from `internal/server/web`.
 
+For the agent workflow, including Stackit worktrees and the Git fallback,
+see [AGENTS.md](AGENTS.md).
+
 Use `script/trib` in place of `trib`. It builds the version at
 `confidence/fast`, the last one to pass, so a broken change can't approve itself.
 
