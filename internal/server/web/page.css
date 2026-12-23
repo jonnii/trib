@@ -58,6 +58,23 @@ h2 { font-size: 1.0625rem; line-height: 1.3; }
 .band b { font-size: .9375rem; }
 .band .detail { font-size: .8125rem; }
 .band.bad b { color: var(--bad); }
+/* The branch and its stages, like git log with its tags. */
+#bands:not(:empty) + #log { margin-top: 2.25rem; }
+#log { position: relative; }
+.commit { display: flex; flex-wrap: wrap; align-items: center; column-gap: .5rem; min-height: 26px; padding: 0 .5rem 0 2.625rem; border-radius: 10px; font-size: .875rem; cursor: pointer; }
+.commit.at { min-height: 44px; }
+.commit.chosen { background: var(--picked); }
+.commit .title { flex: 1 1 3.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.commit.at .title { padding-block: .375rem; }
+.commit:not(.at) .title { color: var(--quiet); }
+.commit .detail { font-size: .8125rem; }
+.commit .note { flex-basis: 100%; margin-top: -.375rem; padding-bottom: .5rem; }
+.commit .note.bad { color: var(--bad); }
+.labels { display: flex; flex-wrap: wrap; max-width: 100%; }
+.label { min-height: 44px; padding: 0 .25rem 0 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.label b { display: block; padding: .0625rem .4375rem; border-radius: 5px; color: #fff; background: color-mix(in oklab, var(--level) 62%, #04234a); overflow-wrap: anywhere; }
+.label.bad b { background: light-dark(#c32c2d, #b33a3b); }
+.label[aria-pressed=true] b { box-shadow: 0 0 0 2px var(--picked), 0 0 0 3.5px var(--ink); }
 #tip { position: absolute; z-index: 2; pointer-events: none; max-width: 15rem; padding: .25rem .5rem; border-radius: 6px; background: var(--ink); color: var(--ground); font-size: .8125rem; line-height: 1.35; }
 
 #pane { margin-top: 1.25rem; scroll-margin-top: 1rem; }
