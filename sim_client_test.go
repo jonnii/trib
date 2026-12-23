@@ -35,6 +35,15 @@ func (w *world) client(name string) *client {
 	return &client{party: p, Rand: rand.New(rand.NewPCG(w.seed, pick(name))), out: &voice{world: w, who: name}}
 }
 
+// on is like that of a change, but also knows what the work was before it was mended.
+func (w *work) on(c code) string {
+	on := w.change.on(c)
+	if on == "some" && slices.ContainsFunc(w.history, func(old change) bool { return old.on(c) == "all" }) {
+		return "an old version"
+	}
+	return on
+}
+
 func (c *client) one(in int) bool { return c.IntN(in) == 0 }
 
 // must runs git, which has no reason to fail here.
@@ -250,9 +259,23 @@ func (c *client) mendBranch(w *work) bool {
 	files := c.files()
 	wrong := w.mend(files)
 	w.apply(files)
+	c.mendRest(files)
 	c.save(files, "Mend "+w.id)
 	w.commit = c.must("rev-parse", "HEAD")
 	return wrong || err != nil
+}
+
+// mendRest mends everything of the client's own that is broken on main. If there are
+// two such things, mending one of them doesn't make the checks pass.
+func (c *client) mendRest(files code) {
+	main := c.main()
+	for _, w := range c.mine {
+		if w.change.on(main) == "all" && w.mend(files) {
+			w.apply(files)
+		} else if w.on(main) == "an old version" {
+			w.apply(files)
+		}
+	}
 }
 
 // bringBack runs the commands that trib land gives for work that was taken out.
@@ -273,7 +296,7 @@ func (c *client) bringBack(w *work, said string) {
 		c.merged(w, err, "commit", "--quiet", "--no-edit")
 	}
 	files := c.files()
-	w.mend(c.main())
+	w.mend(c.main().clone())
 	w.mend(files)
 	w.apply(files)
 	c.save(files, "Mend "+w.id)
@@ -472,10 +495,10 @@ func (c *client) checkOn() {
 			continue
 		}
 		c.say(c.name, fmt.Sprintf("main has %s of %s (%s)", on, w.id, w))
-		if on == "all" && (c.forks || c.reverts) && c.one(2) {
+		if on != "none" && (c.forks || c.reverts) && c.one(2) {
 			continue // trib may be about to take it out
 		}
-		if on != "all" && !c.explained(w) {
+		if on != "all" && on != "an old version" && !c.explained(w) {
 			c.fail("%s of %s is on main, and nothing says why", on, w.id)
 			return
 		}
@@ -485,9 +508,10 @@ func (c *client) checkOn() {
 			files := c.files()
 			w.mend(files)
 			w.apply(files)
+			c.mendRest(files)
 			c.save(files, "Mend "+w.id)
 			w.commit = c.must("rev-parse", "HEAD")
-		} else if on == "all" {
+		} else if on == "all" || on == "an old version" {
 			c.must("switch", "--quiet", w.branch)
 			c.mendBranch(w)
 		}

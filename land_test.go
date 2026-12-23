@@ -100,6 +100,26 @@ func TestLandReusesEvidence(t *testing.T) {
 	}
 }
 
+// The connection can go down after a push got there, but before trib land hears of it.
+func TestHandingOverAgainAfterALostReply(t *testing.T) {
+	a, b := twoMachines(t)
+	a.work("work", "x", "")
+	before := a.git("rev-parse", "HEAD")
+	a.handOver()
+	asked := a.git("rev-parse", "HEAD")
+	a.git("update-ref", "refs/heads/work", before)
+	a.handOver()
+	if got := a.git("rev-parse", "HEAD"); got != asked {
+		t.Errorf("handed over %s, want the %s that is in line", got, asked)
+	}
+	if err := b.tick(); err != nil {
+		t.Fatal(err)
+	}
+	if q := a.queued(); len(q.Requests) != 0 || len(q.Landed) != 1 {
+		t.Errorf("queue = %+v", q)
+	}
+}
+
 func TestWorkInLineLandsTogether(t *testing.T) {
 	a, b := twoMachines(t)
 	a.work("one", "one", "")

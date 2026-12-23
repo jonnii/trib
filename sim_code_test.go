@@ -140,7 +140,7 @@ func (w *change) apply(c code) {
 	}
 }
 
-// on says how much of the change some code has.
+// on says how much of the change some code has: all, none or some.
 func (w *change) on(c code) string {
 	var found []string
 	for _, line := range c[w.file] {
@@ -159,7 +159,7 @@ func (w *change) on(c code) string {
 }
 
 // mend takes out what is wrong with the change, given the code it has to work with. It
-// reports whether anything was.
+// reports whether anything was. What the change removed comes back if something needs it.
 func (w *change) mend(c code) bool {
 	was := *w
 	w.bug = ""
@@ -167,6 +167,9 @@ func (w *change) mend(c code) bool {
 		w.uses = "base0"
 	}
 	if w.removes != "" && c.used(w.removes, w) {
+		if !slices.Contains(c[baseFile], w.removed()) {
+			c[baseFile] = append(c[baseFile], w.removed())
+		}
 		w.removes = ""
 	}
 	return *w != was

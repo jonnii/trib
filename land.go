@@ -819,6 +819,14 @@ func (t *Trib) Land(ctx context.Context, target, title string, wait bool, limit,
 		return fmt.Errorf("work on this branch was set aside in %s after %s broke, so landing it again would leave that work out\n"+
 			"bring it back with: git merge %s && git cherry-pick -x -m 1 %s\nthen fix it and run trib land again", target, target, ref, short(s))
 	}
+	if asked, err := t.repo.asked(branch, head, target); err != nil {
+		return err
+	} else if asked != "" {
+		if _, err := t.repo.git("update-ref", "-m", "trib land", "refs/heads/"+branch, asked, head); err != nil {
+			return err
+		}
+		head = asked
+	}
 	request, err := t.request(ctx, head, ref, target, title)
 	if err != nil {
 		return err
@@ -846,6 +854,17 @@ func (t *Trib) Land(ctx context.Context, target, title string, wait bool, limit,
 		defer cancel()
 	}
 	return t.await(ctx, target, branch, head, every)
+}
+
+// asked returns the commit with which head was handed over already, if the branch here
+// doesn't have it. That happens if trib land pushed it but never heard that it did.
+func (r Repo) asked(branch, head, target string) (string, error) {
+	tip, err := r.git("for-each-ref", "--format=%(objectname) %(parent) %(contents:trailers:key="+requestTrailer+",valueonly,separator=%x2C)", branchRefs+branch)
+	f := strings.Fields(tip)
+	if err != nil || len(f) != 3 || f[1] != head || f[2] != target {
+		return "", err
+	}
+	return f[0], nil
 }
 
 // request returns the commit that asks for head to land. That is head itself if it
