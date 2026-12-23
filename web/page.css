@@ -34,6 +34,7 @@ h1 { font-size: 1rem; }
 #state h2 { font-size: 1.875rem; line-height: 1.15; letter-spacing: -.015em; text-wrap: balance; overflow-wrap: anywhere; }
 #state p { margin-top: .5rem; max-width: 60ch; }
 #state:not(.bad) p { color: var(--quiet); }
+a { color: var(--link); }
 :focus-visible { outline: 2px solid var(--water); outline-offset: 2px; }
 
 #river { position: relative; margin-top: 1rem; }

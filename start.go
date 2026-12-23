@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -220,6 +221,9 @@ func sayBranches(out io.Writer, branches []Branch) {
 			continue
 		}
 		fmt.Fprintf(out, "  %s (%s)\n           %s\n", b.Title, b.Name, b.progress())
+		if p := b.Pull; p != nil {
+			fmt.Fprintf(out, "           %s\n", cmp.Or(p.why(), fmt.Sprintf("%s is approved: %s", p, p.URL)))
+		}
 	}
 	if len(dormant) > 0 {
 		fmt.Fprintf(out, "  nothing for over a day on %s\n", strings.Join(dormant, ", "))

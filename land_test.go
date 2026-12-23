@@ -59,8 +59,7 @@ func (f *fixture) queued() *Queue {
 }
 
 func (f *fixture) remoteMain() string {
-	commit, _, _ := strings.Cut(f.git("ls-remote", "origin", "refs/heads/main"), "\t")
-	return commit
+	return f.atRemote("refs/heads/main")
 }
 
 func TestLandReusesEvidence(t *testing.T) {

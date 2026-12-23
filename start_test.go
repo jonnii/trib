@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jonnii/trib/adapter"
 )
 
 func (f *fixture) start(title string) {
@@ -201,5 +203,28 @@ func TestStartNeedsARemote(t *testing.T) {
 	f.git("switch", "-q", "-c", "work")
 	if err := f.Start(context.Background(), "main", "x"); err == nil || !strings.Contains(err.Error(), "remote named origin") {
 		t.Errorf("without a remote: err = %v", err)
+	}
+}
+
+func TestAPullRequestKeepsOldWorkInSight(t *testing.T) {
+	a, b := withForge(t, "")
+	a.git("fetch", "-q", "origin")
+	when := time.Now().Add(-staleBranch - time.Hour).Format(time.RFC3339)
+	for _, branch := range []string{"asks", "draft"} {
+		a.git("switch", "-q", "-c", branch, "origin/main")
+		a.write(branch, "")
+		a.git("-c", "alias.old=!GIT_COMMITTER_DATE="+when+" git commit -q -m old", "old")
+		a.git("push", "-q", "origin", branch)
+	}
+	b.pulls(adapter.Pull{Branch: "asks", Title: "Look at this"}, adapter.Pull{Branch: "draft", Title: "Not yet", Draft: true})
+	b.mustTick()
+	if q := a.queued().Branches; len(q) != 1 || q[0].Name != "asks" || q[0].State != "active" {
+		t.Errorf("branches = %+v", q)
+	}
+	if err := a.Status(context.Background(), "main"); err != nil {
+		t.Fatal(err)
+	}
+	if out := a.out.String(); strings.Count(out, "(asks)") != 1 || !strings.Contains(out, "https://forge.example/asks") {
+		t.Errorf("status:\n%s", out)
 	}
 }

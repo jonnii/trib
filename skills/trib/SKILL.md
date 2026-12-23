@@ -28,6 +28,11 @@ says what to do next, so follow that where it differs from this. `trib help` has
 | 2 | trib couldn't get an answer | read why; it may not be about your change |
 | 3 | it is still in line | run the same command again |
 
+If someone should look at the work first, open a pull request before `trib land`. trib then
+holds the work until a person approves it, and lands it after that, so say that it waits
+for them and stop. If trib says that the work needs an approval, open one too. Never
+approve work yourself, and don't close a pull request to get around it.
+
 If the work won't land after all, run `trib drop` on its branch, so that it isn't shown as
 being worked on. It deletes nothing.
 

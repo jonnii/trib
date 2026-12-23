@@ -19,6 +19,8 @@ const liveRefs = "refs/trib/live/"
 const (
 	beat       = time.Minute
 	quietAfter = 3 * beat
+	// settle is how long a report waits for more to say.
+	settle = 100 * time.Millisecond
 )
 
 // Report is what the machine checking a stage last said about it.
@@ -74,9 +76,14 @@ func (r *reporter) update(change func(*Report)) {
 	change(&r.report)
 	r.report.Updated = time.Now()
 	r.mu.Unlock()
+	r.poke()
+}
+
+// poke makes the publisher send a report.
+func (r *reporter) poke() {
 	select {
 	case r.wake <- struct{}{}:
-	default: // the publisher already has something to do, and will see this too
+	default: // it already has something to do, and will see this too
 	}
 }
 
@@ -214,7 +221,14 @@ func (t *Trib) startReporting(ctx context.Context) (stop func()) {
 		for {
 			select {
 			case <-r.wake:
-				send(ctx)
+				// More tends to follow at once, and each report is a push.
+				select {
+				case <-time.After(settle):
+					send(ctx)
+				case <-quit:
+					r.poke() // for the last one
+					return
+				}
 			case <-ticker.C:
 				if r.busy() {
 					r.update(func(*Report) {})
@@ -288,7 +302,7 @@ func (r Repo) readReport(ref string, into any) error {
 	if err != nil || commit == "" {
 		return err
 	}
-	data, err := r.git("cat-file", "blob", commit+":"+reportFile)
+	data, err := r.gitAbout([]string{commit}, "cat-file", "blob", commit+":"+reportFile)
 	if err != nil {
 		return err
 	}

@@ -18,17 +18,23 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	for k, v := range map[string]string{
-		"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
-		"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
-		"GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com",
-	} {
-		os.Setenv(k, v)
-	}
 	// Checkouts are kept here, and not with the ones of whoever runs the tests.
 	cache, err := os.MkdirTemp("", "trib-test-")
 	if err != nil {
 		panic(err)
+	}
+	// The repositories here are too young to need cleaning, and git would start a program
+	// after every fetch and push to find that out.
+	config := filepath.Join(cache, "gitconfig")
+	if err := os.WriteFile(config, []byte("[maintenance]\n\tauto = false\n[receive]\n\tautogc = false\n[pack]\n\tthreads = 1\n"), 0o644); err != nil {
+		panic(err)
+	}
+	for k, v := range map[string]string{
+		"GIT_CONFIG_GLOBAL": config, "GIT_CONFIG_NOSYSTEM": "1",
+		"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+		"GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com",
+	} {
+		os.Setenv(k, v)
 	}
 	os.Setenv("XDG_CACHE_HOME", cache)
 	os.Setenv("PATH", testAdapter(cache)+":"+os.Getenv("PATH"))
@@ -257,10 +263,15 @@ func eventually(t *testing.T, what string, ok func() bool) {
 	t.Errorf("timed out waiting until %s", what)
 }
 
+// atRemote is what a ref of the remote holds, or empty. It looks right there, because
+// tests that wait for something ask often, and ls-remote takes several programs.
+func (f *fixture) atRemote(ref string) string {
+	return f.git("--git-dir="+f.git("config", "remote.origin.url"), "for-each-ref", "--format=%(objectname)", ref)
+}
+
 // sharedTag is the commit the remote's tag points at.
 func (f *fixture) sharedTag() string {
-	commit, _, _ := strings.Cut(f.git("ls-remote", "origin", "refs/tags/confidence/fast"), "\t")
-	return commit
+	return f.atRemote("refs/tags/confidence/fast")
 }
 
 func TestWatchVerifiesNewCommitsAndChecksFailuresOnce(t *testing.T) {
@@ -837,7 +848,7 @@ func TestConfigRejectsMistakes(t *testing.T) {
 		"adapter is a path":  "checks: {a: b}\nstages: [{name: x, checks: [a]}]\nadapters: {stacks: ../x}",
 		"unknown event":      "checks: {a: b}\nstages: [{name: x, checks: [a]}]\nhooks: {boom: x}",
 		"hook is a command":  "checks: {a: b}\nstages: [{name: x, checks: [a]}]\nhooks: {broken: rm -rf}",
-		"unknown adapter":    "checks: {a: b}\nstages: [{name: x, checks: [a]}]\nadapters: {forge: github}",
+		"unknown adapter":    "checks: {a: b}\nstages: [{name: x, checks: [a]}]\nadapters: {deployment: github}",
 		"duplicate stage":    "checks: {a: b}\nstages: [{name: x, checks: [a]}, {name: x, checks: [a]}]",
 	} {
 		if _, err := parseConfig([]byte(data)); err == nil {

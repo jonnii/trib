@@ -1,7 +1,8 @@
 checks:
   format: files=$(gofmt -l .); echo "$files"; test -z "$files"
   vet: go vet ./...
-  test: go test ./...
+  # More at once than there are cores, because the tests also wait a lot.
+  test: go test -parallel 4 ./...
   # The page is up, can read the repository, and keeps strangers out.
   staging-page: |
     url=https://staging-page-staging.up.railway.app
