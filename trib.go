@@ -230,7 +230,7 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 	wait := every
 	landWait := time.Duration(0)
 	later := followers{}
-	queue := &lander{Trib: t, branch: branch, stage: stageName, later: later}
+	queue := &lander{Trib: t, branch: branch, stage: stageName, later: later, every: every}
 	defer later.close()
 	hooks := newHooks(t)
 	defer hooks.wg.Wait()

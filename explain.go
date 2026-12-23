@@ -25,6 +25,7 @@ type Break struct {
 	// Kind is one of:
 	//   broken       a stage's checks fail on what is there now
 	//   stuck        trib can't get an answer, or can't land anything
+	//   stopped      checks fail on a commit that passed before, so nothing lands
 	//   taken-out    a commit broke a check, and trib took it out again
 	//   handed-back  work that was handed over can't land
 	//   leftovers    a check only passes with files that earlier runs left
@@ -91,6 +92,13 @@ func (t *Trib) explanation(s *Snapshot) (*Explanation, error) {
 		if q.Error != "" {
 			e.Breaks = append(e.Breaks, Break{Kind: "stuck", Why: "nothing can land: " + q.Error})
 		}
+		if stop := q.Stopped; stop != nil {
+			e.Breaks = append(e.Breaks, Break{Kind: "stopped", Commit: stop.Commit, Title: t.repo.title(stop.Commit), Since: &stop.Since,
+				Why: stop.String(), Checks: brokenChecks(config, stop.Checks), Output: stop.Output,
+				Found:     []string{"nothing lands or is taken out until that passes, and trib tries it again by itself"},
+				Reproduce: append([]string{"git worktree add --detach ../" + short(stop.Commit) + " " + stop.Commit, "cd ../" + short(stop.Commit)}, commandsOf(config, stop.Checks)...),
+				Next:      "Mend the machine or the service that the check needs. If it takes a change to the repository, land that: trib tries new work once while the line is stopped."})
+		}
 		for _, r := range q.Requests {
 			if r.State == "returned" {
 				e.Breaks = append(e.Breaks, t.handedBack(s.Branch, r, config))
@@ -98,7 +106,7 @@ func (t *Trib) explanation(s *Snapshot) (*Explanation, error) {
 		}
 	}
 	e.Breaks = append(e.Breaks, gone...)
-	urgent := []string{"stuck", "broken", "taken-out", "handed-back", "leftovers"}
+	urgent := []string{"stopped", "stuck", "broken", "taken-out", "handed-back", "leftovers"}
 	slices.SortStableFunc(e.Breaks, func(a, b Break) int {
 		return slices.Index(urgent, a.Kind) - slices.Index(urgent, b.Kind)
 	})
@@ -306,7 +314,7 @@ func (t *Trib) Explain(ctx context.Context, branch, only string, asJSON bool) er
 }
 
 func (b Break) say(out io.Writer) {
-	what := map[string]string{"broken": "BROKEN", "stuck": "STUCK", "taken-out": "TAKEN OUT", "handed-back": "HANDED BACK", "leftovers": "LEFTOVERS"}[b.Kind]
+	what := map[string]string{"broken": "BROKEN", "stuck": "STUCK", "stopped": "STOPPED", "taken-out": "TAKEN OUT", "handed-back": "HANDED BACK", "leftovers": "LEFTOVERS"}[b.Kind]
 	fmt.Fprintf(out, "%s: ", what)
 	if b.Commit != "" && b.Title != "" {
 		fmt.Fprintf(out, "%s %s", short(b.Commit), b.Title)

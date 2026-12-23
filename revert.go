@@ -167,6 +167,10 @@ func (l *lander) revert(ctx context.Context, ref, head string) (busy bool, err e
 			if err != nil {
 				return false, err
 			}
+			if a.stopped != nil {
+				l.halt(a.stopped)
+				return false, nil // the revert is still ready
+			}
 			if why = a.why; len(a.conflicts) > 0 {
 				why = a.conflicts[0].Why
 			}
@@ -230,8 +234,8 @@ type Outage struct {
 	// printed. Only the newest few outages have that.
 	Latest string `json:"latest,omitempty"`
 	Output string `json:"output,omitempty"`
-	// Response is the last thing trib did about it, if anything: retest, revert or
-	// quarantine. Why is what it went by.
+	// Response is the last thing trib did about it, if anything: retest, revert,
+	// quarantine or stop. Why is what it went by.
 	Response string `json:"response,omitempty"`
 	Why      string `json:"why,omitempty"`
 	// The rest is about a quarantine.

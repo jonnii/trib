@@ -57,6 +57,10 @@ export function headline(data) {
   const unharmed = fine.length ? `${list(fine)} still ${fine.length > 1 ? "run" : "runs"} what passed.` : "";
   const say = (title, bad, ...text) => ({ title, bad, text: text.filter(Boolean).join(" ") });
 
+  const stop = q?.stopped;
+  if (stop) return say("The line is stopped", true,
+    `${list(stop.checks)} now ${stop.checks.length > 1 ? "fail" : "fails"} on ${short(stop.commit)}, which passed before, so the cause is probably outside the repository.`,
+    `Nothing lands until that passes. trib tries again by itself, and has been waiting for ${length(since(stop.since))}.`, unharmed);
   const stuck = data.stages.find(s => s.state === "stuck");
   if (stuck) return say(`${stuck.name} can’t be checked`, true, stuck.error);
   if (q?.error) return say("Nothing can land", true, q.error);

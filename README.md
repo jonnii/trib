@@ -433,6 +433,8 @@ hooks:
 | `blamed` | trib knows which commit did it |
 | `mended` | they pass again |
 | `taken-out` | trib took a commit out, and somebody has to mend it |
+| `stopped` | nothing lands, because checks fail on a commit that passed before |
+| `started` | that is over |
 | `handed-back` | work can't land as it is |
 
 That runs a program called `trib-hook-tell-us` on the machine that runs `trib watch`. It gets
@@ -521,6 +523,7 @@ What trib does depends on the situation. It takes the first of these that fits:
 
 | Response | When |
 |---|---|
+| Stop the line | the last verified commit fails too, see below |
 | Try again | the check hasn't failed twice yet |
 | Quarantine | work is waiting to land; needs `-quarantine` |
 | Revert | one commit is to blame; needs `-revert` |
@@ -540,6 +543,33 @@ landed, run `trib land` there: it prints the commands that put the work back.
 
 `trib times` and the page list how long each stage was broken and what ended it,
 whoever fixed it. The time starts when trib first sees a check fail.
+
+## When the environment breaks
+
+A check can fail because a disk is full or a service is down. Then every commit fails, and
+none of them is to blame. So before trib quarantines a commit, or hands work back for a
+failing check, it runs that check on a commit that passed before. If that fails too, twice,
+the line stops:
+
+```
+$ trib status
+queue: 3 waiting to land
+  the line is stopped: test now fails on 5db743e8, which passed before, so the cause is probably outside the repository
+  stopped for 40s; it starts again by itself once that passes, next try at 14:02:10
+```
+
+While it is stopped, nothing lands, and nothing is quarantined, reverted or handed back.
+Work stays in line. trib tries the same commit again after 10 seconds, or as often as
+`-every` says, and waits twice as long each time, up to 5 minutes. Once it passes, trib
+verifies main again and carries on.
+
+If it takes a change to the repository, such as a newer version of something that
+disappeared, hand that over as usual. trib tries work that is handed over during a stop
+once, and lands it if it passes.
+
+The page and `trib explain` say that the line is stopped, and the hooks `stopped` and
+`started` hear about it. This needs no flag besides `-land`. It is about the first stage
+only: a later stage that fails doesn't stop work from landing.
 
 ## Trying the queue under load
 

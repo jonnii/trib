@@ -1,10 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 	"sync"
@@ -140,7 +140,7 @@ func (l *lander) quarantine(ctx context.Context, head string, waiting int) (busy
 	}
 	if !l.sure && !l.searches.wasRetried(head) {
 		// Trying again is cheaper than taking anyone's work out.
-		failed, _, err := l.tryAll(ctx, head, l.stage)
+		failed, _, _, err := l.tryAll(ctx, head, l.stage, nil)
 		if err != nil {
 			return false, err
 		}
@@ -374,7 +374,7 @@ func (t *Trib) sort(ctx context.Context, head, stage string, items []string) (ba
 		if len(line) == 0 {
 			return nil, out, nil
 		}
-		failed, trailers, err := t.tryAll(ctx, tip, stage)
+		failed, _, trailers, err := t.tryAll(ctx, tip, stage, nil)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -398,6 +398,11 @@ func (t *Trib) sort(ctx context.Context, head, stage string, items []string) (ba
 			return nil, nil, fmt.Errorf("%s: %s", failed[0].name, answer)
 		default:
 			if unclear++; unclear == 3 {
+				if failed, _, _, err := t.tryAll(ctx, head, stage, nil); err != nil {
+					return nil, nil, err
+				} else if len(failed) > 0 {
+					return nil, nil, fmt.Errorf("%s fails at %s too", strings.Join(names(failed), ", "), short(head))
+				}
 				for _, item := range slices.Clone(items) {
 					leave(item, fmt.Sprintf("may have broken %s, but its results keep changing", failed[0].name))
 				}
@@ -407,28 +412,32 @@ func (t *Trib) sort(ctx context.Context, head, stage string, items []string) (ba
 	}
 }
 
-// tryAll runs a stage's checks on a commit from nothing. It returns those that failed,
-// or evidence for all of them.
-func (t *Trib) tryAll(ctx context.Context, commit, stageName string) (failed []plannedCheck, trailers []string, err error) {
+// tryAll runs a stage's checks on a commit from nothing, or only those that are wanted.
+// It returns those that failed and what they printed, or evidence for all of them.
+func (t *Trib) tryAll(ctx context.Context, commit, stageName string, want func(plannedCheck) bool) (failed []plannedCheck, output string, trailers []string, err error) {
 	config, err := t.repo.config(commit)
 	if err != nil {
-		return nil, nil, err
+		return nil, "", nil, err
 	}
 	stage, err := config.stage(stageName)
 	if err != nil {
-		return nil, nil, err
+		return nil, "", nil, err
 	}
 	checks, err := t.planChecks(config, stage, commit, nil)
 	if err != nil {
-		return nil, nil, err
+		return nil, "", nil, err
 	}
+	if want != nil {
+		checks = slices.DeleteFunc(checks, func(c plannedCheck) bool { return !want(c) })
+	}
+	outputs := make([]bytes.Buffer, len(checks))
 	results, errs := make([]Result, len(checks)), make([]error, len(checks))
 	var wg sync.WaitGroup
 	for i, c := range checks {
 		wg.Go(func() {
 			var job Job
 			if job, errs[i] = t.job(c, commit); errs[i] == nil {
-				results[i], errs[i] = t.backend.Run(ctx, job, io.Discard)
+				results[i], errs[i] = t.backend.Run(ctx, job, &outputs[i])
 			}
 		})
 	}
@@ -436,10 +445,11 @@ func (t *Trib) tryAll(ctx context.Context, commit, stageName string) (failed []p
 	for i, c := range checks {
 		if !results[i].Passed {
 			failed = append(failed, c)
+			output += fmt.Sprintf("%s:\n%s\n", c.name, outputs[i].Bytes())
 		}
 		trailers = append(trailers, trailer(c.name, c.key, results[i].Run))
 	}
-	return failed, trailers, errors.Join(errs...)
+	return failed, output, trailers, errors.Join(errs...)
 }
 
 // replay makes the same change as a commit on top of another one, and returns the new

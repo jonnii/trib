@@ -119,7 +119,7 @@ function draw() {
   $("problem").hidden = !data.problem;
   $("problem").textContent = data.problem ?? "";
   if (!data.stages) return;
-  document.title = `${data.stages.some(troubled) ? "✕ " : ""}${data.repo} · trib`;
+  document.title = `${data.stages.some(troubled) || data.queue?.stopped ? "✕ " : ""}${data.repo} · trib`;
   $("repo").textContent = data.repo;
   const h = headline(data);
   $("state").className = h.bad ? "bad" : "";

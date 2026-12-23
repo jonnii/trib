@@ -75,6 +75,7 @@ type Queue struct {
 	Requests   []Request   `json:"requests"`             // in the order they land
 	Landed     []Landing   `json:"landed"`               // newest first
 	Error      string      `json:"error,omitempty"`      // why nothing can land
+	Stopped    *Stop       `json:"stopped,omitempty"`    // why nothing lands for now, if the environment is to blame
 	Quarantine *Quarantine `json:"quarantine,omitempty"` // the last one, while there is something to say about it
 	// Stacks is where trib learned what builds on what, if not from the commits.
 	Stacks *StackSource `json:"stacks,omitempty"`
@@ -89,6 +90,7 @@ type QueueReport struct {
 	Held       []Verdict   `json:"held,omitempty"`
 	Behind     []Verdict   `json:"behind,omitempty"` // held for a branch below it
 	Stacks     *Stacks     `json:"stacks,omitempty"`
+	Stopped    *Stop       `json:"stopped,omitempty"`
 	Quarantine *Quarantine `json:"quarantine,omitempty"`
 	Error      string      `json:"error,omitempty"`
 }
@@ -210,7 +212,7 @@ func (t *Trib) queue(branch, head string) (*Queue, error) {
 			q.State, q.Since = "checking", rep.Checking.Time
 		}
 	}
-	q := &Queue{Requests: requests, Landed: landed, Error: rep.Error}
+	q := &Queue{Stopped: rep.Stopped, Requests: requests, Landed: landed, Error: rep.Error}
 	if q.Branches, err = t.repo.branches(u, head, requests); err != nil {
 		return nil, err
 	}
@@ -250,11 +252,13 @@ type lander struct {
 	loaded        bool
 	published     string // the report the remote has
 
-	most     int      // how much work to try at once
-	landed   int      // how much landed since some was last handed back
-	suspects []string // requests that failed together
-	doubted  string   // the files they failed with
-	broken   string   // the newest commit, if it fails without any more work
+	most     int           // how much work to try at once
+	landed   int           // how much landed since some was last handed back
+	suspects []string      // requests that failed together
+	doubted  string        // the files they failed with
+	broken   string        // the newest commit, if it fails without any more work
+	examined string        // the newest commit, if it fails and the last verified one doesn't
+	every    time.Duration // how soon to try again whether a stopped line can start
 
 	fits   map[string]bool // requests that are known to merge into fitsOn
 	fitsOn string
@@ -284,6 +288,9 @@ func (l *lander) next(ctx context.Context, ref string) (busy bool, err error) {
 		l.repo.readReport(queueRefs+l.branch, &l.report)
 		data, _ := json.Marshal(l.report)
 		l.published = string(data)
+		if s := l.report.Stopped; s != nil {
+			s.Next, s.Tries = time.Now(), 0 // this may be another machine
+		}
 		if l.quarantines {
 			if err := l.resume(ref); err != nil {
 				return false, err
@@ -311,13 +318,37 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	if l.quarantines {
-		if err := l.tend(ctx, head); err != nil {
+	if l.report.Stopped == nil && head == l.failed && l.examined != head {
+		// Before looking for a commit to blame, make sure that it can be one.
+		good, err := l.verified(head)
+		if err != nil {
 			return false, err
 		}
+		if good != head {
+			s, err := l.environment(ctx, good, nil)
+			if err != nil {
+				return false, err
+			}
+			l.examined = head
+			if s != nil {
+				l.halt(s)
+				return false, nil
+			}
+		}
 	}
-	if busy, err := l.revert(ctx, ref, head); busy || err != nil {
-		return busy, err
+	if l.report.Stopped != nil {
+		if started, err := l.restart(ctx, head); started || err != nil {
+			return started, err // verifying the branch comes next
+		}
+	} else {
+		if l.quarantines {
+			if err := l.tend(ctx, head); err != nil {
+				return false, err
+			}
+		}
+		if busy, err := l.revert(ctx, ref, head); busy || err != nil || l.report.Stopped != nil {
+			return busy, err
+		}
 	}
 	requests, err := l.repo.requests(l.branch, head)
 	if err != nil {
@@ -344,6 +375,9 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		return verdict(l.report.Returned, q.SHA) != nil || verdict(l.report.Held, q.SHA) != nil ||
 			verdict(l.report.Behind, q.SHA) != nil
 	})
+	if l.report.Stopped != nil {
+		return l.tryNew(ctx, head, waiting)
+	}
 	if l.quarantines && len(waiting) > 0 && head == l.failed {
 		if busy, err := l.quarantine(ctx, head, len(waiting)); busy || err != nil {
 			return busy, err
@@ -392,6 +426,10 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 			l.most = min(l.most*2, maxTogether)
 		}
 		return true, nil
+	}
+	if a.stopped != nil {
+		l.halt(a.stopped)
+		return false, nil
 	}
 	if a.why == "" {
 		return true, nil // the branch moved or has to be verified first, or nothing was left to try
@@ -501,10 +539,11 @@ type attempt struct {
 	head      string    // where the branch was afterwards, if this didn't land
 	overtaken bool      // the checks passed, but other work landed first
 	// The rest is only there if the merged work can't land. why is about the last of it.
-	why    string
-	output string
-	failed []plannedCheck
-	before []string // the failed checks that fail without the work too
+	why     string
+	output  string
+	failed  []plannedCheck
+	before  []string // the failed checks that fail without the work too
+	stopped *Stop    // set if it isn't about the work at all
 }
 
 // land merges work into the branch, if the result passes the stage's checks.
@@ -595,7 +634,10 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 		if f != nil {
 			a.failed, a.output = f.checks, tail(f.output)
 			a.why = explain(l.branch, head, f.checks, a.before)
-			return a, nil
+			if l.report.Stopped == nil && (len(a.work) == 1 || len(a.before) > 0) {
+				a.stopped, err = l.suspectEnvironment(ctx, head, f.checks, a.before)
+			}
+			return a, err
 		}
 	} else if err != nil && f == nil {
 		return nil, err
@@ -984,6 +1026,8 @@ func (t *Trib) answer(target, branch, request string, say func(string)) (done bo
 		return true, errReturned
 	case q.Error != "":
 		say("nothing can land right now: " + q.Error)
+	case q.Stopped != nil && mine.State != "checking":
+		say("your work stays in line, but " + q.Stopped.String())
 	case mine.State == "held":
 		say("waiting: " + mine.Why)
 	case mine.State == "checking":
@@ -1017,7 +1061,7 @@ func seconds(s float64) string {
 
 // sayQueue prints the work on its way to a branch.
 func (t *Trib) sayQueue(q *Queue) {
-	if q == nil || len(q.Requests)+len(q.Landed) == 0 && q.Error == "" && q.Quarantine == nil {
+	if q == nil || len(q.Requests)+len(q.Landed) == 0 && q.Error == "" && q.Stopped == nil && q.Quarantine == nil {
 		return
 	}
 	fmt.Fprint(t.out, "\nqueue: ")
@@ -1032,6 +1076,10 @@ func (t *Trib) sayQueue(q *Queue) {
 	fmt.Fprintln(t.out)
 	if q.Error != "" {
 		fmt.Fprintf(t.out, "  nothing can land: %s\n", q.Error)
+	}
+	if s := q.Stopped; s != nil {
+		fmt.Fprintf(t.out, "  %s\n  stopped for %s; it starts again by itself once that passes, next try at %s\n",
+			s, round(time.Since(s.Since)), s.Next.Local().Format(time.TimeOnly))
 	}
 	if f := q.Quarantine; f != nil {
 		fmt.Fprintf(t.out, "  %s\n", f)
