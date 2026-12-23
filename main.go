@@ -19,6 +19,10 @@ To get work onto main, make a branch and stage your changes, then run
   trib commit -m "what it does"
   trib land
 
+  trib start "what it is"                show that work on the current branch has begun,
+                                         before there is anything to push
+  trib drop                              stop showing it, if it won't land; its commits
+                                         stay, and pushing another brings it back
   trib commit [-stage name] -m message   check the staged files, then commit
                                          them with the evidence attached
   trib land [-ref main] [-m title]       hand over the current branch to be merged
@@ -45,10 +49,13 @@ To get work onto main, make a branch and stage your changes, then run
       -clean-every 1h                    how often to check from nothing what has
                                          already passed; 0 for never
   trib status [-ref main] [-json]        show each stage's tag, what's missing,
-                                         what is being checked and what is waiting
+                                         what is being checked, what is waiting and
+                                         what is being worked on
   trib explain [-ref main] [-json]       show all there is to know about what is
                                          broken or was handed back: the output, the
                                          suspects and how to reproduce it
+      -only name                         leave out all that isn't about that branch
+                                         or commit
   trib times [-ref main]                 show how long recent checks took, how long work
                                          waited to land and what was broken
   trib serve [-addr 127.0.0.1:7337]      show the same on a web page; to let other
@@ -60,6 +67,8 @@ pushes the tags it moves. Add -local to use only this repository.
 Without -stage, trib uses the first stage in trib.yaml.
 Checks start from the files that git ignores in their own last run. Add -clean to
 commit, run or watch to start from nothing.
+They run as many checks at once as the machine has cores. Add -jobs 2 to run fewer, if the
+checks keep all cores busy themselves.
 Commands say what to do next, and never ask anything. Exit status is 1 if a check failed
 or work was handed back, 2 if trib couldn't get an answer, and 3 if work is still in line.
 `
@@ -97,15 +106,19 @@ func run(ctx context.Context, args []string) error {
 	flags.Usage = func() { fmt.Fprint(flags.Output(), usage) }
 	var ref, stage, checkUser string
 	var addr string
-	var title string
+	var title, only string
 	var local, asJSON, landing, reverting, forking, noWait, clean bool
 	var every, cleanEvery, limit time.Duration
 	var msgs messages
+	jobs := runtime.NumCPU()
 	switch args[0] {
 	case "commit":
 		flags.StringVar(&stage, "stage", "", "")
 		flags.BoolVar(&clean, "clean", false, "")
+		flags.IntVar(&jobs, "jobs", jobs, "")
 		flags.Var(&msgs, "m", "")
+	case "start", "drop":
+		flags.StringVar(&ref, "ref", "main", "")
 	case "land":
 		flags.StringVar(&ref, "ref", "main", "")
 		flags.StringVar(&title, "m", "", "")
@@ -121,6 +134,7 @@ func run(ctx context.Context, args []string) error {
 			flags.StringVar(&checkUser, "check-user", "", "")
 		}
 		flags.BoolVar(&clean, "clean", false, "")
+		flags.IntVar(&jobs, "jobs", jobs, "")
 		flags.StringVar(&ref, "ref", "main", "")
 		flags.StringVar(&stage, "stage", "", "")
 		flags.BoolVar(&local, "local", false, "")
@@ -130,6 +144,9 @@ func run(ctx context.Context, args []string) error {
 			flags.StringVar(&addr, "addr", "127.0.0.1:7337", "")
 		case "status", "explain":
 			flags.BoolVar(&asJSON, "json", false, "")
+			if args[0] == "explain" {
+				flags.StringVar(&only, "only", "", "")
+			}
 		}
 		flags.StringVar(&ref, "ref", "main", "")
 		flags.BoolVar(&local, "local", false, "")
@@ -140,7 +157,12 @@ func run(ctx context.Context, args []string) error {
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
-	if flags.NArg() > 0 {
+	if args[0] == "start" {
+		if flags.NArg() != 1 {
+			return errors.New("start needs a title in quotes, such as trib start \"Show pull requests\"")
+		}
+		title = flags.Arg(0)
+	} else if flags.NArg() > 0 {
 		return fmt.Errorf("unexpected argument %q", flags.Arg(0))
 	}
 	if args[0] == "skill" {
@@ -153,6 +175,9 @@ func run(ctx context.Context, args []string) error {
 	}
 	if limit < 0 || limit > 0 && noWait {
 		return errors.New("-wait must be more than zero, and can't go with -no-wait")
+	}
+	if jobs < 1 {
+		return errors.New("-jobs must be at least 1")
 	}
 	if landing && local {
 		return errors.New("-land needs a remote, so it can't go with -local")
@@ -169,7 +194,7 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	backend := newLocal(repo, runtime.NumCPU())
+	backend := newLocal(repo, jobs)
 	if checkUser != "" {
 		if backend.as, err = lookupAccount(checkUser); err != nil {
 			return err
@@ -188,6 +213,10 @@ func run(ctx context.Context, args []string) error {
 			gitArgs = append(gitArgs, "-m", m)
 		}
 		return t.Commit(ctx, stage, gitArgs)
+	case "start":
+		return t.Start(ctx, ref, title)
+	case "drop":
+		return t.Drop(ctx, ref)
 	case "land":
 		return t.Land(ctx, ref, title, !noWait, limit, 3*time.Second)
 	case "run":
@@ -195,7 +224,7 @@ func run(ctx context.Context, args []string) error {
 	case "watch":
 		return t.Watch(ctx, ref, stage, every, landing)
 	case "explain":
-		return t.Explain(ctx, ref, asJSON)
+		return t.Explain(ctx, ref, only, asJSON)
 	case "times":
 		return t.Times(ctx, ref)
 	case "serve":

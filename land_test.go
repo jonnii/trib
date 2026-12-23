@@ -59,8 +59,7 @@ func (f *fixture) queued() *Queue {
 }
 
 func (f *fixture) remoteMain() string {
-	commit, _, _ := strings.Cut(f.git("ls-remote", "origin", "refs/heads/main"), "\t")
-	return commit
+	return f.atRemote("refs/heads/main")
 }
 
 func TestLandReusesEvidence(t *testing.T) {
@@ -252,6 +251,44 @@ func TestConflictIsHandedBackUntilFixed(t *testing.T) {
 		t.Errorf("%v\n%s", err, b.out)
 	}
 	stop()
+}
+
+func TestAConflictIsHandedBackBeforeOtherWorkIsChecked(t *testing.T) {
+	a, b := twoMachines(t)
+	for _, name := range []string{"w1", "w2", "w3"} {
+		file := name
+		if name == "w3" {
+			file = "same"
+		}
+		a.work(name, file, name+"\n")
+		a.handOver()
+	}
+	a.git("switch", "-q", "--detach", "origin/main")
+	a.write("same", "other\n")
+	a.git("commit", "-q", "-m", "clash")
+	a.git("push", "-q", "origin", "HEAD:main")
+	// Only the first is tried, and its check never gets an answer.
+	machine := newTrib(b.repo, stuckBackend{}, b.out)
+	ref, _, err := machine.sync(context.Background(), "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &lander{Trib: machine, branch: "main", most: 1}
+	if _, err := l.next(context.Background(), ref); err == nil {
+		t.Fatal("the check got an answer")
+	}
+	for _, r := range a.queued().Requests {
+		if want := map[string]string{"w3": "returned"}[r.Branch]; want != "" && r.State != want || want == "" && r.State != "waiting" {
+			t.Errorf("%s is %s: %s", r.Branch, r.State, r.Why)
+		}
+	}
+}
+
+// stuckBackend can't run anything.
+type stuckBackend struct{}
+
+func (stuckBackend) Run(context.Context, Job, io.Writer) (Result, error) {
+	return Result{}, errors.New("nowhere to run")
 }
 
 func TestFailingWorkIsHandedBackAndTheRestLands(t *testing.T) {

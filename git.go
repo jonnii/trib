@@ -60,6 +60,54 @@ func (r Repo) gitEnv(ctx context.Context, env []string, input string, args ...st
 	return strings.TrimRight(stdout.String(), "\n"), err
 }
 
+// answers holds what git said about commits and trees that were named by their full
+// ids. Those never change, and Watch asks about the same few over and over.
+var answers struct {
+	mu    sync.Mutex
+	known map[string]string // by directory and arguments
+	size  int
+}
+
+// maxAnswers is how many bytes of answers are kept.
+const maxAnswers = 8 << 20
+
+// gitAbout is git for commands whose answer only depends on some revisions. If those are
+// all full ids, it runs git once.
+func (r Repo) gitAbout(revisions []string, args ...string) (string, error) {
+	for _, rev := range revisions {
+		if !isID(rev) {
+			return r.git(args...)
+		}
+	}
+	key := r.Dir + "\x00" + strings.Join(args, "\x00")
+	answers.mu.Lock()
+	out, ok := answers.known[key]
+	answers.mu.Unlock()
+	if ok {
+		return out, nil
+	}
+	out, err := r.git(args...)
+	if err != nil {
+		return out, err // what is missing now may be there after the next fetch
+	}
+	answers.mu.Lock()
+	defer answers.mu.Unlock()
+	if answers.known == nil || answers.size+len(key)+len(out) > maxAnswers {
+		answers.known, answers.size = map[string]string{}, 0
+	}
+	if _, ok := answers.known[key]; !ok {
+		answers.known[key] = out
+		answers.size += len(key) + len(out)
+	}
+	return out, nil
+}
+
+// isID says whether a revision is the full id of an object, rather than a name that can
+// come to mean another one.
+func isID(rev string) bool {
+	return (len(rev) == 40 || len(rev) == 64) && strings.Trim(rev, "0123456789abcdef") == ""
+}
+
 func openRepo(dir string) (Repo, error) {
 	top, err := Repo{dir}.git("rev-parse", "--show-toplevel")
 	return Repo{top}, err
@@ -70,16 +118,20 @@ func (r Repo) commit(ref string) (string, error) {
 }
 
 func (r Repo) tree(commit string) (string, error) {
-	return r.git("rev-parse", "--verify", commit+"^{tree}")
+	return r.gitAbout([]string{commit}, "rev-parse", "--verify", commit+"^{tree}")
 }
 
 // tag returns what the tag ref holds and the commit it leads to. They differ
 // only for annotated tags. Both are empty if the tag doesn't exist.
 func (r Repo) tag(name string) (raw, commit string, err error) {
 	ref := "refs/tags/" + name
-	raw, err = r.git("for-each-ref", "--format=%(objectname)", ref)
-	if err != nil || raw == "" {
+	out, err := r.git("for-each-ref", "--format=%(objectname) %(objecttype)", ref)
+	if err != nil || out == "" {
 		return "", "", err
+	}
+	raw, kind, _ := strings.Cut(out, " ")
+	if kind == "commit" {
+		return raw, raw, nil
 	}
 	commit, err = r.commit(ref)
 	return raw, commit, err
@@ -94,11 +146,11 @@ func (r Repo) moveTag(name, commit, old string) error {
 // count returns how many commits lead to a commit from another, or from the start
 // of history if from is empty. A merged branch counts as one commit.
 func (r Repo) count(from, to string) (n int, err error) {
-	span := to
+	span, ends := to, []string{to}
 	if from != "" {
-		span = from + ".." + to
+		span, ends = from+".."+to, []string{from, to}
 	}
-	out, err := r.git("rev-list", "--count", "--first-parent", span)
+	out, err := r.gitAbout(ends, "rev-list", "--count", "--first-parent", span)
 	if err != nil {
 		return 0, err
 	}
@@ -146,7 +198,7 @@ func (r Repo) pushTag(ctx context.Context, name, commit, old string) error {
 }
 
 func (r Repo) config(tree string) (*Config, error) {
-	data, err := r.git("cat-file", "blob", tree+":"+configFile)
+	data, err := r.gitAbout([]string{tree}, "cat-file", "blob", tree+":"+configFile)
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w", configFile, err)
 	}

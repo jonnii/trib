@@ -44,6 +44,11 @@ type Trib struct {
 	cleanEvery time.Duration
 	cleanTried time.Time
 	cleaning   atomic.Bool
+	cleanStop  func()    // stops the one that is running, unless that was done
+	putOff     time.Time // when one first had to give way, since the last that didn't
+
+	// remembers makes checks that pass count for later runs of trib commit too.
+	remembers bool
 
 	passed map[string]time.Duration // how long checks this process has seen pass took, by key
 	failed string                   // the last commit this process saw fail
@@ -460,6 +465,11 @@ func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedChe
 			if c.evidence == "" {
 				trailers[i] = trailer(c.name, c.key, took)
 			}
+			if t.remembers {
+				mu.Lock()
+				fmt.Fprintf(t.out, "  skip  %-12s already passed here, in %s\n", c.name, round(took))
+				mu.Unlock()
+			}
 			continue
 		}
 		if c.evidence != "" && !distrusted {
@@ -468,6 +478,7 @@ func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedChe
 			mu.Unlock()
 			continue
 		}
+		t.giveWay()
 		started := time.Now()
 		note(i, func(s *CheckStatus) { s.State, s.Started, s.Evidence = "running", &started, "" })
 		wg.Go(func() {
@@ -514,6 +525,11 @@ func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedChe
 			}
 			t.passed[c.key] = res.Run
 			trailers[i] = trailer(c.name, c.key, res.Run)
+			if t.remembers {
+				if err := t.repo.remember(trailers[i]); err != nil {
+					fmt.Fprintf(t.out, "        couldn't note that it passed: %v\n", err)
+				}
+			}
 		})
 	}
 	wg.Wait()
@@ -576,7 +592,17 @@ func (t *Trib) Commit(ctx context.Context, stageName string, gitArgs []string) e
 	if err != nil {
 		return err
 	}
+	// An earlier try may have got some of the way with the same files.
+	t.remembers = true
+	if !t.clean {
+		if t.passed, err = t.repo.remembered(); err != nil {
+			return err
+		}
+	}
 	trailers, err := t.runChecks(ctx, candidate, checks, nil)
+	if ctx.Err() != nil {
+		return errors.New("stopped before every check had an answer, so nothing was committed; run it again to go on with the rest")
+	}
 	if err != nil {
 		return err
 	}

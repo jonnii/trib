@@ -5,6 +5,8 @@ grow into a self-hosted alternative to GitHub Actions for repositories where
 agents write most of the commits. This first version does just enough to check
 itself.
 
+The name is short for Tributary, and it sits in the middle of con**trib**ute.
+
 - **Evidence.** `trib commit` runs your checks on the staged files and records
   each pass in the commit message. Checks with evidence aren't run again.
 - **Confidence tags.** `trib run` checks the newest commit on main and, if it
@@ -28,6 +30,7 @@ stages:
 ```
 
 ```
+trib start "Add a thing"       # show that work on this branch has begun
 trib commit -m "Add a thing"   # check the staged files, then commit them
 trib land                      # hand over this branch to be merged into main
 trib run                       # check origin's main and move confidence/fast
@@ -40,6 +43,14 @@ trib serve                     # show the same on a web page
 
 Each check runs in its own checkout, so files that you haven't committed aren't
 there, including ignored ones such as your `node_modules`.
+
+As many checks run at once as the machine has cores. If your checks use all cores by
+themselves, as most test suites do, that can make them slow enough to time out. Then pass
+`-jobs 2` or so to `trib commit`, `trib run` and `trib watch`.
+
+If `trib commit` stops early, or one check fails, run it again: checks that passed on the
+same files in this repository aren't run again. If your checks take longer than you want to
+wait, use plain `git commit`. The machine that lands your work then runs them.
 
 ## What stays between runs
 
@@ -60,7 +71,9 @@ Old files can mislead a check, so trib doesn't let them decide:
   there is a new one, even if it came with evidence. If a check fails there, `trib
   status` and the page say so. Until it passes on a newer commit it always runs from
   nothing, and evidence for it is ignored. Machines that have fetched that answer
-  delete what they kept for the check. Change how often with `-clean-every`.
+  delete what they kept for the check. Change how often with `-clean-every`. It
+  stops when there are checks to run that somebody waits for, and starts again after
+  them, unless it was put off for that long already.
 - The search for what broke, and the check of a revert, always start from nothing.
 
 `trib times` shows those hourly runs as `clean`, so you can see what keeping files
@@ -133,6 +146,36 @@ machine or its tool versions.
 Evidence is trusted, not signed. Anyone who can write a commit message can claim
 a pass, so don't rely on it for commits from people you don't trust.
 
+## Showing what you work on
+
+A branch shows up in `trib status` and on the page once it has been pushed with a commit
+that main doesn't have. To show it from the first minute, before there is anything to push,
+announce it from its branch:
+
+```
+$ git switch -c add-a-thing
+$ trib start "Add a thing"
+announced "Add a thing" on add-a-thing
+```
+
+The title stays with the branch as commits arrive, and becomes that of the landing, unless
+`trib land -m` gives another. You don't have to announce anything: other branches show the
+title of their newest commit, and land just the same.
+
+It is only an announcement. It reserves nothing, runs no checks and holds nothing up, so work
+that comes to nothing does no harm:
+
+- When it lands, it is gone from the list.
+- After 2 hours without a new commit, it says for how long nothing has happened. After a day,
+  it folds into one line with others like it, and after two weeks it is left out. Running
+  `trib start` again with the same title says that you are still on it.
+- `trib drop` clears it right away, and takes it out of the queue if it was handed over. The
+  branch and its commits stay, and pushing another commit brings it back.
+
+Like handing work over, this puts an empty commit on the branch and pushes it, with a
+`Trib-Start` or `Trib-Drop` trailer. So it needs no access except to that branch. It also
+pushes the commits below it that you hadn't pushed yet.
+
 ## Landing work
 
 Run `trib watch -land` on one machine that can push to main. Then, from a branch
@@ -199,6 +242,9 @@ them run `trib land -wait 90s`. The exit status is the answer:
 | 3 | it is still in line | run the same command again |
 
 If the agent's sandbox stops the command anyway, nothing is lost: the work stays in line.
+The same goes for `trib commit`: run it again, and it goes on with the checks that hadn't
+passed. A check that takes longer than the agent may run a command can never pass that way.
+Have the agent use `git commit` there, and `trib land` to get the answer.
 
 An agent has to be able to write to `.git` and reach your git server. Some sandboxes allow
 neither at first. Codex keeps `.git` read-only and the network off, for example. trib
@@ -214,8 +260,39 @@ the top of a stack takes along everything below it. If your team keeps stacks wi
 stackit or GitHub, trib can ask those, so that it also knows once the lower branch has
 changed: see [ADAPTERS.md](ADAPTERS.md).
 
-Anyone who can push a branch can land it, without a review. If main needs one,
-don't let the key that `trib watch -land` uses push there.
+Anyone who can push a branch can land it. To have a person look at some of the work first,
+see below.
+
+### Asking for a person's approval
+
+trib can hold work until a person has approved its pull request. That takes an adapter for
+your forge, and the first one is for GitHub:
+
+```yaml
+adapters:
+  forge: github
+approval: [deploy, "db/migrations"]   # optional
+```
+
+- **Opening a pull request asks for an approval.** The work still goes through the queue with
+  `trib land`, like any other, but it is held until someone approves. Then it lands by itself.
+  So open the pull request before you hand the work over.
+- **Work without a pull request just lands**, unless it changes one of the files that
+  `approval` lists. Those always take one, and so does `trib.yaml` itself. The patterns work
+  like `files` above, so `["**"]` means everything. What counts is the list on main, not the
+  one on the branch.
+
+An approval is for one commit. If anything changes after that, the work needs another one.
+Handing it over doesn't count as a change. If someone asks for changes, the work is
+handed back until they approve or withdraw that, and a draft waits until it is ready.
+
+Work that includes the branch of another pull request waits for that approval too. A
+stacked pull request has to go into main by the time it lands. trib says so when that is
+all that is missing: a forge can't show it as merged otherwise.
+
+If trib can't reach the forge, work it already knew about carries on as before. Newer work
+waits, because someone may want to look at it. See [ADAPTERS.md](ADAPTERS.md#forge) for what
+GitHub needs, and for how to approve a pull request that your agent opened as you.
 
 ## Stages and environments
 
@@ -300,8 +377,10 @@ check fails. Commits that were set aside leave it for a line beside it, and thos
 were put back join it again. An hour after main was mended, that folds into one row, as do
 long stretches in which nothing broke.
 
-It only knows what is in the repository: branches nobody touched for two weeks are left
-out, and so is anything that only GitHub knows, such as pull requests and approvals.
+With an [adapter for your forge](#asking-for-a-persons-approval), each branch also shows its
+pull request, and those that wait for a person are together. Work that was neither pushed
+nor announced with `trib start` isn't there, and branches nobody touched for two weeks are
+left out, unless their pull request is open and not a draft.
 
 While `trib run` or `trib watch` works, it publishes its progress to origin under
 `refs/trib/live/`, one small commit that is replaced each time. So you can follow
@@ -342,6 +421,11 @@ Checks run whatever is on main, so the container runs them as a separate user
 with `-check-user`. They can't read the key, but they can read the repository and
 use the network. Give the container no other secrets, and keep it off networks
 with other services.
+
+To use pull requests, set `TRIB_ADAPTER_GITHUB_TOKEN` too: a [fine-grained
+token](https://github.com/settings/personal-access-tokens/new) for this repository alone,
+with read-only access to pull requests. Checks can't read that either. Then add `forge:
+github` to `trib.yaml`, after everything that reads it runs a version that knows the setting.
 
 trib itself does hold the key. It is built into the image rather than from main,
 so new code gets the key only when you deploy it. Deploy a commit you trust, and
@@ -398,6 +482,8 @@ HANDED BACK: 97a3c1d2 add a report (Ann), from add-a-report
 It covers checks that fail on the branch, with the commits it could be and what trib has
 done so far. It also covers work that was handed back, commits that trib took out in the last
 day and nobody brought back, and anything that keeps trib from getting an answer.
+
+Add `-only add-a-report` to see one branch or commit, and leave out the rest.
 
 `trib explain -json` has the same for tools. Its `breaks` are empty if all is well, and the
 exit status is 0 either way. The output and the titles in it come from whoever wrote the

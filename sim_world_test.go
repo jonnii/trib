@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -58,6 +59,7 @@ type world struct {
 	extra   []*work // pushed right before the watcher did, and nobody's yet
 	busy    atomic.Int32
 	racing  int
+	sorting bool // a quarantine is open
 }
 
 // move is a push that changed a ref that everybody shares.
@@ -138,6 +140,9 @@ func (p *party) run(cmd *exec.Cmd) error {
 	err := cmd.Run()
 	if err == nil {
 		p.moved(kind, ref, commit)
+		if kind == "queue" {
+			p.look(commit)
+		}
 	}
 	if dies {
 		p.kill(kind + ", after its push")
@@ -172,8 +177,12 @@ type answer struct {
 func (p *party) recall(cmd *exec.Cmd) error {
 	about := ""
 	switch cmd.Args[1] {
-	case "for-each-ref", "rev-list", "log", "cat-file", "merge-base", "rev-parse", "ls-files":
+	case "for-each-ref", "rev-list", "log", "cat-file", "merge-base", "ls-files":
 		about = p.about(cmd)
+	case "rev-parse":
+		if cmd.Args[2] == "--verify" { // or it may be about where the clone is
+			about = p.about(cmd)
+		}
 	case "read-tree":
 		p.mu.Lock()
 		p.indexes[variable(cmd, "GIT_INDEX_FILE")] = cmd.Args[2]
@@ -328,6 +337,49 @@ func (p *party) moved(kind, ref, commit string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.moves = append(p.moves, move{p.name, kind, ref, commit})
+	if kind == "quarantine" {
+		if p.sorting {
+			p.seen["quarantines while one was open"]++
+		}
+		p.sorting = true
+	}
+}
+
+// look keeps track of whether a quarantine is open, by what the watcher says.
+func (p *party) look(commit string) {
+	p.mu.Lock()
+	sorting := p.sorting
+	p.mu.Unlock()
+	if !sorting {
+		return
+	}
+	cmd := exec.Command("git", "cat-file", "blob", commit+":"+reportFile)
+	cmd.Dir = p.repo.Dir
+	out, err := cmd.Output()
+	var rep QueueReport
+	if err == nil {
+		err = json.Unmarshal(out, &rep)
+	}
+	if err != nil {
+		p.fail("reading the queue: %v", err)
+	}
+	if rep.Fork == nil || rep.Fork.open() {
+		return
+	}
+	culprits := 0
+	for _, o := range rep.Fork.Out {
+		if strings.HasPrefix(o.Why, "broke ") {
+			culprits++
+		} else {
+			p.say("judge", fmt.Sprintf("left out %s: %s", short(o.Commit), o.Why))
+		}
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.sorting = false
+	if culprits > 1 {
+		p.seen["quarantines with several culprits"]++
+	}
 }
 
 func (w *world) say(who, what string) {
@@ -595,6 +647,11 @@ func (w *world) watch() {
 		t := newTrib(p.repo, simBackend{p}, &voice{world: w, who: "watcher"})
 		t.forks, t.reverts, t.cleanEvery = w.forks, w.reverts, 20*time.Minute
 		w.say("watcher", "starts")
+		w.mu.Lock()
+		if w.sorting {
+			w.seen["restarts while a quarantine was open"]++
+		}
+		w.mu.Unlock()
 		if err := t.Watch(ctx, "main", "", 15*time.Second, true); err != nil {
 			w.fail("trib watch stopped by itself: %v", err)
 		}

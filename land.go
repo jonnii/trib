@@ -50,6 +50,7 @@ type Request struct {
 	Log   string    `json:"output,omitempty"` // the end of what the failing checks printed
 	// Checks are the ones that failed, if it was handed back for that.
 	Checks []string `json:"checks,omitempty"`
+	Pull   *Pull    `json:"pull,omitempty"`
 
 	email   string
 	reverts string // the commit that this takes out again, if trib made it to do that
@@ -78,6 +79,7 @@ type Queue struct {
 	Fork     *Fork     `json:"fork,omitempty"`  // the last one, while there is something to say about it
 	// Stacks is where trib learned what builds on what, if not from the commits.
 	Stacks *StackSource `json:"stacks,omitempty"`
+	Forge  *ForgeSource `json:"forge,omitempty"` // the same for pull requests
 }
 
 // QueueReport is what the machine landing work last said about it. Work is known
@@ -87,7 +89,8 @@ type QueueReport struct {
 	With     []string  `json:"with,omitempty"`     // the requests being checked along with it
 	Returned []Verdict `json:"returned,omitempty"`
 	Held     []Verdict `json:"held,omitempty"`
-	Behind   []Verdict `json:"behind,omitempty"` // held for a branch below it
+	Behind   []Verdict `json:"behind,omitempty"` // held for a branch below it, or for an approval
+	Pulls    *Pulls    `json:"pulls,omitempty"`
 	Stacks   *Stacks   `json:"stacks,omitempty"`
 	Fork     *Fork     `json:"fork,omitempty"`
 	Error    string    `json:"error,omitempty"`
@@ -99,6 +102,7 @@ type Verdict struct {
 	Why     string    `json:"why,omitempty"`
 	Log     string    `json:"output,omitempty"`
 	Checks  []string  `json:"checks,omitempty"`
+	Refused bool      `json:"refused,omitempty"` // someone asked for changes to it
 }
 
 // requests lists the work handed over to a branch that head doesn't have yet,
@@ -137,7 +141,7 @@ func (r Repo) landings(ref, request string, n int) ([]Landing, error) {
 	if request != "" {
 		pattern += ".* request=" + request
 	}
-	out, err := r.git("log", "--first-parent", fmt.Sprint("--max-count=", n), "--grep="+pattern, "-z",
+	out, err := r.gitAbout([]string{ref}, "log", "--first-parent", fmt.Sprint("--max-count=", n), "--grep="+pattern, "-z",
 		"--format=%H%n%cI%n%(trailers:key="+landedTrailer+",valueonly,separator=%x2C)%n%b", ref)
 	if err != nil || out == "" {
 		return nil, err
@@ -206,22 +210,41 @@ func (t *Trib) queue(branch, head string) (*Queue, error) {
 			q.State, q.Since, q.Why, q.Log = "held", v.Time, v.Why, v.Log
 		} else if v := verdict(rep.Behind, q.SHA); v != nil {
 			q.State, q.Since, q.Why = "held", v.Time, v.Why
+			if v.Refused {
+				q.State = "returned"
+			}
 		} else if rep.Checking != nil && (rep.Checking.Request == q.SHA || slices.Contains(rep.With, q.SHA)) {
 			q.State, q.Since = "checking", rep.Checking.Time
 		}
 	}
 	q := &Queue{Requests: requests, Landed: landed, Error: rep.Error}
-	if q.Branches, err = t.repo.branches(u, head, requests); err != nil {
+	asksForReview := func(branch string) bool {
+		if rep.Pulls == nil {
+			return false
+		}
+		pull, open := rep.Pulls.Open[branch]
+		return open && !pull.Draft
+	}
+	if q.Branches, err = t.repo.branches(u, head, asksForReview); err != nil {
 		return nil, err
 	}
 	for i := range requests {
 		requests[i].On = u.on(requests[i].Branch, rep.Stacks)
+		if requests[i].Pull, err = t.repo.pull(rep.Pulls, requests[i].Branch, requests[i].SHA); err != nil {
+			return nil, err
+		}
 	}
 	for i := range q.Branches {
 		q.Branches[i].On = u.on(q.Branches[i].Name, rep.Stacks)
+		if q.Branches[i].Pull, err = t.repo.pull(rep.Pulls, q.Branches[i].Name, q.Branches[i].SHA); err != nil {
+			return nil, err
+		}
 	}
 	if rep.Stacks != nil {
 		q.Stacks = &rep.Stacks.StackSource
+	}
+	if rep.Pulls != nil {
+		q.Forge = &rep.Pulls.ForgeSource
 	}
 	if f := rep.Fork; f.open() || f != nil && len(f.Out) > 0 && time.Since(*f.Ended) < showFork {
 		q.Fork = f
@@ -256,8 +279,11 @@ type lander struct {
 	doubted  string   // the files they failed with
 	broken   string   // the newest commit, if it fails without any more work
 
-	asked      time.Time       // when the adapter for stacks last had to answer
-	askedAbout map[string]bool // the requests there were then
+	fits   map[string]bool // requests that are known to merge into fitsOn
+	fitsOn string
+
+	askStacks, askPulls asking
+	pullsKnown          map[string]bool // the requests that the last answer about pull requests covers
 
 	// These are about the fork in the report, while that is open.
 	triage      *triage // nil unless it is under way or has an answer
@@ -325,8 +351,10 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		return false, err
 	}
 	requests = u.inOrder(requests)
-	l.learnStacks(ctx, head, u, requests)
-	l.holdBack(u, requests)
+	l.learn(ctx, head, u, requests)
+	if err := l.holdBack(u, head, requests); err != nil {
+		return false, err
+	}
 	if l.back != nil {
 		requests = append([]Request{*l.back}, requests...)
 	}
@@ -346,9 +374,12 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 			return busy, err
 		}
 	}
-	work := l.choose(head, waiting)
+	work := l.choose(head, slices.Clone(waiting)) // it changes what it gets
 	if len(work) == 0 {
 		return false, nil
+	}
+	if err := l.refuseConflicts(head, waiting, work); err != nil {
+		return false, err
 	}
 	a, err := l.land(ctx, head, work)
 	for err == nil && a.overtaken {
@@ -405,7 +436,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		}
 		return true, nil
 	}
-	if err := l.refuse(Verdict{a.work[0].SHA, time.Now(), a.why, a.output, names(a.failed)}); err != nil {
+	if err := l.refuse(Verdict{Request: a.work[0].SHA, Time: time.Now(), Why: a.why, Log: a.output, Checks: names(a.failed)}); err != nil {
 		return false, err
 	}
 	l.suspects = nil
@@ -432,6 +463,30 @@ func (l *lander) refuse(v Verdict) error {
 	}
 	l.explainFork(&v)
 	l.handBack(v)
+	return nil
+}
+
+// refuseConflicts hands back what is in line behind the work that is tried next and
+// conflicts with the branch already. Checking that work can take long, and nobody has to
+// wait for it to hear about a conflict.
+func (l *lander) refuseConflicts(head string, waiting, work []Request) error {
+	if l.fitsOn != head {
+		l.fits, l.fitsOn = map[string]bool{}, head
+	}
+	for _, q := range waiting {
+		if l.fits[q.SHA] || contains(work, q.SHA) {
+			continue
+		}
+		_, why, err := l.repo.merge(head, q.SHA, l.branch)
+		if err != nil {
+			return err
+		}
+		if why == "" {
+			l.fits[q.SHA] = true
+		} else if err := l.refuse(Verdict{Request: q.SHA, Time: time.Now(), Why: why}); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -827,7 +882,7 @@ func (t *Trib) Land(ctx context.Context, target, title string, wait bool, limit,
 		}
 		head = asked
 	}
-	request, err := t.request(ctx, head, ref, target, title)
+	request, err := t.request(ctx, head, ref, branch, target, title)
 	if err != nil {
 		return err
 	}
@@ -869,16 +924,20 @@ func (r Repo) asked(branch, head, target string) (string, error) {
 
 // request returns the commit that asks for head to land. That is head itself if it
 // is already waiting, and empty if head has landed.
-func (t *Trib) request(ctx context.Context, head, ref, target, title string) (string, error) {
+func (t *Trib) request(ctx context.Context, head, ref, branch, target, title string) (string, error) {
 	if landed, err := t.repo.contains(ref, head); err != nil || landed {
 		return "", err
 	}
-	message, err := t.repo.git("log", "-1", "--format=%(trailers:key="+requestTrailer+",valueonly,separator=%x2C)%n%s", head)
+	work, err := t.repo.work(ref, head)
 	if err != nil {
 		return "", err
 	}
-	asks, subject, _ := strings.Cut(message, "\n")
-	if asks == target && title == "" {
+	// What only tells trib something has no files to land.
+	i := slices.IndexFunc(work, func(c workCommit) bool { return !c.says() })
+	if i < 0 {
+		return "", errors.New("there is nothing on this branch to land yet; commit something first, or run trib drop if there won't be anything")
+	}
+	if work[0].asks == target && title == "" {
 		var rep QueueReport
 		if err := t.repo.readReport(queueRefs+target, &rep); err != nil {
 			return "", err
@@ -887,8 +946,12 @@ func (t *Trib) request(ctx context.Context, head, ref, target, title string) (st
 			return head, nil
 		}
 	}
-	if title == "" {
-		title = subject
+	if last, _ := announced(work, branch); title == "" && work[0].asks != "" {
+		title = work[0].title
+	} else if title == "" && last != nil {
+		title = last.title
+	} else if title == "" {
+		title = work[i].title
 	}
 	title = strings.Join(strings.Fields(title), " ")
 	return t.repo.gitInput(ctx, fmt.Sprintf("%s\n\n%s: %s\n", title, requestTrailer, target),
@@ -973,6 +1036,8 @@ func (t *Trib) answer(target, branch, request string, say func(string)) (done bo
 		return true, errReturned
 	case q.Error != "":
 		say("nothing can land right now: " + q.Error)
+	case mine.State == "held" && mine.Pull != nil && (mine.Pull.State == "review" || mine.Pull.State == "changed"):
+		say("waiting: " + mine.Why + "\nonce it is approved, it lands by itself, so nobody has to wait here")
 	case mine.State == "held":
 		say("waiting: " + mine.Why)
 	case mine.State == "checking":
@@ -1006,7 +1071,10 @@ func seconds(s float64) string {
 
 // sayQueue prints the work on its way to a branch.
 func (t *Trib) sayQueue(q *Queue) {
-	if q == nil || len(q.Requests)+len(q.Landed) == 0 && q.Error == "" && q.Fork == nil {
+	if q != nil {
+		sayBranches(t.out, q.Branches)
+	}
+	if q == nil || len(q.Requests)+len(q.Landed) == 0 && q.Error == "" && q.Fork == nil && q.Forge == nil {
 		return
 	}
 	fmt.Fprint(t.out, "\nqueue: ")
@@ -1037,6 +1105,7 @@ func (t *Trib) sayQueue(q *Queue) {
 			fmt.Fprintf(t.out, "           %s\n", r.Why)
 		}
 	}
+	t.sayPulls(q)
 }
 
 func (q *Queue) waiting() (n int) {

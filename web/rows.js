@@ -19,6 +19,8 @@ const unfolded = 8;
 const worthFolding = 4;
 // More work than this in the same state is one row, so that the branch stays in sight.
 const crowd = 4;
+// The same for work that isn't in line yet, which is where people see what is going on.
+const crowdOfDrafts = 10;
 
 export const troubled = s => ["failed", "stuck", "quiet"].includes(s.state) || s.clean?.failed?.length > 0;
 const failing = s => s.checks.filter(c => c.state === "failed").map(c => c.name);
@@ -43,6 +45,21 @@ function openFork(data) {
 function gateOf(data) {
   const gate = data.stages.find(s => !s.environment);
   return justForked(data) ? { ...gate, state: "waiting", target: "", searches: [], outages: gate.outages?.filter(o => o.ended), checks: gate.checks.map(c => ({ name: c.name, state: "waiting" })) } : gate;
+}
+
+// asks says whether only a person can move a pull request on.
+const asks = pull => ["review", "changed"].includes(pull?.state);
+// waitsForPerson says the same of work in line. It can also wait for something else first.
+const waitsForPerson = r => r.state === "held" && asks(r.pull) && aboutPull(r);
+// aboutPull says whether its own pull request is all that holds work back. The link to that
+// says so already.
+const aboutPull = r => r.pull != null && r.pull.state !== "approved" && [`pull request #${r.pull.number} `, `${list(r.pull.by ?? [])} asked for changes`, `${(r.pull.by ?? []).join(" and ")} asked for changes`].some(w => r.why?.startsWith(w));
+
+function linkOf(p) {
+  const by = list(p?.by ?? []);
+  return p && { text: `#${p.number}`, url: p.url, note: {
+    draft: "is a draft", review: "waits for an approval", changed: `has changed since ${by} approved it`,
+    refused: `${by} asked for changes`, approved: `approved by ${by}` }[p.state] };
 }
 
 export function rows(data, opened = new Set()) {
@@ -80,7 +97,12 @@ export function headline(data) {
   const out = forkOf(data)?.out ?? [];
   // Nothing moves these until someone hands over the branch below them.
   const stranded = (q?.requests ?? []).filter(r => r.state === "held" && r.on && !q.requests.some(b => b.branch === r.on)).map(r => r.on);
+  const asking = [...(q?.branches ?? []).filter(b => asks(b.pull)), ...(q?.requests ?? []).filter(waitsForPerson)].length;
+  const unasked = (q?.requests ?? []).filter(r => r.state === "held" && r.why?.includes("Open a pull request")).length;
   const todo = [
+    asking ? `${plural(asking, "pull request")} ${asking > 1 ? "wait" : "waits"} for a person’s approval.` : "",
+    unasked ? `${plural(unasked, "piece")} of work ${unasked > 1 ? "need" : "needs"} a pull request before a person can approve ${unasked > 1 ? "them" : "it"}.` : "",
+    q?.forge?.error ? `trib can’t ask ${q.forge.from} about pull requests, so new work waits.` : "",
     ...new Set(stranded.map(on => `Work is waiting for ${on}, which isn’t handed over.`)),
     back ? `${plural(back, "piece")} of work ${back > 1 ? "were" : "was"} handed back.` : "",
     ...out.map(o => `“${o.title}” is left out until someone fixes it.`)];
@@ -102,24 +124,49 @@ export function why(s) {
     : `${q.check}: finding what broke among ${plural(q.among)}`).join("\n");
 }
 
+// progress says how far work has got that nobody has handed over.
+function progress(b) {
+  const parts = [b.started ? `started ${age(since(b.started))} ago` : "", b.commits ? plural(b.commits) : "no commits yet"];
+  if (b.state === "quiet") parts.push(`no activity for ${age(since(b.time))}`);
+  else if (b.commits || !b.started) parts.push(`last active ${age(since(b.time))} ago`);
+  return parts.filter(Boolean).join(" · ");
+}
+
 // incoming is the work that hasn't landed. What is next is closest to the branch.
 function incoming(data) {
   const q = data.queue, rows = [];
   if (!q) return rows;
-  const stacks = q.stacks && (q.stacks.error ? `can’t ask ${q.stacks.from} about stacks: ${q.stacks.error}` : `stacks from ${q.stacks.from}`);
-  const drafts = stacked(q.branches ?? []).map(b => ({
+  const stacks = q.stacks && q.stacks.from !== q.forge?.from && (q.stacks.error ? `can’t ask ${q.stacks.from} about stacks: ${q.stacks.error}` : `stacks from ${q.stacks.from}`);
+  const asking = [
+    ...(q.branches ?? []).filter(b => asks(b.pull)).map(b => ({ key: `branch ${b.name}`, title: b.pull.title, pull: b.pull, meta: `${b.name} · ${b.author} · not handed over yet` })),
+    ...(q.requests ?? []).filter(waitsForPerson).map(r => ({ key: `request ${r.sha}`, title: r.title, pull: r.pull, meta: `${r.branch} · ${r.author} · lands once it is approved` })),
+  ].map(a => ({ key: a.key, lane: "in", kind: "asking", title: a.title, link: linkOf(a.pull), meta: [a.meta] }));
+  const draft = b => ({
     key: `branch ${b.name}`, lane: "in", kind: "draft", title: b.title, on: b.on,
-    meta: [`${b.name} · ${b.author} · ${plural(b.commits)}`, b.on ? `builds on ${b.on}` : ""] }));
+    meta: [`${b.name} · ${b.author} · ${progress(b)}`, b.on ? `builds on ${b.on}` : ""], link: linkOf(b.pull) });
+  const drafts = stacked((q.branches ?? []).filter(b => b.state !== "dormant" && !asks(b.pull))).map(draft);
   drafts.forEach((d, i) => {
     d.tied = d.on != null && drafts[i + 1]?.key === `branch ${d.on}`;
     if (d.tied) d.meta.pop();
   });
+  const items = drafts => drafts.map(d => [d.title, d.on ? `${d.meta[0]} · on ${d.on}` : d.meta[0], d.link]);
+  const branches = n => n === 1 ? "1 branch" : `${n} branches`;
+  // Nobody is waiting for these, so they never get more than a line.
+  const dormant = (q.branches ?? []).filter(b => b.state === "dormant" && !asks(b.pull)).map(draft);
+  const asleep = dormant.length ? [{ key: "dormant", lane: "in", kind: "draft", title: `${branches(dormant.length)} with nothing new for over a day`, meta: [], items: items(dormant) }] : [];
+  const note = ["not handed over yet", stacks].filter(Boolean).join(" · ");
   // Where work is coming from matters less when something is wrong.
-  if (drafts.length > crowd || drafts.length > 1 && (headline(data).bad || openFork(data))) {
-    rows.push({ key: "branches", lane: "in", kind: "draft", title: `${plural(drafts.length, "branch").replace(/chs$/, "ches")} being worked on`,
-      meta: [["not handed over yet", stacks].filter(Boolean).join(" · ")], items: drafts.map(d => [d.title, d.on ? `${d.meta[0]} · on ${d.on}` : d.meta[0]]) });
+  if (drafts.length > crowdOfDrafts || drafts.length > 1 && (headline(data).bad || openFork(data))) {
+    rows.push({ key: "branches", lane: "in", kind: "draft", title: `${branches(drafts.length)} being worked on`, meta: [note], items: items(drafts) }, ...asleep);
   } else if (drafts.length) {
-    rows.push({ key: "branches", group: "Being worked on", note: ["not handed over yet", stacks].filter(Boolean).join(" · ") }, ...drafts);
+    rows.push({ key: "branches", group: "Being worked on", note }, ...drafts, ...asleep);
+  } else rows.push(...asleep);
+  if (asking.length) {
+    const forge = q.forge?.error ? `can’t ask ${q.forge.from}: ${q.forge.error}` : "a person has to look at these";
+    rows.push({ key: "asking", group: "Waiting for approval", note: forge });
+    if (asking.length <= crowd) rows.push(...asking);
+    else rows.push({ key: "asking all", lane: "in", kind: "asking", count: asking.length, title: plural(asking.length, "pull request"), meta: [],
+      items: asking.map(a => [a.title, a.meta[0], a.link]) });
   }
   const words = {
     returned: r => `handed back ${age(since(r.since))} ago`,
@@ -128,19 +175,19 @@ function incoming(data) {
     checking: r => `being checked for ${length(Math.max(1, Math.floor(since(r.since))))}`,
   };
   const add = (group, note, ...states) => {
-    const these = (q.requests ?? []).filter(r => states.includes(r.state)).reverse();
+    const these = (q.requests ?? []).filter(r => states.includes(r.state) && !waitsForPerson(r)).reverse();
     if (!these.length) return;
     rows.push({ key: group, group, note });
     // What holds work back already names the branch below it.
     const line = r => [r.branch, r.author, words[r.state](r), r.on && r.state !== "held" ? `builds on ${r.on}` : ""].filter(Boolean).join(" · ");
     if (these.length > crowd && !states.includes("returned")) {
       rows.push({ key: `${group} all`, lane: "in", kind: these[0].state, count: these.length, title: `${plural(these.length, "piece")} of work`,
-        meta: [words[these.at(-1).state](these.at(-1))], items: these.map(r => [r.title, r.why ? `${line(r)}: ${r.why}` : line(r)]) });
+        meta: [words[these.at(-1).state](these.at(-1))], items: these.map(r => [r.title, r.why && !aboutPull(r) ? `${line(r)}: ${r.why}` : line(r), linkOf(r.pull)]) });
       return;
     }
     for (const r of these) {
       rows.push({ key: `request ${r.sha}`, lane: "in", kind: r.state, title: r.title,
-        meta: [line(r)], why: r.why, output: r.output });
+        meta: [line(r)], link: linkOf(r.pull), why: aboutPull(r) ? null : r.why, output: r.output });
     }
   };
   add("Handed back", "to whoever made it", "returned");

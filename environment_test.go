@@ -49,8 +49,7 @@ func withEnvironments(t *testing.T) (a, b *fixture, staging, production *host) {
 
 // shared is what a tag on the remote points at.
 func (f *fixture) shared(tag string) string {
-	commit, _, _ := strings.Cut(f.git("ls-remote", "origin", "refs/tags/"+tag), "\t")
-	return commit
+	return f.atRemote("refs/tags/" + tag)
 }
 
 func (f *fixture) stage(name string) StageSnapshot {

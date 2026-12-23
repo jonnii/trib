@@ -18,13 +18,14 @@ import (
 var (
 	simSeed = flag.Uint64("sim.seed", 0, "run only the simulation with this seed, and print what happened")
 	simFor  = flag.Duration("sim.for", 0, "run simulations for this long, instead of a few")
+	simHard = flag.Bool("sim.hard", false, "break main often, with quarantine on")
 	simFrom = flag.Uint64("sim.from", 1, "the first seed for -sim.for")
 )
 
 // simulation draws what happens from a seed.
 func simulation(seed uint64) simOptions {
 	draw := func(what string, n int) int { return int(pick(seed, what) % uint64(n)) }
-	return simOptions{
+	o := simOptions{
 		seed:     seed,
 		clients:  2 + draw("clients", 5),
 		works:    1 + draw("works", 3),
@@ -41,6 +42,10 @@ func simulation(seed uint64) simOptions {
 		amends:   draw("amends", 2) > 0,
 		vanish:   draw("vanish", 3) == 0,
 	}
+	if *simHard {
+		o.forks, o.clients, o.pushes, o.crashes = true, 4+draw("hard clients", 4), 4+draw("hard pushes", 4), 3+draw("hard crashes", 4)
+	}
+	return o
 }
 
 // simulate runs one, and returns what happened and what went wrong.

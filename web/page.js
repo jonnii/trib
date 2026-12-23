@@ -31,6 +31,14 @@ function button(label, key) {
   return b;
 }
 
+// linked draws a pull request. Its address comes from an adapter, so it has to be a web one.
+function linked(l) {
+  if (!l) return null;
+  const name = /^https?:\/\//.test(l.url) ? el("a", "", l.text) : el("span", "", l.text);
+  if (name.matches("a")) name.href = l.url;
+  return el("p", "detail", name, ` ${l.note}`);
+}
+
 function row(r) {
   if (r.group) return el("h2", "group", r.group, r.note ? el("span", "detail", ` ${r.note}`) : null);
   const checks = r.checks?.length ? el("ul", "checks", ...r.checks.map(check)) : null;
@@ -43,10 +51,11 @@ function row(r) {
       checks ? more(r.key, "Checks", checks, r.clean ? el("p", "detail", r.clean) : null) : null));
   }
   const items = r.items ? more(`${r.key} items`, `Show all ${r.items.length}`,
-    el("ul", "items", ...r.items.map(([title, note]) => el("li", "", title, " ", el("span", "detail", note))))) : null;
+    el("ul", "items", ...r.items.map(([title, note, link]) => el("li", "", title, " ", el("span", "detail", note), linked(link))))) : null;
   return el("div", r.bad ? "row bad" : "row", el("div", "body",
     el("div", "head", el("h3", "", r.title), r.time ? el("span", "time", r.time) : null),
     ...r.meta.filter(Boolean).map(m => el("p", "detail", m)),
+    linked(r.link),
     r.why ? el("p", "why", r.why) : null,
     checks, items,
     r.output ? more(`${r.key} output`, "Output", el("pre", "", r.output)) : null,

@@ -456,7 +456,7 @@ func (c *client) leave(w *work) {
 // pusher pushes to main now and then, and looks after that.
 func (c *client) pusher() {
 	for n := range c.pushes {
-		c.sleep(time.Duration(30+c.IntN(240))*time.Second, c.name)
+		c.sleep(time.Duration(20+c.IntN(200))*time.Second, c.name)
 		ids := []string{fmt.Sprintf("%s-%d", c.name, n)}
 		for c.one(2) && len(ids) < 4 {
 			ids = append(ids, fmt.Sprintf("%s-%d-%d", c.name, n, len(ids)))

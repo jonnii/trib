@@ -11,9 +11,14 @@ says what to do next, so follow that where it differs from this. `trib help` has
 
 ## Landing work
 
-1. Work on a branch, not on main. Stage the files that belong to the change.
-2. `trib commit -m "what it does"` runs the project's checks on what is staged, and commits
+1. Work on a branch, not on main. Once you know what the work is, `trib start "what it is"`
+   shows people that it has begun. It is optional, and touches none of your files. Push your
+   commits as you go, so that they can see it move.
+2. Stage the files that belong to the change.
+   `trib commit -m "what it does"` runs the project's checks on what is staged, and commits
    if they pass. Use it instead of `git commit`, or the checks have to run again later.
+   If something stops it, run it again: it goes on where it was. If one check takes longer than
+   you may run a command, use `git commit`, and let the machine that lands the work run them.
 3. `trib land -wait 90s` hands the branch over to be merged into main, and waits.
 
 | Exit status | Meaning | Do |
@@ -23,6 +28,14 @@ says what to do next, so follow that where it differs from this. `trib help` has
 | 2 | trib couldn't get an answer | read why; it may not be about your change |
 | 3 | it is still in line | run the same command again |
 
+If someone should look at the work first, open a pull request before `trib land`. trib then
+holds the work until a person approves it, and lands it after that, so say that it waits
+for them and stop. If trib says that the work needs an approval, open one too. Never
+approve work yourself, and don't close a pull request to get around it.
+
+If the work won't land after all, run `trib drop` on its branch, so that it isn't shown as
+being worked on. It deletes nothing.
+
 Don't merge into main or push to it yourself. Don't hand over work that you were told to
 leave for a person to look at.
 
@@ -30,6 +43,7 @@ leave for a person to look at.
 
 1. `trib explain` lists what is broken: the output, the commits it could be, what trib did
    about it, and commands that reproduce it. `trib explain -json` has the same as JSON.
+   With `-only` and a branch or a commit, it leaves out everything else.
 2. Pick the break you were asked about. Run its commands, which also make or switch to the
    branch to mend it on. They may conflict: resolve that first.
 3. Mend the cause. Don't weaken or remove a check to make it pass, unless the check itself is
