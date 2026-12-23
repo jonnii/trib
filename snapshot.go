@@ -80,6 +80,11 @@ func (t *Trib) Snapshot(ctx context.Context, branch string) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
+	return t.snapshot(branch, ref, shared)
+}
+
+// snapshot is Snapshot without asking the remote for news.
+func (t *Trib) snapshot(branch, ref string, shared bool) (*Snapshot, error) {
 	head, err := t.repo.commit(ref)
 	if err != nil {
 		return nil, err

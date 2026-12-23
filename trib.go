@@ -229,6 +229,8 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 	later := followers{}
 	queue := &lander{Trib: t, branch: branch, stage: stageName, later: later}
 	defer later.close()
+	hooks := newHooks(t)
+	defer hooks.wg.Wait()
 	for {
 		var p *plan
 		var more bool
@@ -246,6 +248,9 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 		}
 		if ctx.Err() != nil {
 			return nil
+		}
+		if err == nil || errors.Is(err, errChecksFailed) {
+			hooks.look(ctx, branch, ref, shared)
 		}
 		wait = t.outcome(p, err, every, wait)
 		if landErr != nil {

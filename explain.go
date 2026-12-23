@@ -39,6 +39,7 @@ type Break struct {
 	Checks   []BrokenCheck `json:"checks,omitempty"`
 	Output   string        `json:"output,omitempty"`   // the end of what the checks printed
 	Suspects []Commit      `json:"suspects,omitempty"` // which commits it could be, newest first
+	Culprit  string        `json:"culprit,omitempty"`  // the one that it is, once that is known
 	Found    []string      `json:"found,omitempty"`    // what trib found out and did about it
 	// Reproduce is shell commands that lead to the failure, in a clone. Where that takes
 	// a branch, it is the one to mend it on.
@@ -54,12 +55,8 @@ type BrokenCheck struct {
 
 const landIt = "Mend it there, then run trib commit and trib land."
 
-// Explain gathers what is broken on a branch.
-func (t *Trib) explanation(ctx context.Context, branch string) (*Explanation, error) {
-	s, err := t.Snapshot(ctx, branch)
-	if err != nil {
-		return nil, err
-	}
+// explanation gathers what is broken on a branch, going by a snapshot of it.
+func (t *Trib) explanation(s *Snapshot) (*Explanation, error) {
 	head := s.Commits[0].SHA
 	e := &Explanation{Repo: s.Repo, Branch: s.Branch, Commit: head, Taken: s.Taken, Breaks: []Break{}}
 	config, err := t.repo.config(head)
@@ -133,6 +130,9 @@ func (t *Trib) brokenStage(s *Snapshot, st StageSnapshot, config *Config) (*Brea
 		default:
 			b.Found = append(b.Found, q.Check+": "+q.Answer)
 		}
+		if q.Culprit != "" {
+			b.Culprit = q.Culprit
+		}
 		if q.Fix != "" {
 			b.Found = append(b.Found, q.Check+": "+q.Fix)
 		}
@@ -157,6 +157,9 @@ func (t *Trib) brokenStage(s *Snapshot, st StageSnapshot, config *Config) (*Brea
 	}
 	if pending > 0 {
 		b.Suspects, err = t.repo.history(b.Commit, 0, min(pending, 200))
+	}
+	if len(b.Suspects) == 1 && len(st.Searches) == 0 && st.State == "failed" {
+		b.Culprit = b.Commit // there is nothing to search
 	}
 	return b, err
 }
@@ -269,7 +272,11 @@ func quote(s string) string {
 
 // Explain prints what is broken, how to reproduce it and what to do then.
 func (t *Trib) Explain(ctx context.Context, branch string, asJSON bool) error {
-	e, err := t.explanation(ctx, branch)
+	s, err := t.Snapshot(ctx, branch)
+	if err != nil {
+		return err
+	}
+	e, err := t.explanation(s)
 	if err != nil {
 		return err
 	}

@@ -23,7 +23,7 @@ import (
 const Version = 1
 
 // PrivatePrefix begins the names of environment variables that trib passes on to
-// adapters and hides from checks.
+// adapters and hooks, and hides from checks.
 const PrivatePrefix = "TRIB_ADAPTER_"
 
 // StacksRequest asks what each branch builds on. The adapter runs in a clone of the
