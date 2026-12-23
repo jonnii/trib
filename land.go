@@ -992,6 +992,12 @@ func (t *Trib) request(ctx context.Context, head, ref, branch, target, title str
 
 // contains says whether a branch already has a commit.
 func (r Repo) contains(ref, commit string) (bool, error) {
+	if isID(commit) {
+		// This is only worth a look if it was asked for before.
+		if out, ok := r.recall(recent(ref)); ok && strings.Contains("\x00\n"+out, "\x00\n"+commit+"\n") {
+			return true, nil
+		}
+	}
 	_, err := r.git("merge-base", "--is-ancestor", commit, ref)
 	if exitCode(err) == 1 {
 		return false, nil

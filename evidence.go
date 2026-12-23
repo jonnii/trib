@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -66,15 +67,27 @@ type pastCommit struct {
 	message         string
 }
 
+// mostPast is how many commits recent history has.
+const mostPast = 1000
+
 // recent has the arguments of git for the recent history of a commit.
 func recent(ref string) []string {
-	return []string{"log", "--max-count=1000", "--format=%H%n%T%n%P%n%cI%n%B%x00", ref}
+	return []string{"log", fmt.Sprint("--max-count=", mostPast), "--format=%H%n%T%n%P%n%cI%n%B%x00", ref}
 }
 
 // past lists the recent history of a commit, itself first.
 func (r Repo) past(ref string) ([]pastCommit, error) {
 	out, err := r.git(recent(ref)...)
 	return parsePast(out), err
+}
+
+// mentions says whether a trailer may be in the history of a commit. It is there to not
+// search a history for something that most don't have.
+func (r Repo) mentions(ref, trailer string) bool {
+	past, err := r.past(ref)
+	return err != nil || len(past) == mostPast || slices.ContainsFunc(past, func(c pastCommit) bool {
+		return strings.Contains(c.message, trailer+":")
+	})
 }
 
 func parsePast(out string) (past []pastCommit) {

@@ -1,7 +1,11 @@
 package main
 
 import (
+	"bytes"
+	"compress/zlib"
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -66,7 +70,9 @@ func (r Repo) ask(args []string) (string, error) {
 	if ok {
 		return said.out, said.err
 	}
-	said.out, said.err = r.run(args...)
+	if said.out, ok = r.read(args); !ok {
+		said.out, said.err = r.run(args...)
+	}
 	if !said.final(args) {
 		return said.out, said.err
 	}
@@ -190,6 +196,82 @@ func (r Repo) about(args []string) (about string, ok bool) {
 	// This says where a history ends that wasn't fetched in full, and that can change.
 	shallow, ok := r.shared("shallow")
 	return said.String() + "\x00\x00" + shallow, ok
+}
+
+// read answers some git commands from the files that git keeps new objects in, which is
+// where what was just fetched is. Those are asked for all the time: what a commit's
+// configuration is, or a report, and which files a commit has. It reports false for
+// anything else, and for objects that are in a pack.
+func (r Repo) read(args []string) (string, bool) {
+	rev := args[len(args)-1]
+	i := strings.IndexAny(rev, ":^~")
+	if i < 0 {
+		return "", false
+	}
+	name, rest := rev[:i], rev[i:]
+	if !isID(name) {
+		refs, ok := r.refs()
+		if !ok {
+			return "", false
+		}
+		_, name = refs.find(name)
+	}
+	kind, content, ok := r.object(name)
+	if !ok {
+		return "", false
+	}
+	tree := name
+	if kind == "commit" {
+		line, _, _ := bytes.Cut(content, []byte("\n"))
+		tree = strings.TrimPrefix(string(line), "tree ")
+	} else if kind != "tree" {
+		return "", false
+	}
+	path, ok := strings.CutPrefix(rest, ":")
+	switch {
+	case args[0] == "rev-parse" && rest == "^{commit}" && kind == "commit":
+		return name, true
+	case args[0] == "rev-parse" && rest == "^{tree}":
+		return tree, true
+	case args[0] != "cat-file" || !ok || path == "" || strings.Contains(path, "/"):
+		return "", false
+	}
+	if _, content, ok = r.object(tree); !ok {
+		return "", false
+	}
+	// Each entry is a mode, a space, a name, a zero and an id that isn't in hex.
+	for size := len(tree) / 2; ; {
+		entry, after, ok := bytes.Cut(content, []byte{0})
+		if !ok || len(after) < size {
+			return "", false
+		}
+		if _, name, _ := strings.Cut(string(entry), " "); name == path {
+			kind, content, ok := r.object(fmt.Sprintf("%x", after[:size]))
+			return strings.TrimRight(string(content), "\n"), ok && kind == "blob"
+		}
+		content = after[size:]
+	}
+}
+
+// object reads an object that has a file of its own. See git help gitrepository-layout.
+func (r Repo) object(id string) (kind string, content []byte, ok bool) {
+	dirs, ok := r.gitDirs()
+	if !ok || !isID(id) {
+		return "", nil, false
+	}
+	file, err := os.Open(filepath.Join(dirs[1], "objects", id[:2], id[2:]))
+	if err != nil {
+		return "", nil, false
+	}
+	defer file.Close()
+	z, err := zlib.NewReader(file)
+	if err != nil {
+		return "", nil, false
+	}
+	data, err := io.ReadAll(z)
+	header, content, ok := bytes.Cut(data, []byte{0})
+	kind, _, _ = strings.Cut(string(header), " ")
+	return kind, content, ok && err == nil
 }
 
 // shared returns what is in a file of the git directory, or nothing if there is none.
