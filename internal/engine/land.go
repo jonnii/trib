@@ -24,9 +24,9 @@ const landedTrailer = "Trib-Landed"
 const (
 	// branchRefs is where trib keeps its copy of the remote's branches, so that
 	// it leaves the ones people see alone.
-	branchRefs = "refs/trib/branches/"
+	branchRefs = tribRefs + "branches/"
 	// queueRefs holds one QueueReport for each branch that work lands on.
-	queueRefs = "refs/trib/queue/"
+	queueRefs = tribRefs + "queue/"
 )
 
 var (
@@ -270,7 +270,6 @@ type lander struct {
 	report        QueueReport
 	loaded        bool
 	published     string // the report the remote has
-	told          string // the report that events were last written down about
 	about         map[string]Request
 
 	most     int           // how much work to try at once
@@ -309,7 +308,7 @@ func (l *lander) next(ctx context.Context, ref string) (busy bool, err error) {
 		// read, the worst that happens is that the work is tried again.
 		l.repo.readReport(queueRefs+l.branch, &l.report)
 		data, _ := json.Marshal(l.report)
-		l.published, l.told = string(data), string(data)
+		l.published = string(data)
 		if s := l.report.Stopped; s != nil {
 			s.Next, s.Tries = time.Now(), 0 // this may be another machine
 		}
@@ -710,21 +709,11 @@ func (l *lander) push(ctx context.Context, head, commit string) (moved bool, err
 	if err != nil {
 		return false, err
 	}
-	// This isn't forced, so it can only add to the branch.
-	push := []string{"push", "--quiet", "--no-verify", "--atomic", remoteName, commit + ":refs/heads/" + l.branch}
-	updates := fmt.Sprintf("update refs/remotes/%s/%s %s\nupdate %s%s %s\n",
-		remoteName, l.branch, commit, branchRefs, l.branch, commit)
-	if string(data) != l.published {
-		report, err := l.repo.addReport(ctx, string(data))
-		if err != nil {
-			return false, err
-		}
-		push = append(push, "+"+report+":"+queueRefs+l.branch)
-		updates += "update " + queueRefs + l.branch + " " + report + "\n"
-	}
-	unlock := l.repo.lockRefs()
-	_, pushErr := l.repo.remoteGit(ctx, push...)
-	unlock()
+	pushErr := l.share(ctx, string(data), alongside{
+		// This isn't forced, so it can only add to the branch.
+		refs:    []string{commit + ":refs/heads/" + l.branch},
+		updates: fmt.Sprintf("update refs/remotes/%s/%s %s\nupdate %s%s %s\n", remoteName, l.branch, commit, branchRefs, l.branch, commit),
+	})
 	if pushErr != nil {
 		if err := l.repo.fetch(ctx, l.branch); err != nil {
 			return false, errors.Join(pushErr, err)
@@ -745,12 +734,7 @@ func (l *lander) push(ctx context.Context, head, commit string) (moved bool, err
 		fmt.Fprintf(l.out, "%s moved in the meantime, trying again\n", l.branch)
 		return true, nil
 	}
-	l.published = string(data)
-	l.tell(string(data))
-	l.page.tell()
-	defer l.repo.lockRefs()()
-	_, err = l.repo.gitInput(context.Background(), updates, "update-ref", "--stdin")
-	return false, err
+	return false, nil
 }
 
 func describe(work []Request) string {
@@ -825,21 +809,29 @@ func explain(branch, head string, failed []plannedCheck, before []string) string
 	return why
 }
 
-// tell writes down how the report changed since the last time.
-func (l *lander) tell(report string) {
-	if l.events == nil || report == l.told {
-		return
+// share writes down what a report changes, together with what is alongside.
+func (l *lander) share(ctx context.Context, report string, with alongside) error {
+	if l.events == nil {
+		l.events = newRecorder(l.repo, l.branch)
 	}
-	var was, now QueueReport
-	json.Unmarshal([]byte(l.told), &was)
-	json.Unmarshal([]byte(report), &now)
-	l.told = report
-	events := queueEvents(&was, &now, func(kind, request string) Event {
-		q := l.about[request]
-		return Event{Kind: kind, Commit: request, Branch: q.Branch, Title: q.Title, By: q.Author}
-	})
-	l.events.record(events...)
+	var events []Event
+	if report != l.published {
+		var was, now QueueReport
+		json.Unmarshal([]byte(l.published), &was)
+		json.Unmarshal([]byte(report), &now)
+		events = queueEvents(&was, &now, func(kind, request string) Event {
+			q := l.about[request]
+			return Event{Kind: kind, Commit: request, Branch: q.Branch, Title: q.Title, By: q.Author}
+		})
+		events = changing(events, strings.TrimPrefix(queueRefs, tribRefs)+l.branch, []byte(report))
+	}
+	if err := l.events.flush(ctx, with, events...); err != nil {
+		return err
+	}
+	l.published = report
 	l.page.found(events)
+	l.page.tell()
+	return nil
 }
 
 // noteChecks writes down how the checks of some work are getting on.
@@ -862,16 +854,10 @@ func (l *lander) publish(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	l.tell(string(data))
 	if string(data) == l.published {
 		return nil
 	}
-	if err := l.repo.publish(ctx, queueRefs+l.branch, string(data), true); err != nil {
-		return err
-	}
-	l.page.tell()
-	l.published = string(data)
-	return nil
+	return l.share(ctx, string(data), alongside{})
 }
 
 // merge returns the files that result from merging work into head, without

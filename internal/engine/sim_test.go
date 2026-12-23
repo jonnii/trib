@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -456,8 +457,11 @@ func (w *world) toldAll(line []string, settled bool) {
 		w.fail("reading the events: %v", err)
 	}
 	var told []string
-	known := newKnownWork()
+	known, reports := newKnownWork(), state{}
 	for i, e := range events {
+		if err := reports.take(e); err != nil {
+			w.fail("%v", err)
+		}
 		if e.N != int64(i+1) {
 			w.fail("event %d has number %d", i+1, e.N)
 		}
@@ -467,6 +471,20 @@ func (w *world) toldAll(line []string, settled bool) {
 		}
 	}
 	w.seen["events"] = len(events)
+
+	// The reports are what the events add up to.
+	if len(reports) < 2 {
+		w.fail("the events are about %d reports", len(reports))
+	}
+	for name, want := range reports {
+		var got any
+		if err := repo.readReport("refs/all/trib/"+name, &got); err != nil {
+			w.fail("%v", err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			w.fail("%s says %v, and the events add up to %v", name, got, want)
+		}
+	}
 	if len(told) == 0 {
 		w.fail("the events have no commits")
 		return
