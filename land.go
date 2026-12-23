@@ -682,11 +682,28 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 }
 
 // push moves the branch on from head to a commit that follows it, unless someone else
-// moved it first.
+// moved it first. The report that this ends the checking goes along with it.
 func (l *lander) push(ctx context.Context, head, commit string) (moved bool, err error) {
+	done := l.report
+	done.Checking, done.With, done.Error = nil, nil, ""
+	data, err := json.Marshal(done)
+	if err != nil {
+		return false, err
+	}
 	// This isn't forced, so it can only add to the branch.
+	push := []string{"push", "--quiet", "--no-verify", "--atomic", remoteName, commit + ":refs/heads/" + l.branch}
+	updates := fmt.Sprintf("update refs/remotes/%s/%s %s\nupdate %s%s %s\n",
+		remoteName, l.branch, commit, branchRefs, l.branch, commit)
+	if string(data) != l.published {
+		report, err := l.repo.addReport(ctx, string(data))
+		if err != nil {
+			return false, err
+		}
+		push = append(push, "+"+report+":"+queueRefs+l.branch)
+		updates += "update " + queueRefs + l.branch + " " + report + "\n"
+	}
 	unlock := l.repo.lockRefs()
-	_, pushErr := l.repo.remoteGit(ctx, "push", "--quiet", "--no-verify", remoteName, commit+":refs/heads/"+l.branch)
+	_, pushErr := l.repo.remoteGit(ctx, push...)
 	unlock()
 	if pushErr != nil {
 		if err := l.repo.fetch(ctx, l.branch); err != nil {
@@ -702,8 +719,9 @@ func (l *lander) push(ctx context.Context, head, commit string) (moved bool, err
 		fmt.Fprintf(l.out, "%s moved in the meantime, trying again\n", l.branch)
 		return true, nil
 	}
+	l.published = string(data)
 	defer l.repo.lockRefs()()
-	_, err = l.repo.git("update-ref", "refs/remotes/"+remoteName+"/"+l.branch, commit)
+	_, err = l.repo.gitInput(context.Background(), updates, "update-ref", "--stdin")
 	return false, err
 }
 

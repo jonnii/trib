@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -62,41 +63,97 @@ func gitRuns(dir string) int {
 	return 0
 }
 
-// skipFetches leaves out a fetch if neither side has changed since the last one, which is
-// what most of them find out when something polls many times a second.
+// skipFetches leaves out a fetch that has nothing to bring, which is most of them when
+// something polls many times a second. It takes a look at both sides to know that.
 func skipFetches(run func(*exec.Cmd) error) func(*exec.Cmd) error {
-	var last sync.Map // both sides, by directory and arguments
-	state := func(dir string) string {
-		if refs, ok := (Repo{dir}).refs(); ok {
-			return "refs\n" + refs.list("HEAD", "refs")
-		}
-		return ""
-	}
 	return func(cmd *exec.Cmd) error {
 		n, _ := gitRan.LoadOrStore(cmd.Dir, new(atomic.Int64))
 		n.(*atomic.Int64).Add(1)
-		if cmd.Args[1] != "fetch" {
-			return run(cmd)
-		}
-		remote, err := Repo{cmd.Dir}.git("remote", "get-url", "origin")
-		if err != nil {
-			return run(cmd)
-		}
-		key := cmd.Dir + strings.Join(cmd.Args, "\x00")
-		// The remote as it is now, since it can change again while git reads it.
-		here, there := state(cmd.Dir), state(remote)
-		if here == "" || there == "" {
-			return run(cmd)
-		}
-		if then, ok := last.Load(key); ok && then == [2]string{here, there} {
+		if cmd.Args[1] == "fetch" && upToDate(Repo{cmd.Dir}, cmd.Args[2:]) {
 			return nil
 		}
-		err = run(cmd)
-		if err == nil {
-			last.Store(key, [2]string{state(cmd.Dir), there})
-		}
-		return err
+		return run(cmd)
 	}
+}
+
+var originURL = regexp.MustCompile(`(?m)^\[remote "origin"\]\n\turl = (/.*)$`)
+
+// upToDate says whether a fetch would leave all refs as they are. It only knows some ways
+// to fetch.
+func upToDate(r Repo, args []string) bool {
+	prune, tags := false, true
+	for len(args) > 0 && args[0] != "origin" {
+		switch args[0] {
+		case "-q", "--quiet":
+		case "--no-tags":
+			tags = false
+		case "--prune":
+			prune = true
+		default:
+			return false
+		}
+		args = args[1:]
+	}
+	if len(args) == 0 {
+		return false
+	}
+	specs := args[1:]
+	if slices.Contains(specs, "tag") {
+		return false
+	}
+	if len(specs) == 0 {
+		specs = []string{"refs/heads/*"}
+	}
+	config, _ := r.shared("config")
+	url := originURL.FindStringSubmatch(config)
+	if url == nil {
+		return false
+	}
+	here, ok := r.refs()
+	if !ok {
+		return false
+	}
+	there, ok := Repo{url[1]}.refs()
+	if !ok {
+		return false
+	}
+	for _, spec := range specs {
+		from, to, copies := strings.Cut(strings.TrimPrefix(spec, "+"), ":")
+		if !strings.HasPrefix(from, "refs/") {
+			from = "refs/heads/" + from
+		}
+		from, all := strings.CutSuffix(from, "*")
+		to = strings.TrimSuffix(to, "*")
+		found := false
+		for name := range there {
+			rest, ok := strings.CutPrefix(name, from)
+			if !ok || !all && rest != "" {
+				continue
+			}
+			found = true
+			if copies && here.id(to+rest) != there.id(name) {
+				return false
+			}
+			// Git updates its usual copy of a branch too, wherever it was asked to put it.
+			if branch, ok := strings.CutPrefix(name, "refs/heads/"); ok && here.id("refs/remotes/origin/"+branch) != there.id(name) {
+				return false
+			}
+		}
+		if !found && !all {
+			return false // which is an error
+		}
+		for name := range here {
+			if rest, ok := strings.CutPrefix(name, to); ok && prune && copies && all && there[from+rest] == "" {
+				return false
+			}
+		}
+	}
+	for name := range there {
+		if tags && strings.HasPrefix(name, "refs/tags/") && here[name] == "" {
+			return false
+		}
+	}
+	return true
 }
 
 // fixture is a throwaway repository. Its check appends to a log outside the
@@ -114,10 +171,32 @@ func newFixture(t *testing.T) *fixture {
 	repo := Repo{t.TempDir()}
 	out := &bytes.Buffer{}
 	f := &fixture{newTrib(repo, newLocal(repo, 2), out), t, out, filepath.Join(t.TempDir(), "log")}
-	f.git("init", "-q", "-b", "main")
+	f.copy(filepath.Join(templates(), "work"), repo.Dir)
 	f.write("trib.yaml", "checks:\n  good: echo ran >> "+f.log+"; test ! -e broken\nstages:\n  - name: fast\n    checks: [good]\n")
 	f.git("commit", "-q", "-m", "first")
 	return f
+}
+
+// templates holds two new repositories, since copying one is quicker than making it.
+var templates = sync.OnceValue(func() string {
+	dir := filepath.Join(os.Getenv("XDG_CACHE_HOME"), "templates")
+	for _, args := range [][]string{{"work"}, {"--bare", "bare"}} {
+		args = append([]string{"init", "-q", "-b", "main", "--template="}, args...)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			panic(err)
+		}
+		if _, err := (Repo{dir}).run(args...); err != nil {
+			panic(err)
+		}
+	}
+	return dir
+})
+
+func (f *fixture) copy(from, to string) {
+	f.t.Helper()
+	if err := os.CopyFS(to, os.DirFS(from)); err != nil {
+		f.t.Fatal(err)
+	}
 }
 
 func (f *fixture) git(args ...string) string {
@@ -192,12 +271,33 @@ func TestRunMovesTagOnlyWhenChecksPass(t *testing.T) {
 func twoMachines(t *testing.T) (a, b *fixture) {
 	t.Helper()
 	a = newFixture(t)
-	remote := t.TempDir()
-	a.git("init", "-q", "--bare", "-b", "main", remote)
-	a.git("remote", "add", "origin", remote)
-	a.git("push", "-q", "origin", "main")
-	dir := t.TempDir()
-	a.git("clone", "-q", remote, dir)
+	head := a.git("rev-parse", "--verify", "main") + "\n"
+	// This comes to the same as a push and a clone, which take about 15 programs.
+	remote, dir := t.TempDir(), t.TempDir()
+	a.copy(filepath.Join(templates(), "bare"), remote)
+	a.copy(filepath.Join(a.repo.Dir, ".git", "objects"), filepath.Join(remote, "objects"))
+	put := func(at, more string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		file, err := os.OpenFile(at, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		if _, err := file.WriteString(more); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(filepath.Join(remote, "refs", "heads", "main"), head)
+	own := filepath.Join(a.repo.Dir, ".git")
+	put(filepath.Join(own, "config"), "[remote \"origin\"]\n\turl = "+remote+"\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n")
+	put(filepath.Join(own, "refs", "remotes", "origin", "main"), head)
+	a.copy(a.repo.Dir, dir)
+	own = filepath.Join(dir, ".git")
+	put(filepath.Join(own, "config"), "[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n")
+	put(filepath.Join(own, "refs", "remotes", "origin", "HEAD"), "ref: refs/remotes/origin/main\n")
 	repo, out := Repo{dir}, &bytes.Buffer{}
 	b = &fixture{newTrib(repo, newLocal(repo, 2), out), t, out, a.log}
 	return a, b

@@ -212,14 +212,36 @@ func (r Repo) gitDirs() ([]string, bool) {
 	if dirs != nil {
 		return dirs, true
 	}
-	out, err := r.run("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
-	if dirs = strings.Split(out, "\n"); err != nil || len(dirs) != 2 {
-		return nil, false
+	if dir := r.plainGitDir(); dir != "" {
+		dirs = []string{dir, dir}
+	} else {
+		out, err := r.run("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
+		if dirs = strings.Split(out, "\n"); err != nil || len(dirs) != 2 {
+			return nil, false
+		}
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.dirs = dirs
 	return dirs, true
+}
+
+// plainGitDir returns the git directory if it is where git looks first, which is .git, or
+// the directory itself in a bare repository. Otherwise it is empty.
+func (r Repo) plainGitDir() string {
+	if os.Getenv("GIT_DIR") != "" || os.Getenv("GIT_COMMON_DIR") != "" || !filepath.IsAbs(r.Dir) {
+		return ""
+	}
+	dir := filepath.Join(r.Dir, ".git")
+	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
+		dir = r.Dir
+	}
+	for _, name := range []string{"HEAD", "objects", "refs"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			return ""
+		}
+	}
+	return dir
 }
 
 // refs are the refs of a repository, HEAD included, with the id each holds or "ref: "
@@ -315,6 +337,16 @@ func (r refs) find(name string) (ref, id string) {
 		}
 	}
 	return "", ""
+}
+
+// branchAt says whether a branch holds an id, here or in the copies of the remote's.
+func (r refs) branchAt(id string) bool {
+	for name, held := range r {
+		if held == id && (strings.HasPrefix(name, "refs/heads/") || strings.HasPrefix(name, "refs/remotes/") || strings.HasPrefix(name, branchRefs)) {
+			return true
+		}
+	}
+	return false
 }
 
 // list has a line with the id and the name of each ref that is, or is under, one of

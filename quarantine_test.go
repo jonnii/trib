@@ -149,7 +149,7 @@ func TestWorkOnTopOfWhatIsQuarantinedWaits(t *testing.T) {
 	a.handOver()
 	stop := b.watch()
 	eventually(t, "it lands once x is back", func() bool {
-		return a.files() == "trib.yaml x" && a.git("show", "origin/main:x") == "more" && a.quarantineOver()
+		return a.files() == "trib.yaml x" && a.remote("cat-file", "blob", "main:x") == "more" && a.quarantineOver()
 	})
 	stop()
 	if !strings.Contains(b.out.String(), "waits for what is in quarantine") || strings.Contains(b.out.String(), "handed back") {

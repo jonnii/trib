@@ -75,6 +75,9 @@ func (r Repo) commit(ref string) (string, error) {
 		if name, id := all.find(ref); strings.HasPrefix(name, "refs/heads/") || strings.HasPrefix(name, "refs/remotes/") {
 			return id, nil
 		}
+		if isID(ref) && all.branchAt(ref) {
+			return ref, nil
+		}
 	}
 	return r.git("rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
 }
