@@ -107,7 +107,7 @@ func (c *client) plan(id string, now code) *work {
 	if spare := c.spare(); spare != "" && spare != w.uses && c.one(4) && !now.used(spare, w.change) && now.defines(spare) {
 		w.removes = spare
 	}
-	if c.IntN(100) < c.bugs {
+	if c.IntN(100) < c.bugs || c.name == "pusher" && c.one(3) {
 		w.bug = "bug"
 		if c.later && c.one(3) {
 			w.bug = "slowbug"
@@ -349,7 +349,7 @@ func (c *client) work() {
 	c.sleep(time.Duration(c.IntN(180))*time.Second, c.name)
 	for n := 0; n < c.works && c.ctx.Err() == nil && !c.gone; n++ {
 		c.branches(fmt.Sprintf("%s-%d", c.name, n))
-		c.sleep(time.Duration(c.IntN(240))*time.Second, c.name)
+		c.sleep(time.Duration(c.IntN(150))*time.Second, c.name)
 	}
 	c.busy.Add(-1)
 	c.lookAfter()
@@ -433,7 +433,7 @@ func (c *client) leave(w *work) {
 // pusher pushes to main now and then, and looks after that.
 func (c *client) pusher() {
 	for n := range c.pushes {
-		c.sleep(time.Duration(30+c.IntN(400))*time.Second, c.name)
+		c.sleep(time.Duration(30+c.IntN(240))*time.Second, c.name)
 		ids := []string{fmt.Sprintf("%s-%d", c.name, n)}
 		for c.one(2) && len(ids) < 4 {
 			ids = append(ids, fmt.Sprintf("%s-%d-%d", c.name, n, len(ids)))

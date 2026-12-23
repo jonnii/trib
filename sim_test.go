@@ -50,7 +50,7 @@ func simulate(t *testing.T, o simOptions) (w *world) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		w = &world{simOptions: o, t: t, ctx: ctx, dir: dir, start: time.Now(),
-			seen: map[string]int{}, nth: map[string]int{}, codes: map[string]code{}, racing: o.pushes}
+			seen: map[string]int{}, nth: map[string]int{}, codes: map[string]code{}, answers: map[string]answer{}, indexes: map[string]string{}, racing: o.pushes}
 		w.setUp(dir, "init", "--quiet", "--bare", "--initial-branch=main", "remote.git")
 		w.judge = w.join("judge")
 		here := w.judge.repo.Dir
@@ -282,7 +282,6 @@ func (w *world) guilty(t taken) {
 func TestSimulation(t *testing.T) {
 	if *simSeed != 0 {
 		w := simulate(t, simulation(*simSeed))
-		fmt.Println(strings.Join(w.log, "\n"))
 		fmt.Printf("%+v\n%v\n", w.simOptions, w.seen)
 		for _, wrong := range w.wrong {
 			t.Error(wrong)
@@ -318,7 +317,10 @@ func TestSimulation(t *testing.T) {
 				}
 				mu.Unlock()
 				if len(w.wrong) > 0 {
-					t.Errorf("seed %d: %s", seed, strings.Join(w.wrong, "\n\t"))
+					log := filepath.Join(os.TempDir(), fmt.Sprintf("trib-sim-%d.log", seed))
+					os.WriteFile(log, []byte(strings.Join(w.log, "\n")+"\n"), 0o644)
+					t.Errorf("seed %d:\n\t%s\nwhat happened is in %s, and this repeats it:\n\tgo test -run TestSimulation -sim.seed %d .",
+						seed, strings.Join(w.wrong, "\n\t"), log, seed)
 				}
 			}
 		})
