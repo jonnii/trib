@@ -662,7 +662,7 @@ func TestTimingsAreSharedAndOutliveTheProcess(t *testing.T) {
 	if err := a.Times(context.Background(), "main"); err != nil {
 		t.Fatal(err)
 	}
-	if out := a.out.String(); !strings.Contains(out, " failed") || strings.Count(out, "\n") != 5 {
+	if out := a.out.String(); !strings.Contains(out, " failed") || !strings.Contains(out, "fixed by") || strings.Count(out, "\n") != 8 {
 		t.Errorf("got:\n%s", out)
 	}
 }

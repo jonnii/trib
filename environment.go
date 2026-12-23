@@ -135,6 +135,7 @@ func (fs followers) tick(ctx context.Context, t *Trib, branch, ref string, share
 		f := fs[stage.Name]
 		if f == nil {
 			f = &follower{Trib: newTrib(t.repo, apart(t.backend), t.out), stage: stage.Name, idle: make(chan struct{}, 1), wait: every}
+			f.reverts = t.reverts
 			f.stop = f.startReporting(ctx)
 			f.idle <- struct{}{}
 			fs[stage.Name] = f

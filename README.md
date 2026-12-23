@@ -33,7 +33,7 @@ trib land                      # hand over this branch to be merged into main
 trib run                       # check origin's main and move confidence/fast
 trib watch                     # keep doing that as new commits arrive
 trib status                    # show the tag, what is missing and what is running
-trib times                     # show how long checks and landing took
+trib times                     # show how long checks, landing and fixes took
 trib serve                     # show the same on a web page
 ```
 
@@ -207,7 +207,8 @@ so new code gets the key only when you deploy it. Deploy a commit you trust, and
 don't redeploy on every push.
 
 By default it only moves tags. To land work too, start it with `tini -- trib-start
-watch -land`. The key then writes to main as well.
+watch -land`. The key then writes to main as well. Add `-revert` to let it take out what breaks
+main.
 
 The image comes with this repository's build cache already filled, because a new
 container would otherwise compile Go's standard library during its first check.
@@ -225,7 +226,44 @@ commit. Before naming one, trib runs the check again on that commit and on the
 one before it, so that a flaky check doesn't get a commit blamed.
 
 `trib watch` keeps verifying new commits during the search, and drops the search
-once the check passes again.
+once the check passes again. If the check turns out to be flaky, `trib watch` verifies
+the commit once more.
+
+## Fixing what broke
+
+With `trib watch -land -revert`, trib also takes the culprit out again:
+
+```
+$ trib status
+origin/main is at 7d1e02b4 add a report
+fast: tag at 3f2a9c1e, 3 commits behind
+  7d1e02b4 failed
+  broken for 21s
+  failed   test
+  test: broken by 5db743e8 cache the totals (Ann)
+  test: reverting it
+```
+
+It first runs the check without the culprit. If that passes, the revert lands like
+other work does, but ahead of the queue. A revert is one commit, and keeps whatever
+landed after the culprit. A culprit that a later stage finds is reverted on the branch
+too, and has to pass the first stage to land.
+
+trib leaves it to you, and says why, if
+
+- the revert conflicts with something newer,
+- the check fails without the culprit too, or
+- the culprit is itself a revert that trib made.
+
+It tries each culprit once and never reverts the same commit twice, so it can't go
+round in circles. It doesn't touch commits because of a stage with an `environment`.
+
+To bring reverted work back, run `trib land` on its branch. Git counts the work as
+merged already, so trib stops and prints the commands that put it back. Fix it, then
+land it again.
+
+`trib times` and the page list how long each stage was broken and what ended it,
+whoever fixed it. The time starts when trib first sees a check fail.
 
 ## Developing trib
 

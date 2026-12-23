@@ -27,12 +27,14 @@ const usage = `trib verifies commits and marks how far verification has got.
                                          -stage, it follows every stage
       -land                              also land the work handed over by trib
                                          land, one branch at a time
+      -revert                            also take out commits that break a check;
+                                         needs -land
       -check-user name                   run the checks as another user, who
                                          can't read your credentials; needs root
   trib status [-ref main] [-json]        show each stage's tag, what's missing,
                                          what is being checked and what is waiting
-  trib times [-ref main]                 show how long recent checks took, and how long
-                                         work waited to land
+  trib times [-ref main]                 show how long recent checks took, how long work
+                                         waited to land and what was broken
   trib serve [-addr 127.0.0.1:7337]      show the same on a web page; to let other
                                          machines in, set TRIB_PASSWORD
 
@@ -73,7 +75,7 @@ func run(ctx context.Context, args []string) error {
 	var ref, stage, checkUser string
 	var addr string
 	var title string
-	var local, asJSON, landing, noWait bool
+	var local, asJSON, landing, reverting, noWait bool
 	var every time.Duration
 	var msgs messages
 	switch args[0] {
@@ -88,6 +90,7 @@ func run(ctx context.Context, args []string) error {
 		if args[0] == "watch" {
 			flags.DurationVar(&every, "every", 10*time.Second, "")
 			flags.BoolVar(&landing, "land", false, "")
+			flags.BoolVar(&reverting, "revert", false, "")
 			flags.StringVar(&checkUser, "check-user", "", "")
 		}
 		flags.StringVar(&ref, "ref", "main", "")
@@ -119,6 +122,10 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("-land needs a remote, so it can't go with -local")
 	}
 
+	if reverting && !landing {
+		return errors.New("-revert needs -land")
+	}
+
 	repo, err := openRepo(".")
 	if err != nil {
 		return err
@@ -130,7 +137,7 @@ func run(ctx context.Context, args []string) error {
 		}
 	}
 	t := newTrib(repo, backend, os.Stdout)
-	t.local = local
+	t.local, t.reverts = local, reverting
 	switch args[0] {
 	case "commit":
 		if len(msgs) == 0 {

@@ -44,7 +44,8 @@ type Request struct {
 	Why   string    `json:"why,omitempty"`    // what has to change before it can land
 	Log   string    `json:"output,omitempty"` // the end of what the failing checks printed
 
-	email string
+	email   string
+	reverts string // the commit that this takes out again, if trib made it to do that
 }
 
 // Landing is work that landed.
@@ -180,6 +181,7 @@ func (r *QueueReport) returned(request string) *Verdict {
 type lander struct {
 	*Trib
 	branch, stage string
+	later         followers // they find commits to revert too
 	report        QueueReport
 	loaded        bool
 	published     string // the report the remote has
@@ -212,6 +214,9 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	head, err := l.repo.commit(ref)
 	if err != nil {
 		return false, err
+	}
+	if busy, err := l.revert(ctx, ref, head); busy || err != nil {
+		return busy, err
 	}
 	requests, err := l.repo.requests(l.branch, head)
 	if err != nil {
@@ -273,10 +278,13 @@ func (l *lander) land(ctx context.Context, head string, q Request) (why, output 
 	trailers, err := l.runChecks(ctx, candidate, p.checks, nil)
 	var f *failure
 	if errors.As(err, &f) {
-		why, err := l.explain(ctx, head, f.checks)
-		return why, tail(f.output), err
-	}
-	if err != nil {
+		// A revert has already got its own check to pass. If others were failing
+		// before it, they have their own culprits.
+		if q.reverts == "" || !l.broken(head, f.checks) {
+			why, err := l.explain(ctx, head, f.checks)
+			return why, tail(f.output), err
+		}
+	} else if err != nil {
 		return "", "", err
 	}
 	landing, err := l.repo.commitLanding(tree, head, q, trailers)
@@ -397,6 +405,9 @@ func (r Repo) commitLanding(tree, head string, q Request, trailers []string) (st
 	waited := max(0, time.Since(q.Time))
 	message := fmt.Sprintf("Land %s\n\n%s\n\n%s: %s request=%s waited=%s\n", q.Branch, q.Title,
 		landedTrailer, q.Branch, q.SHA, waited.Round(time.Second))
+	if q.reverts != "" {
+		message += revertTrailer + ": " + q.reverts + "\n"
+	}
 	for _, tr := range trailers {
 		if tr != "" {
 			message += tr + "\n"
@@ -452,6 +463,12 @@ func (t *Trib) Land(ctx context.Context, target, title string, wait bool, every 
 	head, err := t.repo.commit("HEAD")
 	if err != nil {
 		return err
+	}
+	if merge, err := t.repo.lost(head, ref); err != nil {
+		return err
+	} else if merge != "" {
+		return fmt.Errorf("work on this branch broke %s and was reverted in %s, so landing it again would leave that work out\n"+
+			"bring it back with: git merge %s && git revert %s\nthen fix it and run trib land again", target, short(merge), ref, short(merge)+"^2")
 	}
 	request, err := t.request(ctx, head, ref, target, title)
 	if err != nil {

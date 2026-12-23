@@ -30,6 +30,9 @@ type Trib struct {
 	// local keeps to this repository. Otherwise, a repository with an origin
 	// verifies origin's branch, and its tags are the ones that count.
 	local bool
+	// reverts takes commits that break a check out of the branch again. Only
+	// Watch does that, and only if it lands work.
+	reverts bool
 
 	passed map[string]time.Duration // how long checks this process has seen pass took, by key
 	failed string                   // the last commit this process saw fail
@@ -190,8 +193,8 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 	defer t.searches.wg.Wait()
 	wait := every
 	landWait := time.Duration(0)
-	queue := &lander{Trib: t, branch: branch, stage: stageName}
 	later := followers{}
+	queue := &lander{Trib: t, branch: branch, stage: stageName, later: later}
 	defer later.close()
 	for {
 		var p *plan
@@ -234,10 +237,13 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 // step verifies what has reached a stage, unless it failed already.
 func (t *Trib) step(ctx context.Context, branch, ref, stageName string, shared bool) (*plan, error) {
 	p, err := t.look(ctx, ref, stageName, shared)
+	if err == nil && p.pending == 0 && p.waiting == "" {
+		t.live.mended(p.tagged) // someone else verified it, or took it back
+	}
 	if err != nil || p.pending == 0 {
 		return p, err
 	}
-	if p.target == t.failed && (p.stage.Environment == "" || time.Since(t.since) < recheckAfter) {
+	if p.target == t.failed && !t.searches.tryAgain(p.target) && (p.stage.Environment == "" || time.Since(t.since) < recheckAfter) {
 		return p, nil
 	}
 	return p, t.verify(ctx, branch, p, shared)
@@ -319,19 +325,21 @@ func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) 
 		if errors.As(err, &f) {
 			t.failed, t.since = p.target, time.Now()
 			t.live.state("failed")
+			t.live.broke(p.target, f.checks)
 			if p.stage.Environment != "" {
 				clear(t.passed) // the environment may have changed by the next try
 				return err      // running the check on other commits says nothing about this
 			}
-			if err := t.blame(ctx, p, f.checks); err != nil {
+			if err := t.blame(ctx, branch, p, f.checks); err != nil {
 				fmt.Fprintf(t.out, "couldn't look for what broke: %v\n", err)
 			}
 		}
 		return err
 	}
-	if err := t.blame(ctx, p, nil); err != nil {
+	if err := t.blame(ctx, branch, p, nil); err != nil {
 		return err
 	}
+	t.live.mended(p.target)
 	if shared {
 		if err := t.share(ctx, branch, p); err != nil {
 			return err

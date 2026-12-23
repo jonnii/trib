@@ -30,6 +30,7 @@ type Report struct {
 	Error    string         `json:"error,omitempty"` // why it can't get an answer
 	Updated  time.Time      `json:"updated"`
 	Timings  []Timing       `json:"timings,omitempty"` // of earlier commits too, newest first
+	Outages  []Outage       `json:"outages,omitempty"` // newest first
 }
 
 // CheckStatus is how far one check has got on one commit.
@@ -48,6 +49,7 @@ type SearchStatus struct {
 	Among   int    `json:"among"`             // how many commits it could be
 	Answer  string `json:"answer,omitempty"`  // empty while still looking
 	Culprit string `json:"culprit,omitempty"` // only if the search is sure
+	Fix     string `json:"fix,omitempty"`     // what trib is doing about the culprit
 }
 
 // reporter publishes a report whenever it changes, without holding up the work
@@ -74,9 +76,9 @@ func (r *reporter) update(change func(*Report)) {
 	}
 }
 
-// open says which stage the reports are about. They carry on from the timings in
-// the last one that another process sent, and from its problem, which it may not
-// have lived to see the end of.
+// open says which stage the reports are about. They carry on from the timings and
+// outages in the last one that another process sent, and from its problem, which it
+// may not have lived to see the end of.
 func (r *reporter) open(repo Repo, stage string, shared bool) {
 	if r == nil {
 		return
@@ -88,7 +90,7 @@ func (r *reporter) open(repo Repo, stage string, shared bool) {
 	}
 	last, _ := repo.report(stage) // losing old timings is no reason to stop
 	r.stage, r.shared = stage, shared
-	r.report.Timings, r.report.Error = last.Timings, last.Error
+	r.report.Timings, r.report.Outages, r.report.Error = last.Timings, last.Outages, last.Error
 }
 
 // begin starts a report on a new commit. Searches outlive the commit that
@@ -123,7 +125,7 @@ func (r *reporter) timed(commit string) {
 
 // reset takes back what was said about the commit being checked.
 func (r *reporter) reset() {
-	r.update(func(rep *Report) { *rep = Report{Timings: rep.Timings} })
+	r.update(func(rep *Report) { *rep = Report{Timings: rep.Timings, Outages: rep.Outages} })
 }
 
 func (r *reporter) state(state string) {

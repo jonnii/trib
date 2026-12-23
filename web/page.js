@@ -67,6 +67,8 @@ function detail(s, commits) {
   const parts = [s.tagged
     ? `Verified up to ${short(s.tagged)}, ${plural(s.behind)} behind`
     : "Nothing verified yet"];
+  const outage = s.outages?.[0];
+  if (outage && !outage.ended) parts.push(`broken for ${length(since(outage.began))}`);
   if (s.since) parts.push(`oldest from ${age(since(s.since))} ago`);
   const newer = commits.findIndex(c => c.sha === s.target);
   if (newer > 0) parts.push(`${newer} arrived since this check started`);
@@ -78,7 +80,7 @@ function why(s) {
   if (s.waiting) return `Waiting, because ${s.waiting}.`;
   if (s.state === "quiet") return `Nothing has been heard for ${age(since(s.updated))}, so trib watch may have stopped.`;
   return (s.searches ?? []).map(q => q.answer
-    ? `${q.check}: ${q.answer}`
+    ? `${q.check}: ${q.answer}${q.fix ? `\n${q.check}: ${q.fix}` : ""}`
     : `${q.check}: finding what broke among ${plural(q.among)}`).join("\n");
 }
 
@@ -209,6 +211,29 @@ function timings(s) {
     })));
 }
 
+function ending(o) {
+  if (!o.ended) return "still broken";
+  if (o.reverted) return `trib reverted ${short(o.culprit)}`;
+  if (o.fixed === o.commit) return "passed when tried again";
+  return `fixed by ${short(o.fixed)}`;
+}
+
+// outages draws how long a stage's checks were failing each time.
+function outages(s) {
+  const lasted = o => o.ended ? (new Date(o.ended) - new Date(o.began)) / 1000 : since(o.began);
+  const longest = Math.max(1, ...s.outages.map(lasted));
+  return el("section", "timings outages",
+    el("h2", "", `How long ${s.name} was broken`),
+    el("ul", "", ...s.outages.map(o => {
+      const bar = el("span", "bar");
+      bar.style.width = `${100 * lasted(o) / longest}%`;
+      return el("li", "",
+        el("span", "", el("span", "sha", short(o.commit)), `${length(lasted(o))} · ${o.checks.join(", ")} · ${ending(o)}`),
+        el("span", "detail", `${age(since(o.began))} ago`),
+        el("span", "track", bar));
+    })));
+}
+
 function heading(className, text) {
   const th = el("th", className, text);
   th.scope = "col";
@@ -235,6 +260,7 @@ function draw() {
   $("repo").textContent = data.repo;
   $("stages").replaceChildren(...data.stages.map(s => stage(s, data.commits)));
   $("timings").replaceChildren(...data.stages.filter(s => s.timings).map(timings));
+  $("outages").replaceChildren(...data.stages.filter(s => s.outages).map(outages));
   drawQueue(data.queue);
   $("landings").replaceChildren(...landings(data.queue));
   $("history").hidden = false;
