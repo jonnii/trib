@@ -507,7 +507,8 @@ that moved, promotions, and times when the line was stopped. `-follow` keeps goi
 `-json` prints one object per line for programs, which have to put up with kinds that they
 don't know. `trib run` and `trib watch` write these down under `refs/trib/events/`, in order,
 and keep at least the last 5,000. A watcher that starts again finds out what others did in
-the meantime, but not what happened to checks while it wasn't there.
+the meantime, but not what happened to checks while it wasn't there. The page shows the same
+under Events, and can search them.
 
 `trib times` lists how long recent checks took, and the page shows the same. Use it
 to see whether a change made your checks faster:
@@ -522,6 +523,11 @@ fast
 whatever last ran `trib run` or `trib watch`, which keeps the last 20. They are
 often different machines, so compare rows of the same kind. `clean` rows are the hourly
 checks from nothing, on the same machine as the `run` rows.
+
+The page changes by itself when there is something new, usually within a second or two of
+trib saying so. For that, `trib watch` needs to know the page (`-page`, as for
+[promoting](#promoting)): it then tells the page whenever it did something. Otherwise, or if
+that doesn't get through, the page looks every few seconds while someone has it open.
 
 The page never writes to the repository and only accepts connections from the machine it runs on. To
 let others in, set `TRIB_PASSWORD` to at least 20 random characters and pass an

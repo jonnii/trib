@@ -1,5 +1,6 @@
 // Draws status.json. Everything in it came from someone's commit, so it only
 // ever goes on the page as text.
+import * as events from "./events.js";
 import { drawFlow, layout } from "./flow.js";
 import { isWeb, listMatches, listStretch, matcher, more } from "./lists.js";
 import { act, open as openPromotion, ready, shownCommit, view as viewPromotion } from "./promote.js";
@@ -193,20 +194,23 @@ function drawWork(bad) {
   // What people look at stays, whatever happens in it.
   if (!view.show) start(!bad && pieces.some(p => ["ready", "held", "checking"].includes(p.state)) ? "line" : "main");
   if (!arrived) follow(upper);
-  if (view.show !== "promote" && !bands.some(b => b.key === view.show)) view.show = "main";
+  if (!["promote", "events"].includes(view.show) && !bands.some(b => b.key === view.show)) view.show = "main";
   $("work").hidden = false;
   put($("asks"), asks([...needs(data, pieces), ...ready(data)], bad));
 
-  const matches = upper.length ? matcher(view.find) : null, stretch = upper.find(s => s.key === view.show);
+  const eventful = view.show === "events", matches = upper.length && !eventful ? matcher(view.find) : null, stretch = upper.find(s => s.key === view.show);
   plan = layout($("flow").clientWidth, bands);
   put($("bands"), plan.bands.map(band));
   drawFlow($("dots"), plan, matches);
 
   const promoting = !matches && view.show === "promote";
-  $("tools").hidden = !pieces.length || promoting;
+  $("tools").hidden = !pieces.length && !eventful || promoting;
+  $("find").placeholder = eventful ? "Find events" : "Find work";
+  $("events").setAttribute("aria-pressed", String(eventful));
+  if (eventful) events.look(draw);
   $("by").hidden = !matches && !stretch;
-  put($("list"), promoting ? viewPromotion(data) : matches ? listMatches(upper, matches, view.by) : stretch ? listStretch(data, stretch, pieces, view.by) : []);
-  const history = !matches && !stretch && !promoting;
+  put($("list"), eventful ? events.draw() : promoting ? viewPromotion(data) : matches ? listMatches(upper, matches, view.by) : stretch ? listStretch(data, stretch, pieces, view.by) : []);
+  const history = !matches && !stretch && !promoting && !eventful;
   $("river").hidden = !history;
   drawn = history ? rows(data, view.unfold) : [];
   if (!history) return;
@@ -216,7 +220,7 @@ function drawWork(bad) {
 
 function draw() {
   $("fresh").textContent = !reached ? "Loading"
-    : since(reached) > 15 ? `Lost touch with trib serve ${age(since(reached))} ago` : "Live";
+    : since(reached) > 40 ? `Lost touch with trib serve ${age(since(reached))} ago` : "Live";
   if (!data) return;
   $("problem").hidden = !data.problem;
   $("problem").textContent = data.problem ?? "";
@@ -350,7 +354,38 @@ $("list").addEventListener("change", e => {
   openPromotion(view.stage, view.commit, drawPromotion);
 });
 
+$("events").addEventListener("click", () => show(view.show === "events" ? "main" : "events"));
+$("list").addEventListener("click", e => {
+  const act = e.target.closest("[data-events]")?.dataset.events;
+  if (act) events[act](draw);
+});
+
+// listen lets trib serve say when there is something new. The browser connects again by
+// itself, unless it was told not to.
+let told = 0;
+function listen() {
+  const live = new EventSource("live");
+  const on = (kind, act) => live.addEventListener(kind, e => {
+    told = reached = Date.now();
+    act?.(e.data);
+    draw();
+  });
+  on("status", text => { data = JSON.parse(text); });
+  on("happened", text => events.happened(JSON.parse(text)));
+  on("ping");
+  live.addEventListener("open", () => events.fresh(draw));
+  live.addEventListener("error", () => {
+    if (live.readyState === EventSource.CLOSED) setTimeout(listen, 30_000);
+  });
+}
+
+// poll asks for news, but only while nobody says when there is some.
 async function poll() {
+  if (since(told) < 40) {
+    draw();
+    return void setTimeout(poll, 3000);
+  }
+  if (told) events.fresh(draw);
   try {
     const reply = await fetch("status.json", { signal: AbortSignal.timeout(150_000) });
     if (!reply.ok) throw new Error(reply.status);
@@ -374,3 +409,4 @@ function arrive() {
 addEventListener("popstate", arrive);
 arrive();
 poll();
+listen();

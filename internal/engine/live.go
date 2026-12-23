@@ -223,6 +223,7 @@ func (t *Trib) startReporting(ctx context.Context) (stop func()) {
 		}
 		if err == nil {
 			err = t.repo.publish(ctx, liveRefs+stage, string(data), shared)
+			t.page.tell()
 		}
 		if err != nil && ctx.Err() == nil && !complained {
 			fmt.Fprintf(t.out, "couldn't share progress: %v\n", err)

@@ -747,6 +747,7 @@ func (l *lander) push(ctx context.Context, head, commit string) (moved bool, err
 	}
 	l.published = string(data)
 	l.tell(string(data))
+	l.page.tell()
 	defer l.repo.lockRefs()()
 	_, err = l.repo.gitInput(context.Background(), updates, "update-ref", "--stdin")
 	return false, err
@@ -866,6 +867,7 @@ func (l *lander) publish(ctx context.Context) error {
 	if err := l.repo.publish(ctx, queueRefs+l.branch, string(data), true); err != nil {
 		return err
 	}
+	l.page.tell()
 	l.published = string(data)
 	return nil
 }

@@ -353,6 +353,7 @@ func (t *Trib) startRecording(ctx context.Context, branch string) (stop func()) 
 			fmt.Fprintf(t.out, "couldn't write down what happened: %v\n", err)
 		}
 		complained = err != nil
+		t.page.tell()
 		return err == nil
 	}
 	go func() {
@@ -472,6 +473,9 @@ func (e Event) String() string {
 	where := e.Stage
 	if e.Branch != "" {
 		where = "landing " + work
+		if e.Among > 1 {
+			where += fmt.Sprintf(" and %d more", e.Among-1)
+		}
 	}
 	said := ""
 	switch e.Kind {

@@ -217,7 +217,7 @@ func CheckPromoteOnThePage(t *testing.T, handler func(context.Context, *Trib, st
 	if _, err = newPageAsks("http://page.example", password); err == nil {
 		t.Error("would send the password in the clear")
 	}
-	if b.page, err = newPageAsks(page.URL, password); err != nil {
+	if err = b.WatchPage(page.URL, password); err != nil {
 		t.Fatal(err)
 	}
 	b.deploying("deployed")

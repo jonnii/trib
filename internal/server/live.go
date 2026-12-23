@@ -1,0 +1,308 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jonnii/trib/internal/engine"
+)
+
+const (
+	// catchUpEvery is how often the page looks for news while trib watch says when there is
+	// some. It would only find what trib watch couldn't tell.
+	catchUpEvery = 30 * time.Second
+	// pokedEvery limits how often news makes the page ask the remote.
+	pokedEvery = 500 * time.Millisecond
+	// beatEvery is how often a stream says that it is still there.
+	beatEvery = 15 * time.Second
+	// maxStreams is how many people, or tabs, get news as it comes. More have to ask for it.
+	maxStreams = 100
+	// maxWatchers is how many trib watch can listen at once. There should be one, or two
+	// while one replaces the other.
+	maxWatchers = 4
+	// slowReader is how long someone can take to receive something.
+	slowReader = 20 * time.Second
+	// eventsAtOnce is how many events the page gets when it asks.
+	eventsAtOnce = 200
+)
+
+// live passes news on: to the people who look at the page, and to trib watch.
+type live struct {
+	poked chan struct{}
+
+	mu       sync.Mutex
+	status   []byte        // what the page draws
+	drawn    []byte        // the same without what always differs, and the number of the last event
+	changed  chan struct{} // closed when there is something newer
+	viewers  int
+	stop     context.CancelFunc // ends the look for news, which only goes on while somebody is there
+	watchers map[chan engine.PageNews]bool
+}
+
+func newLive() *live {
+	return &live{poked: make(chan struct{}, 1), changed: make(chan struct{}), watchers: map[chan engine.PageNews]bool{}}
+}
+
+// poke says that there is news.
+func (l *live) poke() {
+	select {
+	case l.poked <- struct{}{}:
+	default:
+	}
+}
+
+// tell passes something on to trib watch, if it listens. It asks for what matters by itself
+// too, so nothing depends on this.
+func (l *live) tell(n engine.PageNews) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for w := range l.watchers {
+		select {
+		case w <- n:
+		default:
+		}
+	}
+}
+
+func (l *live) watched() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.watchers) > 0
+}
+
+// taken is what differs each time, whether or not there is news.
+var taken = regexp.MustCompile(`"taken":"[^"]*",?`)
+
+// follow looks for news until ctx is cancelled.
+func (l *live) follow(ctx context.Context, look func(time.Duration) ([]byte, error), happened func() []engine.Event) {
+	for oldest := refreshEvery; ctx.Err() == nil; {
+		if status, err := look(oldest); err == nil {
+			drawn := taken.ReplaceAll(status, nil)
+			if events := happened(); len(events) > 0 {
+				drawn = strconv.AppendInt(drawn, events[len(events)-1].N, 10)
+			}
+			l.mu.Lock()
+			if !bytes.Equal(drawn, l.drawn) {
+				l.status, l.drawn = status, drawn
+				close(l.changed)
+				l.changed = make(chan struct{})
+			}
+			l.mu.Unlock()
+		}
+		looked := time.Now()
+		wait := refreshEvery
+		if l.watched() {
+			wait = catchUpEvery
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(wait):
+			oldest = refreshEvery
+		case <-l.poked:
+			select {
+			case <-ctx.Done():
+			case <-time.After(pokedEvery - time.Since(looked)):
+			}
+			oldest = 0
+		}
+	}
+}
+
+// join adds someone who wants news. It reports false if there are too many.
+func (l *live) join(ctx context.Context, look func(time.Duration) ([]byte, error), happened func() []engine.Event) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.viewers == maxStreams {
+		return false
+	}
+	if l.viewers++; l.viewers == 1 {
+		l.status, l.drawn = nil, nil // from when somebody last looked
+		ctx, l.stop = context.WithCancel(ctx)
+		go l.follow(ctx, look, happened)
+	}
+	return true
+}
+
+func (l *live) leave() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.viewers--; l.viewers == 0 {
+		l.stop()
+	}
+}
+
+// stream starts an answer that goes on, and returns a function that sends the next part.
+func stream(w http.ResponseWriter, kind string) (send func(string) error) {
+	c := http.NewResponseController(w)
+	c.SetReadDeadline(time.Time{}) // the server's is for requests
+	w.Header().Set("Content-Type", kind)
+	w.Header().Set("X-Accel-Buffering", "no")
+	return func(part string) error {
+		c.SetWriteDeadline(time.Now().Add(slowReader))
+		if _, err := fmt.Fprint(w, part); err != nil {
+			return err
+		}
+		return c.Flush()
+	}
+}
+
+// handler sends people what the page draws, whenever that changes, and what happens. See
+// https://html.spec.whatwg.org/multipage/server-sent-events.html for the format.
+func (l *live) handler(ctx context.Context, look func(time.Duration) ([]byte, error), happened func() []engine.Event) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !l.join(ctx, look, happened) {
+			http.Error(w, "too many people are looking", http.StatusServiceUnavailable)
+			return
+		}
+		defer l.leave()
+		send := stream(w, "text/event-stream")
+		if send("retry: 2000\n\n") != nil {
+			return
+		}
+		// A browser that lost the connection says what it got last.
+		last, err := strconv.ParseInt(r.Header.Get("Last-Event-ID"), 10, 64)
+		first := err != nil
+		var sent []byte
+		beat := time.NewTicker(beatEvery)
+		defer beat.Stop()
+		for {
+			l.mu.Lock()
+			status, changed := l.status, l.changed
+			l.mu.Unlock()
+			// This is a change of status or of events, so only one of them may be new.
+			var parts strings.Builder
+			if status != nil {
+				if !bytes.Equal(status, sent) {
+					fmt.Fprintf(&parts, "event: status\ndata: %s\n\n", status)
+					sent = status
+				}
+				events := happened()
+				if first && len(events) > 0 {
+					last = events[len(events)-1].N // the page asks for the ones before
+					fmt.Fprintf(&parts, "id: %d\nevent: ping\ndata:\n\n", last)
+				}
+				first = false
+				if news := after(events, last); len(news) > 0 {
+					last = news[len(news)-1].N
+					data, err := json.Marshal(newest(news, eventsAtOnce))
+					if err != nil {
+						return
+					}
+					fmt.Fprintf(&parts, "id: %d\nevent: happened\ndata: %s\n\n", last, data)
+				}
+			}
+			if parts.Len() > 0 && send(parts.String()) != nil {
+				return
+			}
+			select {
+			case <-r.Context().Done():
+				return
+			case <-ctx.Done():
+				return
+			case <-changed:
+			case <-beat.C:
+				if send("event: ping\ndata:\n\n") != nil {
+					return
+				}
+			}
+		}
+	})
+}
+
+// watcher tells a trib watch when there is something for it to do.
+func (l *live) watcher(w http.ResponseWriter, r *http.Request) {
+	news := make(chan engine.PageNews, 16)
+	l.mu.Lock()
+	if len(l.watchers) == maxWatchers {
+		l.mu.Unlock()
+		http.Error(w, "enough of them are listening", http.StatusServiceUnavailable)
+		return
+	}
+	l.watchers[news] = true
+	l.mu.Unlock()
+	defer func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		delete(l.watchers, news)
+	}()
+	send := stream(w, "application/jsonl")
+	next := engine.PageNews{Kind: engine.NewsNone}
+	for {
+		data, err := json.Marshal(next)
+		if err != nil || send(string(data)+"\n") != nil {
+			return
+		}
+		select {
+		case <-r.Context().Done():
+			return
+		case next = <-news:
+		case <-time.After(beatEvery):
+			next = engine.PageNews{Kind: engine.NewsNone}
+		}
+	}
+}
+
+// pageEvent is an event the way the page shows it.
+type pageEvent struct {
+	engine.Event
+	Text string `json:"text"`
+}
+
+func after(events []engine.Event, n int64) []engine.Event {
+	i := len(events)
+	for i > 0 && events[i-1].N > n {
+		i--
+	}
+	return events[i:]
+}
+
+// newest returns the last n events, newest first.
+func newest(events []engine.Event, n int) []pageEvent {
+	found := []pageEvent{}
+	for i := len(events) - 1; i >= 0 && len(found) < n; i-- {
+		found = append(found, pageEvent{events[i], events[i].String()})
+	}
+	return found
+}
+
+type eventsReply struct {
+	Events []pageEvent `json:"events"` // newest first
+	More   bool        `json:"more"`   // whether there are older ones
+}
+
+// pageOfEvents returns the newest events with all the given words, before a number if that
+// isn't zero.
+func pageOfEvents(events []engine.Event, before int64, find string) eventsReply {
+	words := strings.Fields(strings.ToLower(find))
+	reply := eventsReply{Events: []pageEvent{}}
+	for i := len(events) - 1; i >= 0; i-- {
+		e := pageEvent{events[i], events[i].String()}
+		if before != 0 && e.N >= before || !has(e, words) {
+			continue
+		}
+		if len(reply.Events) == eventsAtOnce {
+			reply.More = true
+			break
+		}
+		reply.Events = append(reply.Events, e)
+	}
+	return reply
+}
+
+func has(e pageEvent, words []string) bool {
+	in := strings.ToLower(e.Text + " " + e.By + " " + e.Commit)
+	for _, word := range words {
+		if !strings.Contains(in, word) {
+			return false
+		}
+	}
+	return true
+}

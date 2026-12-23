@@ -67,7 +67,7 @@ type Trib struct {
 		mu  sync.Mutex
 		log *eventLog
 	}
-	page   *pageAsks // where Watch hears of promotions besides the repository
+	page   *pageLink // where Watch hears of promotions besides the repository
 	inputs struct {
 		mu    sync.Mutex
 		known map[string]input // by tree and patterns
@@ -261,6 +261,7 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 	fmt.Fprintf(t.out, "watching %s every %s\n", branch, every)
 	remote, err := t.repo.hasRemote()
 	remote = remote && err == nil && !t.local
+	defer t.page.start(ctx)()
 	var seen *observer
 	if remote {
 		defer t.startRecording(ctx, branch)()
@@ -301,6 +302,7 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 		if ctx.Err() != nil {
 			return nil
 		}
+		seen.look(ctx, every) // at what this did
 		if err == nil || errors.Is(err, ErrChecksFailed) {
 			hooks.look(ctx, branch, ref, shared)
 		}

@@ -145,7 +145,7 @@ func (o *observer) news(known *knownWork) (events []Event, err error) {
 		}
 		events = append(events, landed...)
 	}
-	work, err := o.changed(tips, head)
+	work, err := o.changed(tips, head, known.head == "")
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +206,10 @@ func (o *observer) arrived(from, to string) (events []Event, err error) {
 		return nil, err
 	}
 	for _, c := range slices.Backward(line) {
-		e := Event{Kind: CommitPushed, Commit: c.SHA, Title: c.Title, By: c.Author, Time: c.Time}
+		e := Event{Kind: CommitPushed, Commit: c.SHA, Title: c.Title, By: c.Author}
+		if time.Since(c.Time) > time.Minute {
+			e.Time = c.Time // it is only noticed now
+		}
 		switch {
 		case len(c.Quarantined) > 0:
 			e.Kind, e.Commits = CommitsQuarantined, c.Quarantined
@@ -223,7 +226,7 @@ func (o *observer) arrived(from, to string) (events []Event, err error) {
 }
 
 // changed says what happened on branches with work, going by what was on them before.
-func (o *observer) changed(before map[string]string, head string) (events []Event, err error) {
+func (o *observer) changed(before map[string]string, head string, first bool) (events []Event, err error) {
 	tips, err := o.repo.tips(head)
 	if err != nil {
 		return nil, err
@@ -254,8 +257,8 @@ func (o *observer) changed(before map[string]string, head string) (events []Even
 		if started != nil {
 			e.Title = started.title
 		}
-		if len(before) == 0 && len(tips) > 1 {
-			e.Time = tip.time // this is the first look at all of them
+		if first {
+			e.Time = tip.time // nothing was written down before, so this can be long ago
 		}
 		switch c := u.commits[tip.sha]; {
 		case tip.lands == o.branch:
