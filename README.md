@@ -277,8 +277,9 @@ again picks up where it left off. If the work was handed back, it starts a new a
 The worker still accepts older clients' `Trib-Land` trailers. If an existing queue
 report comes from an older worker, clients print a notice and use the old empty commit
 until the worker upgrades. With no report yet, clients use request refs, so start new
-queues with an updated worker. The remote must support atomic pushes and let clients write
-request refs. The worker needs permission to delete those refs.
+queues with an updated worker. The remote must support atomic pushes, and the worker needs
+permission to delete request refs. Where a client may push branches but not those refs, as in
+some hosted agent environments, `trib land` says so and uses the empty commit instead.
 
 ### From an agent
 

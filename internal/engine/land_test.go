@@ -597,17 +597,23 @@ func TestUpgradeWorkerAfterClient(t *testing.T) {
 	b.mustTick()
 }
 
+// refuse makes the remote turn down pushes to some refs, by shell pattern.
+func (f *fixture) refuse(refs string) {
+	f.t.Helper()
+	hook := filepath.Join(f.git("remote", "get-url", "origin"), "hooks", "update")
+	if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\ncase $1 in "+refs+") exit 1;; esac\n"), 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
 func TestRejectedRequestLeavesBranchAlone(t *testing.T) {
 	a, _ := twoMachines(t)
 	a.work("work", "x", "")
 	head := a.git("rev-parse", "HEAD")
-	hook := filepath.Join(a.git("remote", "get-url", "origin"), "hooks", "update")
-	if err := os.MkdirAll(filepath.Dir(hook), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(hook, []byte("#!/bin/sh\ncase $1 in refs/trib/requests/*) exit 1;; esac\n"), 0755); err != nil {
-		t.Fatal(err)
-	}
+	a.refuse("refs/trib/requests/*|refs/heads/work")
 	err := a.Land(context.Background(), "main", "", false, 0, 0)
 	if err == nil || !strings.Contains(err.Error(), "hook declined") {
 		t.Fatalf("expected request rejection, got %v", err)
@@ -615,6 +621,24 @@ func TestRejectedRequestLeavesBranchAlone(t *testing.T) {
 	if a.git("rev-parse", "HEAD") != head || a.atRemote("refs/heads/work") != "" {
 		t.Fatal("partial submission")
 	}
+}
+
+// Agents often work where they can push branches and nothing else.
+func TestLandWhereOnlyBranchesCanBePushed(t *testing.T) {
+	a, b := twoMachines(t)
+	a.refuse("refs/trib/requests/*")
+	a.work("work", "x", "")
+	a.handOver()
+	if out := a.out.String(); !strings.Contains(out, "could not push a request ref from here") {
+		t.Errorf("got:\n%s", out)
+	}
+	head := a.git("rev-parse", "HEAD")
+	a.handOver()
+	if a.git("rev-parse", "HEAD") != head {
+		t.Error("handed it over twice")
+	}
+	b.mustTick()
+	a.wantLanded("work")
 }
 
 func TestObserverSeesRequestWithoutBranchMovement(t *testing.T) {

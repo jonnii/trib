@@ -65,6 +65,43 @@ func CheckNewsThroughThePage(t *testing.T, handler func(context.Context, *Trib, 
 	eventually(t, "it landed", func() bool { return a.landed() == "work" })
 }
 
+// The page is only asked what people decided there once it says that they did, or to be sure.
+func TestThePageIsAskedOnceItSaysSo(t *testing.T) {
+	asked := 0
+	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked++
+		if asked == 1 {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		w.Write([]byte("[]"))
+	}))
+	defer page.Close()
+	asks, err := newPageAsks(page.URL, "a long enough password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &promoter{page: newPageLink(asks)}
+	collect := func(want int) {
+		t.Helper()
+		if p.collect(context.Background(), nil); asked != want {
+			t.Errorf("asked %d times, want %d", asked, want)
+		}
+	}
+	p.page.hear(PageNews{})
+	collect(1)
+	collect(2) // it had no answer
+	collect(2)
+	p.told = true
+	collect(3)
+	collect(3)
+	p.collected = time.Now().Add(-catchUp)
+	collect(4)
+	p.page.alive = time.Time{}
+	collect(5)
+	collect(6)
+}
+
 func TestTheForgeStopsTelling(t *testing.T) {
 	l := newPageLink(nil)
 	if l.quiet() || l.askAfter() != askAgain {

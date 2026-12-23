@@ -146,22 +146,14 @@ func (t *Trib) submit(ctx context.Context, head, ref, branch, target, title stri
 	if err != nil {
 		return "", err
 	}
-	// A retry in the same second must not inherit the previous verdict.
-	message := fmt.Sprintf("%s\n\nSubmitted: %d\n", title, time.Now().UnixNano())
-	if legacy {
-		message = fmt.Sprintf("%s\n\n%s: %s\n", title, requestTrailer, target)
-	}
-	id, err := t.repo.gitInput(ctx, message, "-c", "commit.gpgSign=false", "commit-tree", head+"^{tree}", "-p", head)
-	if err != nil {
-		return "", err
-	}
 	if legacy {
 		fmt.Fprintln(t.out, "the worker predates request refs, using an empty Trib-Land commit")
-		if _, err = t.repo.remoteGit(ctx, "push", "--quiet", "--no-verify", remoteName, id+":refs/heads/"+branch); err != nil {
-			return "", err
-		}
-		_, err = t.repo.git("update-ref", "-m", "trib land", "refs/heads/"+branch, id, head)
-		return id, err
+		return t.submitCommit(ctx, head, branch, target, title)
+	}
+	// A retry in the same second must not inherit the previous verdict.
+	id, err := t.repo.emptyCommit(ctx, head, fmt.Sprintf("%s\n\nSubmitted: %d\n", title, time.Now().UnixNano()))
+	if err != nil {
+		return "", err
 	}
 	name := requestPrefix(target) + branch
 	old, err := t.repo.ref(name)
@@ -169,10 +161,37 @@ func (t *Trib) submit(ctx context.Context, head, ref, branch, target, title stri
 		return "", err
 	}
 	_, err = t.repo.remoteGit(ctx, "push", "--quiet", "--no-verify", "--atomic", "--force-with-lease="+name+":"+old, remoteName, head+":refs/heads/"+branch, id+":"+name)
-	if err == nil {
-		fmt.Fprintf(t.out, "handed over %s, to land on %s\n", branch, target)
+	if err != nil {
+		if ctx.Err() != nil || strings.Contains(err.Error(), "stale info") {
+			return "", err // someone else handed it over in the meantime
+		}
+		// Some machines may push branches and nothing else.
+		id, commitErr := t.submitCommit(ctx, head, branch, target, title)
+		if commitErr != nil {
+			return "", err
+		}
+		fmt.Fprintln(t.out, "could not push a request ref from here, so used an empty Trib-Land commit")
+		return id, nil
 	}
-	return head, err
+	fmt.Fprintf(t.out, "handed over %s, to land on %s\n", branch, target)
+	return head, nil
+}
+
+// submitCommit hands work over with an empty commit on its branch.
+func (t *Trib) submitCommit(ctx context.Context, head, branch, target, title string) (string, error) {
+	id, err := t.repo.emptyCommit(ctx, head, fmt.Sprintf("%s\n\n%s: %s\n", title, requestTrailer, target))
+	if err != nil {
+		return "", err
+	}
+	if _, err = t.repo.remoteGit(ctx, "push", "--quiet", "--no-verify", remoteName, id+":refs/heads/"+branch); err != nil {
+		return "", err
+	}
+	_, err = t.repo.git("update-ref", "-m", "trib land", "refs/heads/"+branch, id, head)
+	return id, err
+}
+
+func (r Repo) emptyCommit(ctx context.Context, head, message string) (string, error) {
+	return r.gitInput(ctx, message, "-c", "commit.gpgSign=false", "commit-tree", head+"^{tree}", "-p", head)
 }
 
 // scan matches requests only to unmerged branch tips. A push or deletion
