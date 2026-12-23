@@ -63,7 +63,7 @@ function detail(s, commits) {
       ? `${short(e.ready)} passed ${e.after} and is ${plural(e.newer)} newer.`
       : `Nothing newer has passed ${e.after}.`;
   }
-  if (s.state === "passed" && !s.behind) return `Verified up to ${short(s.tagged)}, the newest commit.`;
+  if (s.state === "passed" && !s.behind) return `Verified up to ${short(s.tagged)}, the newest commit.${cleaned(s)}`;
   const parts = [s.tagged
     ? `Verified up to ${short(s.tagged)}, ${plural(s.behind)} behind`
     : "Nothing verified yet"];
@@ -75,8 +75,14 @@ function detail(s, commits) {
   return parts.join(" · ");
 }
 
+function cleaned(s) {
+  if (!s.clean || s.clean.failed?.length) return "";
+  return ` ${short(s.clean.commit)} also passed from nothing, ${age(since(s.clean.time))} ago.`;
+}
+
 function why(s) {
   if (s.state === "stuck") return s.error;
+  if (s.clean?.failed?.length) return `${s.clean.failed.join(", ")} passed at ${short(s.clean.commit)}, but not when run from nothing.`;
   if (s.waiting) return `Waiting, because ${s.waiting}.`;
   if (s.state === "quiet") return `Nothing has been heard for ${age(since(s.updated))}, so trib watch may have stopped.`;
   return (s.searches ?? []).map(q => q.answer
@@ -97,7 +103,7 @@ function check(c) {
 }
 
 function stage(s, commits) {
-  const trouble = ["failed", "stuck", "quiet"].includes(s.state);
+  const trouble = s.clean?.failed?.length || ["failed", "stuck", "quiet"].includes(s.state);
   const reason = why(s);
   return el("section", trouble ? "stage trouble" : "stage",
     el("h2", "", headline(s, commits)),
@@ -190,7 +196,7 @@ function landings(q) {
     })))];
 }
 
-const doers = { commit: "before committing", land: "before landing", run: "after landing" };
+const doers = { commit: "before committing", land: "before landing", run: "after landing", clean: "from nothing" };
 
 // timings draws how long recent checks took. They all run at once, so the bar is
 // the slowest one.

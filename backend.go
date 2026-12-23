@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -21,11 +22,17 @@ type Job struct {
 	Check   string
 	Command string
 	Commit  string
+	// Keep lets the job start from what earlier runs of the check left behind, if
+	// the backend has any of it. Otherwise it starts with nothing but the files.
+	Keep bool
+	// Forget deletes all of that first, because it can't be trusted.
+	Forget bool
 }
 
 // Result is the answer to a job, and where the time went.
 type Result struct {
 	Passed bool
+	Note   string        // anything odd about how the answer came about
 	Queue  time.Duration // waiting for somewhere to run
 	Setup  time.Duration // preparing the files
 	Run    time.Duration // the command itself
@@ -39,7 +46,7 @@ type Backend interface {
 	Run(ctx context.Context, job Job, out io.Writer) (Result, error)
 }
 
-// Local runs each job on this machine, in its own clean checkout.
+// Local runs each job on this machine, in a checkout that no other job is using.
 type Local struct {
 	repo  Repo
 	slots chan struct{}
@@ -112,10 +119,58 @@ func (l *Local) Run(ctx context.Context, job Job, out io.Writer) (res Result, er
 	}
 	res.Queue = time.Since(start)
 
-	start = time.Now()
+	if job.Forget {
+		if err := l.forget(job.Check); err != nil {
+			return res, err
+		}
+	}
+	if job.Keep {
+		start := time.Now()
+		k, err := l.keep(ctx, job)
+		res.Setup = time.Since(start)
+		if err == nil {
+			err = l.runKept(ctx, job, k, out, &res)
+			return res, err
+		}
+		if ctx.Err() != nil {
+			return res, ctx.Err()
+		}
+		res.Note = fmt.Sprintf("couldn't keep its checkout, so it started from nothing: %v", err)
+	}
+	err = l.runClean(ctx, job, out, &res)
+	return res, err
+}
+
+// runKept runs a job in a kept checkout. What earlier runs left there could be what
+// makes it fail, so a failure only counts if it also fails without that.
+func (l *Local) runKept(ctx context.Context, job Job, k *kept, out io.Writer, res *Result) error {
+	reusable := false
+	defer func() { k.release(reusable) }()
+	var output bytes.Buffer
+	if err := l.check(ctx, job, k.dir, &output, res); err != nil {
+		return err
+	}
+	if res.Passed || k.fresh {
+		reusable = true
+		_, err := out.Write(output.Bytes())
+		return err
+	}
+	if err := l.runClean(ctx, job, out, res); err != nil {
+		return err
+	}
+	if res.Passed {
+		res.Note = "failed with files kept from earlier runs, and passed without them"
+	}
+	reusable = !res.Passed
+	return nil
+}
+
+// runClean runs a job in a new checkout, and removes it afterwards.
+func (l *Local) runClean(ctx context.Context, job Job, out io.Writer, res *Result) error {
+	start := time.Now()
 	tmp, err := os.MkdirTemp("", "trib-")
 	if err != nil {
-		return res, err
+		return err
 	}
 	defer os.RemoveAll(tmp)
 	dir := filepath.Join(tmp, "src-"+filepath.Base(tmp))
@@ -127,7 +182,7 @@ func (l *Local) Run(ctx context.Context, job Job, out io.Writer) (res Result, er
 	msg, err := add.CombinedOutput()
 	l.trees.Unlock()
 	if err != nil {
-		return res, fmt.Errorf("checking out %s: %w\n%s", short(job.Commit), err, msg)
+		return fmt.Errorf("checking out %s: %w\n%s", short(job.Commit), err, msg)
 	}
 	defer func() {
 		l.trees.Lock()
@@ -136,16 +191,32 @@ func (l *Local) Run(ctx context.Context, job Job, out io.Writer) (res Result, er
 	}()
 	if l.as != nil {
 		if err := l.as.give(tmp); err != nil {
-			return res, err
+			return err
 		}
 	}
-	res.Setup = time.Since(start)
+	res.Setup += time.Since(start)
+	return l.check(ctx, job, dir, out, res)
+}
 
-	start = time.Now()
-	cmd := exec.CommandContext(ctx, "sh", "-c", job.Command)
+// check runs a job's command in a checkout. It adds to the time in res, so that a
+// job that has to run twice says how long it really took.
+func (l *Local) check(ctx context.Context, job Job, dir string, out io.Writer, res *Result) error {
+	took, err := finish(ctx, l.command(ctx, dir, out, "sh", "-c", job.Command))
+	res.Run += took
+	var exit *exec.ExitError
+	if err != nil && !errors.As(err, &exit) {
+		return err
+	}
+	res.Passed = err == nil
+	return nil
+}
+
+// command prepares a program to run as whoever runs the checks.
+func (l *Local) command(ctx context.Context, dir string, out io.Writer, name string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir, cmd.Env = dir, cleanEnv()
 	cmd.Stdout, cmd.Stderr = out, out
-	// Run in a process group, so cancelling reaches everything the check started.
+	// Run in a process group, so cancelling reaches everything it started.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if l.as != nil {
 		cmd.SysProcAttr.Credential = &syscall.Credential{Uid: uint32(l.as.uid), Gid: uint32(l.as.gid)}
@@ -153,19 +224,24 @@ func (l *Local) Run(ctx context.Context, job Job, out io.Writer) (res Result, er
 	}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
 	cmd.WaitDelay = 5 * time.Second
+	return cmd
+}
+
+// finish runs a command to its end and stops anything it left behind. The error is
+// an *exec.ExitError if the command itself failed.
+func finish(ctx context.Context, cmd *exec.Cmd) (took time.Duration, err error) {
+	start := time.Now()
 	if err := cmd.Start(); err != nil {
-		return res, err
+		return 0, err
 	}
 	err = cmd.Wait()
-	syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // anything left behind
-	res.Run = time.Since(start)
+	syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	took = time.Since(start)
 	if ctx.Err() != nil {
-		return res, ctx.Err()
+		return took, ctx.Err()
 	}
-	var exit *exec.ExitError
-	if err != nil && !errors.As(err, &exit) && !errors.Is(err, exec.ErrWaitDelay) {
-		return res, err
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil // it succeeded, but something held on to its output
 	}
-	res.Passed = cmd.ProcessState.Success()
-	return res, nil
+	return took, err
 }

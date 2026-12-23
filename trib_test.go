@@ -23,7 +23,15 @@ func TestMain(m *testing.M) {
 	} {
 		os.Setenv(k, v)
 	}
-	os.Exit(m.Run())
+	// Checkouts are kept here, and not with the ones of whoever runs the tests.
+	cache, err := os.MkdirTemp("", "trib-test-")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("XDG_CACHE_HOME", cache)
+	code := m.Run()
+	os.RemoveAll(cache)
+	os.Exit(code)
 }
 
 // fixture is a throwaway repository. Its check appends to a log outside the
@@ -249,6 +257,7 @@ func (f *fixture) sharedTag() string {
 
 func TestWatchVerifiesNewCommitsAndChecksFailuresOnce(t *testing.T) {
 	a, b := twoMachines(t)
+	b.clean = true // or a failure would run a second time, without kept files
 	stop := b.watch()
 	good := a.git("rev-parse", "main")
 	eventually(t, "the first commit is verified", func() bool { return a.sharedTag() == good })
@@ -465,6 +474,7 @@ func TestBlameTreatsAMergeAsOneChange(t *testing.T) {
 func TestBlameDoesNotAccuseWhenTheCheckIsAtFault(t *testing.T) {
 	t.Run("flaky", func(t *testing.T) {
 		f := newFixture(t)
+		f.clean = true // or the failure would be put down to kept files
 		// Fails only the second time it runs, which is the batch's first check.
 		f.write("trib.yaml", "checks:\n  good: echo ran >> "+f.log+"; test $(wc -l < "+f.log+") -ne 2\nstages:\n  - name: fast\n    checks: [good]\n")
 		f.git("commit", "-q", "-m", "flaky check")
@@ -554,10 +564,11 @@ func TestWatchKeepsOneSearchWhileTheCheckStaysBroken(t *testing.T) {
 	a, b, hold, stop := watchHeldSearch(t)
 	runs := a.runs()
 	a.push("z") // still broken
-	eventually(t, "the newer commit is checked", func() bool { return a.runs() == runs+1 })
+	// Once with kept files, and once more to be sure that those aren't to blame.
+	eventually(t, "the newer commit is checked", func() bool { return a.runs() == runs+2 })
 	close(hold.release)
 	// The search still has to check the culprit and its parent, then both again.
-	eventually(t, "the search finishes", func() bool { return a.runs() >= runs+5 })
+	eventually(t, "the search finishes", func() bool { return a.runs() >= runs+6 })
 	time.Sleep(300 * time.Millisecond)
 	stop()
 	out := b.out.String()

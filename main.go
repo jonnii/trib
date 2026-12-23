@@ -31,6 +31,8 @@ const usage = `trib verifies commits and marks how far verification has got.
                                          needs -land
       -check-user name                   run the checks as another user, who
                                          can't read your credentials; needs root
+      -clean-every 1h                    how often to check from nothing what has
+                                         already passed; 0 for never
   trib status [-ref main] [-json]        show each stage's tag, what's missing,
                                          what is being checked and what is waiting
   trib times [-ref main]                 show how long recent checks took, how long work
@@ -41,6 +43,8 @@ const usage = `trib verifies commits and marks how far verification has got.
 If there is a remote named origin, trib uses its branch and its tags, and
 pushes the tags it moves. Add -local to use only this repository.
 Without -stage, trib uses the first stage in trib.yaml.
+Checks start from the files that git ignores in their own last run. Add -clean to
+commit, run or watch to start from nothing.
 Exit status is 1 if a check failed or work was handed back, and 2 if trib couldn't get an answer.
 `
 
@@ -75,12 +79,13 @@ func run(ctx context.Context, args []string) error {
 	var ref, stage, checkUser string
 	var addr string
 	var title string
-	var local, asJSON, landing, reverting, noWait bool
-	var every time.Duration
+	var local, asJSON, landing, reverting, noWait, clean bool
+	var every, cleanEvery time.Duration
 	var msgs messages
 	switch args[0] {
 	case "commit":
 		flags.StringVar(&stage, "stage", "", "")
+		flags.BoolVar(&clean, "clean", false, "")
 		flags.Var(&msgs, "m", "")
 	case "land":
 		flags.StringVar(&ref, "ref", "main", "")
@@ -89,10 +94,12 @@ func run(ctx context.Context, args []string) error {
 	case "run", "watch":
 		if args[0] == "watch" {
 			flags.DurationVar(&every, "every", 10*time.Second, "")
+			flags.DurationVar(&cleanEvery, "clean-every", time.Hour, "")
 			flags.BoolVar(&landing, "land", false, "")
 			flags.BoolVar(&reverting, "revert", false, "")
 			flags.StringVar(&checkUser, "check-user", "", "")
 		}
+		flags.BoolVar(&clean, "clean", false, "")
 		flags.StringVar(&ref, "ref", "main", "")
 		flags.StringVar(&stage, "stage", "", "")
 		flags.BoolVar(&local, "local", false, "")
@@ -138,6 +145,7 @@ func run(ctx context.Context, args []string) error {
 	}
 	t := newTrib(repo, backend, os.Stdout)
 	t.local, t.reverts = local, reverting
+	t.clean, t.cleanEvery = clean, cleanEvery
 	switch args[0] {
 	case "commit":
 		if len(msgs) == 0 {

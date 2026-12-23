@@ -31,6 +31,7 @@ type Report struct {
 	Updated  time.Time      `json:"updated"`
 	Timings  []Timing       `json:"timings,omitempty"` // of earlier commits too, newest first
 	Outages  []Outage       `json:"outages,omitempty"` // newest first
+	Clean    *CleanCheck    `json:"clean,omitempty"`   // the last one, whichever commit that was
 }
 
 // CheckStatus is how far one check has got on one commit.
@@ -91,6 +92,7 @@ func (r *reporter) open(repo Repo, stage string, shared bool) {
 	last, _ := repo.report(stage) // losing old timings is no reason to stop
 	r.stage, r.shared = stage, shared
 	r.report.Timings, r.report.Outages, r.report.Error = last.Timings, last.Outages, last.Error
+	r.report.Clean = last.Clean
 }
 
 // begin starts a report on a new commit. Searches outlive the commit that
@@ -125,7 +127,7 @@ func (r *reporter) timed(commit string) {
 
 // reset takes back what was said about the commit being checked.
 func (r *reporter) reset() {
-	r.update(func(rep *Report) { *rep = Report{Timings: rep.Timings, Outages: rep.Outages} })
+	r.update(func(rep *Report) { *rep = Report{Timings: rep.Timings, Outages: rep.Outages, Clean: rep.Clean} })
 }
 
 func (r *reporter) state(state string) {

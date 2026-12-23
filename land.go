@@ -336,10 +336,11 @@ func (l *lander) explain(ctx context.Context, head string, failed []plannedCheck
 	}
 	for _, c := range failed {
 		names = append(names, c.name)
-		if config.Checks[c.name] != c.command || p.tagged == head {
+		distrusted := l.live.distrusts(c.name)
+		if config.Checks[c.name] != c.command || p.tagged == head && !distrusted {
 			continue
 		}
-		if slices.ContainsFunc(p.checks, func(b plannedCheck) bool {
+		if !distrusted && slices.ContainsFunc(p.checks, func(b plannedCheck) bool {
 			return b.command == c.command && (b.evidence != "" || l.passed[b.key] > 0)
 		}) {
 			continue

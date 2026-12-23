@@ -179,7 +179,7 @@ func (t *Trib) blameOne(ctx context.Context, batch []string, c plannedCheck, fou
 		if err != nil {
 			return "", "", false, err
 		}
-		ok := found[evidenceKey(tree, c.command)] != ""
+		ok := found[evidenceKey(tree, c.command)] != "" && !t.live.distrusts(c.name)
 		if !ok {
 			if ok, err = passes(batch[mid]); err != nil {
 				return "", "", false, err

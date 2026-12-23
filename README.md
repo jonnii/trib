@@ -37,8 +37,35 @@ trib times                     # show how long checks, landing and fixes took
 trib serve                     # show the same on a web page
 ```
 
-Each check runs in its own clean checkout, so files that aren't committed,
-including ignored ones such as `node_modules`, aren't there.
+Each check runs in its own checkout, so files that you haven't committed aren't
+there, including ignored ones such as your `node_modules`.
+
+## What stays between runs
+
+A check's checkout stays on the machine for its next run. trib changes only the
+files that differ, and leaves those that git ignores: `node_modules`, `target`,
+compiled output. So build tools carry on from what they already know, at the same
+path. On a Go project with 80 packages, a change to one of them takes 0.4s to check
+instead of 9.4s. A check that throws its state away itself, such as one that starts
+with `npm ci`, gains nothing.
+
+Old files can mislead a check, so trib doesn't let them decide:
+
+- If a check fails with files from an earlier run, it runs again from nothing, and
+  that answer counts. If it passes, those files are deleted. This makes a real failure
+  take longer.
+- Files from a run that was interrupted, or of a different command, aren't used.
+- `trib watch` checks the newest verified commit again from nothing once an hour, if
+  there is a new one, even if it came with evidence. If a check fails there, `trib
+  status` and the page say so. Until it passes on a newer commit it always runs from
+  nothing, and evidence for it is ignored. Machines that have fetched that answer
+  delete what they kept for the check. Change how often with `-clean-every`.
+- The search for what broke, and the check of a revert, always start from nothing.
+
+`trib times` shows those hourly runs as `clean`, so you can see what keeping files
+saves. Add `-clean` to `trib commit`, `trib run` or `trib watch` to start from
+nothing. The files are in `trib` in your user cache directory, usually `~/.cache`,
+and are safe to delete while no check is running.
 
 ## Evidence
 
@@ -179,7 +206,8 @@ fast
 
 `commit` and `land` rows come from the evidence in commit messages, and `run` rows from
 whatever last ran `trib run` or `trib watch`, which keeps the last 20. They are
-often different machines, so compare rows of the same kind.
+often different machines, so compare rows of the same kind. `clean` rows are the hourly
+checks from nothing, on the same machine as the `run` rows.
 
 The page is read-only and only accepts connections from the machine it runs on. To
 let others in, set `TRIB_PASSWORD` to at least 20 random characters and pass an
@@ -212,6 +240,7 @@ main.
 
 The image comes with this repository's build cache already filled, because a new
 container would otherwise compile Go's standard library during its first check.
+What checks leave behind lasts until the container restarts.
 
 The same image shows the page if you start it with `tini -- trib-start serve`. It
 listens on `PORT`, or 8080, and also needs `TRIB_PASSWORD`. Run it as a separate
