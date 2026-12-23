@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http/httptest"
 	"os"
@@ -33,9 +34,10 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	// The repositories here are too young to need cleaning, and git would start a program
-	// after every fetch and push to find that out.
+	// after every fetch and push to find that out. Nor do they borrow objects, which a push
+	// would start two more to look into.
 	config := filepath.Join(cache, "gitconfig")
-	if err := os.WriteFile(config, []byte("[maintenance]\n\tauto = false\n[receive]\n\tautogc = false\n[pack]\n\tthreads = 1\n"), 0o644); err != nil {
+	if err := os.WriteFile(config, []byte("[maintenance]\n\tauto = false\n[receive]\n\tautogc = false\n[pack]\n\tthreads = 1\n[core]\n\talternateRefsCommand = true\n"), 0o644); err != nil {
 		panic(err)
 	}
 	for k, v := range map[string]string{
@@ -71,18 +73,119 @@ func skipFetches(run func(*exec.Cmd) error) func(*exec.Cmd) error {
 	return func(cmd *exec.Cmd) error {
 		n, _ := gitRan.LoadOrStore(cmd.Dir, new(atomic.Int64))
 		n.(*atomic.Int64).Add(1)
-		if cmd.Args[1] == "fetch" && upToDate(Repo{cmd.Dir}, cmd.Args[2:]) {
-			return nil
+		here, args := Repo{cmd.Dir}, cmd.Args[2:]
+		switch cmd.Args[1] {
+		case "fetch":
+			if reports, there, ok := toFetch(here, args); ok && (len(reports) == 0 || again(here, "fetch") && copyReports(there, here, reports)) {
+				return nil
+			}
+		case "push":
+			if report, there, ok := toPush(here, args); ok && again(here, "push") && copyReports(here, there, report) {
+				return nil
+			}
 		}
 		return run(cmd)
 	}
 }
 
+// Reports are most of what trib pushes and fetches, and git starts about eight programs
+// for each. So the first time a test pushes one, or fetches some, it is with git, and after
+// that they are copied, as long as nothing else has to come along.
+
+var hadReports sync.Map
+
+func again(r Repo, command string) bool {
+	_, before := hadReports.LoadOrStore(command+" "+r.Dir, true)
+	return before
+}
+
+// toPush returns the report that a push brings to the remote, by ref, if that is all.
+func toPush(r Repo, args []string) (report map[string]string, there Repo, ok bool) {
+	if len(args) != 5 || !slices.Equal(args[:4], []string{"--quiet", "--no-verify", "--force", "origin"}) {
+		return nil, there, false
+	}
+	id, ref, _ := strings.Cut(args[4], ":")
+	config, _ := r.shared("config")
+	url := originURL.FindStringSubmatch(config)
+	if url == nil || !isReport(ref) {
+		return nil, there, false
+	}
+	if _, err := os.Stat(filepath.Join(url[1], "hooks")); err == nil {
+		return nil, there, false // one could refuse it
+	}
+	return map[string]string{ref: id}, Repo{url[1]}, true
+}
+
+func isReport(ref string) bool {
+	return strings.HasPrefix(ref, liveRefs) || strings.HasPrefix(ref, queueRefs)
+}
+
+// copyReports does what git would to bring reports to another repository. It reports false
+// if it can't, and then git still can.
+func copyReports(from, to Repo, reports map[string]string) bool {
+	for ref, id := range reports {
+		_, commit, ok := from.object(id)
+		if !ok {
+			return false
+		}
+		tree := strings.TrimPrefix(strings.SplitN(string(commit), "\n", 2)[0], "tree ")
+		_, entry, ok := from.object(tree)
+		start := len("100644 " + reportFile + "\x00")
+		if !ok || len(entry) != start+len(id)/2 {
+			return false
+		}
+		for _, id := range []string{fmt.Sprintf("%x", entry[start:]), tree, id} {
+			if !copyObject(from, to, id) {
+				return false
+			}
+		}
+		if !setRef(to, ref, id) {
+			return false
+		}
+	}
+	return true
+}
+
+func copyObject(from, to Repo, id string) bool {
+	source, _ := from.gitDirs()
+	target, ok := to.gitDirs()
+	if !ok {
+		return false
+	}
+	name := filepath.Join("objects", id[:2], id[2:])
+	at := filepath.Join(target[1], name)
+	if _, err := os.Stat(at); err == nil {
+		return true
+	}
+	// Another name for the same file will do, since objects never change.
+	os.MkdirAll(filepath.Dir(at), 0o755)
+	err := os.Link(filepath.Join(source[1], name), at)
+	return err == nil || errors.Is(err, os.ErrExist)
+}
+
+// setRef takes the lock that git does.
+func setRef(r Repo, ref, id string) bool {
+	dirs, _ := r.gitDirs()
+	at := filepath.Join(dirs[1], ref)
+	os.MkdirAll(filepath.Dir(at), 0o755)
+	lock, err := os.OpenFile(at+".lock", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		return false
+	}
+	_, err = lock.WriteString(id + "\n")
+	if err := errors.Join(err, lock.Close()); err != nil {
+		os.Remove(at + ".lock")
+		return false
+	}
+	return os.Rename(at+".lock", at) == nil
+}
+
 var originURL = regexp.MustCompile(`(?m)^\[remote "origin"\]\n\turl = (/.*)$`)
 
-// upToDate says whether a fetch would leave all refs as they are. It only knows some ways
-// to fetch.
-func upToDate(r Repo, args []string) bool {
+// toFetch returns the reports that a fetch would bring from the remote, by ref, if that is
+// all. It only knows some ways to fetch.
+func toFetch(r Repo, args []string) (reports map[string]string, remote Repo, ok bool) {
+	reports = map[string]string{}
 	prune, tags := false, true
 	for len(args) > 0 && args[0] != "origin" {
 		switch args[0] {
@@ -92,16 +195,16 @@ func upToDate(r Repo, args []string) bool {
 		case "--prune":
 			prune = true
 		default:
-			return false
+			return nil, remote, false
 		}
 		args = args[1:]
 	}
 	if len(args) == 0 {
-		return false
+		return nil, remote, false
 	}
 	specs := args[1:]
 	if slices.Contains(specs, "tag") {
-		return false
+		return nil, remote, false
 	}
 	if len(specs) == 0 {
 		specs = []string{"refs/heads/*"}
@@ -109,15 +212,16 @@ func upToDate(r Repo, args []string) bool {
 	config, _ := r.shared("config")
 	url := originURL.FindStringSubmatch(config)
 	if url == nil {
-		return false
+		return nil, remote, false
 	}
 	here, ok := r.refs()
 	if !ok {
-		return false
+		return nil, remote, false
 	}
-	there, ok := Repo{url[1]}.refs()
+	remote = Repo{url[1]}
+	there, ok := remote.refs()
 	if !ok {
-		return false
+		return nil, remote, false
 	}
 	for _, spec := range specs {
 		from, to, copies := strings.Cut(strings.TrimPrefix(spec, "+"), ":")
@@ -134,28 +238,32 @@ func upToDate(r Repo, args []string) bool {
 			}
 			found = true
 			if copies && here.id(to+rest) != there.id(name) {
-				return false
+				if to+rest == name && isReport(name) {
+					reports[name] = there.id(name)
+					continue
+				}
+				return nil, remote, false
 			}
 			// Git updates its usual copy of a branch too, wherever it was asked to put it.
 			if branch, ok := strings.CutPrefix(name, "refs/heads/"); ok && here.id("refs/remotes/origin/"+branch) != there.id(name) {
-				return false
+				return nil, remote, false
 			}
 		}
 		if !found && !all {
-			return false // which is an error
+			return nil, remote, false // which is an error
 		}
 		for name := range here {
 			if rest, ok := strings.CutPrefix(name, to); ok && prune && copies && all && there[from+rest] == "" {
-				return false
+				return nil, remote, false
 			}
 		}
 	}
 	for name := range there {
 		if tags && strings.HasPrefix(name, "refs/tags/") && here[name] == "" {
-			return false
+			return nil, remote, false
 		}
 	}
-	return true
+	return reports, remote, true
 }
 
 // fixture is a throwaway repository. Its check appends to a log outside the
