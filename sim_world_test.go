@@ -1,0 +1,488 @@
+package main
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// simOptions says what happens in a simulation. Zero values are a quiet one.
+type simOptions struct {
+	seed           uint64
+	clients, works int  // how many clients there are, and how much each of them does
+	forks, reverts bool // what the watcher does about a broken main
+	declared       bool // checks say which files they need
+	later          bool // there is a second, slower stage
+	flaky, net     int  // percentage of checks, and of fetches and pushes, that fail for no reason
+	bugs           int  // percentage of the work that has one
+	crashes        int  // how often the watcher stops halfway
+	pushes         int  // how often someone pushes to main without asking
+	stacks, amends bool
+	vanish         bool // some clients never come back
+}
+
+// world is one simulation. It runs inside a synctest bubble, whose clock only moves
+// when everybody in it is waiting for something. So hours in there take seconds, and
+// the same seed leads to the same events.
+type world struct {
+	simOptions
+	t     *testing.T
+	ctx   context.Context
+	dir   string
+	start time.Time
+	judge *party
+
+	mu     sync.Mutex
+	log    []string
+	wrong  []string
+	seen   map[string]int // how often things happened, to know what a run covered
+	nth    map[string]int
+	codes  map[string]code
+	moves  []move
+	extra  []*work // pushed right before the watcher did, and nobody's yet
+	busy   atomic.Int32
+	racing int
+}
+
+// move is a push that changed a ref that everybody shares.
+type move struct {
+	by, kind, ref, commit string
+}
+
+// party is somebody with a clone. All of its git commands go through run.
+type party struct {
+	*world
+	name string
+	repo Repo
+	// The rest is for the watcher. It dies at a push of the kind in dieAt.
+	dead   atomic.Bool
+	die    func()
+	dieAt  string
+	before bool // the push doesn't get out any more
+}
+
+// parties are all of those that are alive now, by the directory of their clone.
+var parties sync.Map
+
+var (
+	errNet  = errors.New("the network is down")
+	errDead = errors.New("this process is dead")
+)
+
+func init() {
+	runGit = func(cmd *exec.Cmd) error {
+		if p, ok := parties.Load(cmd.Dir); ok {
+			return p.(*party).run(cmd)
+		}
+		return cmd.Run()
+	}
+}
+
+// run runs a git command, unless something gets in the way.
+func (p *party) run(cmd *exec.Cmd) error {
+	if p.dead.Load() {
+		return errDead
+	}
+	if cmd.Env == nil {
+		cmd.Env = os.Environ()
+	}
+	now := fmt.Sprintf("@%d +0000", time.Now().Unix()) // git doesn't know this clock
+	cmd.Env = append(cmd.Env, "GIT_COMMITTER_DATE="+now, "GIT_AUTHOR_DATE="+now)
+	push := slices.Contains(cmd.Args[1:min(3, len(cmd.Args))], "push")
+	if !push && cmd.Args[1] != "fetch" {
+		return cmd.Run()
+	}
+	var commit, ref string
+	if push {
+		commit, ref, _ = strings.Cut(cmd.Args[len(cmd.Args)-1], ":")
+	}
+	fault := pick(p.seed, p.name, ref, time.Now().UnixNano()) % 1000
+	if p != p.judge && fault < uint64(p.net*10) {
+		p.count("network faults")
+		if push && fault%3 == 0 && cmd.Run() == nil { // it got there, but nobody heard
+			p.moved(p.kind(ref, commit), ref, commit)
+		}
+		return errNet
+	}
+	if !push {
+		return cmd.Run()
+	}
+	kind := p.kind(ref, commit)
+	if kind == "main" && p.name == "watcher" && p.racing > 0 && fault%4 == 0 {
+		p.race()
+	}
+	dies := p.dieAt != "" && (kind == p.dieAt || p.dieAt == "main" && strings.HasPrefix(ref, "refs/heads/"))
+	if dies && p.before {
+		p.kill(kind + ", before its push")
+		return errDead
+	}
+	err := cmd.Run()
+	if err == nil {
+		p.moved(kind, ref, commit)
+	}
+	if dies {
+		p.kill(kind + ", after its push")
+		return errDead
+	}
+	return err
+}
+
+// kind says what a push is for.
+func (p *party) kind(ref, commit string) string {
+	switch {
+	case ref == "refs/heads/main" && p.name == "watcher":
+		message := p.message(commit)
+		switch {
+		case strings.Contains(message, "\n"+asideTrailer+": "):
+			p.count("quarantines")
+			return "quarantine"
+		case strings.Contains(message, "\n"+backTrailer+": "):
+			p.count("put back")
+			return "put back"
+		case strings.Contains(message, "\n"+revertTrailer+": "):
+			p.count("reverts")
+			return "revert"
+		}
+		return "main"
+	case strings.HasPrefix(ref, "refs/tags/"):
+		return "tag"
+	case strings.HasPrefix(ref, queueRefs):
+		return "queue"
+	}
+	return ref
+}
+
+func (p *party) message(commit string) string {
+	cmd := exec.Command("git", "log", "-1", "--format=%B", commit)
+	cmd.Dir = p.repo.Dir
+	out, err := cmd.Output()
+	if err != nil {
+		p.fail("reading the message of %s: %v", commit, err)
+	}
+	return string(out)
+}
+
+func (p *party) kill(when string) {
+	p.count("crashes at " + strings.Split(when, ",")[0])
+	p.say(p.name, "dies at "+when)
+	p.dead.Store(true)
+	p.dieAt = ""
+	p.die()
+}
+
+func (p *party) moved(kind, ref, commit string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.moves = append(p.moves, move{p.name, kind, ref, commit})
+}
+
+func (w *world) say(who, what string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for line := range strings.Lines(what) {
+		w.log = append(w.log, fmt.Sprintf("%9s %-10s %s", time.Since(w.start).Round(time.Second/10), who, strings.TrimRight(line, "\n")))
+	}
+}
+
+// voice is where a trib prints.
+type voice struct {
+	*world
+	who string
+	all bytes.Buffer
+}
+
+func (v *voice) Write(p []byte) (int, error) {
+	v.all.Write(p)
+	v.say(v.who, string(p))
+	return len(p), nil
+}
+
+// fail notes that trib got something wrong.
+func (w *world) fail(format string, args ...any) {
+	what := fmt.Sprintf(format, args...)
+	w.say("WRONG", what)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.wrong = append(w.wrong, what)
+}
+
+func (w *world) count(what string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.seen[what]++
+}
+
+// chance is true for a percentage of the things that are asked about.
+func (w *world) chance(percentage int, about ...any) bool {
+	return pick(append([]any{w.seed, " "}, about...)...)%100 < uint64(percentage)
+}
+
+// sleep waits, and reports whether the simulation still goes on after that. No two
+// parties wake up in the same instant, so that their order doesn't depend on luck.
+func (w *world) sleep(d time.Duration, who string) bool {
+	d += time.Duration(pick(w.seed, who, time.Now().UnixNano()) % uint64(time.Second))
+	select {
+	case <-w.ctx.Done():
+		return false
+	case <-time.After(d):
+		return true
+	}
+}
+
+// join gives somebody a clone.
+func (w *world) join(name string) *party {
+	p := &party{world: w, name: name, repo: Repo{filepath.Join(w.dir, name)}}
+	w.setUp(w.dir, "clone", "--quiet", "remote.git", name)
+	parties.Store(p.repo.Dir, p)
+	return p
+}
+
+// setUp runs git without anything getting in the way.
+func (w *world) setUp(dir string, args ...string) string {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		w.t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// read returns the code in a commit.
+func (p *party) read(commit string) code {
+	p.mu.Lock()
+	c := p.codes[commit]
+	p.mu.Unlock()
+	if c != nil {
+		return c
+	}
+	cmd := exec.Command("git", "archive", "--format=tar", commit)
+	cmd.Dir = p.repo.Dir
+	out, err := cmd.Output()
+	if err != nil {
+		p.fail("reading %s: %v", commit, err)
+		return code{}
+	}
+	c = code{}
+	for in := tar.NewReader(bytes.NewReader(out)); ; {
+		h, err := in.Next()
+		if err != nil {
+			break
+		}
+		if h.Typeflag == tar.TypeReg && h.Name != configFile {
+			data, _ := io.ReadAll(in)
+			c[h.Name] = strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+		}
+	}
+	if len(commit) == 40 { // and not the name of something that moves
+		p.mu.Lock()
+		p.codes[commit] = c
+		p.mu.Unlock()
+	}
+	return c
+}
+
+// simBackend answers for checks without running anything. Time is all they take.
+type simBackend struct{ *party }
+
+func (b simBackend) Run(ctx context.Context, job Job, out io.Writer) (res Result, err error) {
+	for try := 0; ; try++ {
+		b.mu.Lock()
+		key := job.Check + " " + job.Commit
+		b.nth[key]++
+		n := b.nth[key]
+		b.mu.Unlock()
+		took := 5*time.Second + time.Duration(pick(b.seed, key, n)%uint64(40*time.Second))
+		select {
+		case <-ctx.Done():
+			return res, ctx.Err()
+		case <-time.After(took):
+		}
+		b.count("check runs")
+		res.Run += took
+		why := b.read(job.Commit).fails(job.Check)
+		if why == "" && b.chance(b.flaky, "flaky", key, n) {
+			b.count("flaky failures")
+			why = "failed for no reason"
+		}
+		if res.Passed = why == ""; res.Passed {
+			res.Twice = false
+			return res, nil
+		}
+		fmt.Fprintln(out, why)
+		if !job.Keep || job.Once || try > 0 {
+			res.Twice = try > 0
+			return res, nil
+		}
+	}
+}
+
+func (w *world) config() string {
+	checks, names := "  all: sim all\n", "all"
+	if w.declared {
+		checks, names = "", "a, b"
+		for _, part := range []string{"a", "b"} {
+			checks += fmt.Sprintf("  %s: {run: sim %s, files: [src/common, src/%s]}\n", part, part, part)
+		}
+	}
+	stages := "  - {name: fast, checks: [" + names + "]}\n"
+	if w.later {
+		checks += "  deep: sim deep\n"
+		stages += "  - {name: slow, checks: [deep]}\n"
+	}
+	return "checks:\n" + checks + "stages:\n" + stages
+}
+
+func (w *world) stages() map[string][]string {
+	stages := map[string][]string{"fast": {"all"}}
+	if w.later {
+		stages["slow"] = []string{"all", "deep"}
+	}
+	return stages
+}
+
+// write makes the files in a directory those of the code.
+func (c code) write(dir string) error {
+	now, err := readCode(dir)
+	if err != nil {
+		return err
+	}
+	for file := range now {
+		if c[file] == nil {
+			if err := os.Remove(filepath.Join(dir, file)); err != nil {
+				return err
+			}
+		}
+	}
+	for file, lines := range c {
+		if slices.Equal(now[file], lines) {
+			continue
+		}
+		at := filepath.Join(dir, file)
+		if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(at, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// readCode reads the code in a directory.
+func readCode(dir string) (code, error) {
+	c := code{}
+	for _, top := range []string{"src", "docs"} {
+		err := filepath.WalkDir(filepath.Join(dir, top), func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				if errors.Is(err, os.ErrNotExist) {
+					return nil
+				}
+				return err
+			}
+			data, err := os.ReadFile(path)
+			name, _ := filepath.Rel(dir, path)
+			c[name] = strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return c, nil
+}
+
+// watch keeps a watcher running until the simulation is over. It stops now and then,
+// sometimes in the worst moment, and comes back a while later.
+func (w *world) watch() {
+	kinds := []string{"", "main", "tag", "queue", "quarantine", "put back", "revert", "after quarantine"}
+	var p *party
+	for n := 0; w.ctx.Err() == nil; n++ {
+		if p == nil || w.chance(50, "new clone", n) { // as after a deploy
+			if p != nil {
+				os.RemoveAll(p.repo.Dir)
+			}
+			p = w.join("watcher")
+		} else {
+			p = &party{world: w, name: "watcher", repo: p.repo}
+			parties.Store(p.repo.Dir, p)
+		}
+		ctx, cancel := context.WithCancel(w.ctx)
+		p.die = cancel
+		if n < w.crashes {
+			after := 30*time.Second + time.Duration(pick(w.seed, "crash", n)%uint64(10*time.Minute))
+			kind, before := kinds[pick(w.seed, "kind", n)%uint64(len(kinds))], w.chance(50, "before", n)
+			go func() {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(after):
+				}
+				switch {
+				case kind == "" && before:
+					w.count("clean stops")
+					w.say(p.name, "is stopped")
+					cancel()
+				case kind == "":
+					p.kill("nothing special")
+				case kind == "after quarantine":
+					p.awaitQuarantine(ctx)
+					if w.sleep(time.Duration(pick(w.seed, "into", n)%uint64(90*time.Second)), "killer") && ctx.Err() == nil {
+						p.kill("sorting a quarantine")
+					}
+				default:
+					p.before, p.dieAt = before, kind
+				}
+			}()
+		}
+		t := newTrib(p.repo, simBackend{p}, &voice{world: w, who: "watcher"})
+		t.forks, t.reverts, t.cleanEvery = w.forks, w.reverts, 20*time.Minute
+		w.say("watcher", "starts")
+		if err := t.Watch(ctx, "main", "", 15*time.Second, true); err != nil {
+			w.fail("trib watch stopped by itself: %v", err)
+		}
+		cancel()
+		if !w.sleep(time.Duration(pick(w.seed, "down", n)%uint64(3*time.Minute)), "watcher") {
+			return
+		}
+	}
+}
+
+// awaitQuarantine waits for the watcher to set something aside.
+func (p *party) awaitQuarantine(ctx context.Context) {
+	p.mu.Lock()
+	from := len(p.moves)
+	p.mu.Unlock()
+	for ctx.Err() == nil {
+		p.mu.Lock()
+		open := slices.ContainsFunc(p.moves[from:], func(m move) bool { return m.kind == "quarantine" })
+		p.mu.Unlock()
+		if open {
+			return
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+// queue returns what the watcher last said about the work waiting to land.
+func (p *party) queue() (rep QueueReport) {
+	if err := p.repo.readReport(queueRefs+"main", &rep); err != nil {
+		p.fail("reading the queue: %v", err)
+	}
+	return rep
+}

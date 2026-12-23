@@ -33,6 +33,10 @@ func (r Repo) gitContext(ctx context.Context, args ...string) (string, error) {
 	return r.gitInput(ctx, "", args...)
 }
 
+// runGit runs a git command. The simulator puts its own clock, crashes and network
+// trouble in between.
+var runGit = (*exec.Cmd).Run
+
 // gitInput is git for commands that read something. Some print an answer even when
 // they fail, so it returns the output either way.
 func (r Repo) gitInput(ctx context.Context, input string, args ...string) (string, error) {
@@ -49,7 +53,7 @@ func (r Repo) gitEnv(ctx context.Context, env []string, input string, args ...st
 	cmd.WaitDelay = time.Second // git's helpers can outlive it and hold its output open
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
+	err := runGit(cmd)
 	if err != nil {
 		err = fmt.Errorf("git %s: %w\n%s", args[0], err, strings.TrimSpace(stderr.String()))
 	}
