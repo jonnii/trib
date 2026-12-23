@@ -83,8 +83,11 @@ type Pull struct {
 // there are newer commits is up to trib.
 type Review struct {
 	By     string `json:"by"`
-	Says   string `json:"says"`   // Approved or Changes
-	Commit string `json:"commit"` // what they looked at, in full
+	Says   string `json:"says"`             // Approved or Changes
+	Commit string `json:"commit,omitempty"` // what they looked at, in full
+	// Time is when they said it, if the forge doesn't know what they looked at. trib then
+	// takes what was on the branch, if that hasn't changed since.
+	Time time.Time `json:"time,omitzero"`
 }
 
 const (

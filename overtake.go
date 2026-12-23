@@ -96,7 +96,9 @@ func (o *overtaking) look(ctx context.Context) error {
 		return err
 	}
 	// These may have to wait for a branch below them, or for an approval.
-	o.learn(o.ask, o.head, u, requests)
+	if err := o.learn(o.ask, o.head, u, requests); err != nil {
+		return err
+	}
 	if o.ask.Err() != nil {
 		return nil
 	}

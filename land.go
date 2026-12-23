@@ -284,6 +284,7 @@ type lander struct {
 
 	askStacks, askPulls asking
 	pullsKnown          map[string]bool // the requests that the last answer about pull requests covers
+	seen                map[string]seenWork
 
 	// These are about the quarantine in the report, while that is open.
 	triage      *triage // nil unless it is under way or has an answer
@@ -379,7 +380,9 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		return false, err
 	}
 	requests = u.inOrder(requests)
-	l.learn(ctx, head, u, requests)
+	if err := l.learn(ctx, head, u, requests); err != nil {
+		return false, err
+	}
 	if err := l.holdBack(u, head, requests); err != nil {
 		return false, err
 	}
