@@ -1,9 +1,16 @@
 checks:
-  format: files=$(gofmt -l .); echo "$files"; test -z "$files"
-  vet: go vet ./...
+  # No code or test reads the documents at the top, so a change to only those runs nothing.
+  format:
+    run: files=$(gofmt -l .); echo "$files"; test -z "$files"
+    files: ["!*.md"]
+  vet:
+    run: go vet ./...
+    files: ["!*.md"]
   # More at once than there are cores, because the tests also wait a lot. The check
   # above has vetted everything.
-  test: go test -vet=off -parallel 4 ./...
+  test:
+    run: go test -vet=off -parallel 4 ./...
+    files: ["!*.md"]
   # The page is up, can read the repository, and keeps strangers out.
   staging-page: |
     url=https://staging-page-staging.up.railway.app
