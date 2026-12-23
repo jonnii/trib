@@ -351,6 +351,23 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		return false, nil
 	}
 	a, err := l.land(ctx, head, work)
+	for err == nil && a.overtaken {
+		// Its checks passed, and still count on top of what landed meanwhile.
+		var left []Request
+		for _, q := range a.work {
+			on, err := l.repo.contains(a.head, q.SHA)
+			if err != nil {
+				return false, err
+			}
+			if !on {
+				left = append(left, q)
+			}
+		}
+		conflicts := a.conflicts
+		if a, err = l.land(ctx, a.head, left); err == nil {
+			a.conflicts = append(conflicts, a.conflicts...)
+		}
+	}
 	if err != nil {
 		return false, err
 	}
@@ -377,7 +394,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		// Only work that mends the branch can land, and what comes with it could
 		// hide that. So try each on its own.
 		fmt.Fprintf(l.out, "%s is broken at %s, trying one at a time\n", l.branch, short(head))
-		l.broken, l.suspects = head, nil
+		l.broken, l.suspects = a.head, nil
 		return true, nil
 	}
 	if len(a.work) > 1 {
@@ -451,6 +468,8 @@ type attempt struct {
 	landed    bool
 	commits   []string  // the merges that landed it, in order
 	conflicts []Verdict // work that can't be merged as it is
+	head      string    // where the branch was afterwards, if this didn't land
+	overtaken bool      // the checks passed, but other work landed first
 	// The rest is only there if the merged work can't land. why is about the last of it.
 	why    string
 	output string
@@ -460,7 +479,7 @@ type attempt struct {
 
 // land merges work into the branch, if the result passes the stage's checks.
 func (l *lander) land(ctx context.Context, head string, work []Request) (a *attempt, err error) {
-	a = &attempt{}
+	a = &attempt{head: head}
 	tip := head
 	for _, q := range work {
 		tree, why, err := l.repo.merge(tip, q.SHA, l.branch)
@@ -515,7 +534,12 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 			return nil, err
 		}
 	}
+	stop := func() string { return head }
+	if a.work[0].reverts == "" {
+		stop = l.overtake(ctx, head, tip, p.checks)
+	}
 	trailers, err := l.runChecks(ctx, tip, p.checks, nil)
+	a.head = stop()
 	var f *failure
 	// A revert has already got its own check to pass. If others were failing before
 	// it, they have their own culprits.
@@ -545,6 +569,10 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 		}
 	} else if err != nil && f == nil {
 		return nil, err
+	}
+	if a.head != head {
+		a.overtaken = true
+		return a, nil
 	}
 	landing := head
 	for i, q := range a.work {

@@ -150,6 +150,11 @@ evidence for, and pushes the merge. If main hasn't moved since you ran `trib
 commit`, the files are the same, so nothing has to run again. If it has, that still goes
 for checks whose own files didn't change (see above).
 
+While checks run for some work, other work whose checks all have evidence lands ahead of
+it. That is only possible if checks declare their files, and only happens if the work
+being checked will still need no other check on top of what went ahead. So nothing lands
+on a pass that no longer holds, and nobody has to start over.
+
 Work that is in line at the same time lands together, up to 32 branches on one run of
 the checks. Each still gets a merge of its own. If the checks fail, trib tries half of
 them, and so on until it has found the one to hand back. When work fails often, it
