@@ -36,27 +36,32 @@ func (c code) clone() code {
 	return d
 }
 
-// fails says why a check fails, or returns nothing if the code is good. The checks a and
-// b look at one part of the code each, all looks at both, and deep finds what those miss.
+// fails says why a check fails, or returns nothing if the code is good.
 func (c code) fails(check string) string {
+	if why := c.problems(check); len(why) > 0 {
+		return why[0]
+	}
+	return ""
+}
+
+// problems lists all that is wrong. The checks a and b look at one part of the code each,
+// all looks at both, and deep finds what those miss.
+func (c code) problems(check string) (found []string) {
 	switch check {
 	case "all":
-		if why := c.fails("a"); why != "" {
-			return why
-		}
-		return c.fails("b")
+		return append(c.problems("a"), c.problems("b")...)
 	case "deep":
 		for _, file := range slices.Sorted(maps.Keys(c)) {
 			for _, line := range c[file] {
 				if strings.HasPrefix(line, "slowbug ") {
-					return file + ": " + line
+					found = append(found, file+": "+line)
 				}
 			}
 		}
-		return ""
+		return found
 	}
-	defined := map[string]string{}
-	var uses []string
+	defined := map[string]bool{}
+	var uses [][2]string
 	for _, file := range slices.Sorted(maps.Keys(c)) {
 		if !strings.HasPrefix(file, "src/common/") && !strings.HasPrefix(file, "src/"+check+"/") {
 			continue
@@ -66,28 +71,27 @@ func (c code) fails(check string) string {
 			name, _, _ := strings.Cut(rest, " ")
 			switch word {
 			case "def":
-				if by, ok := defined[name]; ok {
-					return fmt.Sprintf("%s: %s is defined twice, by %q too", file, name, by)
+				if defined[name] {
+					found = append(found, fmt.Sprintf("%s: %s is defined twice", file, name))
 				}
-				defined[name] = line
+				defined[name] = true
 			case "use":
-				uses = append(uses, name+" "+file)
+				uses = append(uses, [2]string{file, name})
 			case "note", "slowbug":
 			default: // a bug, or what is left of a conflict
-				return file + ": " + line
+				found = append(found, file+": "+line)
 			}
 		}
 	}
 	if len(defined) == 0 {
-		return "there is no code"
+		found = append(found, "there is no code")
 	}
 	for _, use := range uses {
-		name, file, _ := strings.Cut(use, " ")
-		if defined[name] == "" {
-			return fmt.Sprintf("%s: %s isn't defined", file, name)
+		if !defined[use[1]] {
+			found = append(found, fmt.Sprintf("%s: %s isn't defined", use[0], use[1]))
 		}
 	}
-	return ""
+	return found
 }
 
 // change is one piece of work: the lines it adds, and perhaps one that it removes.

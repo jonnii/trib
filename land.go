@@ -404,8 +404,12 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	if l.report.Stopped != nil {
 		return l.tryNew(ctx, head, waiting)
 	}
-	if l.quarantines && len(waiting) > 0 && head == l.failed {
-		if busy, err := l.quarantine(ctx, head, len(waiting)); busy || err != nil {
+	held := 0
+	if q := l.report.Quarantine; q.open() && l.back == nil {
+		held = len(q.undecided()) // trib can't tell what to put back on a broken branch
+	}
+	if l.quarantines && len(waiting)+held > 0 && head == l.failed {
+		if busy, err := l.quarantine(ctx, head, len(waiting)+held); busy || err != nil {
 			return busy, err
 		}
 	}

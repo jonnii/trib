@@ -331,8 +331,9 @@ func (w *world) guilty(t taken) {
 	p := w.judge
 	parent := w.setUp(p.repo.Dir, "rev-parse", t.commit+"^1")
 	before, after := p.read(parent), p.read(t.commit)
-	for _, check := range []string{"a", "b", "deep"} {
-		if after.fails(check) != "" && after.fails(check) != before.fails(check) {
+	for _, check := range []string{"all", "deep"} {
+		was := before.problems(check)
+		if slices.ContainsFunc(after.problems(check), func(why string) bool { return !slices.Contains(was, why) }) {
 			return
 		}
 	}
