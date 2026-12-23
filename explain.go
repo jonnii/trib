@@ -270,8 +270,9 @@ func quote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// Explain prints what is broken, how to reproduce it and what to do then.
-func (t *Trib) Explain(ctx context.Context, branch string, asJSON bool) error {
+// Explain prints what is broken, how to reproduce it and what to do then. If only isn't
+// empty, it leaves out all that isn't about that commit, or work from that branch.
+func (t *Trib) Explain(ctx context.Context, branch, only string, asJSON bool) error {
 	s, err := t.Snapshot(ctx, branch)
 	if err != nil {
 		return err
@@ -280,12 +281,19 @@ func (t *Trib) Explain(ctx context.Context, branch string, asJSON bool) error {
 	if err != nil {
 		return err
 	}
+	if only != "" {
+		e.Breaks = slices.DeleteFunc(e.Breaks, func(b Break) bool {
+			return b.Branch != only && (len(only) < 4 || !strings.HasPrefix(b.Commit, only) && !strings.HasPrefix(b.Culprit, only))
+		})
+	}
 	if asJSON {
 		enc := json.NewEncoder(t.out)
 		enc.SetIndent("", "  ")
 		return enc.Encode(e)
 	}
-	if len(e.Breaks) == 0 {
+	if len(e.Breaks) == 0 && only != "" {
+		fmt.Fprintf(t.out, "nothing about %s is broken\n", only)
+	} else if len(e.Breaks) == 0 {
 		fmt.Fprintf(t.out, "nothing is broken on %s at %s\n", e.Branch, short(e.Commit))
 	}
 	for i, b := range e.Breaks {
