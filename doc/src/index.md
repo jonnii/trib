@@ -24,35 +24,39 @@ go install github.com/jonnii/trib@latest
 
 === "Commit"
 
-    <samp><b>$</b> git add greeting.txt
-    <b>$</b> trib commit -m "Check the greeting"
-    &#8203;
-    fast: checking staged files
-      <strong>pass</strong>  greeting     run 1ms
-    &#8203;
-    [main 0bec903] Check the greeting
-     1 file changed, 1 insertion(+)</samp>
+    <video controls muted playsinline preload="none" width="954" height="532" aria-label="Stage greeting.txt and commit it after the greeting check passes." poster="assets/demos/commit.png" src="assets/demos/commit.mp4"></video>
+
+    Stage greeting.txt and commit it after the greeting check passes.
 
 === "Verify"
 
-    <samp><b>$</b> trib run -local
-    &#8203;
-    fast: verifying 0bec9038 (no tag yet)
-      <strong>skip</strong>  greeting     already passed,
-                      evidence in 0bec9038
-    &#8203;
-    moved confidence/fast to 0bec9038</samp>
+    <video controls muted playsinline preload="none" width="954" height="532" aria-label="Verify main using the evidence from the commit, then inspect the confidence tag." poster="assets/demos/verify.png" src="assets/demos/verify.mp4"></video>
 
-=== "Status"
+    Verify main using the evidence from the commit, then inspect the confidence tag.
 
-    <samp><b>$</b> trib status -local
-    &#8203;
-    main is at 0bec9038 Check the greeting
-    &#8203;
-    fast: <strong>up to date</strong>, tag at 0bec9038</samp>
+=== "Fix a failure"
+
+    <video controls muted playsinline preload="none" width="954" height="532" aria-label="A clean check rejects goodbye. Replace it with hello, stage the fix and commit again." poster="assets/demos/repair.png" src="assets/demos/repair.mp4"></video>
+
+    A clean check rejects goodbye. Replace it with hello, stage the fix and commit again.
 
 </div>
 </div>
+
+<section class="dashboard" markdown>
+<div markdown>
+
+## Follow the merge queue
+
+Each dot is a branch. Here, four branches are in progress and four are ready to share one run of the checks. Select **In line** in `trib serve` to see which changes will land together.
+
+[Explore the dashboard →](monitoring.md)
+
+</div>
+
+[![TRIB dashboard showing four branches queued for the next run](assets/demos/queue.png)](assets/demos/queue.png)
+
+</section>
 
 <div class="topics" markdown>
 <div markdown>

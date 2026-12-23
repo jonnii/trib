@@ -25,3 +25,19 @@ The site assumes the GitHub Pages path `https://jonnii.github.io/trib/`.
 For another host, change `site_url` before building. To publish on GitHub,
 select GitHub Actions as the Pages source and run **Publish documentation**
 on `main`. The workflow only runs on manual dispatch.
+
+## Refresh the examples
+
+From this directory, use Go, Git, VHS 2, ffmpeg and DejaVu Sans Mono for
+the terminal sessions. The dashboard capture uses Playwright with Chromium.
+
+```sh
+python3 vhs/record.py
+uv run --no-project --with playwright==1.63.0 playwright install chromium
+uv run --no-project --with playwright==1.63.0 python vhs/dashboard.py
+```
+
+Both scripts build the CLI from this checkout and use temporary repositories.
+The terminal demos use the quickstart configuration. The dashboard uses
+sample branches and confidence tags with a local bare remote.
+Review and commit the MP4 and PNG files in `src/assets/demos/` with their sources.
