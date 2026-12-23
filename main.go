@@ -53,6 +53,7 @@ To get work onto main, make a branch and stage your changes, then run
                                          waited to land and what was broken
   trib serve [-addr 127.0.0.1:7337]      show the same on a web page; to let other
                                          machines in, set TRIB_PASSWORD
+  trib skill                             print a skill for coding agents, as SKILL.md
 
 If there is a remote named origin, trib uses its branch and its tags, and
 pushes the tags it moves. Add -local to use only this repository.
@@ -132,6 +133,7 @@ func run(ctx context.Context, args []string) error {
 		}
 		flags.StringVar(&ref, "ref", "main", "")
 		flags.BoolVar(&local, "local", false, "")
+	case "skill":
 	default:
 		return fmt.Errorf("unknown command %q, see trib help", args[0])
 	}
@@ -140,6 +142,10 @@ func run(ctx context.Context, args []string) error {
 	}
 	if flags.NArg() > 0 {
 		return fmt.Errorf("unexpected argument %q", flags.Arg(0))
+	}
+	if args[0] == "skill" {
+		fmt.Print(skill)
+		return nil
 	}
 
 	if args[0] == "watch" && every <= 0 {
