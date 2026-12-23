@@ -30,6 +30,7 @@ stages:
 ```
 
 ```
+trib start "Add a thing"       # show that work on this branch has begun
 trib commit -m "Add a thing"   # check the staged files, then commit them
 trib land                      # hand over this branch to be merged into main
 trib run                       # check origin's main and move confidence/fast
@@ -144,6 +145,36 @@ machine or its tool versions.
 
 Evidence is trusted, not signed. Anyone who can write a commit message can claim
 a pass, so don't rely on it for commits from people you don't trust.
+
+## Showing what you work on
+
+A branch shows up in `trib status` and on the page once it has been pushed with a commit
+that main doesn't have. To show it from the first minute, before there is anything to push,
+announce it from its branch:
+
+```
+$ git switch -c add-a-thing
+$ trib start "Add a thing"
+announced "Add a thing" on add-a-thing
+```
+
+The title stays with the branch as commits arrive, and becomes that of the landing, unless
+`trib land -m` gives another. You don't have to announce anything: other branches show the
+title of their newest commit, and land just the same.
+
+It is only an announcement. It reserves nothing, runs no checks and holds nothing up, so work
+that comes to nothing does no harm:
+
+- When it lands, it is gone from the list.
+- After 2 hours without a new commit, it says for how long nothing has happened. After a day,
+  it folds into one line with others like it, and after two weeks it is left out. Running
+  `trib start` again with the same title says that you are still on it.
+- `trib drop` clears it right away, and takes it out of the queue if it was handed over. The
+  branch and its commits stay, and pushing another commit brings it back.
+
+Like handing work over, this puts an empty commit on the branch and pushes it, with a
+`Trib-Start` or `Trib-Drop` trailer. So it needs no access except to that branch. It also
+pushes the commits below it that you hadn't pushed yet.
 
 ## Landing work
 
@@ -347,8 +378,9 @@ were put back join it again. An hour after main was mended, that folds into one 
 long stretches in which nothing broke.
 
 With an [adapter for your forge](#asking-for-a-persons-approval), each branch also shows its
-pull request, and those that wait for a person are together at the top. Branches nobody
-touched for two weeks are left out.
+pull request, and those that wait for a person are together. Work that was neither pushed
+nor announced with `trib start` isn't there, and branches nobody touched for two weeks are
+left out, unless their pull request is open and not a draft.
 
 While `trib run` or `trib watch` works, it publishes its progress to origin under
 `refs/trib/live/`, one small commit that is replaced each time. So you can follow

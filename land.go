@@ -218,7 +218,14 @@ func (t *Trib) queue(branch, head string) (*Queue, error) {
 		}
 	}
 	q := &Queue{Requests: requests, Landed: landed, Error: rep.Error}
-	if q.Branches, err = t.repo.branches(u, head, requests); err != nil {
+	asksForReview := func(branch string) bool {
+		if rep.Pulls == nil {
+			return false
+		}
+		pull, open := rep.Pulls.Open[branch]
+		return open && !pull.Draft
+	}
+	if q.Branches, err = t.repo.branches(u, head, asksForReview); err != nil {
 		return nil, err
 	}
 	for i := range requests {
@@ -867,7 +874,7 @@ func (t *Trib) Land(ctx context.Context, target, title string, wait bool, limit,
 		return fmt.Errorf("work on this branch was set aside in %s after %s broke, so landing it again would leave that work out\n"+
 			"bring it back with: git merge %s && git cherry-pick -x -m 1 %s\nthen fix it and run trib land again", target, target, ref, short(s))
 	}
-	request, err := t.request(ctx, head, ref, target, title)
+	request, err := t.request(ctx, head, ref, branch, target, title)
 	if err != nil {
 		return err
 	}
@@ -898,16 +905,20 @@ func (t *Trib) Land(ctx context.Context, target, title string, wait bool, limit,
 
 // request returns the commit that asks for head to land. That is head itself if it
 // is already waiting, and empty if head has landed.
-func (t *Trib) request(ctx context.Context, head, ref, target, title string) (string, error) {
+func (t *Trib) request(ctx context.Context, head, ref, branch, target, title string) (string, error) {
 	if landed, err := t.repo.contains(ref, head); err != nil || landed {
 		return "", err
 	}
-	message, err := t.repo.git("log", "-1", "--format=%(trailers:key="+requestTrailer+",valueonly,separator=%x2C)%n%s", head)
+	work, err := t.repo.work(ref, head)
 	if err != nil {
 		return "", err
 	}
-	asks, subject, _ := strings.Cut(message, "\n")
-	if asks == target && title == "" {
+	// What only tells trib something has no files to land.
+	i := slices.IndexFunc(work, func(c workCommit) bool { return !c.says() })
+	if i < 0 {
+		return "", errors.New("there is nothing on this branch to land yet; commit something first, or run trib drop if there won't be anything")
+	}
+	if work[0].asks == target && title == "" {
 		var rep QueueReport
 		if err := t.repo.readReport(queueRefs+target, &rep); err != nil {
 			return "", err
@@ -916,8 +927,12 @@ func (t *Trib) request(ctx context.Context, head, ref, target, title string) (st
 			return head, nil
 		}
 	}
-	if title == "" {
-		title = subject
+	if last, _ := announced(work, branch); title == "" && work[0].asks != "" {
+		title = work[0].title
+	} else if title == "" && last != nil {
+		title = last.title
+	} else if title == "" {
+		title = work[i].title
 	}
 	title = strings.Join(strings.Fields(title), " ")
 	return t.repo.gitInput(ctx, fmt.Sprintf("%s\n\n%s: %s\n", title, requestTrailer, target),
@@ -1037,6 +1052,9 @@ func seconds(s float64) string {
 
 // sayQueue prints the work on its way to a branch.
 func (t *Trib) sayQueue(q *Queue) {
+	if q != nil {
+		sayBranches(t.out, q.Branches)
+	}
 	if q == nil || len(q.Requests)+len(q.Landed) == 0 && q.Error == "" && q.Fork == nil && q.Forge == nil {
 		return
 	}
