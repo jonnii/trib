@@ -1,9 +1,17 @@
 package main
 
 import (
+	"bytes"
+	"compress/zlib"
 	"context"
+	"crypto/sha1"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
+	"regexp"
 	"slices"
 	"sync"
 	"time"
@@ -19,8 +27,10 @@ const liveRefs = "refs/trib/live/"
 const (
 	beat       = time.Minute
 	quietAfter = 3 * beat
-	// settle is how long a report waits for more to say.
-	settle = 100 * time.Millisecond
+	// settle is how long a report waits for more to say, and between how long one
+	// stands before the next, when there is more to say all the time.
+	settle  = 100 * time.Millisecond
+	between = 500 * time.Millisecond
 )
 
 // Report is what the machine checking a stage last said about it.
@@ -197,6 +207,7 @@ func (t *Trib) startReporting(ctx context.Context) (stop func()) {
 	r := &reporter{wake: make(chan struct{}, 1)}
 	t.live = r
 	quit, done := make(chan struct{}), make(chan struct{})
+	var sent time.Time
 	complained := false
 	send := func(ctx context.Context) {
 		r.mu.Lock()
@@ -223,8 +234,9 @@ func (t *Trib) startReporting(ctx context.Context) (stop func()) {
 			case <-r.wake:
 				// More tends to follow at once, and each report is a push.
 				select {
-				case <-time.After(settle):
+				case <-time.After(max(settle, between-time.Since(sent))):
 					send(ctx)
+					sent = time.Now()
 				case <-quit:
 					r.poke() // for the last one
 					return
@@ -269,26 +281,60 @@ const reportFile = "report.json"
 // publish stores a report under a ref, in a commit with no parents. Each one
 // replaces the last, so they don't add to the history.
 func (r Repo) publish(ctx context.Context, ref, report string, shared bool) error {
-	blob, err := r.gitInput(ctx, report, "hash-object", "-w", "--stdin")
-	if err != nil {
-		return err
-	}
-	tree, err := r.gitInput(ctx, "100644 blob "+blob+"\t"+reportFile+"\n", "mktree")
-	if err != nil {
-		return err
-	}
-	commit, err := r.gitContext(ctx, "-c", "user.name=trib", "-c", "user.email=trib@localhost",
-		"-c", "commit.gpgSign=false", "commit-tree", tree, "-m", "trib: progress report")
+	commit, err := r.addReport(ctx, report)
 	if err != nil {
 		return err
 	}
 	if shared {
-		_, err = r.remoteGit(ctx, "push", "--quiet", "--no-verify", "--force", remoteName, commit+":"+ref)
-	} else {
-		_, err = r.git("update-ref", ref, commit)
+		if _, err := r.remoteGit(ctx, "push", "--quiet", "--no-verify", "--force", remoteName, commit+":"+ref); err != nil {
+			return err
+		}
 	}
+	// The next fetch would do this too, but this way it has nothing to bring.
+	defer r.lockRefs()()
+	_, err = r.git("update-ref", ref, commit)
 	return err
 }
+
+// addReport stores a report in a commit. Git could make the file, the directory and the
+// commit one at a time, but takes all three at once as a pack, which is what it sends when
+// it pushes. See git help format-pack.
+func (r Repo) addReport(ctx context.Context, report string) (commit string, err error) {
+	newHash := sha1.New
+	if config, ok := r.shared("config"); ok && usesSHA256.MatchString(config) {
+		newHash = sha256.New
+	}
+	const objects = 3
+	var pack bytes.Buffer
+	pack.WriteString("PACK")
+	binary.Write(&pack, binary.BigEndian, [2]uint32{2, objects})
+	add := func(kind byte, name, content string) []byte {
+		size := len(content)
+		first := kind<<4 | byte(size&15)
+		for size >>= 4; size > 0; size >>= 7 {
+			pack.WriteByte(first | 128)
+			first = byte(size & 127)
+		}
+		pack.WriteByte(first)
+		z := zlib.NewWriter(&pack)
+		io.WriteString(z, content)
+		z.Close()
+		id := newHash()
+		fmt.Fprintf(id, "%s %d\x00%s", name, len(content), content)
+		return id.Sum(nil)
+	}
+	blob := add(3, "blob", report)
+	tree := add(2, "tree", "100644 "+reportFile+"\x00"+string(blob))
+	by := fmt.Sprintf("trib <trib@localhost> %d +0000", time.Now().Unix())
+	id := add(1, "commit", fmt.Sprintf("tree %x\nauthor %s\ncommitter %s\n\ntrib: progress report\n", tree, by, by))
+	sum := newHash()
+	sum.Write(pack.Bytes())
+	pack.Write(sum.Sum(nil))
+	_, err = r.gitInput(ctx, pack.String(), "unpack-objects", "-q")
+	return hex.EncodeToString(id), err
+}
+
+var usesSHA256 = regexp.MustCompile(`(?i)objectformat\s*=\s*sha256`)
 
 // report returns what was last published about a stage, or an empty report.
 func (r Repo) report(stage string) (rep Report, err error) {

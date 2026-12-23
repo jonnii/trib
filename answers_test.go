@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -134,5 +135,36 @@ func TestAnswersAreRemembered(t *testing.T) {
 	a.git("branch", "nowhere")
 	if _, err := a.repo.commit("nowhere"); err != nil {
 		t.Error("an error was remembered: ", errors.Unwrap(err))
+	}
+}
+
+func TestReportsAreStoredLikeGitWould(t *testing.T) {
+	for _, format := range []string{"sha1", "sha256"} {
+		dir := t.TempDir()
+		r := Repo{dir}
+		if _, err := r.run("init", "-q", "--object-format="+format); err != nil {
+			t.Fatal(err)
+		}
+		for _, report := range []string{"", "{}", "fifteen letters", "sixteen letters!", strings.Repeat("long ", 9999) + "\n"} {
+			ctx := context.Background()
+			got, err := r.addReport(ctx, report)
+			if err != nil {
+				t.Fatalf("%s: %v", format, err)
+			}
+			blob, err := r.gitInput(ctx, report, "hash-object", "-w", "--stdin")
+			if err != nil {
+				t.Fatal(err)
+			}
+			tree, err := r.gitInput(ctx, "100644 blob "+blob+"\t"+reportFile+"\n", "mktree")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if kept, err := r.run("rev-parse", got+"^{commit}", got+"^{tree}"); err != nil || kept != got+"\n"+tree {
+				t.Errorf("%s: stored %q (%v), want a commit with tree %s", format, kept, err, tree)
+			}
+		}
+		if out, err := r.run("fsck", "--strict", "--no-dangling"); err != nil || out != "" {
+			t.Errorf("%s: %s %v", format, out, err)
+		}
 	}
 }
