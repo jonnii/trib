@@ -54,6 +54,9 @@ announcement that the general skill describes as optional.
   ready and authorized. Never merge or push directly to main.
 - Use `script/trib status` to follow progress and `script/trib explain` to
   investigate failures.
+- Documents listed under `ignore` in `trib.yaml` need no checks or deployment.
+  If you add any other file or folder at the top of the repository, add it to
+  the watch paths of the staging service on Railway, or say that it is needed.
 
 If TRIB lacks a capability you need, pause before working around it.
 Check `script/trib help` and consider implementing and testing the feature
