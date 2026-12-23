@@ -680,11 +680,14 @@ func TestReportsThatStopOrGoOutOfDate(t *testing.T) {
 func TestPageIsOnlyForThisMachine(t *testing.T) {
 	f := newFixture(t)
 	for _, addr := range []string{":0", "0.0.0.0:0", "192.168.1.2:0", "example.com:0"} {
-		if err := f.Serve(context.Background(), "main", addr); err == nil {
+		if err := f.Serve(context.Background(), "main", addr, ""); err == nil {
 			t.Errorf("served on %s without a login", addr)
 		}
+		if err := f.Serve(context.Background(), "main", addr, "guessable"); err == nil {
+			t.Errorf("served on %s with a short password", addr)
+		}
 	}
-	h := f.handler(context.Background(), "main")
+	h := f.handler(context.Background(), "main", "")
 	get := func(method, host, path string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, nil)
 		r.Host = host
@@ -707,6 +710,29 @@ func TestPageIsOnlyForThisMachine(t *testing.T) {
 	}
 	if len(s.Commits) != 1 || s.Stages[0].State != "waiting" {
 		t.Errorf("got %+v", s)
+	}
+}
+
+func TestPageNeedsThePassword(t *testing.T) {
+	f := newFixture(t)
+	const password = "a long enough password"
+	h := f.handler(context.Background(), "main", password)
+	for given, want := range map[string]int{"": 401, "wrong": 401, password + "x": 401, password: 200} {
+		for _, path := range []string{"/", "/page.js", "/status.json"} {
+			r := httptest.NewRequest("GET", path, nil)
+			r.Host = "trib.example.com"
+			if given != "" {
+				r.SetBasicAuth("anyone", given)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != want {
+				t.Errorf("%s with password %q: got %d, want %d", path, given, w.Code, want)
+			}
+			if want == 401 && strings.TrimSpace(w.Body.String()) != "wrong or missing password" {
+				t.Errorf("%s told a stranger %q", path, w.Body)
+			}
+		}
 	}
 }
 

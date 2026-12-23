@@ -1,4 +1,5 @@
-# Keeps `trib watch` running against this repository. Build it from the root:
+# Keeps `trib watch` running against this repository, or `trib serve` if it is
+# started with `serve`. Build it from the root:
 #   docker build -f deploy/Dockerfile .
 FROM golang:1.27.5-trixie
 
@@ -11,7 +12,7 @@ RUN echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLs
 # This trib holds the key, so it comes from the deployed commit, not from main.
 WORKDIR /src
 COPY . .
-RUN go build -o /usr/local/bin/trib . && install -m 755 deploy/watch /usr/local/bin/trib-watch
+RUN go build -o /usr/local/bin/trib . && install -m 755 deploy/start /usr/local/bin/trib-start
 
 # Checks run as this user. It has no way back to root, and git lets it read the
 # repository even though root owns it.
@@ -20,4 +21,5 @@ RUN useradd --create-home checks \
 	&& git config --system safe.directory '*'
 
 WORKDIR /srv
-ENTRYPOINT ["tini", "--", "trib-watch"]
+ENTRYPOINT ["tini", "--", "trib-start"]
+CMD ["watch"]

@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -15,24 +17,40 @@ import (
 //go:embed web
 var web embed.FS
 
+// passwordVariable is the environment variable holding the page's password. It isn't
+// a flag, because every user of a machine can see its processes' flags.
+const passwordVariable = "TRIB_PASSWORD"
+
 // refreshEvery limits how often viewers can make trib ask the remote for news.
 const refreshEvery = 3 * time.Second
 
-// Serve shows a branch on a web page until ctx is cancelled. It only reads. There
-// is no login yet, so it only listens to this machine.
-func (t *Trib) Serve(ctx context.Context, branch, addr string) error {
+// shortestPassword rules out ones that could be guessed, since nothing limits how
+// often someone can try.
+const shortestPassword = 20
+
+// Serve shows a branch on a web page until ctx is cancelled. It only reads.
+// Without a password, it only listens to this machine.
+func (t *Trib) Serve(ctx context.Context, branch, addr, password string) error {
+	if password != "" && len(password) < shortestPassword {
+		return fmt.Errorf("%s needs at least %d characters", passwordVariable, shortestPassword)
+	}
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		return err
 	}
-	if !loopback(host) {
-		return fmt.Errorf("%q can be reached from other machines, and trib has no login yet; use 127.0.0.1", addr)
+	if password == "" && !loopback(host) {
+		return fmt.Errorf("%q can be reached from other machines, so set %s or use 127.0.0.1", addr, passwordVariable)
 	}
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: t.handler(ctx, branch), ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{
+		Handler:        t.handler(ctx, branch, password),
+		ReadTimeout:    5 * time.Second,
+		IdleTimeout:    2 * time.Minute,
+		MaxHeaderBytes: 16 << 10,
+	}
 	defer context.AfterFunc(ctx, func() { srv.Close() })()
 	fmt.Fprintf(t.out, "showing %s at http://%s\n", branch, listener.Addr())
 	if err := srv.Serve(listener); ctx.Err() == nil {
@@ -41,12 +59,18 @@ func (t *Trib) Serve(ctx context.Context, branch, addr string) error {
 	return nil
 }
 
+// same compares secrets without the time it takes giving away how close they are.
+func same(a, b string) bool {
+	x, y := sha256.Sum256([]byte(a)), sha256.Sum256([]byte(b))
+	return subtle.ConstantTimeCompare(x[:], y[:]) == 1
+}
+
 func loopback(host string) bool {
 	ip := net.ParseIP(host)
 	return host == "localhost" || ip != nil && ip.IsLoopback()
 }
 
-func (t *Trib) handler(ctx context.Context, branch string) http.Handler {
+func (t *Trib) handler(ctx context.Context, branch, password string) http.Handler {
 	files, err := fs.Sub(web, "web")
 	if err != nil {
 		panic(err) // the files are built in
@@ -77,13 +101,15 @@ func (t *Trib) handler(ctx context.Context, branch string) http.Handler {
 		json.NewEncoder(w).Encode(reply)
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Another site can point its own name at this machine to read the page
-		// through a visitor's browser, but the browser still says which name it used.
-		host, _, err := net.SplitHostPort(r.Host)
-		if err != nil {
-			host = r.Host
-		}
-		if !loopback(host) {
+		if password != "" {
+			if _, given, _ := r.BasicAuth(); !same(given, password) {
+				w.Header().Set("WWW-Authenticate", `Basic realm="trib", charset="UTF-8"`)
+				http.Error(w, "wrong or missing password", http.StatusUnauthorized)
+				return
+			}
+		} else if host, _, err := net.SplitHostPort(r.Host); !loopback(r.Host) && (err != nil || !loopback(host)) {
+			// Another site can point its own name at this machine to read the page
+			// through a visitor's browser, but the browser still says which name it used.
 			http.Error(w, "unknown host", http.StatusForbidden)
 			return
 		}

@@ -84,8 +84,10 @@ While `trib run` or `trib watch` works, it publishes its progress to origin unde
 a watcher from any clone, without access to the machine it runs on. A plain
 `git fetch` ignores these refs.
 
-The page is read-only. It has no login yet, so it only accepts connections from
-the machine it runs on.
+The page is read-only and only accepts connections from the machine it runs on. To
+let others in, set `TRIB_PASSWORD` to at least 20 random characters and pass an
+address such as `-addr 0.0.0.0:7337`. The browser asks for the password, and any
+user name works. Put HTTPS in front of it, or the password travels in the clear.
 
 ## Watching from a server
 
@@ -101,6 +103,11 @@ with other services.
 trib itself does hold the key. It is built into the image rather than from main,
 so new code gets the key only when you deploy it. Deploy a commit you trust, and
 don't redeploy on every push.
+
+The same image shows the page if you start it with `tini -- trib-start serve`. It
+listens on `PORT`, or 8080, and also needs `TRIB_PASSWORD`. Run it as a separate
+container from the watcher. It never writes to the repository, so give it a
+read-only deploy key.
 
 ## Finding what broke
 

@@ -25,7 +25,8 @@ const usage = `trib verifies commits and marks how far verification has got.
                                          can't read your credentials; needs root
   trib status [-ref main] [-json]        show each stage's tag, what's missing and
                                          what is being checked now
-  trib serve [-addr 127.0.0.1:7337]      show the same on a web page
+  trib serve [-addr 127.0.0.1:7337]      show the same on a web page; to let other
+                                         machines in, set TRIB_PASSWORD
 
 If there is a remote named origin, trib uses its branch and its tags, and
 pushes the tags it moves. Add -local to use only this repository.
@@ -127,7 +128,7 @@ func run(ctx context.Context, args []string) error {
 	case "watch":
 		return t.Watch(ctx, ref, stage, every)
 	case "serve":
-		return t.Serve(ctx, ref, addr)
+		return t.Serve(ctx, ref, addr, os.Getenv(passwordVariable))
 	default:
 		if asJSON {
 			return t.StatusJSON(ctx, ref)
