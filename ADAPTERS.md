@@ -178,7 +178,8 @@ in the stage. `deploy: railway` runs `trib-deploy-railway`.
 the answer has to come right away and asking must do no harm: start the deployment only if it
 isn't there or under way. The next question may come from another process, because trib can be
 what is being deployed. `since` is when trib took the request on. A deployment of that commit
-that failed before then doesn't count.
+that failed before then doesn't count. A `why` with `deployed` is for what went wrong without
+keeping the commit from running; people see it next to the promotion.
 
 trib decides what may be deployed, and only asks for commits that passed the stage before. It
 believes `deployed` once the environment's URL says the same. It gives up after 30 minutes,
@@ -195,6 +196,9 @@ or after 5 if the adapter only fails.
   `trib watch` is one of them, put it last.
 - The services have to be connected to the repository, and shouldn't deploy new commits by
   themselves.
+- Where Railway has a commit saved for a service, it goes back to that one when somebody changes
+  a setting. So once everything runs, the adapter saves the promoted commit there. It doesn't if
+  other changes are staged in Railway, because it would apply those too.
 - trib's own production is deployed this way. Its page and its `trib watch` took under two
   minutes together, and `trib watch` went on with the promotion after it was replaced itself.
 
