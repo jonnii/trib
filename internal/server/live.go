@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -286,14 +287,18 @@ type eventsReply struct {
 	More   bool        `json:"more"`   // whether there are older ones
 }
 
-// pageOfEvents returns the newest events with all the given words, before a number if that
-// isn't zero.
-func pageOfEvents(events []engine.Event, before int64, find string) eventsReply {
-	words := strings.Fields(strings.ToLower(find))
+// wanted says which events someone looks at. What is empty doesn't matter.
+type wanted struct {
+	words               []string // in lower case
+	work, commit, stage string
+}
+
+// pageOfEvents returns the newest events that are wanted, before a number if that isn't zero.
+func pageOfEvents(events []engine.Event, before int64, want wanted) eventsReply {
 	reply := eventsReply{Events: []pageEvent{}}
 	for i := len(events) - 1; i >= 0; i-- {
 		e := pageEvent{events[i], events[i].String()}
-		if before != 0 && e.N >= before || !has(e, words) {
+		if before != 0 && e.N >= before || !want.has(e) {
 			continue
 		}
 		if len(reply.Events) == eventsAtOnce {
@@ -305,9 +310,14 @@ func pageOfEvents(events []engine.Event, before int64, find string) eventsReply 
 	return reply
 }
 
-func has(e pageEvent, words []string) bool {
+// has says the same as matches in web/events.js.
+func (w wanted) has(e pageEvent) bool {
+	if w.work != "" && e.Branch != w.work || w.stage != "" && e.Stage != w.stage ||
+		w.commit != "" && e.Commit != w.commit && !slices.Contains(e.Commits, w.commit) {
+		return false
+	}
 	in := strings.ToLower(e.Text + " " + e.By + " " + e.Commit)
-	for _, word := range words {
+	for _, word := range w.words {
 		if !strings.Contains(in, word) {
 			return false
 		}

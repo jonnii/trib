@@ -30,8 +30,6 @@ h1, h2, h3, p, ul { margin: 0; padding: 0; }
 ul { list-style: none; }
 header { display: flex; align-items: baseline; gap: 1rem; }
 h1 { flex: 1; font-size: 1rem; }
-#events { min-height: 44px; }
-#events[aria-pressed=true] { color: inherit; font-weight: 600; }
 #fresh, .detail { color: var(--quiet); font-size: .875rem; font-weight: 400; }
 #problem, #state.bad { background: var(--bad-ground); border-radius: 12px; padding: 1rem; margin-top: 1rem; }
 #problem, .why, #state p { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -64,7 +62,8 @@ h2 { font-size: 1.0625rem; line-height: 1.3; }
 .commit { display: flex; flex-wrap: wrap; align-items: center; column-gap: .5rem; min-height: 26px; padding: 0 .5rem 0 2.625rem; border-radius: 10px; font-size: .875rem; cursor: pointer; }
 .commit.at { min-height: 44px; }
 .commit.chosen { background: var(--picked); }
-.commit .title { flex: 1 1 3.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.commit.spotted { box-shadow: 0 0 0 2px var(--water); }
+.commit .title { flex: 1 1 3.5rem; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .commit.at .title { padding-block: .375rem; }
 .commit:not(.at) .title { color: var(--quiet); }
 .commit .detail { font-size: .8125rem; }
@@ -78,8 +77,9 @@ h2 { font-size: 1.0625rem; line-height: 1.3; }
 #tip { position: absolute; z-index: 2; pointer-events: none; max-width: 15rem; padding: .25rem .5rem; border-radius: 6px; background: var(--ink); color: var(--ground); font-size: .8125rem; line-height: 1.35; }
 
 #pane { margin-top: 1.25rem; scroll-margin-top: 1rem; }
-#tools { display: flex; gap: .5rem; margin-bottom: .875rem; }
-#find { flex: 1; }
+#tools { float: right; position: relative; z-index: 1; display: flex; gap: 1rem; margin: -.625rem 0 .25rem 1rem; }
+#close { min-height: 44px; }
+#find { display: block; width: 100%; margin-top: 1.75rem; }
 #find, #by { min-height: 44px; padding: 0 .75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--ground); color: inherit; font: inherit; }
 #find::placeholder { color: var(--quiet); opacity: 1; }
 .part { padding: 1rem 0 .25rem; font-size: .875rem; font-weight: 600; }
@@ -100,21 +100,60 @@ h2 { font-size: 1.0625rem; line-height: 1.3; }
 .dot.back { --c: var(--bad); }
 .dot.checking { --c: var(--deep); }
 
-@media (min-width: 900px) {
-  #state h2 { font-size: 2.25rem; }
-  #work { display: grid; grid-template-columns: 26rem minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 0 3rem; margin-top: .5rem; }
-  #flow { grid-row: 1 / 3; align-self: start; position: sticky; top: 1rem; }
-  .band > * { max-width: 9rem; }
+/* What happened. On a narrow screen it stays at the bottom, below the river. */
+html { scroll-padding: 1rem 0 9.5rem; }
+body { padding-bottom: 11rem; }
+#events { position: fixed; z-index: 3; inset: auto 0 0; display: flex; flex-direction: column; height: 8.5rem; padding: 0 1rem env(safe-area-inset-bottom); border-top: 1px solid var(--line); background: var(--ground); box-shadow: 0 -4px 16px rgb(0 0 0 / .08); }
+#events .top { flex: none; display: flex; justify-content: space-between; align-items: center; }
+#events h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#raise { flex: none; min-height: 44px; margin-left: 1rem; }
+#happened { flex: 1; overflow: hidden; }
+.raised { scroll-padding-bottom: calc(50dvh + 1rem); }
+.raised body { padding-bottom: calc(50dvh + 3rem); }
+.raised #events { height: 50dvh; }
+.raised #happened { overflow: auto; overscroll-behavior: contain; }
+html:not(.raised) #happened .part { display: none; }
+#happened .part { padding-top: .5rem; }
+.event { border-bottom: 1px solid var(--line); font-size: .875rem; overflow-wrap: anywhere; }
+.event > :not(p) { display: flex; gap: .75rem; width: 100%; padding: .4375rem .25rem; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; }
+.event button { cursor: pointer; }
+.event button[aria-pressed=true] { background: var(--picked); box-shadow: inset 0 0 0 2px var(--water); }
+.event p { padding: 0 .25rem .4375rem; }
+.event .time { width: 5.25rem; font-size: .8125rem; line-height: inherit; }
+.event .text { flex: 1; }
+.event.bad .text { color: var(--bad); }
+.event.good .text { color: var(--good); }
+@media (max-width: 899px) { html:not(.raised) .event .text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
+
+#pane { container-type: inline-size; }
+@container (min-width: 40rem) {
   #list .piece > summary { grid-template-columns: 1.125rem minmax(0, 1fr) minmax(0, 17rem) 3.5rem; }
   .piece .by { grid-area: 1 / 3; }
   .piece .time { grid-area: 1 / 4; text-align: right; }
 }
 
-/* What happened. */
-.event { display: flex; gap: 1rem; padding: .375rem 0; border-bottom: 1px solid var(--line); font-size: .9375rem; overflow-wrap: anywhere; }
-.event .time { width: 5.75rem; }
-.event.bad p { color: var(--bad); }
-.event.good p { color: var(--good); }
+@media (min-width: 900px) {
+  html, .raised { scroll-padding: 1rem 0; }
+  body, .raised body { max-width: 96rem; padding: 1.5rem 1.5rem 4rem; }
+  #state h2 { font-size: 2.25rem; }
+  #work { display: grid; grid-template: "flow asks" auto "flow find" auto "flow pane" auto "flow events" 1fr / 26rem minmax(0, 1fr); gap: 0 2.5rem; margin-top: .5rem; }
+  #flow { grid-area: flow; align-self: start; position: sticky; }
+  #asks { grid-area: asks; }
+  #find { grid-area: find; }
+  /* What is picked must not push the events out of sight. */
+  #pane { grid-area: pane; max-height: 50dvh; margin-top: .625rem; padding-top: .625rem; overflow: auto; }
+  #events, .raised #events { grid-area: events; position: static; display: block; height: auto; margin-top: 1.25rem; padding: 0; border: 0; box-shadow: none; }
+  #work:not(.picked) > :not(#flow) { max-width: 48rem; }
+  html:not(.raised) #happened .part { display: block; }
+  #happened, .raised #happened { overflow: visible; }
+  #raise { display: none; }
+  .band > * { max-width: 9rem; }
+}
+@media (min-width: 1180px) {
+  #work.picked { grid-template: "flow asks pane" auto "flow find pane" auto "flow events pane" 1fr / 26rem minmax(0, 5fr) minmax(0, 6fr); }
+  #pane { align-self: start; position: sticky; top: 0; max-height: 100dvh; padding-bottom: 1rem; }
+  #asks, #pane { margin-top: .625rem; padding-top: .625rem; }
+}
 
 /* The branch, with what happened on it. */
 #river { position: relative; }
@@ -122,6 +161,7 @@ h2 { font-size: 1.0625rem; line-height: 1.3; }
 #water .mark { font-size: 12px; font-weight: 600; }
 .group { padding: 1.25rem 0 .25rem 76px; font-size: .875rem; overflow-wrap: anywhere; }
 .row { padding-left: 76px; }
+.row.picked { padding-right: .5rem; background: var(--picked); border-radius: 10px; }
 .body { padding: .6875rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .head { display: flex; justify-content: space-between; gap: .75rem; }
 h3 { font-size: 1rem; font-weight: 500; }

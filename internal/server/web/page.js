@@ -53,7 +53,8 @@ function row(r) {
   }
   const items = r.items ? more(`${r.key} items`, `Show all ${r.items.length}`,
     el("ul", "items", ...r.items.map(([title, note]) => el("li", "", title, " ", el("span", "detail", note))))) : null;
-  return el("div", r.bad ? "row bad" : "row", el("div", "body",
+  const picked = r.commits?.some(c => `commit ${c.sha}` === view.show);
+  return el("div", `row${r.bad ? " bad" : ""}${picked ? " picked" : ""}`, el("div", "body",
     el("div", "head", el("h3", "", r.title), r.time ? el("span", "time", r.time) : null),
     ...r.meta.filter(Boolean).map(m => el("p", "detail", m)),
     r.why ? el("p", "why", r.why) : null,
@@ -159,6 +160,30 @@ function band(b) {
 }
 
 let data, reached = 0, drawn = [], plan, arrived = false;
+let spotted = 0; // the number of the event that someone picked
+
+// pickedOf returns what the events are about, if that isn't everything.
+function pickedOf(matches) {
+  const piece = [...view.open].findLast(key => key.startsWith("piece "));
+  if (piece) return { work: piece.slice(6) };
+  if (matches) return {};
+  if (view.show === "promote") return { stage: view.stage };
+  const [, kind, name] = view.show.match(/^(stage|commit) (.*)/) ?? [];
+  return kind ? { [kind]: name } : {};
+}
+
+// spotOf says where in the river the event is that someone picked: on a line of the
+// branch, or on a piece of work that hasn't landed.
+function spotOf(log, pieces) {
+  const e = events.numbered(spotted);
+  if (!e) return null;
+  const lineOf = sha => {
+    const i = sha ? data.commits.findIndex(c => c.sha === sha) : -1;
+    return i < 0 ? null : log.find(l => i >= l.from && i <= l.to);
+  };
+  const line = lineOf(e.commit) ?? lineOf(events.landing(e)), piece = line ? null : pieces.find(p => p.name === e.branch);
+  return { n: e.n, line, piece, found: Boolean(line || piece) };
+}
 
 // follow goes after the work that a link has open, if it has moved on since.
 function follow(upper) {
@@ -172,33 +197,46 @@ function drawWork(bad) {
   // Where work stops is only there if some did, or if people were looking at it.
   const upper = data.queue ? stretches(data, pieces).filter(s => !s.side || s.pieces.length || s.key === view.show) : [], log = logOf(data);
   // What people look at stays, whatever happens in it.
-  if (!view.show) start(!bad && pieces.some(p => ["ready", "held", "checking"].includes(p.state)) ? "line" : "main");
+  if (!view.show) start(bad ? "main" : "events");
   if (!arrived) follow(upper);
   if (!["promote", "events"].includes(view.show) && !upper.some(b => b.key === view.show) && !shows(log, view.show)) view.show = "main";
   $("work").hidden = false;
   put($("asks"), asks([...needs(data, pieces), ...ready(data)], bad));
 
-  const eventful = view.show === "events", matches = upper.length && !eventful ? matcher(view.find) : null, stretch = upper.find(s => s.key === view.show);
+  const matches = upper.length ? matcher(view.find) : null, stretch = upper.find(s => s.key === view.show);
+  const about = pickedOf(matches);
+  events.look(about, draw);
+  $("about").textContent = about.work ? `about “${pieces.find(p => p.name === about.work)?.title ?? about.work}”`
+    : about.commit ? `about ${short(about.commit)}` : about.stage ? `of ${about.stage}` : view.find.trim() ? `with “${view.find.trim()}”` : "";
+  const spot = spotOf(log, pieces);
   plan = layout($("flow").clientWidth, upper);
   put($("bands"), plan.bands.map(band));
-  put($("log"), log.map(line => logLine(line, matches ? null : view.show)));
+  put($("log"), log.map(line => logLine(line, matches ? null : view.show, line === spot?.line)));
   // How high a line is depends on its text.
   plan.log = log.map((line, i) => ({ ...line, y: $("log").offsetTop + $("log").children[i].offsetTop, height: $("log").children[i].offsetHeight }));
-  drawFlow($("dots"), plan, matches);
+  drawFlow($("dots"), plan, spot?.piece ? p => p === spot.piece : matches);
 
   const promoting = !matches && view.show === "promote";
-  $("tools").hidden = !pieces.length && !eventful || promoting;
-  $("find").placeholder = eventful ? "Find events" : "Find work";
-  $("events").setAttribute("aria-pressed", String(eventful));
-  if (eventful) events.look(draw);
+  const nothing = !matches && view.show === "events";
+  $("work").classList.toggle("picked", !nothing);
+  $("pane").hidden = nothing;
   $("by").hidden = !matches && !stretch;
-  put($("list"), eventful ? events.draw() : promoting ? viewPromotion(data) : matches ? listMatches(upper, matches, view.by) : stretch ? listStretch(data, stretch, pieces, view.by) : []);
-  const history = !matches && !stretch && !promoting && !eventful;
+  put($("happened"), events.draw(spot));
+  $("raise").textContent = view.open.has("events") ? "Show less" : "Show more";
+  document.documentElement.classList.toggle("raised", view.open.has("events"));
+  put($("list"), nothing ? [] : promoting ? viewPromotion(data) : matches ? listMatches(upper, matches, view.by) : stretch ? listStretch(data, stretch, pieces, view.by) : []);
+  const history = !matches && !stretch && !promoting && !nothing;
   $("river").hidden = !history;
   drawn = history ? rows(data, view.unfold) : [];
   if (!history) return;
   put($("rows"), drawn.map(row));
   drawRiver($("water"), $("rows"), drawn);
+}
+
+// pin keeps the river in sight while people read what is beside it, or its lower end if it
+// is higher than the window.
+function pin() {
+  $("flow").style.top = `${Math.min(16, innerHeight - $("flow").offsetHeight - 16)}px`;
 }
 
 function draw() {
@@ -221,7 +259,7 @@ function draw() {
   arrived = true;
   const opened = [...view.open].find(key => key.startsWith("piece "));
   if (opened) reveal(opened.slice(6));
-  revealStage();
+  revealRow();
 }
 
 $("rows").addEventListener("click", e => {
@@ -234,6 +272,7 @@ $("rows").addEventListener("click", e => {
 new ResizeObserver(() => { if (drawn.length) drawRiver($("water"), $("rows"), drawn); }).observe($("rows"));
 let width = 0;
 new ResizeObserver(() => {
+  pin();
   if (width !== $("flow").clientWidth && plan) draw();
   width = $("flow").clientWidth;
 }).observe($("flow"));
@@ -258,18 +297,20 @@ function reveal(name) {
   return piece != null;
 }
 
-function revealStage() {
-  if (view.show.startsWith("stage ")) [...$("rows").children][drawn.findIndex(r => r.stage === view.show.slice(6))]?.scrollIntoView({ block: "nearest" });
+function revealRow() {
+  const at = drawn.findIndex(r => r.stage ? `stage ${r.stage}` === view.show : r.commits?.some(c => `commit ${c.sha}` === view.show));
+  $("rows").children[at]?.scrollIntoView({ block: "nearest" });
 }
 
 // show lists another stretch, and one piece of work in it if that is given.
 function show(key, name, stage) {
+  spotted = 0;
   go(key, stage);
   fill();
   draw();
   if (name && reveal(name)) save();
   // On a narrow screen the list is below the river.
-  else if ($("pane").offsetTop > $("flow").offsetTop + $("flow").offsetHeight / 2) $("pane").scrollIntoView({ block: "start" });
+  else if (key !== "events" && $("pane").offsetTop > $("flow").offsetTop + $("flow").offsetHeight / 2) $("pane").scrollIntoView({ block: "start" });
 }
 
 // under returns the dot that a mouse is on.
@@ -297,9 +338,11 @@ $("work").addEventListener("click", e => {
   }
   const to = e.target.closest("[data-show]")?.dataset;
   if (!to) return;
-  const dot = under(e);
-  show(to.show, to.piece ?? dot?.piece.name);
-  revealStage();
+  const name = to.piece ?? under(e)?.piece.name;
+  // Picking the same again lets go of it.
+  const again = !name && to.show === view.show && !view.find && $("flow").contains(e.target);
+  show(again ? "events" : to.show, name);
+  revealRow();
 });
 $("flow").addEventListener("pointermove", e => {
   const dot = under(e), tip = $("tip");
@@ -326,9 +369,11 @@ $("by").addEventListener("change", () => {
 document.addEventListener("toggle", e => {
   const key = e.target.dataset?.key;
   if (key == null) return;
+  if (e.target.open === view.open.has(key)) return;
   if (e.target.open) view.open.add(key);
   else view.open.delete(key);
   save();
+  if (key.startsWith("piece ")) draw(); // the events are about that one
 }, true);
 $("list").addEventListener("change", e => {
   if (e.target.id !== "choice") return;
@@ -337,11 +382,22 @@ $("list").addEventListener("change", e => {
   openPromotion(view.stage, view.commit, drawPromotion);
 });
 
-$("events").addEventListener("click", () => show(view.show === "events" ? "main" : "events"));
-$("list").addEventListener("click", e => {
-  const act = e.target.closest("[data-events]")?.dataset.events;
-  if (act) events[act](draw);
+$("close").addEventListener("click", () => show("events"));
+$("raise").addEventListener("click", () => {
+  if (!view.open.delete("events")) view.open.add("events");
+  save();
+  draw();
 });
+$("happened").addEventListener("click", e => {
+  const act = e.target.closest("[data-events]")?.dataset.events, n = Number(e.target.closest("[data-event]")?.dataset.event);
+  if (act) return void events[act](draw);
+  if (!n) return;
+  spotted = spotted === n ? 0 : n;
+  draw();
+  const at = $("log").querySelector(".spotted") ?? $("dots").querySelector("circle:not(.dim)");
+  if (spotted) at?.scrollIntoView({ block: "nearest" });
+});
+addEventListener("resize", pin);
 
 // listen lets trib serve say when there is something new. The browser connects again by
 // itself, unless it was told not to.

@@ -7,7 +7,6 @@
 <script type="module" src="page.js"></script>
 <header>
   <h1 id="repo">trib</h1>
-  <button id="events" class="fold" type="button">Events</button>
   <p id="fresh" role="status">Loading</p>
 </header>
 <p id="problem" hidden></p>
@@ -21,20 +20,28 @@
       <div id="log" role="group" aria-label="Show what happened on"></div>
       <p id="tip" hidden></p>
     </div>
-    <section id="pane">
+    <input id="find" type="search" placeholder="Find work and events" aria-label="Find work, events, a name or a folder" autocomplete="off">
+    <section id="pane" hidden>
       <div id="tools">
-        <input id="find" type="search" placeholder="Find work" aria-label="Find work, a name or a folder" autocomplete="off">
         <select id="by" aria-label="Group by" autocomplete="off">
           <option value="">In order</option>
           <option value="author">By author</option>
           <option value="folder">By folder</option>
         </select>
+        <button id="close" class="fold" type="button">Close</button>
       </div>
       <div id="list"></div>
       <div id="river" hidden>
         <svg id="water" aria-hidden="true"></svg>
         <div id="rows"></div>
       </div>
+    </section>
+    <section id="events" aria-labelledby="happened-title">
+      <div class="top">
+        <h2 id="happened-title">Events <span id="about" class="detail"></span></h2>
+        <button id="raise" class="fold" type="button"></button>
+      </div>
+      <div id="happened"></div>
     </section>
   </div>
   <details id="more" data-key="times" hidden>
