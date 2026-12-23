@@ -364,7 +364,7 @@ func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) 
 		if errors.As(err, &f) {
 			t.failed, t.since, t.sure = p.target, time.Now(), f.twice
 			t.live.state("failed")
-			t.live.broke(p.target, f.checks)
+			t.live.broke(p.target, f.checks, f.output)
 			if p.stage.Environment != "" {
 				clear(t.passed) // the environment may have changed by the next try
 				return err      // running the check on other commits says nothing about this

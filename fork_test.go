@@ -236,7 +236,7 @@ func TestWorkThatWasSetAsideCanBeBroughtBack(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "was set aside in main") {
 		t.Fatalf("err = %v", err)
 	}
-	_, command, _ := strings.Cut(err.Error(), "&& git cherry-pick -m 1 ")
+	_, command, _ := strings.Cut(err.Error(), "&& git cherry-pick -x -m 1 ")
 	commit, _, _ := strings.Cut(command, "\n")
 	a.git("merge", "-q", "--no-edit", "origin/main")
 	a.git("cherry-pick", "-m", "1", commit)

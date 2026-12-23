@@ -200,7 +200,7 @@ function now(s, commits) {
   }[s.state] ?? `${plural(s.behind)} to be checked`;
   const water = o || s.state === "failed" ? (s.state === "failed" ? "bad" : "maybe") : s.state === "checking" ? "moving" : null;
   return { key: "now", lane: 0, level: -1, mark: "", busy: true, title, water, bad: s.state === "failed",
-    meta: [o ? `broken for ${length(lasted(o))}` : ""], time: "now", checks: s.checks, open: true };
+    meta: [o ? `broken for ${length(lasted(o))}` : ""], time: "now", checks: s.checks, output: s.state === "failed" ? o?.output : "", open: true };
 }
 
 // tagsOf says where a stage has got to. An environment can run something else than

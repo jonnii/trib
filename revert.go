@@ -226,6 +226,10 @@ type Outage struct {
 	Fixed    string     `json:"fixed,omitempty"`    // the commit that passed
 	Culprit  string     `json:"culprit,omitempty"`  // the last one found
 	Reverted string     `json:"reverted,omitempty"` // the merge that took the culprit out, if trib did
+	// Latest is the last commit that failed, and Output the end of what its checks
+	// printed. Only the newest few outages have that.
+	Latest string `json:"latest,omitempty"`
+	Output string `json:"output,omitempty"`
 	// Response is the last thing trib did about it, if anything: retest, revert or
 	// fork. Why is what it went by.
 	Response string `json:"response,omitempty"`
@@ -281,14 +285,22 @@ func (r *Report) outage() *Outage {
 	return &r.Outages[0]
 }
 
+// keepOutputs is how many outages keep their output, for whoever mends what was taken
+// out. All of it goes along with every report.
+const keepOutputs = 5
+
 // broke records that a commit failed. It may not be the first to.
-func (r *reporter) broke(commit string, checks []plannedCheck) {
+func (r *reporter) broke(commit string, checks []plannedCheck, output string) {
 	r.update(func(rep *Report) {
 		o := rep.outage()
 		if o == nil {
 			rep.Outages = append([]Outage{{Commit: commit, Began: time.Now()}}, rep.Outages...)
 			rep.Outages = rep.Outages[:min(len(rep.Outages), keepTimings)]
 			o = &rep.Outages[0]
+		}
+		o.Latest, o.Output = commit, tail(output)
+		for i := keepOutputs; i < len(rep.Outages); i++ {
+			rep.Outages[i].Output = ""
 		}
 		for _, c := range checks {
 			if !slices.Contains(o.Checks, c.name) {

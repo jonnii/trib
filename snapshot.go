@@ -298,7 +298,7 @@ func (t *Trib) Status(ctx context.Context, branch string) error {
 		case "checking":
 			fmt.Fprintf(t.out, "  checking %s now\n", short(st.Target))
 		case "failed":
-			fmt.Fprintf(t.out, "  %s failed\n", short(st.Target))
+			fmt.Fprintf(t.out, "  %s failed; trib explain has the output and how to reproduce it\n", short(st.Target))
 			if len(st.Outages) > 0 && st.Outages[0].Ended == nil {
 				fmt.Fprintf(t.out, "  broken for %s\n", seconds(st.Outages[0].lasted().Seconds()))
 			}

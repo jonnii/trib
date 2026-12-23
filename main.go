@@ -46,6 +46,9 @@ To get work onto main, make a branch and stage your changes, then run
                                          already passed; 0 for never
   trib status [-ref main] [-json]        show each stage's tag, what's missing,
                                          what is being checked and what is waiting
+  trib explain [-ref main] [-json]       show all there is to know about what is
+                                         broken or was handed back: the output, the
+                                         suspects and how to reproduce it
   trib times [-ref main]                 show how long recent checks took, how long work
                                          waited to land and what was broken
   trib serve [-addr 127.0.0.1:7337]      show the same on a web page; to let other
@@ -120,11 +123,11 @@ func run(ctx context.Context, args []string) error {
 		flags.StringVar(&ref, "ref", "main", "")
 		flags.StringVar(&stage, "stage", "", "")
 		flags.BoolVar(&local, "local", false, "")
-	case "status", "times", "serve":
+	case "status", "explain", "times", "serve":
 		switch args[0] {
 		case "serve":
 			flags.StringVar(&addr, "addr", "127.0.0.1:7337", "")
-		case "status":
+		case "status", "explain":
 			flags.BoolVar(&asJSON, "json", false, "")
 		}
 		flags.StringVar(&ref, "ref", "main", "")
@@ -185,6 +188,8 @@ func run(ctx context.Context, args []string) error {
 		return t.Run(ctx, ref, stage)
 	case "watch":
 		return t.Watch(ctx, ref, stage, every, landing)
+	case "explain":
+		return t.Explain(ctx, ref, asJSON)
 	case "times":
 		return t.Times(ctx, ref)
 	case "serve":
