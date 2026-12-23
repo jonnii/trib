@@ -628,6 +628,60 @@ func TestOthersSeeWhatBroke(t *testing.T) {
 	stop()
 }
 
+func TestTimingsAreSharedAndOutliveTheProcess(t *testing.T) {
+	a, b := twoMachines(t)
+	run := func() {
+		t.Helper()
+		again := newTrib(b.repo, b.backend, b.out) // knows only what was published
+		if err := again.Run(context.Background(), "main", ""); err != nil && !errors.Is(err, errChecksFailed) {
+			t.Fatal(err)
+		}
+	}
+	run()
+	a.push("broken")
+	run()
+	a.git("rm", "-q", "broken")
+	if err := a.Commit(context.Background(), "", []string{"-m", "fix"}); err != nil {
+		t.Fatal(err)
+	}
+	a.git("push", "-q", "origin", "main")
+	run() // has evidence, so there is nothing to time
+	var got []string
+	for _, timing := range a.see().Timings {
+		if len(timing.Checks) != 1 || timing.Checks[0].Seconds <= 0 {
+			t.Errorf("bad timing: %+v", timing)
+			continue
+		}
+		got = append(got, timing.By+" "+a.git("log", "-1", "--format=%s", timing.Commit)+" "+timing.Checks[0].State)
+	}
+	slices.Sort(got) // commit times are only good to a second
+	if want := []string{"commit fix passed", "run broken failed", "run first passed"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	a.out.Reset()
+	if err := a.Times(context.Background(), "main"); err != nil {
+		t.Fatal(err)
+	}
+	if out := a.out.String(); !strings.Contains(out, " failed") || strings.Count(out, "\n") != 5 {
+		t.Errorf("got:\n%s", out)
+	}
+}
+
+func TestStageTimingsAreItsOwnAndRecent(t *testing.T) {
+	at := time.Now()
+	var old []Timing
+	for i := range keepTimings + 5 {
+		old = append(old, Timing{Commit: "old", Time: at.Add(-time.Duration(i+1) * time.Hour), Checks: []CheckTime{{"a", "passed", 1}}})
+	}
+	got := stageTimings(Stage{Checks: []string{"a"}}, old, []Timing{
+		{Commit: "new", Time: at, Checks: []CheckTime{{"a", "passed", 1}, {"b", "passed", 1}}},
+		{Commit: "other stage", Time: at, Checks: []CheckTime{{"b", "passed", 1}}},
+	})
+	if len(got) != keepTimings || got[0].Commit != "new" || len(got[0].Checks) != 1 || got[1].Commit != "old" {
+		t.Errorf("got %+v", got)
+	}
+}
+
 func TestHistoryTitlesAMergeByWhatItDid(t *testing.T) {
 	f := newFixture(t)
 	f.git("checkout", "-q", "-b", "side")
@@ -739,8 +793,9 @@ func TestPageNeedsThePassword(t *testing.T) {
 func TestParseTrailers(t *testing.T) {
 	message := "title\n\nTrib-Evidence: test passed key=aa run=1s new=field\n\nmiddle\n" +
 		"Trib-Evidence: lint failed key=bb\nTrib-Evidence: junk\nTrib-Evidence: vet passed key=cc\n"
-	if got := strings.Join(parseTrailers(message), " "); got != "aa cc" {
-		t.Errorf("got %q, want \"aa cc\"", got)
+	want := []evidence{{"test", "aa", time.Second}, {"vet", "cc", 0}}
+	if got := parseTrailers(message); !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }
 

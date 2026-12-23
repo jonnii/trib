@@ -30,6 +30,7 @@ trib commit -m "Add a thing"   # check the staged files, then commit them
 trib run                       # check origin's main and move confidence/fast
 trib watch                     # keep doing that as new commits arrive
 trib status                    # show the tag, what is missing and what is running
+trib times                     # show how long recent checks took
 trib serve                     # show the same on a web page
 ```
 
@@ -84,6 +85,19 @@ While `trib run` or `trib watch` works, it publishes its progress to origin unde
 a watcher from any clone, without access to the machine it runs on. A plain
 `git fetch` ignores these refs.
 
+`trib times` lists how long recent checks took, and the page shows the same. Use it
+to see whether a change made your checks faster:
+
+```
+fast
+  commit    finished          by      format  vet    test
+  0254a07d  2026-12-23 02:12  commit  10ms    186ms  8.56s
+```
+
+`commit` rows come from the evidence in commit messages, and `run` rows from
+whatever last ran `trib run` or `trib watch`, which keeps the last 20. They are
+often different machines, so compare rows of the same kind.
+
 The page is read-only and only accepts connections from the machine it runs on. To
 let others in, set `TRIB_PASSWORD` to at least 20 random characters and pass an
 address such as `-addr 0.0.0.0:7337`. The browser asks for the password, and any
@@ -103,6 +117,9 @@ with other services.
 trib itself does hold the key. It is built into the image rather than from main,
 so new code gets the key only when you deploy it. Deploy a commit you trust, and
 don't redeploy on every push.
+
+The image comes with this repository's build cache already filled, because a new
+container would otherwise compile Go's standard library during its first check.
 
 The same image shows the page if you start it with `tini -- trib-start serve`. It
 listens on `PORT`, or 8080, and also needs `TRIB_PASSWORD`. Run it as a separate

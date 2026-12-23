@@ -49,6 +49,14 @@ td.age { border-bottom: 1px solid var(--line); color: var(--quiet); font-size: .
 .commit .sha { color: var(--quiet); margin-right: .75rem; }
 .commit.blamed .note { color: var(--bad); font-size: .875rem; }
 
+.timings { margin-top: 3rem; }
+.timings h2 { font-size: 1rem; }
+.timings ul { list-style: none; margin: .5rem 0 0; padding: 0; }
+.timings li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; padding: .5rem 0; font-variant-numeric: tabular-nums; }
+.timings .sha { color: var(--quiet); margin-right: .75rem; }
+.track { flex-basis: 100%; height: 6px; margin-top: .25rem; border-radius: 3px; background: var(--bed); }
+.bar { display: block; height: 100%; min-width: 6px; border-radius: 3px; background: var(--water); }
+
 /* Each stage is a channel: full as far up as it has been verified, dry above. */
 td.channel { position: relative; }
 td.channel::before { content: ""; position: absolute; left: .5rem; top: 0; bottom: 0; width: 10px; background: var(--bed); }
