@@ -114,6 +114,11 @@ files out, and wins. With only those, the check gets everything else: `["!docs"]
 safe start, because it includes new files by itself. YAML needs quotes around a pattern
 that starts with `!` or `*`.
 
+To let changes to documents through without running anything, give every check in the
+stages that look at files `files: ["!*.md", "!docs"]`, or whatever your documents are.
+Leave in the ones that a check reads. An environment may still deploy such a change, and
+is checked again when it does.
+
 The risk is a check that needs a file it doesn't declare, since a change to that file
 could then break it unnoticed. trib limits that in four ways:
 
