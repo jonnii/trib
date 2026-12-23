@@ -43,12 +43,18 @@ func (t *Trib) checkClean(ctx context.Context, p *plan) {
 		return
 	}
 	t.cleanTried = time.Now()
+	if last.Time.After(t.putOff) {
+		t.putOff = time.Time{}
+	}
+	ctx, stop := context.WithCancel(ctx)
+	t.cleanStop = stop
 	fmt.Fprintf(t.out, "%s: checking %s again from nothing\n", p.stage.Name, short(p.target))
 	backend := apart(t.backend)
 	side := newTrib(t.repo, backend, t.out)
 	side.live = t.live
 	t.searches.wg.Go(func() {
 		defer t.cleaning.Store(false)
+		defer stop()
 		result := CleanCheck{Commit: p.target, Passed: last.Passed}
 		lacking := map[string]string{} // checks that need files they don't declare, with what they ask
 		timing := Timing{Commit: p.target, By: "clean"}
@@ -104,6 +110,22 @@ func (t *Trib) checkClean(ctx context.Context, p *plan) {
 		}
 		fmt.Fprint(t.out, result.Log)
 	})
+}
+
+// giveWay stops a clean check, since the machine has work that somebody waits for. It
+// starts again when that is done. If it was put off for cleanEvery already, it goes on.
+func (t *Trib) giveWay() {
+	if t.cleanStop == nil || !t.cleaning.Load() {
+		return
+	}
+	if t.putOff.IsZero() {
+		t.putOff = time.Now()
+	} else if time.Since(t.putOff) > t.cleanEvery {
+		return
+	}
+	fmt.Fprintf(t.out, "the check from nothing has to wait for this\n")
+	t.cleanStop()
+	t.cleanStop, t.cleanTried = nil, time.Time{}
 }
 
 // explain looks into a check that fails from nothing with all files, on a commit that

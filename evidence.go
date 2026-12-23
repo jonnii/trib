@@ -62,7 +62,7 @@ func parseTrailers(message string) []evidence {
 // evidence maps each key recorded in recent history to the commit recording it. It
 // also returns how long those checks took, newest first.
 func (r Repo) evidence(ref string) (found map[string]string, timings []Timing, err error) {
-	out, err := r.git("log", "-n", "1000", "--format=%H %cI%n%B%x00", ref)
+	out, err := r.gitAbout([]string{ref}, "log", "-n", "1000", "--format=%H %cI%n%B%x00", ref)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -68,7 +68,9 @@ Old files can mislead a check, so trib doesn't let them decide:
   there is a new one, even if it came with evidence. If a check fails there, `trib
   status` and the page say so. Until it passes on a newer commit it always runs from
   nothing, and evidence for it is ignored. Machines that have fetched that answer
-  delete what they kept for the check. Change how often with `-clean-every`.
+  delete what they kept for the check. Change how often with `-clean-every`. It
+  stops when there are checks to run that somebody waits for, and starts again after
+  them, unless it was put off for that long already.
 - The search for what broke, and the check of a revert, always start from nothing.
 
 `trib times` shows those hourly runs as `clean`, so you can see what keeping files
