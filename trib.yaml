@@ -13,7 +13,7 @@ checks:
     files: ["!*.md"]
   # A minute of simulations, other ones each day. It gives way to checks of new work.
   soak:
-    run: nice go test -count=1 -run '^TestSimulation$' -parallel 2 -v -sim.for 1m -sim.from "$(date -u +%Y%m%d)000" .
+    run: nice go test ./internal/engine -count=1 -run '^TestSimulation$' -parallel 2 -v -sim.for 1m -sim.from "$(date -u +%Y%m%d)000"
     files: ["!*.md"]
   # The page is up, can read the repository, and keeps strangers out.
   staging-page: |

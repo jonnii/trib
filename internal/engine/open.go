@@ -1,0 +1,39 @@
+// Package engine verifies commits and manages the landing queue.
+package engine
+
+import (
+	"io"
+	"time"
+
+	"github.com/jonnii/trib/internal/config"
+)
+
+type Config = config.Config
+type Check = config.Check
+type Stage = config.Stage
+
+// Options controls local execution and the watcher's maintenance tasks.
+type Options struct {
+	Jobs                             int
+	CheckUser                        string
+	Local, Revert, Quarantine, Clean bool
+	CleanEvery                       time.Duration
+}
+
+// Open creates an engine for the repository containing dir.
+func Open(dir string, out io.Writer, opts Options) (*Trib, error) {
+	repo, err := openRepo(dir)
+	if err != nil {
+		return nil, err
+	}
+	backend := newLocal(repo, opts.Jobs)
+	if opts.CheckUser != "" {
+		if backend.as, err = lookupAccount(opts.CheckUser); err != nil {
+			return nil, err
+		}
+	}
+	t := newTrib(repo, backend, out)
+	t.local, t.reverts, t.quarantines = opts.Local, opts.Revert, opts.Quarantine
+	t.clean, t.cleanEvery = opts.Clean, opts.CleanEvery
+	return t, nil
+}

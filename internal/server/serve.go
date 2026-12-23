@@ -1,0 +1,299 @@
+package server
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"embed"
+	"encoding/json"
+	"fmt"
+	"io"
+	"io/fs"
+	"net"
+	"net/http"
+	"os"
+	"runtime/debug"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jonnii/trib/internal/engine"
+)
+
+//go:embed web
+var web embed.FS
+
+// refreshEvery limits how often viewers can make trib ask the remote for news.
+const refreshEvery = 3 * time.Second
+
+// healthEvery is the same for people without the password.
+const healthEvery = 30 * time.Second
+
+// versionVariable is the environment variable holding the commit this trib was
+// built from, for builds that can't see the repository.
+const versionVariable = "TRIB_VERSION"
+
+func version() string {
+	if v := os.Getenv(versionVariable); v != "" {
+		return v
+	}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range info.Settings {
+			if s.Key == "vcs.revision" {
+				return s.Value
+			}
+		}
+	}
+	return ""
+}
+
+// shortestPassword rules out ones that could be guessed, since nothing limits how
+// often someone can try.
+const shortestPassword = 20
+
+// Serve shows a branch on a web page until ctx is cancelled. It only reads, and
+// keeps what people decide there for the trib watch that asks for it.
+// Without a password, it only listens to this machine.
+func Serve(ctx context.Context, t *engine.Trib, out io.Writer, branch, addr, password string) error {
+	if password != "" && len(password) < shortestPassword {
+		return fmt.Errorf("%s needs at least %d characters", engine.PasswordVariable, shortestPassword)
+	}
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return err
+	}
+	if password == "" && !engine.Loopback(host) {
+		return fmt.Errorf("%q can be reached from other machines, so set %s or use 127.0.0.1", addr, engine.PasswordVariable)
+	}
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	srv := &http.Server{
+		Handler:        Handler(ctx, t, branch, password),
+		ReadTimeout:    5 * time.Second,
+		IdleTimeout:    2 * time.Minute,
+		MaxHeaderBytes: 16 << 10,
+	}
+	defer context.AfterFunc(ctx, func() { srv.Close() })()
+	fmt.Fprintf(out, "showing %s at http://%s\n", branch, listener.Addr())
+	if err := srv.Serve(listener); ctx.Err() == nil {
+		return err
+	}
+	return nil
+}
+
+// same compares secrets without the time it takes giving away how close they are.
+func same(a, b string) bool {
+	x, y := sha256.Sum256([]byte(a)), sha256.Sum256([]byte(b))
+	return subtle.ConstantTimeCompare(x[:], y[:]) == 1
+}
+
+func Handler(ctx context.Context, t *engine.Trib, branch, password string) http.Handler {
+	files, err := fs.Sub(web, "web")
+	if err != nil {
+		panic(err) // the files are built in
+	}
+	var (
+		mu    sync.Mutex
+		last  time.Time
+		reply struct {
+			*engine.Snapshot
+			Problem string `json:"problem,omitempty"` // why the snapshot is old or missing
+			// Promotes says that somebody can promote from the page, because trib watch
+			// asks it. Asked is what they did that trib watch hasn't said anything about.
+			Promotes bool              `json:"promotes,omitempty"`
+			Asked    []engine.StageAsk `json:"asked,omitempty"`
+		}
+		decided desk
+	)
+	// refresh needs mu.
+	refresh := func(oldest time.Duration) {
+		if time.Since(last) >= oldest {
+			// Not the request's context, because others may be waiting for this too.
+			if s, err := t.Snapshot(ctx, branch); err != nil {
+				reply.Problem = err.Error()
+			} else {
+				reply.Snapshot, reply.Problem = s, ""
+			}
+			last = time.Now()
+		}
+	}
+	mux := http.NewServeMux()
+	mux.Handle("GET /", http.FileServerFS(files))
+	mux.HandleFunc("GET /status.json", func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		refresh(refreshEvery)
+		reply.Promotes, reply.Asked = decided.open(), decided.waiting(reply.Snapshot)
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(reply)
+	})
+	mux.HandleFunc("GET /manifest.json", func(w http.ResponseWriter, r *http.Request) {
+		m, err := t.Manifest(t.Here(branch), r.FormValue("stage"), r.FormValue("commit"))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(m)
+	})
+	mux.HandleFunc("GET /diff.txt", func(w http.ResponseWriter, r *http.Request) {
+		diff, err := t.Diff(r.Context(), t.Here(branch), r.FormValue("from"), r.FormValue("to"))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		fmt.Fprint(w, diff)
+	})
+	mux.HandleFunc("GET "+engine.AskedPath, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(decided.take())
+	})
+	// The browser adds the password by itself, so another site could send this along.
+	sameSite := http.NewCrossOriginProtection()
+	mux.Handle("POST /promote", sameSite.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var a engine.StageAsk
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&a); err != nil {
+			http.Error(w, "that isn't a promotion", http.StatusBadRequest)
+			return
+		}
+		if !decided.open() {
+			http.Error(w, "trib watch isn't asking this page what to promote", http.StatusConflict)
+			return
+		}
+		m, err := t.Manifest(t.Here(branch), a.Stage, a.Commit)
+		switch {
+		case err != nil:
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		case m.To.SHA != a.Commit: // the page always says it in full
+			http.Error(w, "that isn't a full commit hash", http.StatusBadRequest)
+			return
+		case m.Refused != "":
+			http.Error(w, m.Refused, http.StatusConflict)
+			return
+		case m.From != a.From:
+			http.Error(w, a.Stage+" changed since you looked, so look again", http.StatusConflict)
+			return
+		}
+		who, _, _ := r.BasicAuth()
+		if who = strings.Join(strings.Fields(who), " "); who == "" {
+			who = "somebody"
+		}
+		if len(who) > 60 {
+			who = who[:60]
+		}
+		decided.put(a.Stage, engine.Ask{Commit: a.Commit, From: a.From, By: strings.ToValidUTF8(who, "") + " on the page", Time: time.Now().UTC()})
+		w.WriteHeader(http.StatusAccepted)
+	})))
+	// These answer without a password, so that a stage's checks need no secrets.
+	// They say nothing about what is in the repository.
+	open := http.NewServeMux()
+	open.HandleFunc("GET /version", func(w http.ResponseWriter, _ *http.Request) {
+		v := version()
+		if v == "" {
+			http.Error(w, "unknown", http.StatusServiceUnavailable)
+			return
+		}
+		fmt.Fprintln(w, v)
+	})
+	open.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if refresh(healthEvery); reply.Problem != "" {
+			http.Error(w, "can't read the repository", http.StatusServiceUnavailable)
+			return
+		}
+		fmt.Fprintln(w, "ok")
+	})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, pattern := open.Handler(r); pattern != "" && password != "" {
+			w.Header().Set("Cache-Control", "no-store")
+			open.ServeHTTP(w, r)
+			return
+		}
+		if password != "" {
+			if _, given, _ := r.BasicAuth(); !same(given, password) {
+				w.Header().Set("WWW-Authenticate", `Basic realm="trib", charset="UTF-8"`)
+				http.Error(w, "wrong or missing password", http.StatusUnauthorized)
+				return
+			}
+		} else if host, _, err := net.SplitHostPort(r.Host); !engine.Loopback(r.Host) && (err != nil || !engine.Loopback(host)) {
+			// Another site can point its own name at this machine to read the page
+			// through a visitor's browser, but the browser still says which name it used.
+			http.Error(w, "unknown host", http.StatusForbidden)
+			return
+		}
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Cache-Control", "no-store")
+		if _, pattern := open.Handler(r); pattern != "" {
+			open.ServeHTTP(w, r)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+// collectedWithin is how recently trib watch has to have asked the page for the page to
+// let people promote. Otherwise nothing would come of it.
+const collectedWithin = time.Minute
+
+// desk holds what people decided on the page until trib watch has collected it.
+type desk struct {
+	mu        sync.Mutex
+	asks      map[string]engine.Ask // by stage
+	collected time.Time
+}
+
+func (d *desk) open() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return time.Since(d.collected) < collectedWithin
+}
+
+func (d *desk) take() []engine.StageAsk {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.collected = time.Now()
+	asks := []engine.StageAsk{}
+	for stage, a := range d.asks {
+		if time.Since(a.Time) > engine.AskFresh {
+			delete(d.asks, stage)
+			continue
+		}
+		asks = append(asks, engine.StageAsk{Stage: stage, Ask: a})
+	}
+	return asks
+}
+
+// waiting returns what a snapshot says nothing about yet.
+func (d *desk) waiting(s *engine.Snapshot) (asks []engine.StageAsk) {
+	if s == nil {
+		return nil
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, stage := range s.Stages {
+		a, ok := d.asks[stage.Name]
+		if e := stage.Environment; ok && e != nil && time.Since(a.Time) < engine.AskFresh &&
+			!slices.ContainsFunc(e.Promotions, func(p engine.Promotion) bool { return !p.Time.Before(a.Time) }) {
+			asks = append(asks, engine.StageAsk{Stage: stage.Name, Ask: a})
+		}
+	}
+	return asks
+}
+
+func (d *desk) put(stage string, a engine.Ask) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.asks == nil {
+		d.asks = map[string]engine.Ask{}
+	}
+	d.asks[stage] = a
+}

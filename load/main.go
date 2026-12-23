@@ -223,7 +223,7 @@ func (l *load) copy(ctx context.Context) error {
 	}
 	if l.trib == "" {
 		l.trib = filepath.Join(l.tmp, "trib")
-		if out, err := exec.CommandContext(ctx, "go", "build", "-o", l.trib, ".").CombinedOutput(); err != nil {
+		if out, err := exec.CommandContext(ctx, "go", "build", "-o", l.trib, "./apps/trib").CombinedOutput(); err != nil {
 			return fmt.Errorf("building trib: %w\n%s", err, out)
 		}
 	} else if l.trib, err = filepath.Abs(l.trib); err != nil {

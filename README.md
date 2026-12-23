@@ -777,9 +777,9 @@ network fails, checks are flaky, the environment breaks, and the watcher gets ki
 middle of a push.
 
 ```
-go test -run TestSimulation -v .                         # a few, as part of the tests
-go test -run TestSimulation -v -sim.for 10m .            # as many as fit in 10 minutes
-go test -run TestSimulation -sim.seed 7 .                # one, and all that happened in it
+go test ./internal/engine -run TestSimulation -v                # a few, as part of the tests
+go test ./internal/engine -run TestSimulation -v -sim.for 10m   # as many as fit in 10 minutes
+go test ./internal/engine -run TestSimulation -sim.seed 7       # one, and all that happened in it
 ```
 
 It has to settle within a few hours, on its own clock, and then:
@@ -803,6 +803,12 @@ same simulation, so a failure prints the command that repeats it.
 Install [mise](https://mise.jdx.dev) and run `mise install` to get the right
 version of Go. To change it, edit `mise.toml`, `go.mod` and `deploy/Dockerfile`
 together. A test fails if they differ.
+
+Build the current checkout with `go build ./apps/trib`. The module root also
+runs the same CLI so existing install commands keep working. Command parsing
+lives in `internal/cli`. Both the CLI and the web server in `internal/server`
+use `internal/engine` for verification, landing, and repository status.
+The server embeds its assets from `internal/server/web`.
 
 Use `script/trib` in place of `trib`. It builds the version at
 `confidence/fast`, the last one to pass, so a broken change can't approve itself.
