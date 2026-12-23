@@ -3,7 +3,7 @@ checks:
   vet: go vet ./...
   # More at once than there are cores, because the tests also wait a lot. The check
   # above has vetted everything.
-  test: go test -vet=off -parallel 4 ./...
+  test: script/measure
   # The page is up, can read the repository, and keeps strangers out.
   staging-page: |
     url=https://staging-page-staging.up.railway.app

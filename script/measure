@@ -1,0 +1,19 @@
+#!/bin/sh
+# Only for measuring. It always fails, so that it never lands.
+out=/tmp/trib-measure-out
+if [ -f $out ]; then cat $out; rm -f $out; exit 1; fi
+{
+  nproc; cat /sys/fs/cgroup/cpu.max; uname -r
+  old=$(mktemp -d); git archive cdb9f784 | tar x -C $old
+  go test -c -o /tmp/new.test . && (cd $old && go test -c -o /tmp/old.test .)
+  stat() { awk '/usage_usec|user_usec|system_usec|nr_throttled|throttled_usec/{printf "%s=%s ",$1,$2}' /sys/fs/cgroup/cpu.stat; awk '/^processes/{printf "procs=%s ",$2}' /proc/stat; echo; cat /sys/fs/cgroup/cpu.pressure /sys/fs/cgroup/io.pressure 2>/dev/null | cut -c1-90; }
+  one() { echo "== $1 $3"; stat; s=$(date +%s%N); (cd $2 && $1 -test.parallel $3 | tail -2); e=$(date +%s%N); echo "took $(( (e-s)/1000000 ))ms"; stat; }
+  one /tmp/new.test . 4
+  one /tmp/old.test $old 4
+  one /tmp/new.test . 10
+  s=$(date +%s%N); for i in $(seq 300); do git --version >/dev/null; done; e=$(date +%s%N); echo "one git $(( (e-s)/300000 ))us"
+  s=$(date +%s%N); for j in 1 2; do (for i in $(seq 300); do git --version >/dev/null; done) & done; wait; e=$(date +%s%N); echo "two at once, each $(( (e-s)/300000 ))us"
+  s=$(date +%s%N); for j in 1 2 3 4; do (for i in $(seq 300); do git --version >/dev/null; done) & done; wait; e=$(date +%s%N); echo "four at once, each $(( (e-s)/300000 ))us"
+  rm -rf $old /tmp/new.test /tmp/old.test
+} > $out 2>&1
+cat $out; exit 1
