@@ -38,6 +38,7 @@ trib run                       # check origin's main and move confidence/fast
 trib watch                     # keep doing that as new commits arrive
 trib status                    # show the tag, what is missing and what is running
 trib explain                   # show what is broken, and how to reproduce it
+trib events                    # show what happened, one line for each thing
 trib times                     # show how long checks, landing and fixes took
 trib serve                     # show the same on a web page
 ```
@@ -480,6 +481,14 @@ While `trib run` or `trib watch` works, it publishes its progress to origin unde
 `refs/trib/live/`, one small commit that is replaced each time. So you can follow
 a watcher from any clone, without access to the machine it runs on. A plain
 `git fetch` ignores these refs.
+
+`trib events` shows what happened, one line for each thing: work that was started, pushed,
+handed over, held, handed back or landed, checks and searches that started and ended, tags
+that moved, promotions, and times when the line was stopped. `-follow` keeps going, and
+`-json` prints one object per line for programs, which have to put up with kinds that they
+don't know. `trib run` and `trib watch` write these down under `refs/trib/events/`, in order,
+and keep at least the last 5,000. A watcher that starts again finds out what others did in
+the meantime, but not what happened to checks while it wasn't there.
 
 `trib times` lists how long recent checks took, and the page shows the same. Use it
 to see whether a change made your checks faster:

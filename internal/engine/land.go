@@ -270,6 +270,8 @@ type lander struct {
 	report        QueueReport
 	loaded        bool
 	published     string // the report the remote has
+	told          string // the report that events were last written down about
+	about         map[string]Request
 
 	most     int           // how much work to try at once
 	landed   int           // how much landed since some was last handed back
@@ -307,7 +309,7 @@ func (l *lander) next(ctx context.Context, ref string) (busy bool, err error) {
 		// read, the worst that happens is that the work is tried again.
 		l.repo.readReport(queueRefs+l.branch, &l.report)
 		data, _ := json.Marshal(l.report)
-		l.published = string(data)
+		l.published, l.told = string(data), string(data)
 		if s := l.report.Stopped; s != nil {
 			s.Next, s.Tries = time.Now(), 0 // this may be another machine
 		}
@@ -400,6 +402,10 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		return verdict(l.report.Returned, q.SHA) != nil || verdict(l.report.Held, q.SHA) != nil ||
 			verdict(l.report.Behind, q.SHA) != nil
 	})
+	l.about = map[string]Request{}
+	for _, q := range requests {
+		l.about[q.SHA] = q
+	}
 	if l.report.Stopped != nil {
 		return l.tryNew(ctx, head, waiting)
 	}
@@ -632,11 +638,12 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 			return nil, err
 		}
 	}
+	note := l.noteChecks(a.work, p)
 	stop := func() string { return head }
 	if a.work[0].reverts == "" {
 		stop = l.overtake(ctx, head, tip, p.checks)
 	}
-	trailers, err := l.runChecks(ctx, tip, p.checks, nil)
+	trailers, err := l.runChecks(ctx, tip, p.checks, note)
 	a.head = stop()
 	var f *failure
 	// A revert has already got its own check to pass. If others were failing before
@@ -654,7 +661,7 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 		if len(a.work) == 1 && len(a.before) == 0 && !f.twice && a.tree != l.doubted {
 			// Nobody should have to look into a fluke.
 			fmt.Fprintf(l.out, "%s failed, making sure\n", short(a.work[0].SHA))
-			if trailers, err = l.runChecks(ctx, tip, p.checks, nil); err == nil {
+			if trailers, err = l.runChecks(ctx, tip, p.checks, note); err == nil {
 				f = nil
 			} else if !errors.As(err, &f) {
 				return nil, err
@@ -739,6 +746,7 @@ func (l *lander) push(ctx context.Context, head, commit string) (moved bool, err
 		return true, nil
 	}
 	l.published = string(data)
+	l.tell(string(data))
 	defer l.repo.lockRefs()()
 	_, err = l.repo.gitInput(context.Background(), updates, "update-ref", "--stdin")
 	return false, err
@@ -816,12 +824,42 @@ func explain(branch, head string, failed []plannedCheck, before []string) string
 	return why
 }
 
+// tell writes down how the report changed since the last time.
+func (l *lander) tell(report string) {
+	if l.events == nil || report == l.told {
+		return
+	}
+	var was, now QueueReport
+	json.Unmarshal([]byte(l.told), &was)
+	json.Unmarshal([]byte(report), &now)
+	l.told = report
+	l.events.record(queueEvents(&was, &now, func(kind, request string) Event {
+		q := l.about[request]
+		return Event{Kind: kind, Commit: request, Branch: q.Branch, Title: q.Title, By: q.Author}
+	})...)
+}
+
+// noteChecks writes down how the checks of some work are getting on.
+func (l *lander) noteChecks(work []Request, p *plan) func(int, func(*CheckStatus)) {
+	checks := checkStatuses(p.checks)
+	return func(i int, change func(*CheckStatus)) {
+		was := checks[i]
+		change(&checks[i])
+		if e, ok := checkEvent(was, checks[i]); ok {
+			q := work[0]
+			e.Stage, e.Commit, e.Branch, e.Title, e.Among = p.stage.Name, q.SHA, q.Branch, q.Title, len(work)
+			l.events.record(e)
+		}
+	}
+}
+
 // publish shares the report if it changed.
 func (l *lander) publish(ctx context.Context) error {
 	data, err := json.Marshal(l.report)
 	if err != nil {
 		return err
 	}
+	l.tell(string(data))
 	if string(data) == l.published {
 		return nil
 	}

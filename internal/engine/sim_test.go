@@ -218,6 +218,8 @@ func (w *world) verdict(clients []*client, settled bool) {
 		}
 	}
 
+	w.toldAll(line, settled)
+
 	// Each piece of work landed once.
 	landed := map[string]bool{}
 	out := w.setUp(p.repo.Dir, "log", "--first-parent", "--format=%(trailers:key="+landedTrailer+",valueonly,separator=%x20)", "refs/all/heads/main")
@@ -438,4 +440,42 @@ func TestSimulation(t *testing.T) {
 		}
 		t.Logf("in %s:\n%s", time.Since(started).Round(time.Second/10), strings.Join(lines, "\n"))
 	})
+}
+
+// toldAll makes sure that the events have every commit that reached main, once and in order,
+// however often the watcher stopped halfway.
+func (w *world) toldAll(line []string, settled bool) {
+	repo := w.judge.repo
+	tip, err := repo.ref("refs/all/trib/events/main")
+	if err != nil || tip == "" {
+		w.fail("there are no events: %v", err)
+		return
+	}
+	events, err := repo.eventsSince("", tip)
+	if err != nil {
+		w.fail("reading the events: %v", err)
+	}
+	var told []string
+	known := newKnownWork()
+	for i, e := range events {
+		if e.N != int64(i+1) {
+			w.fail("event %d has number %d", i+1, e.N)
+		}
+		was := known.head
+		if known.take(e); known.head != was {
+			told = append(told, e.Commit)
+		}
+	}
+	w.seen["events"] = len(events)
+	if len(told) == 0 {
+		w.fail("the events have no commits")
+		return
+	}
+	want := line[max(0, slices.Index(line, told[0])):]
+	if len(told) > len(want) || !slices.Equal(told, want[:len(told)]) || settled && len(told) != len(want) {
+		w.fail("the events have %d commits, and main has %d since the first of those", len(told), len(want))
+	}
+	if head := line[len(line)-1]; settled && known.passed["fast"] != head {
+		w.fail("the events say that %.8s passed, and that was %.8s", known.passed["fast"], head)
+	}
 }
