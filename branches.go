@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -27,7 +28,7 @@ const (
 
 // branches lists the work that isn't on head and wasn't handed over, newest first. It
 // leaves out branches that look forgotten.
-func (r Repo) branches(head string, requests []Request) ([]Branch, error) {
+func (r Repo) branches(u *unlanded, head string, requests []Request) ([]Branch, error) {
 	out, err := r.git("for-each-ref", "--no-merged="+head, "--sort=refname", "--sort=-committerdate",
 		"--format=%(objectname)%00%(refname)%00%(committerdate:iso-strict)%00%(authorname)%00"+
 			"%(contents:trailers:key="+requestTrailer+",valueonly,separator=%x2C)%00%(contents:subject)", branchRefs)
@@ -55,53 +56,43 @@ func (r Repo) branches(head string, requests []Request) ([]Branch, error) {
 	if len(found) == 0 {
 		return nil, nil
 	}
-	return found, r.stack(head, found, requests)
+	for i := range found {
+		found[i].Commits = len(u.reach(found[i].SHA))
+	}
+	return found, nil
 }
 
-// stack finds out how much is on each branch, and which of the others it builds on.
-func (r Repo) stack(head string, found []Branch, requests []Request) error {
-	args := []string{"rev-list", "--parents", "^" + head}
-	for _, b := range found {
-		args = append(args, b.SHA)
-	}
-	out, err := r.git(args...)
-	if err != nil {
-		return err
-	}
-	parents := map[string][]string{} // of each commit that head doesn't have
-	for line := range strings.Lines(out) {
-		f := strings.Fields(line)
-		parents[f[0]] = f[1:]
-	}
-	names := map[string]string{} // of the branches, by their newest commit
-	for _, b := range found {
-		names[b.SHA] = b.Name
-	}
-	for _, q := range requests {
-		// What was handed over ends in an empty commit that other work rarely has.
-		names[q.SHA] = q.Branch
-		if work, err := r.commit(q.SHA + "^"); err == nil {
-			names[work] = q.Branch
+// on returns the unlanded branch that another builds on. What a project's own tool
+// says about a branch counts for more than its commits.
+func (u *unlanded) on(branch string, s *Stacks) string {
+	if s != nil {
+		if on, ok := s.On[branch]; ok {
+			if _, ok := u.tips[on]; !ok {
+				return ""
+			}
+			return on
 		}
 	}
-	for i := range found {
-		b := &found[i]
-		// The first branch on the way down is the nearest.
-		seen, next := map[string]bool{b.SHA: true}, []string{b.SHA}
-		for len(next) > 0 {
-			commit := next[0]
-			next = next[1:]
-			if b.On == "" && names[commit] != b.Name {
-				b.On = names[commit]
-			}
-			for _, p := range parents[commit] {
-				if _, ok := parents[p]; ok && !seen[p] {
-					seen[p] = true
-					next = append(next, p)
-				}
+	names := map[string]string{} // of the other branches, by their newest commit
+	for _, name := range slices.Sorted(maps.Keys(u.tips)) {
+		if tip := u.tips[name]; name != branch && tip != u.tips[branch] {
+			names[tip], names[u.finished(name)] = name, name
+		}
+	}
+	// The first branch on the way down is the nearest.
+	seen, next := map[string]bool{}, []string{u.tips[branch]}
+	for len(next) > 0 {
+		commit := next[0]
+		next = next[1:]
+		if name := names[commit]; name != "" {
+			return name
+		}
+		for _, p := range u.parents[commit] {
+			if _, ok := u.parents[p]; ok && !seen[p] {
+				seen[p] = true
+				next = append(next, p)
 			}
 		}
-		b.Commits = len(seen)
 	}
-	return nil
+	return ""
 }

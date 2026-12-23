@@ -17,6 +17,10 @@ const configFile = "trib.yaml"
 type Config struct {
 	Checks map[string]string `yaml:"checks"` // name to shell command
 	Stages []Stage           `yaml:"stages"`
+	// Adapters connect trib to a project's other tools. Without them it uses only git.
+	Adapters struct {
+		Stacks string `yaml:"stacks"` // the name in trib-stacks-<name>
+	} `yaml:"adapters"`
 }
 
 // Stage is a tag and the checks a commit must pass before the tag moves to it.
@@ -60,6 +64,9 @@ func (c *Config) validate() error {
 		if command == "" {
 			return fmt.Errorf("check %q has no command", name)
 		}
+	}
+	if name := c.Adapters.Stacks; name != "" && !validName.MatchString(name) {
+		return fmt.Errorf("the adapter for stacks must be a name of lowercase letters, digits, - or _, not %q", name)
 	}
 	if len(c.Stages) == 0 {
 		return errors.New("no stages defined")

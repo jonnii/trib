@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jonnii/trib/adapter"
 )
 
 // Repo runs the real git program in a repository.
@@ -141,7 +143,8 @@ func (r Repo) config(tree string) (*Config, error) {
 }
 
 // cleanEnv is the environment without the variables git sets for hooks and
-// aliases, which would point a check's own git commands at the wrong repository.
+// aliases, which would point a check's own git commands at the wrong repository. It
+// also leaves out what only adapters should see.
 func cleanEnv() []string {
 	var env []string
 	for _, kv := range os.Environ() {
@@ -149,6 +152,9 @@ func cleanEnv() []string {
 		case "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX",
 			"GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES":
 		default:
+			if strings.HasPrefix(name, adapter.PrivatePrefix) {
+				continue
+			}
 			env = append(env, kv)
 		}
 	}

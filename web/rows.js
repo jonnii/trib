@@ -78,7 +78,10 @@ export function headline(data) {
 
   const back = (q?.requests ?? []).filter(r => r.state === "returned").length;
   const out = forkOf(data)?.out ?? [];
+  // Nothing moves these until someone hands over the branch below them.
+  const stranded = (q?.requests ?? []).filter(r => r.state === "held" && r.on && !q.requests.some(b => b.branch === r.on)).map(r => r.on);
   const todo = [
+    ...new Set(stranded.map(on => `Work is waiting for ${on}, which isn’t handed over.`)),
     back ? `${plural(back, "piece")} of work ${back > 1 ? "were" : "was"} handed back.` : "",
     ...out.map(o => `“${o.title}” is left out until someone fixes it.`)];
   if (gate && !gate.tagged) return say("Nothing is verified yet", false, ...todo);
@@ -101,6 +104,7 @@ export function why(s) {
 function incoming(data) {
   const q = data.queue, rows = [];
   if (!q) return rows;
+  const stacks = q.stacks && (q.stacks.error ? `can’t ask ${q.stacks.from} about stacks: ${q.stacks.error}` : `stacks from ${q.stacks.from}`);
   const drafts = stacked(q.branches ?? []).map(b => ({
     key: `branch ${b.name}`, lane: "in", kind: "draft", title: b.title, on: b.on,
     meta: [`${b.name} · ${b.author} · ${plural(b.commits)}`, b.on ? `builds on ${b.on}` : ""] }));
@@ -111,9 +115,9 @@ function incoming(data) {
   // Where work is coming from matters less when something is wrong.
   if (drafts.length > crowd || drafts.length > 1 && (headline(data).bad || openFork(data))) {
     rows.push({ key: "branches", lane: "in", kind: "draft", title: `${plural(drafts.length, "branch").replace(/chs$/, "ches")} being worked on`,
-      meta: ["not handed over yet"], items: drafts.map(d => [d.title, d.on ? `${d.meta[0]} · on ${d.on}` : d.meta[0]]) });
+      meta: [["not handed over yet", stacks].filter(Boolean).join(" · ")], items: drafts.map(d => [d.title, d.on ? `${d.meta[0]} · on ${d.on}` : d.meta[0]]) });
   } else if (drafts.length) {
-    rows.push({ key: "branches", group: "Being worked on", note: "not handed over yet" }, ...drafts);
+    rows.push({ key: "branches", group: "Being worked on", note: ["not handed over yet", stacks].filter(Boolean).join(" · ") }, ...drafts);
   }
   const words = {
     returned: r => `handed back ${age(since(r.since))} ago`,
@@ -125,7 +129,8 @@ function incoming(data) {
     const these = (q.requests ?? []).filter(r => states.includes(r.state)).reverse();
     if (!these.length) return;
     rows.push({ key: group, group, note });
-    const line = r => `${r.branch} · ${r.author} · ${words[r.state](r)}`;
+    // What holds work back already names the branch below it.
+    const line = r => [r.branch, r.author, words[r.state](r), r.on && r.state !== "held" ? `builds on ${r.on}` : ""].filter(Boolean).join(" · ");
     if (these.length > crowd && !states.includes("returned")) {
       rows.push({ key: `${group} all`, lane: "in", kind: these[0].state, count: these.length, title: `${plural(these.length, "piece")} of work`,
         meta: [words[these.at(-1).state](these.at(-1))], items: these.map(r => [r.title, r.why ? `${line(r)}: ${r.why}` : line(r)]) });
