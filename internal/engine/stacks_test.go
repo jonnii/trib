@@ -12,7 +12,7 @@ import (
 // repository, and hooks that write down what they hear there. It returns where.
 func testAdapter(dir string) string {
 	dir = filepath.Join(dir, "bin")
-	script := "#!/bin/sh\ncat > .git/asked\ntest -n \"$TRIB_ADAPTER_SECRET\" && cat .git/stacks\n"
+	script := "#!/bin/sh\ncat > .git/asked.new && mv .git/asked.new .git/asked\ntest -n \"$TRIB_ADAPTER_SECRET\" && cat .git/stacks\n"
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		panic(err)
 	}

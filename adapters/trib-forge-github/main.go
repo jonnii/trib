@@ -4,6 +4,9 @@
 // It works on the repository that the remote's URL leads to, or on GH_REPO if that is
 // set, as [HOST/]OWNER/REPO. For a private repository it needs a token that can read
 // pull requests, in TRIB_ADAPTER_GITHUB_TOKEN, GH_TOKEN or GITHUB_TOKEN. It never writes.
+//
+// It also reads GitHub's webhooks, which have to be signed with the secret in
+// TRIB_ADAPTER_GITHUB_WEBHOOK_SECRET.
 package main
 
 import (
@@ -55,7 +58,7 @@ func approves(text string) bool {
 	return word == "/approve" || word == "/approved" || len(words) == 1 && (word == "approve" || word == "approved")
 }
 
-func main() { adapter.Forge(pulls) }
+func main() { adapter.ForgeWithNews(pulls, news) }
 
 func pulls(ctx context.Context, req adapter.PullsRequest) (adapter.PullsAnswer, error) {
 	repo, err := github.Open(ctx, req.Remote)

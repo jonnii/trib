@@ -115,9 +115,29 @@ trib asks when work is handed over, and once a minute. The pull requests also sa
 builds on what, so on GitHub this makes the adapter for stacks unnecessary. If you name one
 anyway, that one counts.
 
+An adapter can also read what the forge sends when something changes. Whatever arrives at the
+page's `/hooks/forge` goes to the adapter on the machine that runs `trib serve`:
+
+```json
+{"version": 1, "ask": "news", "headers": {"x-github-event": "push", "x-hub-signature-256": "sha256=…"},
+ "body": "eyJyZWYiOiAicmVmcy9oZWFkcy9hZGQtcmVwb3J0In0="}
+```
+
+```json
+{"news": [{"kind": "pushed", "branch": "add-report"}]}
+```
+
+`body` is in base64, so that the adapter can check the signature. **It has to**, because anyone
+can send something there. If it isn't from the forge, answer `{"refused": true}`. The other
+kind is `pull-changed`, for pull requests and what people say about them. Leave out `branch` if
+the forge doesn't say it, and give an empty list for anything else. trib only takes this as a
+reason to look sooner. An adapter that can't do it answers with an error, and trib goes on
+looking by itself.
+
 **With GitHub:**
 
 - Install it with `go install github.com/jonnii/trib/adapters/trib-forge-github@latest`.
+- To hear from GitHub at once, [add a webhook](README.md#watching-from-a-server).
 - It needs `TRIB_ADAPTER_GITHUB_TOKEN`: a fine-grained token for the repository, with
   read-only access to pull requests. It never writes.
 - It makes one request for every 100 open pull requests, two for each branch's reviews

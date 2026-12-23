@@ -243,6 +243,9 @@ func Handler(ctx context.Context, t *engine.Trib, branch, password string) http.
 		}
 		fmt.Fprintln(w, "ok")
 	})
+	open.HandleFunc("POST /hooks/forge", live.forge(func(ctx context.Context, headers map[string]string, body []byte) ([]engine.PageNews, error) {
+		return t.ForgeNews(ctx, branch, headers, body)
+	}))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, pattern := open.Handler(r); pattern != "" && password != "" {
 			w.Header().Set("Cache-Control", "no-store")

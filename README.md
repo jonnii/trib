@@ -566,6 +566,22 @@ trib itself does hold the key. It is built into the image rather than from main,
 so new code gets the key only when you deploy it. Deploy a commit you trust, and
 don't redeploy on every push.
 
+**Hearing from GitHub.** Without this, trib looks for new work every 10 seconds. With a webhook,
+GitHub tells the page, and the page passes it on to the watcher over a connection that the
+watcher opened, so the watcher still has no address. The watcher needs `TRIB_PAGE` and
+`TRIB_PASSWORD` for that, as for promoting.
+
+1. Make a secret, for example with `openssl rand -hex 32`. Set it as
+   `TRIB_ADAPTER_GITHUB_WEBHOOK_SECRET` where the page runs.
+2. In the repository's settings on GitHub, add a webhook. Its URL is the page's address with
+   `/hooks/forge` at the end, its content type `application/json`, and its secret the same one.
+3. Pick these events: pushes, pull requests, pull request reviews and issue comments.
+
+While that works, trib only looks by itself every 30 seconds, and asks about pull requests every
+5 minutes. If it then finds something that GitHub didn't tell it about, or the connection is
+gone, it looks as often as before until it hears from GitHub again. So a message that is
+lost, late or repeated does no harm. The page refuses what isn't signed with the secret.
+
 By default it only moves tags. To land work too, start it with `tini -- trib-start
 watch -land`. The key then writes to main as well. Add `-revert` or `-quarantine` to let it take out
 what breaks main.

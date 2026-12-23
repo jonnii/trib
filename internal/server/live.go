@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"log"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -32,6 +35,11 @@ const (
 	slowReader = 20 * time.Second
 	// eventsAtOnce is how many events the page gets when it asks.
 	eventsAtOnce = 200
+	// hooksAtOnce is how many of the forge's messages are read at the same time. Anyone can
+	// send some, and only the adapter can tell which are from the forge.
+	hooksAtOnce = 2
+	// longestHook is how long one can be. Longer ones are rare, and trib finds out anyway.
+	longestHook = 2 << 20
 )
 
 // live passes news on: to the people who look at the page, and to trib watch.
@@ -305,4 +313,49 @@ func has(e pageEvent, words []string) bool {
 		}
 	}
 	return true
+}
+
+// forge takes in what the forge sends when something changed there. It has no password,
+// but whoever sends it has to sign it.
+func (l *live) forge(read func(context.Context, map[string]string, []byte) ([]engine.PageNews, error)) http.HandlerFunc {
+	slots := make(chan struct{}, hooksAtOnce)
+	return func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case slots <- struct{}{}:
+			defer func() { <-slots }()
+		case <-time.After(3 * time.Second):
+			http.Error(w, "too busy", http.StatusServiceUnavailable)
+			return
+		case <-r.Context().Done():
+			return
+		}
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, longestHook))
+		if err != nil {
+			http.Error(w, "can't read that", http.StatusRequestEntityTooLarge)
+			return
+		}
+		headers := map[string]string{}
+		for name, values := range r.Header {
+			if name = strings.ToLower(name); name != "authorization" && name != "cookie" {
+				headers[name] = values[0]
+			}
+		}
+		news, err := read(r.Context(), headers, body)
+		if errors.Is(err, engine.ErrNotForge) {
+			http.Error(w, "wrong or missing signature", http.StatusUnauthorized)
+			return
+		} else if err != nil {
+			// Whoever sent it could be anyone, so only the log has the reason.
+			log.Printf("can't read what came from the forge: %v", err)
+			http.Error(w, "can't read that", http.StatusBadGateway)
+			return
+		}
+		for _, n := range news {
+			l.tell(n)
+		}
+		if len(news) > 0 {
+			l.poke()
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
