@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -246,7 +247,7 @@ func (t *Trib) CommitInSteps(ctx context.Context, stageName string, gitArgs []st
 		return errChecking
 	}
 	if !last.Done {
-		fmt.Fprintf(t.out, "%s failed, so nothing was committed. Mend it, or run the same command again to see how the rest does\n", last.Failed)
+		fmt.Fprintf(t.out, "%s failed, so nothing was committed. Mend that. Or run the same command again, to see whether it fails again and how the other checks do\n", last.Failed)
 		return errChecksFailed
 	}
 	os.Remove(at.log)
@@ -316,8 +317,12 @@ func (t *Trib) follow(ctx context.Context, at steps, id string, again bool) (las
 			if p.Done {
 				return p, nil
 			}
-			if p.Failed != "" && !again && failed == nil {
-				failed, since = &p, time.Now()
+			if p.Failed != "" && !again {
+				if failed == nil {
+					failed, since = &p, time.Now()
+				} else if !slices.Contains(strings.Split(failed.Failed, ", "), p.Failed) {
+					failed.Failed += ", " + p.Failed
+				}
 			}
 		}
 		// The rest may be about to end too.

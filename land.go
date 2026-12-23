@@ -458,7 +458,7 @@ func (l *lander) refuseConflicts(head string, waiting, work []Request) error {
 		}
 		if why == "" {
 			l.fits[q.SHA] = true
-		} else if err := l.refuse(Verdict{Request: q.SHA, Time: time.Now(), Why: why}); err != nil {
+		} else if err := l.refuse(Verdict{Request: q.SHA, Time: time.Now(), Why: why + l.restack(q)}); err != nil {
 			return err
 		}
 	}
@@ -523,7 +523,7 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 			return nil, err
 		}
 		if why != "" {
-			a.conflicts = append(a.conflicts, Verdict{Request: q.SHA, Time: time.Now(), Why: why})
+			a.conflicts = append(a.conflicts, Verdict{Request: q.SHA, Time: time.Now(), Why: why + l.restack(q)})
 			continue
 		}
 		if tip, err = l.repo.commitLanding(tree, tip, q, 0, nil); err != nil {

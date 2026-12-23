@@ -20,7 +20,7 @@ says what to do next, so follow that where it differs from this. `trib help` has
 
 | Exit status | Meaning | Do |
 |---|---|---|
-| 0 | it landed | nothing more |
+| 0 | it is committed, or it landed | go on, or nothing more |
 | 1 | a check failed, or the work was handed back | mend what the output says, then go back to 2 |
 | 2 | trib couldn't get an answer | read why; it may not be about your change |
 | 3 | the checks are still running, or it is still in line | run the same command again |

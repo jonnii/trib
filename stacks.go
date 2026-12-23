@@ -230,3 +230,21 @@ func (l *lander) holdBack(u *unlanded, requests []Request) {
 	}
 	l.report.Behind = behind
 }
+
+// restacking ends what trib says about work that may be better off restacked than merged.
+const restacking = "instead of merging into it"
+
+// restack is what to add about work that conflicts. If the branch below it changed and
+// then landed, the work still has the old commits, and those are what conflicts. Merging
+// would mean sorting that out by hand.
+func (l *lander) restack(q Request) string {
+	s := l.report.Stacks
+	if s == nil {
+		return ""
+	}
+	on := s.On[q.Branch]
+	if on == "" || on == l.branch {
+		return ""
+	}
+	return fmt.Sprintf(". It was built on %s. If that changed since, restack this with %s, %s", on, s.From, restacking)
+}
