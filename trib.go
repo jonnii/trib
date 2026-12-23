@@ -381,7 +381,10 @@ func (t *Trib) Commit(ctx context.Context, stageName string, gitArgs []string) e
 	if headTree, err := t.repo.tree(head); err != nil {
 		return err
 	} else if headTree == tree {
-		return errors.New("nothing staged to commit")
+		// A merge is worth committing even if it leaves the files as they were.
+		if _, err := t.repo.commit("MERGE_HEAD"); err != nil {
+			return errors.New("nothing staged to commit")
+		}
 	}
 	config, err := t.repo.config(tree)
 	if err != nil {
