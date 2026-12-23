@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/jonnii/trib/adapter"
 	"github.com/jonnii/trib/adapters/internal/github"
@@ -33,9 +34,14 @@ var answers = map[string]string{
   {"user": null, "state": "APPROVED", "commit_id": "c3"}
 ]`,
 	"/pulls/6/reviews": `[
-  {"user": {"login": "bo", "type": "User"}, "state": "COMMENTED", "body": "/approve", "commit_id": "c4"},
-  {"user": {"login": "ann", "type": "User"}, "state": "COMMENTED", "body": "/approved of by nobody", "commit_id": "c4"},
+  {"user": {"login": "bo", "type": "User"}, "state": "COMMENTED", "body": "not approved yet", "commit_id": "c4"},
   {"user": {"login": "ann", "type": "User"}, "state": "COMMENTED", "body": "/approve\nthanks", "commit_id": "c5"}
+]`,
+	"/issues/6/comments": `[]`,
+	"/issues/7/comments": `[
+  {"user": {"login": "robot[bot]", "type": "Bot"}, "body": "approved", "created_at": "2026-12-23T21:58:13Z"},
+  {"user": {"login": "ann", "type": "User"}, "body": "Approved.", "created_at": "2026-12-23T21:58:13Z"},
+  {"user": {"login": "ann", "type": "User"}, "body": "that was quick", "created_at": "2026-12-23T21:59:13Z"}
 ]`,
 	"/collaborators/ann/permission": `{"permission": "admin"}`,
 	"/collaborators/bo/permission":  `{"permission": "write"}`,
@@ -62,7 +68,8 @@ func TestPulls(t *testing.T) {
 	}
 	want := adapter.PullsAnswer{Pulls: []adapter.Pull{
 		{Branch: "mine", Into: "work", Number: 6, Title: "Mine", Draft: true, Reviews: []adapter.Review{{By: "ann", Says: "approved", Commit: "c5"}}},
-		{Branch: "work", Into: "main", Number: 7, Title: "Work", URL: "https://github.com/o/r/pull/7", Reviews: []adapter.Review{{By: "bo", Says: "approved", Commit: "c2"}}},
+		{Branch: "work", Into: "main", Number: 7, Title: "Work", URL: "https://github.com/o/r/pull/7", Reviews: []adapter.Review{
+			{By: "bo", Says: "approved", Commit: "c2"}, {By: "ann", Says: "approved", Time: time.Date(2026, 12, 23, 21, 58, 13, 0, time.UTC)}}},
 	}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
@@ -74,5 +81,17 @@ func TestMissingReviewsAreAnError(t *testing.T) {
 	repo := serve(t, map[string]string{"/pulls": answers["/pulls"]})
 	if got, err := answer(context.Background(), repo, adapter.PullsRequest{Target: "main", Branches: []string{"work"}}); err == nil {
 		t.Errorf("got %+v", got)
+	}
+}
+
+func TestApproves(t *testing.T) {
+	for text, want := range map[string]bool{
+		"/approve": true, "/approve\nthanks": true, "/Approved": true, "approve": true, "Approved!\r\n": true, " approved ": true,
+		"": false, "not approved yet": false, "approved once the tests pass": false, "approved?": false,
+		"> approved\n\nwhy?": false, "please /approve": false, "/approver": false, "unapproved": false, "disapprove": false,
+	} {
+		if got := approves(text); got != want {
+			t.Errorf("%q: got %v", text, got)
+		}
 	}
 }

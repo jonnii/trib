@@ -106,7 +106,8 @@ That runs `trib-forge-github` for `adapters: {forge: github}`. Give at most one 
 request for each branch: the one into the target, or else the newest.
 
 `reviews` has the last word of each person who may change the repository: `approved` or
-`changes`, and the full hash of the commit they looked at. Leave out comments, programs, and
+`changes`, and the full hash of the commit they looked at. If the forge doesn't know that, give
+the `time` they said it instead of the `commit`. Leave out comments, programs, and
 people who can only read. Whether an approval still counts after another push is for trib
 to decide, and so is [whether the work needs one](README.md#asking-for-a-persons-approval).
 
@@ -119,14 +120,18 @@ anyway, that one counts.
 - Install it with `go install github.com/jonnii/trib/adapters/trib-forge-github@latest`.
 - It needs `TRIB_ADAPTER_GITHUB_TOKEN`: a fine-grained token for the repository, with
   read-only access to pull requests. It never writes.
-- It makes one request for every 100 open pull requests, one for each branch's reviews, and
-  one for each person in them. GitHub allows 5,000 an hour, which is enough for about 70
-  branches with a pull request.
+- It makes one request for every 100 open pull requests, two for each branch's reviews
+  and comments, and one for each person who approved. GitHub allows 5,000 an hour, which is
+  enough for about 35 branches with a pull request.
 - Pull requests from forks aren't shown, because trib only lands branches of the repository.
-- **Your own pull requests.** GitHub doesn't let you approve those, and that includes the ones
-  your agents open with your account. Instead, choose "Review changes", then "Comment", and
-  start the text with `/approve`. It counts for the commit you looked at. An agent with your
-  account can do the same, so give agents an account of their own if you want to rule that out.
+- **Approving.** Press "Approve", or write `approve`, `approved` or `/approve` and nothing else,
+  in a review or an ordinary comment. After `/approve` there can be more text. GitHub doesn't
+  let you press the button on your own pull requests, which include those that your agents
+  open with your account. An agent with your account can write it too, so give agents an
+  account of their own if you want to rule that out.
+- A comment doesn't say which commit it is about. It counts for what trib had seen on the
+  branch by then, and only until that changes. If you comment within seconds of a push, trib
+  may ask for another approval.
 - When trib lands the work, GitHub shows the pull request as merged. That only goes for its
   base branch, and GitHub refuses to change the base afterwards. So trib holds a stacked pull
   request until its base is the branch that the work lands on. GitHub changes that
