@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -258,4 +259,29 @@ func TestWorkThatWasQuarantinedCanBeBroughtBack(t *testing.T) {
 	if got := a.files(); got != "kept one trib.yaml" {
 		t.Errorf("files = %s", got)
 	}
+}
+
+// A check that failed from nothing counts for less on the branch, but verifying that again
+// would change nothing.
+func TestBrokenWorkIsHandedBackAfterACheckFromNothingFailed(t *testing.T) {
+	a, b := twoMachines(t)
+	b.quarantines = true
+	if err := b.run(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(Report{State: "passed", Clean: &CleanCheck{Commit: a.remoteMain(), Failed: []string{"good"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.repo.publish(context.Background(), liveRefs+"fast", string(data), true); err != nil {
+		t.Fatal(err)
+	}
+	a.work("work", "broken", "")
+	a.handOver()
+	stop := b.watch()
+	defer stop()
+	eventually(t, "it is handed back", func() bool {
+		q := a.queued().Requests
+		return len(q) == 1 && q[0].State == "returned"
+	})
 }

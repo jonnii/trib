@@ -643,7 +643,7 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 	// A revert has already got its own check to pass. If others were failing before
 	// it, they have their own culprits.
 	if errors.As(err, &f) && !(a.work[0].reverts != "" && l.knownBroken(head, f.checks)) {
-		if l.quarantines && head != l.failed && slices.ContainsFunc(f.checks, func(c plannedCheck) bool { return !l.passes(head, c) }) {
+		if l.quarantines && head != l.failed && head != p.tagged && slices.ContainsFunc(f.checks, func(c plannedCheck) bool { return !l.passes(head, c) }) {
 			// It may be the branch that is broken. Verifying it comes next, and if it
 			// fails, the work can land without what broke it.
 			fmt.Fprintf(l.out, "%s failed, so %s has to be verified first\n", describe(a.work), short(head))
