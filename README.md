@@ -351,8 +351,7 @@ stages:
     checks: [production-up]
 ```
 
-trib doesn't deploy anything. It asks each environment what it runs and moves two
-tags:
+trib asks each environment what it runs and moves two tags:
 
 - `env/staging` is the commit staging runs, whether or not it works.
 - `confidence/staging` is the newest commit that passed its checks there.
@@ -367,13 +366,60 @@ production: running d5f8ce69, which passed
   5db743e8 passed staging and is 2 commits newer
 ```
 
-Then deploy 5db743e8 to production in your usual way, and trib checks it there too.
+Then deploy 5db743e8 to production in your usual way, or have trib do it (see below), and
+trib checks it there too.
 An environment running something that skipped the stage before it is reported, and
 isn't checked until that has passed.
 
 Checks run on the machine that runs `trib watch`, so they have to be able to reach
 the environment. A check that fails is tried again every 5 minutes, since an
 environment can recover without a new commit.
+
+### Promoting
+
+`trib promote production` shows what production would get if it ran the newest commit that
+passed the stage before: each piece of work, who made it, and which checks passed where. It
+starts with what is worth a look, such as work that was reverted on the way or has no
+evidence. It changes nothing. Name a commit to see that one instead, and add `-json` for a
+tool.
+
+With an adapter for where you deploy, trib also does it:
+
+```yaml
+  - name: production
+    environment: https://www.example.com/version
+    checks: [production-up]
+    deploy: railway
+    notice: [deploy, "db/migrations"]   # optional: mention changes to these
+```
+
+```
+$ trib promote -from d5f8ce69 production 5db743e8
+asked for 5db743e8 on production
+deploying 5db743e8, asked by Ann: page is building
+production runs 5db743e8, and it passed there
+```
+
+- `-from` is the commit that you saw running there. If something else runs there by the time
+  trib gets to it, trib refuses, because that isn't what you looked at.
+- Only a commit that main has been at, and that has passed the stage before, can go there.
+  What becomes ready while you look isn't included.
+- Going back is the same command with an older commit, and shows what it would take away. It
+  doesn't wait for checks or landings.
+- The machine that runs `trib watch` does the work, and the request reaches it through the
+  repository. So you need no access to where things run, but you do need to be able to push refs
+  other than branches. `trib status` says how it goes, and the last 50 promotions and who
+  asked for them are in `refs/trib/promote/`.
+- Anyone who can push that can promote, agents too, and the name is the one in their git
+  settings.
+
+The page shows the same, with every changed line. To let people promote from it too, give
+`trib watch` its address with `-page https://…` and its password in `TRIB_PASSWORD`. Then
+everybody with that password can promote, and trib notes the user name they gave. The page
+still can't write to the repository: `trib watch` asks it what people decided.
+
+What was promoted before trib could do this can't promote anything itself. So don't put trib
+back to such a version with trib.
 
 ## Sharing tags
 
@@ -447,7 +493,7 @@ whatever last ran `trib run` or `trib watch`, which keeps the last 20. They are
 often different machines, so compare rows of the same kind. `clean` rows are the hourly
 checks from nothing, on the same machine as the `run` rows.
 
-The page is read-only and only accepts connections from the machine it runs on. To
+The page never writes to the repository and only accepts connections from the machine it runs on. To
 let others in, set `TRIB_PASSWORD` to at least 20 random characters and pass an
 address such as `-addr 0.0.0.0:7337`. The browser asks for the password, and any
 user name works. Put HTTPS in front of it, or the password travels in the clear.
@@ -472,6 +518,11 @@ To use pull requests, set `TRIB_ADAPTER_GITHUB_TOKEN` too: a [fine-grained
 token](https://github.com/settings/personal-access-tokens/new) for this repository alone,
 with read-only access to pull requests. Checks can't read that either. Then add `forge:
 github` to `trib.yaml`, after everything that reads it runs a version that knows the setting.
+
+To let it promote on Railway, set `TRIB_ADAPTER_RAILWAY_TOKEN` to a project token for the
+production environment. `TRIB_ADAPTER_RAILWAY_SERVICES` has the services to deploy, and is
+`page,watcher` if you leave it out. For promoting from the page, set `TRIB_PAGE` to its address
+and `TRIB_PASSWORD` to its password.
 
 trib itself does hold the key. It is built into the image rather than from main,
 so new code gets the key only when you deploy it. Deploy a commit you trust, and

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"time"
 )
@@ -51,7 +52,8 @@ func version() string {
 // often someone can try.
 const shortestPassword = 20
 
-// Serve shows a branch on a web page until ctx is cancelled. It only reads.
+// Serve shows a branch on a web page until ctx is cancelled. It only reads, and
+// keeps what people decide there for the trib watch that asks for it.
 // Without a password, it only listens to this machine.
 func (t *Trib) Serve(ctx context.Context, branch, addr, password string) error {
 	if password != "" && len(password) < shortestPassword {
@@ -104,7 +106,12 @@ func (t *Trib) handler(ctx context.Context, branch, password string) http.Handle
 		reply struct {
 			*Snapshot
 			Problem string `json:"problem,omitempty"` // why the snapshot is old or missing
+			// Promotes says that somebody can promote from the page, because trib watch
+			// asks it. Asked is what they did that trib watch hasn't said anything about.
+			Promotes bool       `json:"promotes,omitempty"`
+			Asked    []StageAsk `json:"asked,omitempty"`
 		}
+		decided desk
 	)
 	// refresh needs mu.
 	refresh := func(oldest time.Duration) {
@@ -124,9 +131,69 @@ func (t *Trib) handler(ctx context.Context, branch, password string) http.Handle
 		mu.Lock()
 		defer mu.Unlock()
 		refresh(refreshEvery)
+		reply.Promotes, reply.Asked = decided.open(), decided.waiting(reply.Snapshot)
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(reply)
 	})
+	mux.HandleFunc("GET /manifest.json", func(w http.ResponseWriter, r *http.Request) {
+		m, err := t.Manifest(t.here(branch), r.FormValue("stage"), r.FormValue("commit"))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(m)
+	})
+	mux.HandleFunc("GET /diff.txt", func(w http.ResponseWriter, r *http.Request) {
+		diff, err := t.diff(r.Context(), t.here(branch), r.FormValue("from"), r.FormValue("to"))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		fmt.Fprint(w, diff)
+	})
+	mux.HandleFunc("GET "+askedPath, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(decided.take())
+	})
+	// The browser adds the password by itself, so another site could send this along.
+	sameSite := http.NewCrossOriginProtection()
+	mux.Handle("POST /promote", sameSite.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var a StageAsk
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&a); err != nil {
+			http.Error(w, "that isn't a promotion", http.StatusBadRequest)
+			return
+		}
+		if !decided.open() {
+			http.Error(w, "trib watch isn't asking this page what to promote", http.StatusConflict)
+			return
+		}
+		m, err := t.Manifest(t.here(branch), a.Stage, a.Commit)
+		switch {
+		case err != nil:
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		case m.To.SHA != a.Commit: // the page always says it in full
+			http.Error(w, "that isn't a full commit hash", http.StatusBadRequest)
+			return
+		case m.Refused != "":
+			http.Error(w, m.Refused, http.StatusConflict)
+			return
+		case m.From != a.From:
+			http.Error(w, a.Stage+" changed since you looked, so look again", http.StatusConflict)
+			return
+		}
+		who, _, _ := r.BasicAuth()
+		if who = strings.Join(strings.Fields(who), " "); who == "" {
+			who = "somebody"
+		}
+		if len(who) > 60 {
+			who = who[:60]
+		}
+		decided.put(a.Stage, Ask{Commit: a.Commit, From: a.From, By: strings.ToValidUTF8(who, "") + " on the page", Time: time.Now().UTC()})
+		w.WriteHeader(http.StatusAccepted)
+	})))
 	// These answer without a password, so that a stage's checks need no secrets.
 	// They say nothing about what is in the repository.
 	open := http.NewServeMux()
