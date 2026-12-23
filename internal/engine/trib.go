@@ -67,8 +67,8 @@ type Trib struct {
 		mu  sync.Mutex
 		log *eventLog
 	}
-	page     *pageAsks // where Watch hears of promotions besides the repository
-	inputs   struct {
+	page   *pageAsks // where Watch hears of promotions besides the repository
+	inputs struct {
 		mu    sync.Mutex
 		known map[string]input // by tree and patterns
 		since time.Time
