@@ -13,7 +13,7 @@ can say that one branch builds on another, but not that something should land.
 | Seam | trib asks | Without an adapter | Now |
 |---|---|---|---|
 | [Stacks](#stacks) | what does each branch build on? | goes by the commits | works, with stackit and GitHub |
-| [Forge](#forge) | which pull requests are open, and approved? | shows branches; anyone who can push can land | design |
+| [Forge](#forge) | which pull requests are open, and who approved what? | shows branches; anyone who can push can land | works, with GitHub |
 | [Builds](#builds) | run this check on this commit | runs it on this machine | design |
 | [Deployment](#deployment) | which commit runs there? later: deploy this one | asks a URL, and never deploys | design |
 
@@ -48,6 +48,7 @@ them, so use `-check-user` too.
   directory is a clone of the repository.
 - If it can't answer, it prints why on standard error and exits with another status than
   0. trib shows that, goes on with the last answer or without one, and asks again later.
+  Only [approvals](#forge) are different: newer work waits, since landing can't be undone.
 - Ignore fields you don't know. `version` changes if ignoring them would be wrong.
 - It has 30 seconds. Work waits to land while trib asks, so be quick. Builds
   [will get longer](#builds).
@@ -89,15 +90,51 @@ requests an hour that way, which is too few for a busy queue.
 
 ## Forge
 
-For each branch: its pull request's number, title, address and whether it is a draft, who
-approved which commit, and who asked for changes. trib would show them, and let a project
-require an approval to land. The adapter says "Ann approved 5db743e8"; whether that still
-counts after another push is for trib to decide.
+```json
+{"version": 1, "ask": "pulls", "remote": "origin", "target": "main",
+ "branches": ["add-report", "user-api"]}
+```
 
-A second question would post a commit's state back. Without a forge, nothing changes.
+```json
+{"pulls": [{"branch": "add-report", "into": "main", "number": 12, "title": "Add a report",
+  "url": "https://github.com/o/r/pull/12", "draft": false,
+  "reviews": [{"by": "ann", "says": "approved", "commit": "5db743e8…"}]}]}
+```
 
-On GitHub, one request answers this and the question about stacks. They stay separate
-because stackit knows stacks and not approvals, but one program could answer both.
+That runs `trib-forge-github` for `adapters: {forge: github}`. Give at most one open pull
+request for each branch: the one into the target, or else the newest.
+
+`reviews` has the last word of each person who may change the repository: `approved` or
+`changes`, and the full hash of the commit they looked at. Leave out comments, programs, and
+people who can only read. Whether an approval still counts after another push is for trib
+to decide, and so is [whether the work needs one](README.md#asking-for-a-persons-approval).
+
+trib asks when work is handed over, and once a minute. The pull requests also say what
+builds on what, so on GitHub this makes the adapter for stacks unnecessary. If you name one
+anyway, that one counts.
+
+**With GitHub:**
+
+- Install it with `go install github.com/jonnii/trib/adapters/trib-forge-github@latest`.
+- It needs `TRIB_ADAPTER_GITHUB_TOKEN`: a fine-grained token for the repository, with
+  read-only access to pull requests. It never writes.
+- It makes one request for every 100 open pull requests, one for each branch's reviews, and
+  one for each person in them. GitHub allows 5,000 an hour, which is enough for about 70
+  branches with a pull request.
+- Pull requests from forks aren't shown, because trib only lands branches of the repository.
+- **Your own pull requests.** GitHub doesn't let you approve those, and that includes the ones
+  your agents open with your account. Instead, choose "Review changes", then "Comment", and
+  start the text with `/approve`. It counts for the commit you looked at. An agent with your
+  account can do the same, so give agents an account of their own if you want to rule that out.
+- When trib lands the work, GitHub shows the pull request as merged. That only goes for its
+  base branch, and GitHub refuses to change the base afterwards. So trib holds a stacked pull
+  request until its base is the branch that the work lands on. GitHub changes that
+  by itself if you delete the branch below after it was merged.
+- A rule on GitHub that main needs a pull request also stops trib, unless its key may bypass
+  the rule. "Dismiss stale approvals" undoes an approval when the work is handed over after
+  it, because that adds a commit. Leave it off, since trib checks that itself.
+
+**Not there yet:** posting a commit's state back, which would take a token that can write.
 
 ## Builds
 
@@ -128,5 +165,5 @@ commits that passed the stage before, and then watch the environment as it does 
 ## Where trib assumes a tool today
 
 The program itself assumes only git, with a remote called `origin`. `deploy/` assumes
-GitHub, because it is how trib runs for its own repository. It passes no variables on to
-adapters and has none installed.
+GitHub, because it is how trib runs for its own repository. It has the adapter for the forge,
+and passes only that one's token on.

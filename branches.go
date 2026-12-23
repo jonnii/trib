@@ -17,6 +17,7 @@ type Branch struct {
 	Time    time.Time `json:"time"`
 	Commits int       `json:"commits"`      // how many it would land, if it isn't squashed
 	On      string    `json:"on,omitempty"` // the branch it is stacked on, if that hasn't landed either
+	Pull    *Pull     `json:"pull,omitempty"`
 }
 
 const (
