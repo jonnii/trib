@@ -48,9 +48,14 @@ As many checks run at once as the machine has cores. If your checks use all core
 themselves, as most test suites do, that can make them slow enough to time out. Then pass
 `-jobs 2` or so to `trib commit`, `trib run` and `trib watch`.
 
-If `trib commit` stops early, or one check fails, run it again: checks that passed on the
-same files in this repository aren't run again. If your checks take longer than you want to
-wait, use plain `git commit`. The machine that lands your work then runs them.
+`trib commit` stops at the first failure, so that you can start on it, while the other
+checks go on by themselves. Run the same command again to see how they did. Checks that
+passed on the same files in this repository aren't run again. With `-wait 90s` it also stops
+waiting after that time, and the same command goes on waiting and then commits. Staging
+something else, or Ctrl-C, stops the checks. So does nobody asking for half an hour.
+
+If you don't want to run slow checks yourself, use plain `git commit`. The machine that
+lands your work then runs them.
 
 ## What stays between runs
 
@@ -64,8 +69,9 @@ with `npm ci`, gains nothing.
 Old files can mislead a check, so trib doesn't let them decide:
 
 - If a check fails with files from an earlier run, it runs again from nothing, and
-  that answer counts. If it passes, those files are deleted. This makes a real failure
-  take longer.
+  that answer counts. If it passes, those files are deleted. `trib commit` shows you the
+  first failure meanwhile. If it makes no sense, run the same command again to get the
+  second answer.
 - Files from a run that was interrupted, or of a different command, aren't used.
 - `trib watch` checks the newest verified commit again from nothing once an hour, if
   there is a new one, even if it came with evidence. If a check fails there, `trib
@@ -131,6 +137,28 @@ helped by any of this, with or without `files`.
 The search for what broke skips commits that changed nothing the check gets to see. A
 stage with an `environment` ignores `files`. Older versions of trib refuse a `trib.yaml`
 that has them, so update whatever runs `trib watch` first.
+
+## What a check gets from your shell
+
+Checks run with the environment of whoever starts them, so one can pass for you and fail
+elsewhere. A check can say which variables it needs:
+
+```yaml
+checks:
+  store:
+    run: go test ./internal/store
+    env: [TEST_DATABASE_URL]
+```
+
+Then it gets no others, except the usual ones, such as `PATH`, `HOME`, `TMPDIR`, the language,
+and those for proxies and certificates. `env: []` means only those. A missing one normally
+shows the first time, on the machine of whoever declared it. trib.yaml has names and no
+values. Evidence doesn't cover the values, nor the versions of your tools.
+
+Some tools save results per environment. Go runs a test again if a variable that it read has
+changed, and tests that start programs read `PATH`. So if checks are slow every time, see
+whether something gives each of your shells another `PATH`. Older versions of trib refuse a
+`trib.yaml` with `env`, so update whatever runs `trib watch` first.
 
 ## Evidence
 
@@ -242,9 +270,10 @@ them run `trib land -wait 90s`. The exit status is the answer:
 | 3 | it is still in line | run the same command again |
 
 If the agent's sandbox stops the command anyway, nothing is lost: the work stays in line.
-The same goes for `trib commit`: run it again, and it goes on with the checks that hadn't
-passed. A check that takes longer than the agent may run a command can never pass that way.
-Have the agent use `git commit` there, and `trib land` to get the answer.
+`trib commit -wait 90s` works the same way, with the same statuses: 3 means that the checks
+are still running. If the sandbox also ends whatever the command started, checks that passed
+still count, but one that takes longer than a command may run never passes. Have the agent
+use `git commit` there, and `trib land` to get the answer.
 
 An agent has to be able to write to `.git` and reach your git server. Some sandboxes allow
 neither at first. Codex keeps `.git` read-only and the network off, for example. trib
@@ -453,7 +482,8 @@ one before it, so that a flaky check doesn't get a commit blamed.
 
 `trib watch` keeps verifying new commits during the search, and drops the search
 once the check passes again. If the check turns out to be flaky, `trib watch` verifies
-the commit once more.
+the commit once more. If the search finds nothing to blame, the cause may be outside the
+repository, so it tries the commit again after 5 minutes, then 10, and so on up to an hour.
 
 ## Acting on a break
 
@@ -665,6 +695,38 @@ go run ./load -trib path/to/another/trib       # compare with another version
 ```
 
 Nothing reaches the repository it copied, or that one's remote.
+
+## Simulating many clients
+
+`go run ./load` measures how fast the queue is. The simulator asks something else: does
+everything end up right, whatever happens on the way? Each simulation has a handful of
+made-up clients that share a repository for half an hour or so, with a real `trib watch`
+and `trib land`. What happens is random: they make conflicting changes, break things,
+stack branches, change work that is in line, push straight to main, or never come back. The
+network fails, checks are flaky, the environment breaks, and the watcher gets killed in the
+middle of a push.
+
+```
+go test -run TestSimulation -v .                         # a few, as part of the tests
+go test -run TestSimulation -v -sim.for 10m .            # as many as fit in 10 minutes
+go test -run TestSimulation -sim.seed 7 .                # one, and all that happened in it
+```
+
+It has to settle within a few hours, on its own clock, and then:
+
+- main has every line of all work, once, and nothing that was taken out
+- main was never rewritten, and trib never pushed something broken to a good main
+- the tags were only ever on commits that are good
+- nothing is in line, held or in quarantine any more, and nothing landed twice
+- no work was handed back, reverted or left in quarantine without something wrong with it,
+  unless checks were flaky
+
+The code base is made up too: lines that define a symbol, use one or are a bug. So the
+simulator can tell by itself what is good, and doesn't have to believe trib.
+
+It takes about a second per simulated minute or less, because the clock jumps to the next
+thing that happens. Checks take no real time, only git does. The same seed always gives the
+same simulation, so a failure prints the command that repeats it.
 
 ## Developing trib
 

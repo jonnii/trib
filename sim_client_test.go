@@ -296,8 +296,11 @@ func (c *client) bringBack(w *work, said string) {
 		c.merged(w, err, "commit", "--quiet", "--no-edit")
 	}
 	files := c.files()
+	removed := w.removed()
 	w.mend(c.main().clone())
-	w.mend(files)
+	if w.mend(files); w.removes == "" && c.main().has(removed) && !files.has(removed) {
+		files[baseFile] = append(files[baseFile], removed) // something on main needs it now
+	}
 	w.apply(files)
 	c.save(files, "Mend "+w.id)
 	w.commit = c.must("rev-parse", "HEAD")

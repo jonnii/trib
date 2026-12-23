@@ -19,11 +19,11 @@ import (
 var (
 	simSeed = flag.Uint64("sim.seed", 0, "run only the simulation with this seed, and print what happened")
 	simFor  = flag.Duration("sim.for", 0, "run simulations for this long, instead of a few")
-	simHard = flag.Bool("sim.hard", false, "break main often, with quarantine on")
 	simFrom = flag.Uint64("sim.from", 1, "the first seed for -sim.for")
 )
 
-// simulation draws what happens from a seed.
+// simulation draws what happens from a seed. One in three is about a main that breaks a
+// lot, with quarantine on.
 func simulation(seed uint64) simOptions {
 	draw := func(what string, n int) int { return int(pick(seed, what) % uint64(n)) }
 	o := simOptions{
@@ -42,9 +42,9 @@ func simulation(seed uint64) simOptions {
 		stacks:      draw("stacks", 2) > 0,
 		amends:      draw("amends", 2) > 0,
 		vanish:      draw("vanish", 3) == 0,
-		outages:     max(0, draw("outages", 6)-3),
+		outages:     max(0, draw("outages", 4)-1),
 	}
-	if *simHard {
+	if draw("hard", 3) == 0 {
 		o.quarantines, o.clients, o.pushes, o.crashes, o.outages = true, 3+draw("hard clients", 4), 3+draw("hard pushes", 4), 3+draw("hard crashes", 4), draw("hard outages", 3)
 	}
 	return o
@@ -57,9 +57,9 @@ func simulate(t *testing.T, o simOptions) (w *world) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		w = &world{simOptions: o, t: t, ctx: ctx, dir: dir, start: time.Now(),
-			seen: map[string]int{}, nth: map[string]int{}, codes: map[string]code{}, answers: map[string]answer{}, indexes: map[string]string{}, returned: map[string]Verdict{}, out: map[string]stays{}, racing: o.pushes}
+			seen: map[string]int{}, nth: map[string]int{}, codes: map[string]code{}, returned: map[string]Verdict{}, out: map[string]stays{}, racing: o.pushes}
 		for i := range o.outages {
-			from := time.Minute + time.Duration(pick(o.seed, "outage", i)%uint64(25*time.Minute))
+			from := time.Minute + time.Duration(pick(o.seed, "outage", i)%uint64(12*time.Minute))
 			w.outage = append(w.outage, outage{from, from + 30*time.Second + time.Duration(pick(o.seed, "lasts", i)%uint64(12*time.Minute))})
 		}
 		w.setUp(dir, "init", "--quiet", "--bare", "--initial-branch=main", "remote.git")
@@ -101,6 +101,7 @@ func simulate(t *testing.T, o simOptions) (w *world) {
 	parties.Range(func(at, _ any) bool {
 		if strings.HasPrefix(at.(string), dir+"/") {
 			parties.Delete(at)
+			repositories.Delete(at)
 		}
 		return true
 	})
@@ -289,8 +290,10 @@ func (w *world) rightly(v Verdict) {
 		return
 	}
 	tree := strings.Fields(w.setUp(p.repo.Dir, "merge-tree", "--write-tree", "--no-messages", m[1], v.Request))[0]
-	if p.read(tree).fails("all") == "" {
-		w.unfair("%.8s was handed back, and nothing was wrong with it: %s", v.Request, v.Why)
+	for _, check := range v.Checks {
+		if p.read(tree).fails(check) == "" {
+			w.unfair("%.8s was handed back for %s, and nothing was wrong with that: %s", v.Request, check, v.Why)
+		}
 	}
 }
 
@@ -376,7 +379,9 @@ func TestSimulation(t *testing.T) {
 		}
 		return
 	}
-	seeds := []uint64{1, 2, 3, 4}
+	// Between them these have a quarantine, a revert, conflicts, outages that stop the line, a
+	// crash, a race and network trouble, and they are short.
+	seeds := []uint64{2, 3}
 	started := time.Now()
 	total := map[string]int{}
 	var mu sync.Mutex
@@ -399,7 +404,7 @@ func TestSimulation(t *testing.T) {
 			for seed, ok := next(); ok; seed, ok = next() {
 				began := time.Now()
 				w := simulate(t, simulation(seed))
-				t.Logf("seed %d took %s for %d minutes", seed, time.Since(began).Round(time.Second/10), w.seen["simulated minutes"])
+				t.Logf("seed %d took %s: %v", seed, time.Since(began).Round(time.Second/10), w.seen)
 				mu.Lock()
 				total["simulations"]++
 				for what, n := range w.seen {
@@ -409,8 +414,8 @@ func TestSimulation(t *testing.T) {
 				if len(w.wrong) > 0 {
 					log := filepath.Join(os.TempDir(), fmt.Sprintf("trib-sim-%d.log", seed))
 					os.WriteFile(log, []byte(strings.Join(w.log, "\n")+"\n"), 0o644)
-					t.Errorf("seed %d:\n\t%s\nwhat happened is in %s, and this repeats it:\n\tgo test -run TestSimulation -sim.seed %d%s .",
-						seed, strings.Join(w.wrong, "\n\t"), log, seed, map[bool]string{true: " -sim.hard"}[*simHard])
+					t.Errorf("seed %d:\n\t%s\nwhat happened is in %s, and this repeats it:\n\tgo test -run TestSimulation -sim.seed %d .",
+						seed, strings.Join(w.wrong, "\n\t"), log, seed)
 				}
 			}
 		})

@@ -53,7 +53,7 @@ func (l *Local) keep(ctx context.Context, job Job) (*kept, error) {
 			lock.Close()
 			continue
 		}
-		k := &kept{dir: filepath.Join(home, name), lock: lock, asks: Check{job.Command, job.Files}.asks()}
+		k := &kept{dir: filepath.Join(home, name), lock: lock, asks: Check{job.Command, job.Files, job.Env}.asks()}
 		if err == nil {
 			err = l.prepare(ctx, k, job.Commit, common)
 		}
@@ -68,8 +68,11 @@ func (l *Local) keep(ctx context.Context, job Job) (*kept, error) {
 // keeping returns the directory that worktrees of the repository share, and the one
 // in it that holds the locks.
 func (l *Local) keeping() (common, locks string, err error) {
-	common, err = l.repo.git("rev-parse", "--path-format=absolute", "--git-common-dir")
-	return common, filepath.Join(common, "trib", "kept"), err
+	dirs, ok := l.repo.gitDirs()
+	if !ok {
+		return "", "", fmt.Errorf("can't find the git directory of %s", l.repo.Dir)
+	}
+	return dirs[1], filepath.Join(dirs[1], "trib", "kept"), nil
 }
 
 // forget makes the next run of a check in each of its kept checkouts start from
@@ -129,7 +132,7 @@ if [ -f "$common/shallow" ]; then cp "$common/shallow" .git/shallow; fi
 echo "$commit" >.git/HEAD
 if [ -n "$url" ]; then git config remote.origin.url "$url"; fi
 git -c core.hooksPath=/dev/null reset --quiet --hard
-git -c core.hooksPath=/dev/null clean -ffdq
+if [ "$fresh" = false ]; then git -c core.hooksPath=/dev/null clean -ffdq; fi
 `
 
 func (l *Local) prepare(ctx context.Context, k *kept, commit, common string) error {
@@ -143,12 +146,9 @@ func (l *Local) prepare(ctx context.Context, k *kept, commit, common string) err
 	if err := k.lock.Truncate(0); err != nil {
 		return err
 	}
-	refs, err := l.repo.git("for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", "refs/tags", "refs/remotes")
+	refs, err := l.repo.listRefs("refs/heads", "refs/tags", "refs/remotes")
 	if err != nil {
 		return err
-	}
-	if refs != "" {
-		refs += "\n"
 	}
 	url, _ := l.repo.git("config", "--get", "remote."+remoteName+".url") // there may be none
 	var out bytes.Buffer

@@ -110,28 +110,18 @@ type Verdict struct {
 // requests lists the work handed over to a branch that head doesn't have yet,
 // oldest first.
 func (r Repo) requests(branch, head string) ([]Request, error) {
-	out, err := r.git("for-each-ref", "--no-merged="+head, "--sort=refname", "--sort=committerdate",
-		"--format=%(objectname)%00%(refname)%00%(committerdate:iso-strict)%00%(authorname)%00%(authoremail:trim)%00"+
-			"%(contents:trailers:key="+requestTrailer+",valueonly,separator=%x2C)%00%(contents:subject)", branchRefs)
+	tips, err := r.tips(head)
 	if err != nil {
 		return nil, err
 	}
 	var found []Request
-	for line := range strings.Lines(out) {
-		f := strings.SplitN(strings.TrimSuffix(line, "\n"), "\x00", 7)
-		if len(f) != 7 {
-			return nil, fmt.Errorf("unexpected output from git for-each-ref: %q", line)
-		}
+	for _, tip := range tips {
 		// Two branches can end in the same request, but it is still one piece of work.
-		if f[5] != branch || slices.ContainsFunc(found, func(q Request) bool { return q.SHA == f[0] }) {
+		if tip.lands != branch || slices.ContainsFunc(found, func(q Request) bool { return q.SHA == tip.sha }) {
 			continue
 		}
-		when, err := time.Parse(time.RFC3339, f[2])
-		if err != nil {
-			return nil, err
-		}
-		found = append(found, Request{SHA: f[0], Branch: strings.TrimPrefix(f[1], branchRefs), Time: when,
-			Author: f[3], email: f[4], Title: f[6], State: "waiting", Since: when})
+		found = append(found, Request{SHA: tip.sha, Branch: tip.branch, Time: tip.time,
+			Author: tip.author, email: tip.email, Title: tip.title, State: "waiting", Since: tip.time})
 	}
 	return found, nil
 }
@@ -143,7 +133,7 @@ func (r Repo) landings(ref, request string, n int) ([]Landing, error) {
 	if request != "" {
 		pattern += ".* request=" + request
 	}
-	out, err := r.gitAbout([]string{ref}, "log", "--first-parent", fmt.Sprint("--max-count=", n), "--grep="+pattern, "-z",
+	out, err := r.git("log", "--first-parent", fmt.Sprint("--max-count=", n), "--grep="+pattern, "-z",
 		"--format=%H%n%cI%n%(trailers:key="+landedTrailer+",valueonly,separator=%x2C)%n%b", ref)
 	if err != nil || out == "" {
 		return nil, err
@@ -526,7 +516,7 @@ func (l *lander) refuseConflicts(head string, waiting, work []Request) error {
 		}
 		if why == "" {
 			l.fits[q.SHA] = true
-		} else if err := l.refuse(Verdict{Request: q.SHA, Time: time.Now(), Why: why}); err != nil {
+		} else if err := l.refuse(Verdict{Request: q.SHA, Time: time.Now(), Why: why + l.restack(q)}); err != nil {
 			return err
 		}
 	}
@@ -592,7 +582,7 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 			return nil, err
 		}
 		if why != "" {
-			a.conflicts = append(a.conflicts, Verdict{Request: q.SHA, Time: time.Now(), Why: why})
+			a.conflicts = append(a.conflicts, Verdict{Request: q.SHA, Time: time.Now(), Why: why + l.restack(q)})
 			continue
 		}
 		if tip, err = l.repo.commitLanding(tree, tip, q, 0, nil); err != nil {
@@ -696,11 +686,28 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 }
 
 // push moves the branch on from head to a commit that follows it, unless someone else
-// moved it first.
+// moved it first. The report that this ends the checking goes along with it.
 func (l *lander) push(ctx context.Context, head, commit string) (moved bool, err error) {
+	done := l.report
+	done.Checking, done.With, done.Error = nil, nil, ""
+	data, err := json.Marshal(done)
+	if err != nil {
+		return false, err
+	}
 	// This isn't forced, so it can only add to the branch.
+	push := []string{"push", "--quiet", "--no-verify", "--atomic", remoteName, commit + ":refs/heads/" + l.branch}
+	updates := fmt.Sprintf("update refs/remotes/%s/%s %s\nupdate %s%s %s\n",
+		remoteName, l.branch, commit, branchRefs, l.branch, commit)
+	if string(data) != l.published {
+		report, err := l.repo.addReport(ctx, string(data))
+		if err != nil {
+			return false, err
+		}
+		push = append(push, "+"+report+":"+queueRefs+l.branch)
+		updates += "update " + queueRefs + l.branch + " " + report + "\n"
+	}
 	unlock := l.repo.lockRefs()
-	_, pushErr := l.repo.remoteGit(ctx, "push", "--quiet", "--no-verify", remoteName, commit+":refs/heads/"+l.branch)
+	_, pushErr := l.repo.remoteGit(ctx, push...)
 	unlock()
 	if pushErr != nil {
 		if err := l.repo.fetch(ctx, l.branch); err != nil {
@@ -716,8 +723,9 @@ func (l *lander) push(ctx context.Context, head, commit string) (moved bool, err
 		fmt.Fprintf(l.out, "%s moved in the meantime, trying again\n", l.branch)
 		return true, nil
 	}
+	l.published = string(data)
 	defer l.repo.lockRefs()()
-	_, err = l.repo.git("update-ref", "refs/remotes/"+remoteName+"/"+l.branch, commit)
+	_, err = l.repo.gitInput(context.Background(), updates, "update-ref", "--stdin")
 	return false, err
 }
 
@@ -812,16 +820,16 @@ func (l *lander) publish(ctx context.Context) error {
 // merge returns the files that result from merging work into head, without
 // touching any checkout, or why they can't be merged.
 func (r Repo) merge(head, work, branch string) (tree, why string, err error) {
-	if _, err := r.git("merge-base", head, work); exitCode(err) == 1 {
-		return "", "it shares no history with " + branch, nil
-	} else if err != nil {
-		return "", "", err
-	}
 	out, err := r.git("merge-tree", "--write-tree", "--name-only", "--no-messages", head, work)
 	tree, conflicts, _ := strings.Cut(out, "\n")
 	if exitCode(err) == 1 {
 		return "", fmt.Sprintf("conflicts with %s at %s in %s", branch, short(head),
 			strings.ReplaceAll(conflicts, "\n", ", ")), nil
+	}
+	if err != nil {
+		if _, none := r.git("merge-base", head, work); exitCode(none) == 1 {
+			return "", "it shares no history with " + branch, nil
+		}
 	}
 	return tree, "", err
 }
@@ -1007,6 +1015,12 @@ func (t *Trib) request(ctx context.Context, head, ref, branch, target, title str
 
 // contains says whether a branch already has a commit.
 func (r Repo) contains(ref, commit string) (bool, error) {
+	if isID(commit) {
+		// This is only worth a look if it was asked for before.
+		if out, ok := r.recall(recent(ref)); ok && strings.Contains("\x00\n"+out, "\x00\n"+commit+"\n") {
+			return true, nil
+		}
+	}
 	_, err := r.git("merge-base", "--is-ancestor", commit, ref)
 	if exitCode(err) == 1 {
 		return false, nil

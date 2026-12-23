@@ -152,7 +152,7 @@ func (w *change) on(c code) string {
 			found = append(found, line)
 		}
 	}
-	gone := w.removes == "" || !slices.Contains(c[baseFile], w.removed())
+	gone := w.removes == "" || !c.has(w.removed())
 	switch {
 	case slices.Equal(found, w.lines()) && gone:
 		return "all"
@@ -171,13 +171,16 @@ func (w *change) mend(c code) bool {
 		w.uses = "base0"
 	}
 	if w.removes != "" && c.used(w.removes, w) {
-		if !slices.Contains(c[baseFile], w.removed()) {
+		if !c.has(w.removed()) {
 			c[baseFile] = append(c[baseFile], w.removed())
 		}
 		w.removes = ""
 	}
 	return *w != was
 }
+
+// has says whether baseFile has a line.
+func (c code) has(line string) bool { return slices.Contains(c[baseFile], line) }
 
 func (c code) used(symbol string, except *change) bool {
 	for _, lines := range c {

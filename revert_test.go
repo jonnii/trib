@@ -42,8 +42,7 @@ func (f *fixture) verified(stage string) bool {
 
 // files lists what is on the remote's main.
 func (f *fixture) files() string {
-	f.git("fetch", "-q", "origin", "main")
-	return strings.ReplaceAll(f.git("ls-tree", "--name-only", "origin/main"), "\n", " ")
+	return strings.ReplaceAll(f.remote("ls-tree", "--name-only", "main"), "\n", " ")
 }
 
 func TestCulpritIsReverted(t *testing.T) {

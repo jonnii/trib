@@ -88,8 +88,9 @@ func TestPromotion(t *testing.T) {
 	if a.shared("env/staging") != second {
 		t.Error("staging's tag didn't follow it")
 	}
-	s := a.stage("production")
-	if s.State != "passed" || s.Environment.Running != first || s.Environment.Ready != second || s.Behind != 1 {
+	var s StageSnapshot
+	eventually(t, "production has an answer", func() bool { s = a.stage("production"); return s.State == "passed" })
+	if s.Environment.Running != first || s.Environment.Ready != second || s.Behind != 1 {
 		t.Errorf("production doesn't show what is ready: %+v %+v", s, s.Environment)
 	}
 	a.out.Reset()

@@ -32,6 +32,12 @@ type Job struct {
 	Once bool
 	// Forget deletes all of that first, because it can't be trusted.
 	Forget bool
+	// Env names the only variables that the command gets, besides the ones that nearly
+	// everything needs. Without it, it gets them all.
+	Env []string
+	// Doubt, if there is one, hears what the job printed when it failed in a way that
+	// earlier runs could be the reason for, before it runs again from nothing.
+	Doubt func(output []byte, took time.Duration)
 }
 
 // Result is the answer to a job, and where the time went.
@@ -161,6 +167,9 @@ func (l *Local) runKept(ctx context.Context, job Job, k *kept, out io.Writer, re
 		_, err := out.Write(output.Bytes())
 		return err
 	}
+	if job.Doubt != nil {
+		job.Doubt(output.Bytes(), res.Run)
+	}
 	if err := l.runClean(ctx, job, out, res); err != nil {
 		return err
 	}
@@ -207,7 +216,11 @@ func (l *Local) runClean(ctx context.Context, job Job, out io.Writer, res *Resul
 // check runs a job's command in a checkout. It adds to the time in res, so that a
 // job that has to run twice says how long it really took.
 func (l *Local) check(ctx context.Context, job Job, dir string, out io.Writer, res *Result) error {
-	took, err := finish(ctx, l.command(ctx, dir, out, "sh", "-c", job.Command))
+	cmd := l.command(ctx, dir, out, "sh", "-c", job.Command)
+	if job.Env != nil {
+		cmd.Env = onlyEnv(cmd.Env, job.Env)
+	}
+	took, err := finish(ctx, cmd)
 	res.Run += took
 	var exit *exec.ExitError
 	if err != nil && !errors.As(err, &exit) {

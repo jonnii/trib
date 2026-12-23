@@ -8,11 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -54,8 +52,6 @@ type world struct {
 	seen     map[string]int // how often things happened, to know what a run covered
 	nth      map[string]int
 	codes    map[string]code
-	answers  map[string]answer
-	indexes  map[string]string // what was read into each index
 	moves    []move
 	extra    []*work // pushed right before the watcher did, and nobody's yet
 	busy     atomic.Int32
@@ -86,9 +82,8 @@ func (w *world) down() bool {
 // party is somebody with a clone. All of its git commands go through run.
 type party struct {
 	*world
-	name    string
-	repo    Repo
-	fetched string // what the refs were after the last fetch, there and here
+	name string
+	repo Repo
 	// The rest is for the watcher. It dies at a push of the kind in dieAt.
 	dead   atomic.Bool
 	die    func()
@@ -104,9 +99,9 @@ var (
 	errDead = errors.New("this process is dead")
 )
 
-func init() {
-	others := runGit
-	runGit = func(cmd *exec.Cmd) error {
+// simulated lets parties run their git commands, and leaves other ones as they are.
+func simulated(others func(*exec.Cmd) error) func(*exec.Cmd) error {
+	return func(cmd *exec.Cmd) error {
 		if p, ok := parties.Load(cmd.Dir); ok {
 			return p.(*party).run(cmd)
 		}
@@ -122,18 +117,27 @@ func (p *party) run(cmd *exec.Cmd) error {
 	onTime(cmd)
 	push := cmd.Args[1] == "push"
 	if !push && cmd.Args[1] != "fetch" {
-		return p.recall(cmd)
+		return p.start(cmd)
 	}
 	p.count("fetches and pushes")
 	var commit, ref string
+	var refs []pushed
 	if push {
-		commit, ref, _ = strings.Cut(cmd.Args[len(cmd.Args)-1], ":")
+		for _, spec := range cmd.Args[slices.Index(cmd.Args, remoteName)+1:] {
+			commit, ref, _ := strings.Cut(strings.TrimPrefix(spec, "+"), ":")
+			refs = append(refs, pushed{commit, ref})
+		}
+		commit, ref = refs[0].commit, refs[0].ref // the others only go along
 	}
 	fault := pick(p.seed, p.name, ref, time.Now().UnixNano()) % 1000
-	if p != p.judge && fault < uint64(p.net*10) {
+	faulty := p.net * 10
+	if push {
+		faulty *= 3 // there are fewer of them, and more that can go wrong
+	}
+	if p != p.judge && fault < uint64(faulty) {
 		p.count("network faults")
-		if push && fault%3 == 0 && cmd.Run() == nil { // it got there, but nobody heard
-			p.moved(p.kind(ref, commit), ref, commit)
+		if push && fault%2 == 0 && p.start(cmd) == nil { // it got there, but nobody heard
+			p.arrived(p.kind(ref, commit), refs)
 		}
 		return errNet
 	}
@@ -149,12 +153,9 @@ func (p *party) run(cmd *exec.Cmd) error {
 		p.kill(kind + ", before its push")
 		return errDead
 	}
-	err := cmd.Run()
+	err := p.start(cmd)
 	if err == nil {
-		p.moved(kind, ref, commit)
-		if kind == "queue" {
-			p.look(commit)
-		}
+		p.arrived(kind, refs)
 	}
 	if dies {
 		p.kill(kind + ", after its push")
@@ -163,143 +164,31 @@ func (p *party) run(cmd *exec.Cmd) error {
 	return err
 }
 
-// fetch runs git fetch, unless nothing has changed on either side since the last one.
+// pushed is what one ref gets in a push.
+type pushed struct{ commit, ref string }
+
+func (p *party) arrived(kind string, refs []pushed) {
+	for _, r := range refs {
+		if strings.HasPrefix(r.ref, queueRefs) {
+			p.moved("queue", r.ref, r.commit)
+			p.look(r.commit)
+		} else {
+			p.moved(kind, r.ref, r.commit)
+		}
+	}
+}
+
+func (p *party) start(cmd *exec.Cmd) error {
+	p.count("git commands")
+	return cmd.Run()
+}
+
+// fetch runs git fetch, unless it has nothing to bring.
 func (p *party) fetch(cmd *exec.Cmd) error {
-	remote := fmt.Sprint(readRefs(filepath.Join(p.dir, "remote.git")))
-	here := filepath.Join(p.repo.Dir, ".git")
-	if p.fetched != "" && p.fetched == remote+fmt.Sprint(readRefs(here)) {
+	if upToDate(p.repo, cmd.Args[2:]) {
 		return nil
 	}
-	err := cmd.Run()
-	if err == nil {
-		p.fetched = remote + fmt.Sprint(readRefs(here))
-	}
-	return err
-}
-
-// answer is what a git command said.
-type answer struct {
-	stdout, stderr []byte
-	err            error
-}
-
-// recall runs a git command, or repeats what it said before if it can only say the same
-// again. Starting git is nearly all that a simulation costs, and trib often asks the
-// same thing.
-func (p *party) recall(cmd *exec.Cmd) error {
-	about := ""
-	switch cmd.Args[1] {
-	case "for-each-ref", "rev-list", "log", "cat-file", "merge-base", "ls-files":
-		about = p.about(cmd)
-	case "rev-parse":
-		if cmd.Args[2] == "--verify" { // or it may be about where the clone is
-			about = p.about(cmd)
-		}
-	case "read-tree":
-		p.mu.Lock()
-		p.indexes[variable(cmd, "GIT_INDEX_FILE")] = cmd.Args[2]
-		p.mu.Unlock()
-	}
-	if about == "" {
-		return cmd.Run()
-	}
-	input, err := io.ReadAll(cmd.Stdin)
-	if err != nil {
-		return err
-	}
-	key := strings.Join(cmd.Args[1:], "\x00") + "\x00" + about + "\x00" + string(input)
-	p.mu.Lock()
-	a, ok := p.answers[key]
-	p.mu.Unlock()
-	if !ok {
-		stdout, stderr := cmd.Stdout, cmd.Stderr
-		var said, complained bytes.Buffer
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(input), &said, &complained
-		a.err = cmd.Run()
-		a.stdout, a.stderr = said.Bytes(), complained.Bytes()
-		cmd.Stdout, cmd.Stderr = stdout, stderr
-		// If it complained, that may be about a commit that still has to arrive.
-		if a.err == nil || exitCode(a.err) == 1 && len(a.stderr) == 0 {
-			p.mu.Lock()
-			p.answers[key] = a
-			p.mu.Unlock()
-		}
-	}
-	cmd.Stdout.Write(a.stdout)
-	cmd.Stderr.Write(a.stderr)
-	return a.err
-}
-
-var commitHash = regexp.MustCompile(`^[0-9a-f]{40}$`)
-
-// about returns everything that the answer to a git command depends on besides the
-// command itself, or nothing if that can't be told. Commits never change, so that is
-// what the refs it names hold.
-func (p *party) about(cmd *exec.Cmd) string {
-	if cmd.Args[1] == "ls-files" {
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		return p.indexes[variable(cmd, "GIT_INDEX_FILE")]
-	}
-	refs := readRefs(filepath.Join(p.repo.Dir, ".git"))
-	var all strings.Builder
-	all.WriteString("refs")
-	for _, arg := range cmd.Args[2:] {
-		if strings.HasPrefix(arg, "-") {
-			continue
-		}
-		if cmd.Args[1] == "for-each-ref" {
-			for _, name := range slices.Sorted(maps.Keys(refs)) {
-				if strings.HasPrefix(name, arg) {
-					fmt.Fprintf(&all, " %s %s", name, refs[name])
-				}
-			}
-			continue
-		}
-		for name := range strings.SplitSeq(arg, "..") {
-			name, _, _ = strings.Cut(name, ":")
-			name, _, _ = strings.Cut(name, "^")
-			if strings.HasSuffix(name, "HEAD") {
-				return "" // that isn't among the refs
-			}
-			for _, full := range []string{name, "refs/remotes/" + name, "refs/tags/" + name, "refs/heads/" + name} {
-				if at, ok := refs[full]; ok {
-					fmt.Fprintf(&all, " %s %s", full, at)
-					break
-				}
-			}
-		}
-	}
-	return all.String()
-}
-
-func variable(cmd *exec.Cmd, name string) (value string) {
-	for _, kv := range cmd.Env {
-		if v, ok := strings.CutPrefix(kv, name+"="); ok {
-			value = v
-		}
-	}
-	return value
-}
-
-// readRefs returns what a repository's refs hold.
-func readRefs(dir string) map[string]string {
-	refs := map[string]string{}
-	packed, _ := os.ReadFile(filepath.Join(dir, "packed-refs"))
-	for line := range strings.Lines(string(packed)) {
-		if commit, name, ok := strings.Cut(strings.TrimSpace(line), " "); ok && commitHash.MatchString(commit) {
-			refs[name] = commit
-		}
-	}
-	filepath.WalkDir(filepath.Join(dir, "refs"), func(path string, d os.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
-			data, _ := os.ReadFile(path)
-			name, _ := filepath.Rel(dir, path)
-			refs[name] = strings.TrimSpace(string(data))
-		}
-		return nil
-	})
-	return refs
+	return p.start(cmd)
 }
 
 // onTime tells git what time it is, because it can't know this clock.

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -49,10 +50,14 @@ type Trib struct {
 
 	// remembers makes checks that pass count for later runs of trib commit too.
 	remembers bool
+	// failing hears of a check as soon as it has failed, even if what earlier runs left
+	// could be why and it is about to run again from nothing.
+	failing func(check string)
 
 	passed map[string]time.Duration // how long checks this process has seen pass took, by key
 	failed string                   // the last commit this process saw fail
 	since  time.Time                // when it did
+	tries  int                      // how often in a row
 	sure   bool                     // whether it failed twice
 
 	searches searches
@@ -174,7 +179,7 @@ func (t *Trib) planChecks(config *Config, stage Stage, commit string, found map[
 		if stage.Environment != "" {
 			// What passed there is one deployed commit, and not anything else with
 			// the same files.
-			c.all, c.note, c.key = true, "", evidenceKey(commit, c.Run)
+			c.all, c.note, c.key = true, "", evidenceKey(commit, c.command())
 		} else {
 			in, err := t.input(c, commit)
 			if err != nil {
@@ -292,10 +297,28 @@ func (t *Trib) step(ctx context.Context, branch, ref, stageName string, shared b
 		}
 		return p, nil
 	}
-	if p.target == t.failed && !t.searches.tryAgain(p.target) && (p.stage.Environment == "" || time.Since(t.since) < recheckAfter) {
-		return p, nil
+	if p.target == t.failed && !t.searches.tryAgain(p.target) {
+		if time.Since(t.since) < t.recheckIn(p) {
+			return p, nil
+		}
+		if p.stage.Environment == "" {
+			fmt.Fprintf(t.out, "trying %s once more, since what failed may not have been its fault\n", short(p.target))
+		}
 	}
 	return p, t.verify(ctx, branch, p, shared)
+}
+
+// recheckIn returns how long after a commit failed it is verified again. The cause can be
+// outside the repository, and then no newer commit may come. Once a search has found what
+// broke it, only a newer commit helps.
+func (t *Trib) recheckIn(p *plan) time.Duration {
+	if p.stage.Environment != "" {
+		return recheckAfter
+	}
+	if t.searches.explained(p.target) {
+		return math.MaxInt64
+	}
+	return min(recheckAfter<<min(t.tries-1, 10), maxRecheck)
 }
 
 // outcome tells people how a step went, and returns how long to wait before the
@@ -372,7 +395,11 @@ func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) 
 	if err != nil {
 		var f *failure
 		if errors.As(err, &f) {
+			if t.failed != p.target {
+				t.tries = 0
+			}
 			t.failed, t.since, t.sure = p.target, time.Now(), f.twice
+			t.tries++
 			t.live.state("failed")
 			t.live.broke(p.target, f.checks, f.output)
 			if p.stage.Environment != "" {
@@ -410,12 +437,14 @@ func (t *Trib) share(ctx context.Context, branch string, p *plan) error {
 	tag, old := p.stage.Tag(), p.tagRaw
 	for {
 		pushErr := t.repo.pushTag(ctx, tag, p.target, old)
-		if err := t.repo.fetch(ctx, branch); err != nil {
-			return errors.Join(pushErr, err)
-		}
 		if pushErr == nil {
 			fmt.Fprintf(t.out, "moved %s to %s on %s\n", tag, short(p.target), remoteName)
-			return nil
+			defer t.repo.lockRefs()()
+			_, err := t.repo.git("update-ref", "refs/tags/"+tag, p.target) // which a fetch may have done already
+			return err
+		}
+		if err := t.repo.fetch(ctx, branch); err != nil {
+			return errors.Join(pushErr, err)
 		}
 		raw, tagged, err := t.repo.tag(tag)
 		if err != nil {
@@ -485,6 +514,17 @@ func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedChe
 			var output bytes.Buffer
 			job, err := t.job(c, commit)
 			job.Keep, job.Once, job.Forget = c.keep && !t.clean && !distrusted, c.once, distrusted
+			doubted := false
+			if t.failing != nil {
+				job.Doubt = func(output []byte, took time.Duration) {
+					mu.Lock()
+					defer mu.Unlock()
+					doubted = true
+					fmt.Fprintf(t.out, "  FAIL  %-12s run %s\n%s        making sure: running %s again without files kept from earlier runs\n",
+						c.name, round(took), output, c.name)
+					t.failing(c.name)
+				}
+			}
 			var res Result
 			if err == nil {
 				res, err = t.backend.Run(ctx, job, &output)
@@ -512,7 +552,14 @@ func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedChe
 					fmt.Fprintf(t.out, "        %s\n", note)
 				}
 			}
-			t.out.Write(output.Bytes())
+			if doubted && !res.Passed {
+				fmt.Fprintf(t.out, "        it failed again from nothing, so files kept from earlier runs aren't why\n")
+			} else {
+				t.out.Write(output.Bytes())
+			}
+			if !res.Passed && t.failing != nil {
+				t.failing(c.name)
+			}
 			if !res.Passed {
 				fmt.Fprintf(&printed, "%s:\n%s\n", c.name, output.Bytes())
 				return
@@ -542,73 +589,99 @@ func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedChe
 	return trailers, nil
 }
 
-// Commit runs a stage's checks against the staged files and, if they pass,
-// commits them with the evidence as trailers. The checks see exactly what will
-// be committed, so unstaged edits and stray files can't make them pass.
-func (t *Trib) Commit(ctx context.Context, stageName string, gitArgs []string) error {
+// staged is what is about to be committed, and the stage it has to pass.
+type staged struct {
+	tree, head string
+	config     *Config
+	stage      Stage
+}
+
+func (t *Trib) staging(name string) (*staged, error) {
 	tree, err := t.repo.git("write-tree")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	head, err := t.repo.commit("HEAD")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if headTree, err := t.repo.tree(head); err != nil {
-		return err
+		return nil, err
 	} else if headTree == tree {
 		// A merge is worth committing even if it leaves the files as they were.
 		if _, err := t.repo.commit("MERGE_HEAD"); err != nil {
-			return errors.New("nothing staged to commit")
+			return nil, errors.New("nothing staged to commit")
 		}
 	}
 	config, err := t.repo.config(tree)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	stage, err := config.stage(stageName)
+	stage, err := config.stage(name)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if stage.Environment != "" {
-		return fmt.Errorf("%s checks what is running, so it can't check staged files", stage.Name)
+		return nil, fmt.Errorf("%s checks what is running, so it can't check staged files", stage.Name)
 	}
-	// Backends run commits, so wrap the staged files in one no branch points to.
-	candidate, err := t.repo.git("-c", "commit.gpgSign=false", "commit-tree", tree, "-p", head, "-m", "trib: staged files")
+	return &staged{tree, head, config, stage}, nil
+}
+
+// Commit runs a stage's checks against the staged files and, if they pass,
+// commits them with the evidence as trailers. The checks see exactly what will
+// be committed, so unstaged edits and stray files can't make them pass.
+func (t *Trib) Commit(ctx context.Context, stageName string, gitArgs []string) error {
+	s, err := t.staging(stageName)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(t.out, "%s: checking staged files\n", stage.Name)
+	trailers, err := t.checkStaged(ctx, s)
+	if err != nil {
+		return err
+	}
+	return t.commitStaged(s, trailers, gitArgs)
+}
+
+// checkStaged runs the checks, and returns the evidence.
+func (t *Trib) checkStaged(ctx context.Context, s *staged) ([]string, error) {
+	// Backends run commits, so wrap the staged files in one no branch points to.
+	candidate, err := t.repo.git("-c", "commit.gpgSign=false", "commit-tree", s.tree, "-p", s.head, "-m", "trib: staged files")
+	if err != nil {
+		return nil, err
+	}
+	fmt.Fprintf(t.out, "%s: checking staged files\n", s.stage.Name)
 	// Nothing is reported from here, but the last report that was fetched says which
 	// checks have to run from nothing.
 	t.live = &reporter{wake: make(chan struct{}, 1)}
-	t.live.open(t.repo, stage.Name, false)
+	t.live.open(t.repo, s.stage.Name, false)
 	// Checks whose files haven't changed since they last passed have nothing to add.
-	found, _, err := t.repo.evidence(head)
+	found, _, err := t.repo.evidence(s.head)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	checks, err := t.planChecks(config, stage, candidate, found)
+	checks, err := t.planChecks(s.config, s.stage, candidate, found)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	// An earlier try may have got some of the way with the same files.
 	t.remembers = true
 	if !t.clean {
 		if t.passed, err = t.repo.remembered(); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	trailers, err := t.runChecks(ctx, candidate, checks, nil)
 	if ctx.Err() != nil {
-		return errors.New("stopped before every check had an answer, so nothing was committed; run it again to go on with the rest")
+		return nil, errors.New("stopped before every check had an answer, so nothing was committed; run it again to go on with the rest")
 	}
-	if err != nil {
-		return err
-	}
+	return trailers, err
+}
+
+// commitStaged commits the staged files, if they are still what was checked.
+func (t *Trib) commitStaged(s *staged, trailers, gitArgs []string) error {
 	if now, err := t.repo.git("write-tree"); err != nil {
 		return err
-	} else if now != tree {
+	} else if now != s.tree {
 		return errors.New("staged files changed while the checks ran, so nothing was committed")
 	}
 	args := append([]string{"commit"}, gitArgs...)

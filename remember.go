@@ -70,6 +70,9 @@ func (r Repo) remember(trailer string) error {
 }
 
 func (r Repo) memory() (string, error) {
+	if dirs, ok := r.gitDirs(); ok {
+		return filepath.Join(dirs[1], "trib", "passed"), nil
+	}
 	common, err := r.git("rev-parse", "--path-format=absolute", "--git-common-dir")
 	return filepath.Join(common, "trib", "passed"), err
 }
