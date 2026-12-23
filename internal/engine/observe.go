@@ -27,13 +27,14 @@ type observer struct {
 type knownWork struct {
 	head       string            // the newest commit of the branch
 	tips       map[string]string // of each branch with work, by name
+	handed     map[string]string // what was handed over on each branch, if nothing newer is there
 	passed     map[string]string // the commit that each stage's tag is at
 	running    map[string]string // the commit that each environment runs
 	promotions map[string]string // the state of each promotion, by stage and id
 }
 
 func newKnownWork() *knownWork {
-	return &knownWork{tips: map[string]string{}, passed: map[string]string{}, running: map[string]string{}, promotions: map[string]string{}}
+	return &knownWork{tips: map[string]string{}, handed: map[string]string{}, passed: map[string]string{}, running: map[string]string{}, promotions: map[string]string{}}
 }
 
 // take brings what is known up to date with an event.
@@ -41,10 +42,16 @@ func (k *knownWork) take(e Event) {
 	switch e.Kind {
 	case WorkStarted, WorkPushed, WorkHandedOver, WorkDropped:
 		k.tips[e.Branch] = e.Commit
+		delete(k.handed, e.Branch)
+		if e.Kind == WorkHandedOver {
+			k.handed[e.Branch] = e.Commit
+		}
 	case WorkGone:
 		delete(k.tips, e.Branch)
+		delete(k.handed, e.Branch)
 	case WorkLanded:
 		delete(k.tips, e.Branch)
+		delete(k.handed, e.Branch)
 		k.head = e.Commit
 	case CommitPushed, CommitReverted, CommitsQuarantined, CommitsPutBack:
 		k.head = e.Commit
@@ -139,7 +146,7 @@ func (o *observer) news(known *knownWork) (events []Event, err error) {
 	if err != nil {
 		return nil, err
 	}
-	tips := maps.Clone(known.tips)
+	tips, handed := maps.Clone(known.tips), maps.Clone(known.handed)
 	if known.head != head {
 		landed, err := o.arrived(known.head, head)
 		if err != nil {
@@ -148,11 +155,12 @@ func (o *observer) news(known *knownWork) (events []Event, err error) {
 		for _, e := range landed {
 			if e.Kind == WorkLanded {
 				delete(tips, e.Branch)
+				delete(handed, e.Branch)
 			}
 		}
 		events = append(events, landed...)
 	}
-	work, err := o.changed(tips, head, known.head == "")
+	work, err := o.changed(tips, handed, head, known.head == "")
 	if err != nil {
 		return nil, err
 	}
@@ -233,14 +241,22 @@ func (o *observer) arrived(from, to string) (events []Event, err error) {
 }
 
 // changed says what happened on branches with work, going by what was on them before.
-func (o *observer) changed(before map[string]string, head string, first bool) (events []Event, err error) {
+func (o *observer) changed(before, handed map[string]string, head string, first bool) (events []Event, err error) {
 	tips, err := o.repo.tips(head)
 	if err != nil {
 		return nil, err
 	}
-	u, err := o.repo.unlanded(o.branch, head, nil)
+	requests, err := o.repo.requests(o.branch, head)
 	if err != nil {
 		return nil, err
+	}
+	u, err := o.repo.unlanded(o.branch, head, requests)
+	if err != nil {
+		return nil, err
+	}
+	asks := map[string]bool{}
+	for _, q := range requests {
+		asks[q.Branch+" "+q.SHA] = true
 	}
 	gone := maps.Clone(before)
 	for _, tip := range tips {
@@ -249,7 +265,8 @@ func (o *observer) changed(before map[string]string, head string, first bool) (e
 		}
 		delete(gone, tip.branch)
 		was, seen := before[tip.branch]
-		if was == tip.sha {
+		asked := asks[tip.branch+" "+tip.sha]
+		if was == tip.sha && (!asked || handed[tip.branch] == tip.sha) {
 			continue
 		}
 		e := Event{Kind: WorkPushed, Branch: tip.branch, Commit: tip.sha, Title: tip.title, By: tip.author}
@@ -268,7 +285,7 @@ func (o *observer) changed(before map[string]string, head string, first bool) (e
 			e.Time = tip.time // nothing was written down before, so this can be long ago
 		}
 		switch c := u.commits[tip.sha]; {
-		case tip.lands == o.branch:
+		case asked:
 			e.Kind = WorkHandedOver
 		case c.drops == tip.branch:
 			e.Kind = WorkDropped
