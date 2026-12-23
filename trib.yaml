@@ -1,5 +1,6 @@
 # No check or service here uses the documents. Their site is built on GitHub. Railway's
-# staging service has the same list, as watch paths.
+# staging service has watch paths for all the rest, so a new folder at the top has to be
+# added there, or staging doesn't deploy a change to only that.
 ignore: ["*.md", doc]
 
 checks:
