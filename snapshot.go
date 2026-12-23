@@ -50,6 +50,7 @@ type StageSnapshot struct {
 	Error    string         `json:"error,omitempty"`
 	Updated  *time.Time     `json:"updated,omitempty"` // when whatever is checking last reported
 	Timings  []Timing       `json:"timings,omitempty"` // how long recent checks took, newest first
+	Outages  []Outage       `json:"outages,omitempty"` // when its checks were failing, newest first
 	Waiting  string         `json:"waiting,omitempty"`
 	// Environment is where the stage's commits run, if its checks need them running.
 	Environment *EnvironmentSnapshot `json:"environment,omitempty"`
@@ -142,6 +143,10 @@ func (t *Trib) stageSnapshot(head string, config *Config, stage Stage) (*StageSn
 		return nil, err
 	}
 	s.Timings = stageTimings(p.stage, p.timings, rep.Timings)
+	s.Outages = rep.Outages
+	if p.waiting == "" && p.pending == 0 && rep.outage() != nil {
+		s.Outages = s.Outages[1:] // it is over, but whoever reported it hasn't noticed
+	}
 	if stage.Environment != "" && rep.Error != "" {
 		// Without an answer, not even the tags are sure to be right.
 		s.State, s.Error, s.Updated = "stuck", rep.Error, &rep.Updated
@@ -243,6 +248,11 @@ func (t *Trib) Status(ctx context.Context, branch string) error {
 		case e != nil:
 		case st.Behind == 0:
 			fmt.Fprintf(t.out, "\n%s: up to date, tag at %s\n", st.Name, short(st.Tagged))
+			if len(st.Outages) > 0 {
+				o := st.Outages[0]
+				fmt.Fprintf(t.out, "  last broken for %s from %s, %s\n",
+					seconds(o.lasted().Seconds()), o.Began.Local().Format("2006-01-02 15:04"), o.how())
+			}
 			continue
 		case st.Tagged == "":
 			fmt.Fprintf(t.out, "\n%s: not verified yet\n", st.Name)
@@ -260,6 +270,9 @@ func (t *Trib) Status(ctx context.Context, branch string) error {
 			fmt.Fprintf(t.out, "  checking %s now\n", short(st.Target))
 		case "failed":
 			fmt.Fprintf(t.out, "  %s failed\n", short(st.Target))
+			if len(st.Outages) > 0 && st.Outages[0].Ended == nil {
+				fmt.Fprintf(t.out, "  broken for %s\n", seconds(st.Outages[0].lasted().Seconds()))
+			}
 		case "stuck":
 			fmt.Fprintf(t.out, "  can't check %s: %s\n", cmp.Or(short(st.Target), "it"), st.Error)
 		case "quiet":
@@ -282,6 +295,9 @@ func (t *Trib) Status(ctx context.Context, branch string) error {
 				answer = "finding what broke among " + commits(search.Among)
 			}
 			fmt.Fprintf(t.out, "  %s: %s\n", search.Check, answer)
+			if search.Fix != "" {
+				fmt.Fprintf(t.out, "  %s: %s\n", search.Check, search.Fix)
+			}
 		}
 	}
 	t.sayQueue(s.Queue)
