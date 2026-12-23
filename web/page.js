@@ -152,13 +152,24 @@ function row(c, i, data) {
 const queued = {
   waiting: r => `waiting for ${age(since(r.time))}`,
   checking: r => `being checked for ${length(since(r.since))}`,
+  held: r => `held for ${age(since(r.since))}`,
   returned: r => `handed back ${age(since(r.since))} ago`,
 };
-const queueMarks = { waiting: "waiting", checking: "running", returned: "failed" };
+const queueMarks = { waiting: "waiting", checking: "running", held: "waiting", returned: "failed" };
+
+// fork draws what was set aside to keep work landing.
+function fork(f) {
+  if (!f) return [];
+  const out = f.out ?? [];
+  return [el("p", "", f.ended
+    ? `Left out ${plural(out.length)} when ${data.branch} broke`
+    : `Set aside ${plural(f.suspects.length)} to keep work landing, finding out which to put back`),
+    ...out.map(o => el("p", "why", el("span", "sha", short(o.commit)), ` ${o.title}: ${o.why}`))];
+}
 
 // queue draws the work that was handed over and hasn't landed.
 function queue(q) {
-  if (!q || !(q.requests?.length || q.landed?.length || q.error)) return [];
+  if (!q || !(q.requests?.length || q.landed?.length || q.error || q.fork)) return [];
   const requests = q.requests ?? [];
   const waiting = requests.filter(r => r.state !== "returned").length;
   const back = requests.length - waiting;
@@ -167,6 +178,7 @@ function queue(q) {
   return [el("section", q.error ? "queue trouble" : "queue",
     el("h2", "", parts.join(", ")),
     q.error ? el("p", "why", `Nothing can land: ${q.error}`) : null,
+    ...fork(q.fork),
     el("ul", "", ...requests.map(r => {
       const mark = el("span", "mark", marks[queueMarks[r.state]] ?? "?");
       mark.setAttribute("aria-hidden", "true");
@@ -219,6 +231,7 @@ function timings(s) {
 
 function ending(o) {
   if (!o.ended) return "still broken";
+  if (o.aside) return `trib set ${plural(o.among)} aside${o.back ? ` and put ${o.among - (o.out?.length ?? 0)} back` : ""}${o.out?.length ? `, left out ${o.out.map(short).join(", ")}` : ""}`;
   if (o.reverted) return `trib reverted ${short(o.culprit)}`;
   if (o.fixed === o.commit) return "passed when tried again";
   return `fixed by ${short(o.fixed)}`;
@@ -236,6 +249,7 @@ function outages(s) {
       return el("li", "",
         el("span", "", el("span", "sha", short(o.commit)), `${length(lasted(o))} · ${o.checks.join(", ")} · ${ending(o)}`),
         el("span", "detail", `${age(since(o.began))} ago`),
+        o.why ? el("span", "detail", o.why) : null,
         el("span", "track", bar));
     })));
 }
