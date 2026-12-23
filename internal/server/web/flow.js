@@ -1,7 +1,7 @@
 // Draws the river of all work: a dot for each piece, on water that is as wide as the work
-// in it. It narrows into the branch, which runs down through the stages.
-const step = 13, radius = 4.25, gap = 8, trunk = 7;
-const inks = { draft: ["--hollow"], review: ["--ink", true], back: ["--bad", true], held: ["--water"], ready: ["--water", true], checking: ["--deep", true], out: ["--bad"] };
+// in it. It narrows into the branch, which runs down beside the lines of log.js.
+const step = 13, radius = 4.25, gap = 8, trunk = 4, branchAt = 15, sideAt = 31;
+const inks = { draft: ["--hollow"], review: ["--ink", true], back: ["--bad", true], held: ["--water"], ready: ["--water", true], checking: ["--deep", true] };
 
 const svgNode = (tag, attributes) => {
   const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
@@ -14,11 +14,6 @@ export function layout(width, bands) {
   const label = width > 400 ? 156 : 134, room = width - label - 8, middle = label + room / 2, dots = [], ties = [];
   let y = 0;
   const placed = bands.map(b => {
-    if (!b.blocks) {
-      const at = y;
-      y += 52;
-      return { ...b, y: at, height: 52, half: trunk };
-    }
     const left = b.side ? middle + 26 : label + 10, per = Math.max(1, Math.floor((b.side ? label + room - left - 2 : room - 20) / step));
     const lines = b.blocks.reduce((n, block) => n + Math.ceil(block.length / per), 0);
     const tall = lines * step + (b.blocks.length - 1) * gap, height = Math.max(56, tall + 26);
@@ -39,12 +34,11 @@ export function layout(width, bands) {
     y += height;
     return band;
   });
-  return { bands: placed, dots, ties, label, middle, height: y };
+  return { bands: placed, dots, ties, middle, height: y };
 }
 
-function banks({ bands, middle: x }) {
-  const upper = bands.filter(b => b.blocks && !b.below), mouth = bands.find(b => !b.blocks).y + 16;
-  const edge = [...upper.map(b => [b.y + 8, b.y + b.height - 8, b.half]), [mouth, mouth, trunk]];
+function banks({ bands, middle: x, height }) {
+  const edge = [...bands.map(b => [b.y + 8, b.y + b.height - 8, b.half]), [height, height, trunk]];
   const bend = (from, to, y1, y2) => `C${from} ${(y1 + y2) / 2} ${to} ${(y1 + y2) / 2} ${to} ${y2}`;
   let right = "", left = "";
   edge.forEach(([top, bottom, half], i) => {
@@ -61,20 +55,33 @@ const drawn = new WeakMap(); // the dots of each river, by piece
 // drawFlow draws a layout. Dots move to where they are now, and those that are gone run
 // into the branch. Lit says which ones stand out, if not all do.
 export function drawFlow(svg, plan, lit) {
-  const { bands, dots, ties, label, middle } = plan, water = [];
-  if (bands.some(b => b.blocks && !b.below)) water.push(svgNode("path", { d: banks(plan), fill: "var(--shoal)" }));
-  const down = bands.filter(b => !b.blocks);
-  down.forEach((b, i) => {
-    const color = b.broken ? "var(--bad)" : `var(--level-${b.level})`, y = i ? b.y : b.y + 16;
-    // What sits between two stages is part of the one above.
-    const end = down[i + 1]?.y ?? plan.height - 4;
-    water.push(svgNode("rect", { x: middle - trunk, y, width: 2 * trunk, height: end - y, fill: color }));
-    if (b.moving) water.push(svgNode("path", { d: `M${middle} ${y}V${end}`, stroke: "var(--ground)", "stroke-width": 3, "stroke-dasharray": "7 7", class: "moving" }));
-    water.push(svgNode("path", { d: `M${label - 4} ${b.y + 16}H${middle}`, stroke: b.bad ? "var(--bad)" : color, "stroke-width": 2 }));
+  const { bands, dots, ties, middle, log } = plan, water = [], commits = log.filter(l => !l.nowhere && !l.side);
+  const spot = l => l.y + (l.labels || l.side ? 22 : l.height / 2), head = spot(log[0]);
+  const flow = (d, stroke, width, more) => water.push(svgNode("path", { d, fill: "none", stroke, "stroke-width": width, ...more }));
+  if (bands.length) {
+    water.push(svgNode("path", { d: banks(plan), fill: "var(--shoal)" }));
+    // It is level above the first labels, not behind them.
+    const y = plan.height - 1, end = head - 12, half = (y + end) / 2;
+    flow(`M${middle} ${y}C${middle} ${half + 4} ${branchAt} ${half - 8} ${branchAt} ${end}V${head}`, "var(--shoal)", 2 * trunk);
+  }
+  const colorOf = l => l.water === "bad" ? "var(--bad)" : l.level < 0 ? "var(--new)" : `var(--level-${l.level})`;
+  commits.forEach((l, i) => {
+    const y = spot(l), last = i === commits.length - 1, d = `M${branchAt} ${y}V${last ? y + 26 : spot(commits[i + 1])}`;
+    // Below the last stage the branch goes on, but there is nothing to say about it.
+    flow(d, colorOf(l), last ? 3 : 2 * trunk, last ? { "stroke-dasharray": "3 5" } : {});
+    if (l.water === "moving") flow(d, "var(--water)", 2 * trunk, { "stroke-dasharray": "7 7", class: "moving" });
   });
+  for (const l of log.filter(l => l.side)) {
+    flow(`M${branchAt} ${head}C${branchAt} ${spot(l) - 8} ${sideAt} ${head + 12} ${sideAt} ${spot(l)}`, "var(--bad)", 3);
+    water.push(svgNode("circle", { cx: sideAt, cy: spot(l), r: 5, fill: "var(--ground)", stroke: "var(--bad)", "stroke-width": 2.5 }));
+  }
+  for (const l of commits) {
+    if (l.more) flow(`M${branchAt} ${spot(l) - 7}v14`, "var(--ground)", 3, { "stroke-dasharray": "3 2.5" });
+    else water.push(svgNode("circle", { cx: branchAt, cy: spot(l), r: l.labels ? 7 : 4.5, fill: "var(--ground)", stroke: colorOf(l), "stroke-width": l.labels ? 3 : 2 }));
+  }
   for (const b of bands.filter(b => b.side && b.widest)) {
     const fill = b.bad ? "var(--bad-ground)" : "var(--shoal)", y = b.y + b.height / 2, tall = b.tall + 12;
-    water.push(svgNode("path", { d: `M${middle + (b.below ? trunk : 0)} ${y}H${b.left + 6}`, stroke: fill, "stroke-width": 9 }),
+    water.push(svgNode("path", { d: `M${middle} ${y}H${b.left + 6}`, stroke: fill, "stroke-width": 9 }),
       svgNode("rect", { x: b.left - 3, y: y - tall / 2, width: b.widest + 6, height: tall, rx: 10, fill }));
   }
   if (ties.length) water.push(svgNode("path", { d: ties.join(""), stroke: "var(--hollow)", "stroke-width": 2, opacity: lit ? .16 : 1 }));
@@ -107,7 +114,7 @@ export function drawFlow(svg, plan, lit) {
   }
   for (const [name, dot] of gone) {
     known.delete(name);
-    dot.style.transform = `translate(${middle}px, ${down[0].y + 24}px)`;
+    dot.style.transform = `translate(${branchAt}px, ${head}px)`;
     setTimeout(() => dot.remove(), 900);
   }
 }

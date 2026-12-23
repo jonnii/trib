@@ -4,8 +4,9 @@ import * as events from "./events.js";
 import { drawFlow, layout } from "./flow.js";
 import { isWeb, listMatches, listStretch, matcher, more } from "./lists.js";
 import { act, open as openPromotion, ready, shownCommit, view as viewPromotion } from "./promote.js";
+import { logLine, logOf, shows } from "./log.js";
 import { colorLevels, drawRiver } from "./river.js";
-import { failing, gateOf, headline, openQuarantine, outage, quarantineOf, rows, troubled } from "./rows.js";
+import { headline, rows, troubled } from "./rows.js";
 import { go, read, save, start, view } from "./view.js";
 import { needs, piecesOf, stretches } from "./work.js";
 import { age, el, length, plural, short, since } from "./words.js";
@@ -148,29 +149,8 @@ function asks(all, bad) {
   rest.length ? more("asks", `Show ${rest.length} more`, el("ul", "", ...rest.map(ask))) : null];
 }
 
-// branchBands are the branch and its later stages, below the work that is on its way there.
-function branchBands(data) {
-  const gate = gateOf(data), name = data.branch.replace(/^origin\//, ""), broken = gate && (gate.state === "failed" || outage(gate) && gate.behind > 0);
-  const note = !gate ? "" : broken ? `${(failing(gate).length ? failing(gate) : outage(gate)?.checks ?? []).join(", ") || gate.name} failed`
-    : gate.state === "stuck" ? "can’t be checked" : gate.state === "quiet" ? "gone quiet" : !gate.tagged ? "nothing has passed yet"
-      : gate.behind ? `${plural(gate.behind)} ${gate.state === "checking" ? "being checked" : "to check"}` : "all of it passes";
-  const bands = [{ key: "main", name, note, level: 0, broken, bad: broken || gate && troubled(gate), moving: gate?.state === "checking" && !broken }];
-  const q = quarantineOf(data), left = openQuarantine(data) ? openQuarantine(data).suspects : q?.out?.map(o => o.commit) ?? [];
-  if (left.length) {
-    const out = left.map(sha => ({ name: `commit ${sha}`, title: data.commits.find(c => c.sha === sha)?.title ?? short(sha), author: "in quarantine", state: "out" }));
-    bands.push({ key: "quarantine", name: "Quarantine", count: out.length, note: openQuarantine(data) ? "being sorted out" : "to be fixed", side: true, below: true, bad: true, pieces: [], blocks: [out] });
-  }
-  data.stages.forEach((s, i) => {
-    if (s.name === gate?.name) return;
-    const behind = s.environment ? s.environment.behind : s.behind, known = s.environment ? s.environment.running : s.tagged;
-    bands.push({ key: `stage ${s.name}`, name: s.name, level: i, bad: troubled(s), broken: s.state === "failed",
-      note: s.state === "failed" ? `${failing(s).join(", ")} failed` : !known ? s.environment ? "not known to run" : "nothing has passed yet" : behind ? `${plural(behind)} behind` : "up to date" });
-  });
-  return bands;
-}
-
 function band(b) {
-  const node = el("button", b.bad ? "band bad" : "band", el("b", "", b.name, b.pieces || b.count ? ` ${b.count ?? b.pieces.length}` : ""), b.note ? el("span", "detail", b.note) : null);
+  const node = el("button", b.bad ? "band bad" : "band", el("b", "", b.name, ` ${b.pieces.length}`), b.note ? el("span", "detail", b.note) : null);
   node.type = "button";
   node.dataset.key = node.dataset.show = b.key;
   node.style.height = `${b.height}px`;
@@ -190,17 +170,20 @@ function follow(upper) {
 function drawWork(bad) {
   const pieces = piecesOf(data);
   // Where work stops is only there if some did, or if people were looking at it.
-  const upper = data.queue ? stretches(data, pieces).filter(s => !s.side || s.pieces.length || s.key === view.show) : [], bands = [...upper, ...branchBands(data)];
+  const upper = data.queue ? stretches(data, pieces).filter(s => !s.side || s.pieces.length || s.key === view.show) : [], log = logOf(data);
   // What people look at stays, whatever happens in it.
   if (!view.show) start(!bad && pieces.some(p => ["ready", "held", "checking"].includes(p.state)) ? "line" : "main");
   if (!arrived) follow(upper);
-  if (!["promote", "events"].includes(view.show) && !bands.some(b => b.key === view.show)) view.show = "main";
+  if (!["promote", "events"].includes(view.show) && !upper.some(b => b.key === view.show) && !shows(log, view.show)) view.show = "main";
   $("work").hidden = false;
   put($("asks"), asks([...needs(data, pieces), ...ready(data)], bad));
 
   const eventful = view.show === "events", matches = upper.length && !eventful ? matcher(view.find) : null, stretch = upper.find(s => s.key === view.show);
-  plan = layout($("flow").clientWidth, bands);
+  plan = layout($("flow").clientWidth, upper);
   put($("bands"), plan.bands.map(band));
+  put($("log"), log.map(line => logLine(line, matches ? null : view.show)));
+  // How high a line is depends on its text.
+  plan.log = log.map((line, i) => ({ ...line, y: $("log").offsetTop + $("log").children[i].offsetTop, height: $("log").children[i].offsetHeight }));
   drawFlow($("dots"), plan, matches);
 
   const promoting = !matches && view.show === "promote";
@@ -315,7 +298,7 @@ $("work").addEventListener("click", e => {
   const to = e.target.closest("[data-show]")?.dataset;
   if (!to) return;
   const dot = under(e);
-  show(to.show, to.piece ?? (dot && dot.piece.state !== "out" ? dot.piece.name : null));
+  show(to.show, to.piece ?? dot?.piece.name);
   revealStage();
 });
 $("flow").addEventListener("pointermove", e => {
