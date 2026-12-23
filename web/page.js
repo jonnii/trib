@@ -29,7 +29,21 @@ function age(seconds) {
 
 const since = time => (Date.now() - new Date(time)) / 1000;
 
+// placed says how a stage is doing whose checks need its commits to be running.
+function placed(s) {
+  const running = short(s.environment.running ?? "");
+  switch (s.state) {
+    case "passed": return `${s.name} runs ${running}, which passed`;
+    case "checking": return `${s.name} is checking ${running}`;
+    case "failed": return `${s.name} runs ${running}, which is failing`;
+    case "stuck": return `${s.name} can’t be checked`;
+    case "quiet": return `${s.name} has gone quiet partway through a check`;
+    default: return running ? `${s.name} runs ${running}, not checked yet` : `${s.name} isn’t known to be running anything`;
+  }
+}
+
 function headline(s, commits) {
+  if (s.environment) return placed(s);
   const batch = s.behind - Math.max(0, commits.findIndex(c => c.sha === s.target));
   switch (s.state) {
     case "passed": return `${s.name} is up to date`;
@@ -42,7 +56,14 @@ function headline(s, commits) {
 }
 
 function detail(s, commits) {
-  if (s.state === "passed") return `Verified up to ${short(s.tagged)}, the newest commit.`;
+  if (s.environment) {
+    const e = s.environment;
+    if (!e.running) return `Takes commits that passed ${e.after}.`;
+    return e.ready
+      ? `${short(e.ready)} passed ${e.after} and is ${plural(e.newer)} newer.`
+      : `Nothing newer has passed ${e.after}.`;
+  }
+  if (s.state === "passed" && !s.behind) return `Verified up to ${short(s.tagged)}, the newest commit.`;
   const parts = [s.tagged
     ? `Verified up to ${short(s.tagged)}, ${plural(s.behind)} behind`
     : "Nothing verified yet"];
@@ -54,6 +75,7 @@ function detail(s, commits) {
 
 function why(s) {
   if (s.state === "stuck") return s.error;
+  if (s.waiting) return `Waiting, because ${s.waiting}.`;
   if (s.state === "quiet") return `Nothing has been heard for ${age(since(s.updated))}, so trib watch may have stopped.`;
   return (s.searches ?? []).map(q => q.answer
     ? `${q.check}: ${q.answer}`
@@ -108,11 +130,13 @@ function channel(s, i, commits) {
 
 function row(c, i, data) {
   const blamed = data.stages.flatMap(s => s.searches ?? []).filter(q => q.culprit === c.sha).map(q => q.check);
+  const homes = data.stages.filter(s => s.environment?.running === c.sha).map(s => s.name);
   const subject = el("div", "subject", el("span", "sha", short(c.sha)), c.title);
   subject.title = `${c.title} (${c.author})`;
   return el("tr", "",
     ...data.stages.map(s => channel(s, i, data.commits)),
     el("td", blamed.length ? "commit blamed" : "commit", subject,
+      homes.length ? el("div", "note home", `running in ${homes.join(" and ")}`) : null,
       blamed.length ? el("div", "note", `✕ broke ${blamed.join(", ")}`) : null),
     el("td", "age", age(since(c.time))));
 }

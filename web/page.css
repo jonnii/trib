@@ -48,14 +48,17 @@ h1 { font-size: 1rem; }
 #history h2 { font-size: 1rem; }
 table { width: 100%; border-collapse: collapse; margin-top: .5rem; table-layout: fixed; }
 th { text-align: left; font-weight: 400; font-size: .875rem; color: var(--quiet); padding: .25rem 0; overflow: hidden; text-overflow: ellipsis; }
-th.channel, td.channel { width: 4.5rem; }
+th.channel, td.channel { width: 5.25rem; }
+th.channel { padding-right: .5rem; }
 th.age, td.age { width: 5.5rem; text-align: right; }
 td { padding: 0; height: 2.75rem; }
 td.commit { border-bottom: 1px solid var(--line); }
 td.age { border-bottom: 1px solid var(--line); color: var(--quiet); font-size: .875rem; font-variant-numeric: tabular-nums; }
 .subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .commit .sha { color: var(--quiet); margin-right: .75rem; }
-.commit.blamed .note { color: var(--bad); font-size: .875rem; }
+.commit .note { font-size: .875rem; }
+.commit.blamed .note { color: var(--bad); }
+.commit .note.home { color: var(--water); }
 
 .timings { margin-top: 3rem; }
 .timings h2 { font-size: 1rem; }

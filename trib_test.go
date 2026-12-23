@@ -801,14 +801,16 @@ func TestParseTrailers(t *testing.T) {
 
 func TestConfigRejectsMistakes(t *testing.T) {
 	for name, data := range map[string]string{
-		"empty":           "",
-		"no stages":       "checks: {a: b}",
-		"stage no checks": "stages: [{name: fast}]",
-		"unknown check":   "checks: {a: b}\nstages: [{name: fast, checks: [c]}]",
-		"unknown field":   "checks: {a: b}\nstages: [{name: fast, checks: [a], tga: x}]",
-		"name with space": "checks: {a b: c}\nstages: [{name: fast, checks: [a b]}]",
-		"empty command":   "checks: {a: \"\"}\nstages: [{name: fast, checks: [a]}]",
-		"duplicate stage": "checks: {a: b}\nstages: [{name: x, checks: [a]}, {name: x, checks: [a]}]",
+		"empty":              "",
+		"no stages":          "checks: {a: b}",
+		"stage no checks":    "stages: [{name: fast}]",
+		"unknown check":      "checks: {a: b}\nstages: [{name: fast, checks: [c]}]",
+		"unknown field":      "checks: {a: b}\nstages: [{name: fast, checks: [a], tga: x}]",
+		"name with space":    "checks: {a b: c}\nstages: [{name: fast, checks: [a b]}]",
+		"empty command":      "checks: {a: \"\"}\nstages: [{name: fast, checks: [a]}]",
+		"environment first":  "checks: {a: b}\nstages: [{name: x, checks: [a], environment: \"https://a.example\"}]",
+		"environment no URL": "checks: {a: b}\nstages: [{name: x, checks: [a]}, {name: y, checks: [a], environment: staging}]",
+		"duplicate stage":    "checks: {a: b}\nstages: [{name: x, checks: [a]}, {name: x, checks: [a]}]",
 	} {
 		if _, err := parseConfig([]byte(data)); err == nil {
 			t.Errorf("%s: accepted", name)

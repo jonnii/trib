@@ -23,7 +23,8 @@ const usage = `trib verifies commits and marks how far verification has got.
   trib run [-ref main] [-stage name]     check the newest commit, skipping what
                                          has evidence, and move the stage's tag
   trib watch [-every 10s]                keep doing that as new commits arrive;
-                                         takes the same flags as run
+                                         takes the same flags as run; without
+                                         -stage, it follows every stage
       -land                              also land the work handed over by trib
                                          land, one branch at a time
       -check-user name                   run the checks as another user, who
