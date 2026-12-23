@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jonnii/trib/internal/config"
 )
 
 // liveRefs holds one ref for each stage, saying what is being checked now. It
@@ -48,6 +50,9 @@ type Report struct {
 	// Short has the checks that turned out to need files they don't declare, with what
 	// they asked then. They get all files until that changes.
 	Short map[string]string `json:"short,omitempty"`
+	// Skipped has the settings in trib.yaml that whatever checks the first stage doesn't
+	// know and goes without.
+	Skipped []string `json:"skipped,omitempty"`
 }
 
 // CheckStatus is how far one check has got on one commit.
@@ -128,7 +133,7 @@ func (r *reporter) open(repo Repo, stage string, shared bool) {
 	last, _ := repo.report(stage) // losing old timings is no reason to stop
 	r.stage, r.shared = stage, shared
 	r.report.Timings, r.report.Outages, r.report.Error = last.Timings, last.Outages, last.Error
-	r.report.Clean, r.report.Short = last.Clean, last.Short
+	r.report.Clean, r.report.Short, r.report.Skipped = last.Clean, last.Short, last.Skipped
 }
 
 // begin starts a report on a new commit. Searches outlive the commit that
@@ -141,6 +146,30 @@ func (r *reporter) begin(repo Repo, p *plan, shared bool) {
 	r.update(func(rep *Report) {
 		rep.Target, rep.State, rep.Error, rep.Checks = p.target, "checking", "", checkStatuses(p.checks)
 	})
+}
+
+// skips records which settings this version of trib goes without, and says whether that is new.
+func (r *reporter) skips(settings []string) (changed bool) {
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	same := slices.Equal(r.report.Skipped, settings)
+	r.mu.Unlock()
+	if !same {
+		r.update(func(rep *Report) { rep.Skipped = settings })
+	}
+	return !same
+}
+
+// saySkipped says what something goes without, and what helps. Who is what does.
+func saySkipped(who string, settings []string) string {
+	rest := "it; it needs"
+	if len(settings) > 1 {
+		rest = "them; they need"
+	}
+	return fmt.Sprintf("%s doesn't know %s in %s and goes on without %s a newer trib there",
+		who, strings.Join(settings, ", "), config.File, rest)
 }
 
 // timed records how long the checks that ran on a commit took.
@@ -164,7 +193,7 @@ func (r *reporter) timed(commit string) {
 // reset takes back what was said about the commit being checked.
 func (r *reporter) reset() {
 	r.update(func(rep *Report) {
-		*rep = Report{Timings: rep.Timings, Outages: rep.Outages, Clean: rep.Clean, Short: rep.Short}
+		*rep = Report{Timings: rep.Timings, Outages: rep.Outages, Clean: rep.Clean, Short: rep.Short, Skipped: rep.Skipped}
 	})
 }
 

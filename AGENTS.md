@@ -62,3 +62,10 @@ If TRIB lacks a capability you need, pause before working around it.
 Check `script/trib help` and consider implementing and testing the feature
 in TRIB first. If that would expand the task, flag the gap and explain
 the proposed next step before proceeding.
+
+## Add a setting to trib.yaml
+
+List it in `internal/config/settings.go`, and say there whether a version that doesn't know it
+may go on without it. It may not if work could then land, or a stage pass, that shouldn't. If
+it may, `trib.yaml` can use it here right away: name it under `optional`, and take it out of
+there once production runs a version that knows it. If it may not, promote first.

@@ -461,7 +461,8 @@ func (w *world) config() string {
 		checks += "  deep: sim deep\n"
 		stages += "  - {name: slow, checks: [deep]}\n"
 	}
-	return "checks:\n" + checks + "stages:\n" + stages
+	// The watcher is older than whoever wrote this.
+	return "checks:\n" + checks + "stages:\n" + stages + "optional: [someday]\nsomeday: true\n"
 }
 
 func (w *world) stages() map[string][]string {

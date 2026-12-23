@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -350,6 +351,13 @@ func stageEvents(stage string, was, now *Report) (events []Event) {
 			add(Event{Kind: StageStuck, Commit: now.Target, Why: now.Error})
 		} else {
 			add(Event{Kind: StageUnstuck, Commit: now.Target})
+		}
+	}
+	if !slices.Equal(now.Skipped, was.Skipped) {
+		if len(now.Skipped) > 0 {
+			add(Event{Kind: SettingsSkipped, Why: saySkipped("trib watch", now.Skipped)})
+		} else {
+			add(Event{Kind: SettingsKnown, Why: strings.Join(was.Skipped, ", ")})
 		}
 	}
 	for _, s := range now.Searches {

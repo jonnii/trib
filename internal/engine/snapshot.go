@@ -20,6 +20,9 @@ type Snapshot struct {
 	Commits []Commit        `json:"commits"` // newest first; a merged branch is one commit
 	Stages  []StageSnapshot `json:"stages"`
 	Queue   *Queue          `json:"queue,omitempty"` // work on its way here, if there is a remote
+	// Skipped has the settings in trib.yaml that trib watch is too old for and goes
+	// without. Whoever reads this can have a newer version that knows them.
+	Skipped []string `json:"skipped,omitempty"`
 }
 
 type Commit struct {
@@ -112,6 +115,11 @@ func (t *Trib) snapshot(branch, ref string, shared bool) (*Snapshot, error) {
 			return nil, err
 		}
 	}
+	rep, err := t.repo.report(config.Stages[0].Name)
+	if err != nil {
+		return nil, err
+	}
+	s.Skipped = rep.Skipped
 	furthest := 0
 	for _, stage := range config.Stages {
 		st, err := t.stageSnapshot(head, config, stage)
@@ -295,6 +303,9 @@ func (t *Trib) Status(ctx context.Context, branch string) error {
 		return err
 	}
 	fmt.Fprintf(t.out, "%s is at %s %s\n", s.Branch, short(s.Commits[0].SHA), s.Commits[0].Title)
+	if len(s.Skipped) > 0 {
+		fmt.Fprintln(t.out, saySkipped("trib watch", s.Skipped))
+	}
 	for _, st := range s.Stages {
 		e := st.Environment
 		if e != nil {

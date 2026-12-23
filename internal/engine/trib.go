@@ -414,6 +414,9 @@ func (t *Trib) look(ctx context.Context, ref, stageName string, shared bool) (*p
 		return nil, err
 	}
 	t.live.open(t.repo, stage.Name, shared)
+	if stage.Name == config.Stages[0].Name && t.live.skips(config.Skipped) && len(config.Skipped) > 0 {
+		fmt.Fprintln(t.out, saySkipped("this version of trib", config.Skipped))
+	}
 	if stage.Environment != "" {
 		if err := t.observe(ctx, ref, stage, shared); err != nil {
 			return nil, err
@@ -713,6 +716,9 @@ func (t *Trib) checkStaged(ctx context.Context, s *staged) ([]string, error) {
 		return nil, err
 	}
 	fmt.Fprintf(t.out, "%s: checking staged files\n", s.stage.Name)
+	if len(s.config.Skipped) > 0 {
+		fmt.Fprintln(t.out, saySkipped("this version of trib", s.config.Skipped))
+	}
 	// Nothing is reported from here, but the last report that was fetched says which
 	// checks have to run from nothing.
 	t.live = &reporter{wake: make(chan struct{}, 1)}

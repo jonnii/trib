@@ -161,8 +161,7 @@ may be broken as well. A check that depends on something outside the repository 
 helped by any of this, with or without `files`.
 
 The search for what broke skips commits that changed nothing the check gets to see. A
-stage with an `environment` ignores `files`. Older versions of trib refuse a `trib.yaml`
-that has `files` or `ignore`, so update whatever runs `trib watch` first.
+stage with an `environment` ignores `files`.
 
 ## What a check gets from your shell
 
@@ -183,8 +182,32 @@ values. Evidence doesn't cover the values, nor the versions of your tools.
 
 Some tools save results per environment. Go runs a test again if a variable that it read has
 changed, and tests that start programs read `PATH`. So if checks are slow every time, see
-whether something gives each of your shells another `PATH`. Older versions of trib refuse a
-`trib.yaml` with `env`, so update whatever runs `trib watch` first.
+whether something gives each of your shells another `PATH`.
+
+## Settings that an older trib doesn't know
+
+`trib watch` reads `trib.yaml` from your main branch, and can be an older version than yours.
+It refuses a file with a setting that it doesn't know, because it can't tell a typo from
+something newer. Work that adds one is handed back, and says which. Either update what runs
+`trib watch` first, or say that it can go without the setting until then:
+
+```yaml
+optional: [ignore]
+
+ignore: ["*.md"]
+```
+
+- A setting of a check, a stage, an adapter or a hook has that in front, without the name of
+  the check or stage: `checks.files`, `stages.notice`, `adapters.stacks`, `hooks.broken`.
+- `trib status`, the page and `trib events` say what `trib watch` goes without. That ends by
+  itself once it runs a version that knows the setting. `trib commit` says the same about the
+  version that you run.
+- Some settings can't be optional, such as `approval` and `adapters.forge`: work could land that
+  should have waited. A version that knows them refuses a file that says otherwise. One that
+  doesn't know them can't, so change `trib.yaml` with the version that the setting came with.
+- A name in `optional` that the file doesn't set is refused, since it is probably a typo.
+- This is about new settings, and not new values of one that is already known.
+- Versions from before `optional` refuse any file that has it.
 
 ## Evidence
 
