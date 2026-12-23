@@ -10,6 +10,7 @@
 //          being checked
 //   mark   what its dot shows, count included
 import { age, clock, length, list, plural, short, since } from "./words.js";
+import { going } from "./promote.js";
 import { asks, landing } from "./work.js";
 
 // Something is news for an hour. After that, it folds up.
@@ -164,7 +165,7 @@ function tagsOf(s, n, data, at) {
   const ready = e.ready ? `${short(e.ready)} passed ${e.after} and is ${plural(e.newer)} newer.` : "";
   if (!e.running) return row(last, "isn’t known to be running anything", { notes: [ready] }), rows;
   const how = { passed: "which passed", checking: "checking it now", failed: `where ${list(failing(s))} fails`, stuck: "but can’t be checked", quiet: "but the check has gone quiet" }[s.state] ?? "not checked yet";
-  row(e.behind, `runs this, ${how}${far(e.behind)}`, { bad: troubled(s), checks: s.checks, notes: [ready, why(s)] });
+  row(e.behind, `runs this, ${how}${far(e.behind)}`, { bad: troubled(s), checks: s.checks, notes: [going(data, s), ready, why(s)], promote: e.deploys || e.ready ? s.name : null });
   if (s.tagged && s.tagged !== e.running) row(s.behind, `passed up to here${far(s.behind)}`);
   return rows;
 }

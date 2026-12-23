@@ -1,0 +1,165 @@
+// Shows what a promotion would change and lets a person decide. What it shows comes from
+// manifest.json, and is about one commit, whatever becomes ready in the meantime.
+import { more } from "./lists.js";
+import { age, el, list, plural, short, since } from "./words.js";
+
+const looking = { stage: null };
+let redraw = () => {};
+
+const now = data => data.stages.find(s => s.name === looking.stage)?.environment;
+const last = e => e?.promotions?.[0];
+const waiting = (data, stage) => data.asked?.find(a => a.stage === stage);
+
+// ready lists the stages that something could be promoted to, for what needs a person.
+export function ready(data) {
+  return data.stages.filter(s => s.environment?.ready && s.environment.running && s.environment.deploys && !underWay(data, s)).map(s => ({
+    key: `promote ${s.name}`, title: `${plural(s.environment.newer, "change")} ready for ${s.name}`, note: `passed ${s.environment.after}`, promote: s.name, go: "Look" }));
+}
+
+export const underWay = (data, s) => waiting(data, s.name) || last(s.environment)?.ended === undefined && last(s.environment);
+
+// going says how the last promotion of a stage went, while that is news.
+export function going(data, s) {
+  const asked = waiting(data, s.name), p = last(s.environment);
+  if (asked) return `Promoting ${short(asked.commit)}: waiting for trib watch to pick it up.`;
+  if (!p || p.ended && (p.state === "done" || since(p.ended) > 86400)) return "";
+  const what = { deploying: `Deploying ${short(p.commit)}, asked by ${p.by || "somebody"} ${age(since(p.time))} ago`, failed: `Deploying ${short(p.commit)} failed`, refused: `${short(p.commit)} was refused` }[p.state];
+  return `${what}${p.why ? `: ${p.why}` : ""}.`;
+}
+
+export const pick = (commit, draw) => open(looking.stage, commit, draw);
+
+export function open(stage, commit, draw) {
+  redraw = draw;
+  Object.assign(looking, { stage, commit, manifest: null, error: "", sure: false, sending: false, sent: "", diff: null });
+  return load();
+}
+
+async function get(path, params) {
+  const reply = await fetch(`${path}?${new URLSearchParams(params)}`);
+  if (!reply.ok) throw new Error((await reply.text()).trim() || reply.status);
+  return reply;
+}
+
+async function load() {
+  const { stage, commit } = looking, same = () => looking.stage === stage && looking.commit === commit;
+  try {
+    const manifest = await (await get("manifest.json", { stage, commit: commit ?? "" })).json();
+    if (same()) looking.manifest = manifest;
+  } catch (err) {
+    if (same()) looking.error = String(err.message);
+  }
+  redraw();
+}
+
+export async function act(what) {
+  const m = looking.manifest;
+  if (what === "sure" || what === "no") looking.sure = what === "sure";
+  if (what === "again") return open(looking.stage, looking.commit, redraw);
+  if (what === "diff" && m) {
+    looking.diff = "Loading";
+    get("diff.txt", { from: m.from, to: m.to.sha }).then(r => r.text()).catch(err => String(err.message))
+      .then(text => { if (looking.manifest === m) { looking.diff = text; redraw(); } });
+  }
+  if (what === "yes" && m && !looking.sending) {
+    looking.sending = true;
+    looking.error = "";
+    redraw();
+    try {
+      const reply = await fetch("promote", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stage: m.stage, commit: m.to.sha, from: m.from }) });
+      if (!reply.ok) throw new Error((await reply.text()).trim() || reply.status);
+      looking.sent = m.to.sha;
+    } catch (err) {
+      looking.error = String(err.message);
+    }
+    looking.sending = looking.sure = false;
+  }
+  redraw();
+}
+
+const words = { commit: "before committing", land: "before landing", run: "", later: "on a later commit", none: "not proven" };
+
+function proven(proofs) {
+  const by = Map.groupBy(proofs, p => p.by);
+  return [...by].map(([how, of]) => how === "none" ? `${list(of.map(p => p.name))}: nothing says that it passed`
+    : `${list(of.map(p => p.name))} passed${words[how] ? ` ${words[how]}` : ""}`).join(", ");
+}
+
+function change(c) {
+  const d = more(`change ${c.sha}`, "",
+    el("p", "detail", `${short(c.sha)} · ${c.made.join(" with ")}`),
+    el("p", "detail", c.gone || proven(c.proof)),
+    el("ul", "files", ...c.files.map(f => el("li", "", f))));
+  d.className = "piece change";
+  d.firstElementChild.append(el("span", "title", c.title), el("span", "detail by", c.gone ? "taken out again" : c.proof.some(p => p.by === "none") ? "not proven" : `${plural(c.files.length, "file")}, +${c.added} −${c.cut}`),
+    el("span", "time", age(since(c.time)).replace("under ", "<")));
+  return d;
+}
+
+// byFile splits a diff, so that each file can be opened by itself.
+function byFile(diff) {
+  if (!diff.startsWith("diff ")) return [el("p", "detail", diff || "The files are the same.")];
+  return diff.split(/^(?=diff --git )/m).map((part, i) => {
+    const name = part.match(/^\+\+\+ b\/(.*)$/m)?.[1] ?? part.match(/^--- a\/(.*)$/m)?.[1] ?? part.split("\n", 1)[0].slice(11);
+    return more(`diff ${i} ${name}`, name, el("pre", "diff", ...part.split("\n").map(l => el("span", l[0] === "+" ? "plus" : l[0] === "-" ? "minus" : "", `${l}\n`))));
+  });
+}
+
+const press = (label, what, className = "go") => {
+  const b = el("button", className, label);
+  b.type = "button";
+  b.dataset.act = b.dataset.key = what;
+  return b;
+};
+
+function decide(data, m) {
+  const e = now(data), stage = data.stages.find(s => s.name === m.stage), to = short(m.to.sha);
+  const verb = m.back ? "Go back to" : "Promote";
+  if (looking.sent === m.to.sha && e?.running === m.to.sha && last(e)?.state === "done") return el("p", "", `${m.stage} runs ${to} now${{ passed: ", and it passed there", failed: ", but its checks fail there" }[stage.state] ?? ", and trib is checking it"}.`);
+  if (m.refused) return el("p", "why", `It can’t be promoted: ${m.refused}.`);
+  if (!e) return null;
+  if (m.from !== (e.running ?? "")) return el("div", "decide", el("p", "why", `${m.stage} runs something else since you opened this.`), press("Look again", "again"));
+  if (underWay(data, stage) || looking.sent && !going(data, stage)) return going(data, stage) ? null : el("p", "detail", "Asked trib watch to do it.");
+  if (m.from === m.to.sha && last(e)?.state !== "failed") return el("p", "detail", `${m.stage} already runs this.`);
+  if (!e.deploys) return el("p", "detail", `Deploy ${to} your usual way, and trib checks it there.`);
+  if (!data.promotes) return el("div", "decide", el("p", "detail", "To do it, run this from a clone. This page can’t, because no trib watch asks it what to promote."),
+    el("pre", "", `trib promote -from ${m.from ? short(m.from) : "unknown"} ${m.stage} ${to}`));
+  if (looking.sending) return el("p", "detail", "Sending");
+  if (!looking.sure) return el("div", "decide", press(`${verb} ${to}`, "sure"));
+  return el("div", "decide", el("p", "", `${m.stage} will run ${to}${m.from ? ` instead of ${short(m.from)}` : ""}.`), press(`Yes, ${verb.toLowerCase()} it`.replace("go back to it", "go back"), "yes"), press("Not now", "no", "fold"));
+}
+
+// view draws it all.
+export function view(data) {
+  const m = looking.manifest, title = el("h2", "", `What would change in ${looking.stage}`);
+  const error = looking.error ? el("p", "why", looking.error) : null;
+  if (!m) return [title, error ?? el("p", "none", "Loading")];
+  const stage = data.stages.find(s => s.name === m.stage), choice = el("select", "", ...m.choices.map(c => {
+    const o = el("option", "", `${short(c.sha)} ${c.title}`);
+    o.value = c.sha;
+    if (c.sha === m.to.sha) o.setAttribute("selected", "");
+    return o;
+  }));
+  choice.id = "choice";
+  choice.dataset.key = "choice";
+  choice.setAttribute("aria-label", "Commit to promote");
+  const relied = m.changes.filter(c => !c.gone && c.proof.length && c.proof.every(p => p.by === "commit")).length;
+  const sums = [`${plural(m.changes.length, "change")}, ${plural(m.files, "file")}, +${m.added} −${m.cut}`,
+    relied ? `${relied} rely on checks that whoever made them ran` : ""].filter(Boolean).join(". ");
+  const busy = stage ? going(data, stage) : "";
+  const p = stage && last(stage.environment);
+  let follow = null;
+  if (busy && !waiting(data, m.stage) && /^https:\/\//.test(p?.url ?? "")) {
+    follow = el("a", "", "Follow the deployment");
+    follow.href = p.url;
+  }
+  return [title, choice,
+    el("p", "", m.from === m.to.sha ? "" : m.from ? `${m.back ? "Goes back from" : "Replaces"} ${short(m.from)}.` : ""),
+    m.changes.length ? el("p", "detail", `${sums}.`) : null,
+    el("p", "detail", `This commit: ${proven(m.proof)}.`),
+    ...(m.look.length ? [el("h3", "part", "Worth a look"), el("ul", "look", ...m.look.map(l => el("li", "", l)))] : []),
+    busy ? el("p", "why", busy, " ", follow) : null, error, decide(data, m),
+    ...(m.changes.length ? [el("h3", "part", m.back ? "It would take away" : "It would bring"), ...m.changes.map(change),
+      looking.diff == null ? press("Show every line", "diff", "fold") : el("div", "", el("h3", "part", "Every line"), ...byFile(looking.diff))] : [])];
+}

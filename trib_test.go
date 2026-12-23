@@ -117,7 +117,7 @@ func toPush(r Repo, args []string) (report map[string]string, there Repo, ok boo
 }
 
 func isReport(ref string) bool {
-	return strings.HasPrefix(ref, liveRefs) || strings.HasPrefix(ref, queueRefs)
+	return strings.HasPrefix(ref, liveRefs) || strings.HasPrefix(ref, queueRefs) || strings.HasPrefix(ref, promoteRefs)
 }
 
 // copyReports does what git would to bring reports to another repository. It reports false

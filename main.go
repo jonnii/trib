@@ -50,6 +50,8 @@ To get work onto main, make a branch and stage your changes, then run
       -quarantine                        also keep work landing when a check breaks,
                                          by quarantining what may have broken it;
                                          needs -land
+      -page https://...                  also carry out what people promote on that page;
+                                         needs its password in TRIB_PASSWORD
       -check-user name                   run the checks as another user, who
                                          can't read your credentials; needs root
       -clean-every 1h                    how often to check from nothing what has
@@ -62,6 +64,13 @@ To get work onto main, make a branch and stage your changes, then run
                                          suspects and how to reproduce it
       -only name                         leave out all that isn't about that branch
                                          or commit
+  trib promote stage [commit]            show what a stage's environment would get if it ran
+                                         that commit, or else the newest one that is ready,
+                                         and how far each change was checked
+      -from commit                       do it, in place of the commit that runs there now;
+                                         also goes back to an older one
+      -json                              show it for programs
+      -wait 90s, -no-wait                as for trib land
   trib times [-ref main]                 show how long recent checks took, how long work
                                          waited to land and what was broken
   trib serve [-addr 127.0.0.1:7337]      show the same on a web page; to let other
@@ -87,10 +96,10 @@ func main() {
 	switch {
 	case err == nil:
 	case errors.Is(err, flag.ErrHelp):
-	case errors.Is(err, errChecksFailed), errors.Is(err, errReturned):
+	case errors.Is(err, errChecksFailed), errors.Is(err, errReturned), errors.Is(err, errRefused):
 		fmt.Fprintln(os.Stderr, "trib:", err)
 		os.Exit(1)
-	case errors.Is(err, errWaiting), errors.Is(err, errChecking):
+	case errors.Is(err, errWaiting), errors.Is(err, errChecking), errors.Is(err, errPromoting):
 		fmt.Fprintln(os.Stderr, "trib:", err)
 		os.Exit(3)
 	default:
@@ -113,7 +122,7 @@ func run(ctx context.Context, args []string) error {
 	flags.Usage = func() { fmt.Fprint(flags.Output(), usage) }
 	var ref, stage, checkUser string
 	var addr string
-	var title, only string
+	var title, only, from, page string
 	var local, asJSON, landing, reverting, quarantining, noWait, clean, worker bool
 	var every, cleanEvery, limit time.Duration
 	var msgs messages
@@ -133,6 +142,13 @@ func run(ctx context.Context, args []string) error {
 		flags.StringVar(&title, "m", "", "")
 		flags.BoolVar(&noWait, "no-wait", false, "")
 		flags.DurationVar(&limit, "wait", 0, "")
+	case "promote":
+		flags.StringVar(&ref, "ref", "main", "")
+		flags.StringVar(&from, "from", "", "")
+		flags.BoolVar(&asJSON, "json", false, "")
+		flags.BoolVar(&noWait, "no-wait", false, "")
+		flags.DurationVar(&limit, "wait", 0, "")
+		flags.BoolVar(&local, "local", false, "")
 	case "run", "watch":
 		if args[0] == "watch" {
 			flags.DurationVar(&every, "every", 10*time.Second, "")
@@ -141,6 +157,7 @@ func run(ctx context.Context, args []string) error {
 			flags.BoolVar(&reverting, "revert", false, "")
 			flags.BoolVar(&quarantining, "quarantine", false, "")
 			flags.StringVar(&checkUser, "check-user", "", "")
+			flags.StringVar(&page, "page", "", "")
 		}
 		flags.BoolVar(&clean, "clean", false, "")
 		flags.IntVar(&jobs, "jobs", jobs, "")
@@ -171,6 +188,10 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("start needs a title in quotes, such as trib start \"Show pull requests\"")
 		}
 		title = flags.Arg(0)
+	} else if args[0] == "promote" {
+		if flags.NArg() < 1 || flags.NArg() > 2 {
+			return errors.New("promote needs the name of a stage, and then maybe a commit, such as trib promote production; flags go first")
+		}
 	} else if flags.NArg() > 0 {
 		return fmt.Errorf("unexpected argument %q", flags.Arg(0))
 	}
@@ -212,6 +233,14 @@ func run(ctx context.Context, args []string) error {
 	t := newTrib(repo, backend, os.Stdout)
 	t.local, t.reverts, t.quarantines = local, reverting, quarantining
 	t.clean, t.cleanEvery = clean, cleanEvery
+	if page != "" {
+		if local || stage != "" {
+			return errors.New("-page can't go with -local or -stage")
+		}
+		if t.page, err = newPageAsks(page, os.Getenv(passwordVariable)); err != nil {
+			return err
+		}
+	}
 	switch args[0] {
 	case "commit":
 		if worker {
@@ -237,6 +266,8 @@ func run(ctx context.Context, args []string) error {
 		return t.Drop(ctx, ref)
 	case "land":
 		return t.Land(ctx, ref, title, !noWait, limit, 3*time.Second)
+	case "promote":
+		return t.Promote(ctx, ref, flags.Arg(0), flags.Arg(1), from, asJSON, !noWait, limit, 3*time.Second)
 	case "run":
 		return t.Run(ctx, ref, stage)
 	case "watch":

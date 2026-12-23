@@ -60,6 +60,7 @@ type Trib struct {
 
 	searches searches
 	live     *reporter
+	page     *pageAsks // where Watch hears of promotions besides the repository
 	inputs   struct {
 		mu    sync.Mutex
 		known map[string]input // by tree and patterns
@@ -96,6 +97,14 @@ func (t *Trib) sync(ctx context.Context, branch string) (ref string, shared bool
 		return "", false, fmt.Errorf("%w\n(use -local to stay offline)", err)
 	}
 	return remoteName + "/" + branch, true, nil
+}
+
+// here is the ref that sync returns, without asking the remote for news.
+func (t *Trib) here(branch string) string {
+	if shared, err := t.repo.hasRemote(); err == nil && shared && !t.local {
+		return remoteName + "/" + branch
+	}
+	return branch
 }
 
 // plan compares the evidence a stage needs with what history already holds.
@@ -239,6 +248,9 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 	defer later.close()
 	hooks := newHooks(t)
 	defer hooks.wg.Wait()
+	if remote, err := t.repo.hasRemote(); err == nil && remote && !t.local && stageName == "" {
+		defer t.startPromoting(ctx, branch, every)()
+	}
 	for {
 		var p *plan
 		var more bool
