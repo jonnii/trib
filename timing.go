@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -87,10 +88,10 @@ func (t *Trib) Times(ctx context.Context, branch string) error {
 		}
 		fmt.Fprintf(t.out, "%s was broken\n", st.Name)
 		w := tabwriter.NewWriter(t.out, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(w, "  commit\tnoticed\tlasted\tchecks\tend")
+		fmt.Fprintln(w, "  commit\tnoticed\tlasted\tchecks\tend\twhy")
 		for _, o := range st.Outages {
-			fmt.Fprintf(w, "  %s\t%s\t%s\t%s\t%s\n", short(o.Commit), o.Began.Local().Format("2006-01-02 15:04"),
-				seconds(o.lasted().Seconds()), strings.Join(o.Checks, ", "), o.how())
+			fmt.Fprintf(w, "  %s\t%s\t%s\t%s\t%s\t%s\n", short(o.Commit), o.Began.Local().Format("2006-01-02 15:04"),
+				seconds(o.lasted().Seconds()), strings.Join(o.Checks, ", "), o.how(), cmp.Or(o.Why, "-"))
 		}
 		if err := w.Flush(); err != nil {
 			return err

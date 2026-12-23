@@ -38,7 +38,8 @@ type Request struct {
 	Title  string    `json:"title"`
 	Author string    `json:"author"`
 	Time   time.Time `json:"time"` // when it was handed over
-	// State is waiting, checking or returned. Returned work is no longer in line.
+	// State is waiting, checking, held or returned. Held work waits until trib has
+	// decided about commits it builds on. Returned work is no longer in line.
 	State string    `json:"state"`
 	Since time.Time `json:"since"`            // when that state began
 	Why   string    `json:"why,omitempty"`    // what has to change before it can land
@@ -46,6 +47,8 @@ type Request struct {
 
 	email   string
 	reverts string // the commit that this takes out again, if trib made it to do that
+	// restores are the commits that this puts back, if trib made it to do that.
+	restores []string
 }
 
 // Landing is work that landed.
@@ -65,6 +68,7 @@ type Queue struct {
 	Requests []Request `json:"requests"`        // in the order they land
 	Landed   []Landing `json:"landed"`          // newest first
 	Error    string    `json:"error,omitempty"` // why nothing can land
+	Fork     *Fork     `json:"fork,omitempty"`  // the last one, while there is something to say about it
 }
 
 // QueueReport is what the machine landing work last said about it. Work is known
@@ -73,6 +77,8 @@ type QueueReport struct {
 	Checking *Verdict  `json:"checking,omitempty"` // the first of the work being checked
 	With     []string  `json:"with,omitempty"`     // the requests being checked along with it
 	Returned []Verdict `json:"returned,omitempty"`
+	Held     []Verdict `json:"held,omitempty"`
+	Fork     *Fork     `json:"fork,omitempty"`
 	Error    string    `json:"error,omitempty"`
 }
 
@@ -172,21 +178,27 @@ func (t *Trib) queue(branch, head string) (*Queue, error) {
 	}
 	for i := range requests {
 		q := &requests[i]
-		if v := rep.returned(q.SHA); v != nil {
+		if v := verdict(rep.Returned, q.SHA); v != nil {
 			q.State, q.Since, q.Why, q.Log = "returned", v.Time, v.Why, v.Log
+		} else if v := verdict(rep.Held, q.SHA); v != nil {
+			q.State, q.Since, q.Why, q.Log = "held", v.Time, v.Why, v.Log
 		} else if rep.Checking != nil && (rep.Checking.Request == q.SHA || slices.Contains(rep.With, q.SHA)) {
 			q.State, q.Since = "checking", rep.Checking.Time
 		}
 	}
-	return &Queue{Requests: requests, Landed: landed, Error: rep.Error}, nil
+	q := &Queue{Requests: requests, Landed: landed, Error: rep.Error}
+	if f := rep.Fork; f.open() || f != nil && len(f.Out) > 0 && time.Since(*f.Ended) < showFork {
+		q.Fork = f
+	}
+	return q, nil
 }
 
-func (r *QueueReport) returned(request string) *Verdict {
-	i := slices.IndexFunc(r.Returned, func(v Verdict) bool { return v.Request == request })
+func verdict(among []Verdict, request string) *Verdict {
+	i := slices.IndexFunc(among, func(v Verdict) bool { return v.Request == request })
 	if i < 0 {
 		return nil
 	}
-	return &r.Returned[i]
+	return &among[i]
 }
 
 // maxTogether is the most work that lands on the same checks.
@@ -207,6 +219,12 @@ type lander struct {
 	suspects []string // requests that failed together
 	doubted  string   // the files they failed with
 	broken   string   // the newest commit, if it fails without any more work
+
+	// These are about the fork in the report, while that is open.
+	triage      *triage // nil unless it is under way or has an answer
+	stopTriage  func()
+	triageAfter time.Time
+	back        *Request // puts back what triage found, and is the first in line
 }
 
 // next lands the oldest work in the queue, or hands it back. It reports whether
@@ -217,7 +235,15 @@ func (l *lander) next(ctx context.Context, ref string) (busy bool, err error) {
 		// read, the worst that happens is that the work is tried again.
 		l.repo.readReport(queueRefs+l.branch, &l.report)
 		data, _ := json.Marshal(l.report)
-		l.loaded, l.published = true, string(data)
+		l.published = string(data)
+		if l.forks {
+			if err := l.resume(ref); err != nil {
+				return false, err
+			}
+		} else {
+			l.report.Held = nil // nothing would ever let it go
+		}
+		l.loaded = true
 	}
 	busy, err = l.step(ctx, ref)
 	l.report.Checking, l.report.With, l.report.Error = nil, nil, ""
@@ -237,6 +263,11 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	if err != nil {
 		return false, err
 	}
+	if l.forks {
+		if err := l.tend(ctx, head); err != nil {
+			return false, err
+		}
+	}
 	if busy, err := l.revert(ctx, ref, head); busy || err != nil {
 		return busy, err
 	}
@@ -244,13 +275,25 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	if err != nil {
 		return false, err
 	}
+	if l.back != nil {
+		requests = append([]Request{*l.back}, requests...)
+	}
 	// Forget work that has landed, or that has been changed since.
 	gone := func(request string) bool {
 		return !slices.ContainsFunc(requests, func(q Request) bool { return q.SHA == request })
 	}
 	l.report.Returned = slices.DeleteFunc(l.report.Returned, func(v Verdict) bool { return gone(v.Request) })
+	l.report.Held = slices.DeleteFunc(l.report.Held, func(v Verdict) bool { return gone(v.Request) })
 	l.suspects = slices.DeleteFunc(l.suspects, gone)
-	work := l.choose(head, slices.DeleteFunc(requests, func(q Request) bool { return l.report.returned(q.SHA) != nil }))
+	waiting := slices.DeleteFunc(requests, func(q Request) bool {
+		return verdict(l.report.Returned, q.SHA) != nil || verdict(l.report.Held, q.SHA) != nil
+	})
+	if l.forks && len(waiting) > 0 && head == l.failed {
+		if busy, err := l.fork(ctx, head, len(waiting)); busy || err != nil {
+			return busy, err
+		}
+	}
+	work := l.choose(head, waiting)
 	if len(work) == 0 {
 		return false, nil
 	}
@@ -259,9 +302,14 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		return false, err
 	}
 	for _, v := range a.conflicts {
-		l.handBack(v)
+		if err := l.refuse(v); err != nil {
+			return false, err
+		}
 	}
 	if a.landed {
+		if l.back != nil && contains(a.work, l.back.SHA) {
+			l.endFork(a.commits[slices.IndexFunc(a.work, func(q Request) bool { return q.SHA == l.back.SHA })])
+		}
 		l.landed += len(a.work)
 		l.suspects = slices.DeleteFunc(l.suspects, func(request string) bool { return contains(a.work, request) })
 		if len(l.suspects) == 0 {
@@ -270,7 +318,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		return true, nil
 	}
 	if a.why == "" {
-		return true, nil // the branch moved, or nothing was left to try
+		return true, nil // the branch moved or has to be verified first, or nothing was left to try
 	}
 	if len(a.work) > 1 && len(a.before) == len(a.failed) && len(a.before) > 0 {
 		// Only work that mends the branch can land, and what comes with it could
@@ -287,13 +335,34 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		}
 		return true, nil
 	}
-	l.handBack(Verdict{a.work[0].SHA, time.Now(), a.why, a.output})
+	if err := l.refuse(Verdict{a.work[0].SHA, time.Now(), a.why, a.output}); err != nil {
+		return false, err
+	}
 	l.suspects = nil
 	if len(a.before) == 0 {
 		// If work fails often, trying a lot at once mostly tells that it failed.
 		l.most, l.landed = min(max(2, l.landed*2), maxTogether), 0
 	}
 	return true, nil
+}
+
+// refuse deals with work that can't land as things are.
+func (l *lander) refuse(v Verdict) error {
+	if l.back != nil && v.Request == l.back.SHA {
+		l.notPutBack(v)
+		return nil
+	}
+	if wait, err := l.waitsForFork(v.Request); err != nil {
+		return err
+	} else if wait {
+		fmt.Fprintf(l.out, "%s waits for what was set aside: %s\n", short(v.Request), v.Why)
+		v.Why += ". It builds on commits that are set aside, so it waits until trib has decided about those"
+		l.report.Held = append(l.report.Held, v)
+		return nil
+	}
+	l.explainFork(&v)
+	l.handBack(v)
+	return nil
 }
 
 func (l *lander) handBack(v Verdict) {
@@ -327,6 +396,7 @@ type attempt struct {
 	trees     []string  // the files after each of them
 	tree      string    // the last of those
 	landed    bool
+	commits   []string  // the merges that landed it, in order
 	conflicts []Verdict // work that can't be merged as it is
 	// The rest is only there if the merged work can't land. why is about the last of it.
 	why    string
@@ -397,6 +467,12 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 	// A revert has already got its own check to pass. If others were failing before
 	// it, they have their own culprits.
 	if errors.As(err, &f) && !(a.work[0].reverts != "" && l.knownBroken(head, f.checks)) {
+		if l.forks && head != l.failed && slices.ContainsFunc(f.checks, func(c plannedCheck) bool { return !l.passes(head, c) }) {
+			// It may be the branch that is broken. Verifying it comes next, and if it
+			// fails, the work can land without what broke it.
+			fmt.Fprintf(l.out, "%s failed, so %s has to be verified first\n", describe(a.work), short(head))
+			return a, nil
+		}
 		if a.before, err = l.failBefore(ctx, head, f.checks); err != nil {
 			return nil, err
 		}
@@ -426,31 +502,40 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 		if landing, err = l.repo.commitLanding(a.trees[i], landing, q, len(a.work), evidence); err != nil {
 			return nil, err
 		}
+		a.commits = append(a.commits, landing)
 	}
-	// This isn't forced, so it can only add to the branch.
-	ref := "refs/heads/" + l.branch
-	unlock := l.repo.lockRefs()
-	_, pushErr := l.repo.remoteGit(ctx, "push", "--quiet", "--no-verify", remoteName, landing+":"+ref)
-	unlock()
-	if pushErr != nil {
-		if err := l.repo.fetch(ctx, l.branch); err != nil {
-			return nil, errors.Join(pushErr, err)
-		}
-		now, err := l.repo.commit(remoteName + "/" + l.branch)
-		if err != nil {
-			return nil, err
-		}
-		if now == head {
-			return nil, pushErr // the branch didn't move, so that isn't the reason
-		}
-		fmt.Fprintf(l.out, "%s moved in the meantime, trying again\n", l.branch)
-		return a, nil
+	if moved, err := l.push(ctx, head, landing); err != nil || moved {
+		return a, err
 	}
 	a.landed = true
 	fmt.Fprintf(l.out, "landed %s on %s as %s\n", describe(a.work), l.branch, short(landing))
+	return a, nil
+}
+
+// push moves the branch on from head to a commit that follows it, unless someone else
+// moved it first.
+func (l *lander) push(ctx context.Context, head, commit string) (moved bool, err error) {
+	// This isn't forced, so it can only add to the branch.
+	unlock := l.repo.lockRefs()
+	_, pushErr := l.repo.remoteGit(ctx, "push", "--quiet", "--no-verify", remoteName, commit+":refs/heads/"+l.branch)
+	unlock()
+	if pushErr != nil {
+		if err := l.repo.fetch(ctx, l.branch); err != nil {
+			return false, errors.Join(pushErr, err)
+		}
+		now, err := l.repo.commit(remoteName + "/" + l.branch)
+		if err != nil {
+			return false, err
+		}
+		if now == head {
+			return false, pushErr // the branch didn't move, so that isn't the reason
+		}
+		fmt.Fprintf(l.out, "%s moved in the meantime, trying again\n", l.branch)
+		return true, nil
+	}
 	defer l.repo.lockRefs()()
-	_, err = l.repo.git("update-ref", "refs/remotes/"+remoteName+"/"+l.branch, landing)
-	return a, err
+	_, err = l.repo.git("update-ref", "refs/remotes/"+remoteName+"/"+l.branch, commit)
+	return false, err
 }
 
 func describe(work []Request) string {
@@ -567,6 +652,9 @@ func (r Repo) commitLanding(tree, head string, q Request, together int, trailers
 	if q.reverts != "" {
 		message += revertTrailer + ": " + q.reverts + "\n"
 	}
+	for _, s := range q.restores {
+		message += backTrailer + ": " + s + "\n"
+	}
 	for _, tr := range trailers {
 		if tr != "" {
 			message += tr + "\n"
@@ -629,6 +717,19 @@ func (t *Trib) Land(ctx context.Context, target, title string, wait bool, every 
 		return fmt.Errorf("work on this branch broke %s and was reverted in %s, so landing it again would leave that work out\n"+
 			"bring it back with: git merge %s && git revert %s\nthen fix it and run trib land again", target, short(merge), ref, short(merge)+"^2")
 	}
+	if s, err := t.repo.aside(head, ref); err != nil {
+		return err
+	} else if s != "" {
+		var rep QueueReport
+		if err := t.repo.readReport(queueRefs+target, &rep); err != nil {
+			return err
+		}
+		if rep.Fork.open() && !rep.Fork.leftOut(s) {
+			return fmt.Errorf("%s was set aside, because %s broke, and it has work from this branch; run trib land again once trib status says whether it is back", short(s), target)
+		}
+		return fmt.Errorf("work on this branch was set aside in %s after %s broke, so landing it again would leave that work out\n"+
+			"bring it back with: git merge %s && git cherry-pick -m 1 %s\nthen fix it and run trib land again", target, target, ref, short(s))
+	}
 	request, err := t.request(ctx, head, ref, target, title)
 	if err != nil {
 		return err
@@ -668,7 +769,7 @@ func (t *Trib) request(ctx context.Context, head, ref, target, title string) (st
 		if err := t.repo.readReport(queueRefs+target, &rep); err != nil {
 			return "", err
 		}
-		if rep.returned(head) == nil {
+		if verdict(rep.Returned, head) == nil {
 			return head, nil
 		}
 	}
@@ -758,6 +859,8 @@ func (t *Trib) answer(target, branch, request string, say func(string)) (done bo
 		return true, errReturned
 	case q.Error != "":
 		say("nothing can land right now: " + q.Error)
+	case mine.State == "held":
+		say("waiting: " + mine.Why)
 	case mine.State == "checking":
 		say("checking it merged with " + target)
 	case ahead > 0:
@@ -789,7 +892,7 @@ func seconds(s float64) string {
 
 // sayQueue prints the work on its way to a branch.
 func (t *Trib) sayQueue(q *Queue) {
-	if q == nil || len(q.Requests)+len(q.Landed) == 0 && q.Error == "" {
+	if q == nil || len(q.Requests)+len(q.Landed) == 0 && q.Error == "" && q.Fork == nil {
 		return
 	}
 	fmt.Fprint(t.out, "\nqueue: ")
@@ -804,6 +907,12 @@ func (t *Trib) sayQueue(q *Queue) {
 	fmt.Fprintln(t.out)
 	if q.Error != "" {
 		fmt.Fprintf(t.out, "  nothing can land: %s\n", q.Error)
+	}
+	if f := q.Fork; f != nil {
+		fmt.Fprintf(t.out, "  %s\n", f)
+		for _, o := range f.Out {
+			fmt.Fprintf(t.out, "  %-8s %s (%s)\n           %s\n", "left out", o.Title, short(o.Commit), o.Why)
+		}
 	}
 	for _, r := range q.Requests {
 		fmt.Fprintf(t.out, "  %-8s %s (%s)\n", r.State, r.Title, r.Branch)

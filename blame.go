@@ -119,6 +119,7 @@ func (t *Trib) blame(ctx context.Context, branch string, p *plan, failing []plan
 				cancel()
 				delete(s.running, c.command) // search again if it fails again
 				if s.retried != p.target {
+					t.live.respond("retest", "the failure didn't repeat")
 					s.again = p.target
 				}
 			}
@@ -145,6 +146,9 @@ func (t *Trib) prepareRevert(ctx context.Context, branch, target, culprit string
 	}
 	if why != "" {
 		fmt.Fprintf(t.out, "  %s: not reverted, because %s\n", c.name, why)
+	}
+	if r != nil {
+		t.live.respond("revert", short(culprit)+" broke it, and the check passes without that")
 	}
 	one.revert, one.found = r, time.Now()
 	t.live.fix(c.command, r, why)

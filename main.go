@@ -29,6 +29,9 @@ const usage = `trib verifies commits and marks how far verification has got.
                                          land, together if they pass together
       -revert                            also take out commits that break a check;
                                          needs -land
+      -fork                              also keep work landing when a check breaks,
+                                         by setting aside what may have broken it;
+                                         needs -land
       -check-user name                   run the checks as another user, who
                                          can't read your credentials; needs root
       -clean-every 1h                    how often to check from nothing what has
@@ -79,7 +82,7 @@ func run(ctx context.Context, args []string) error {
 	var ref, stage, checkUser string
 	var addr string
 	var title string
-	var local, asJSON, landing, reverting, noWait, clean bool
+	var local, asJSON, landing, reverting, forking, noWait, clean bool
 	var every, cleanEvery time.Duration
 	var msgs messages
 	switch args[0] {
@@ -97,6 +100,7 @@ func run(ctx context.Context, args []string) error {
 			flags.DurationVar(&cleanEvery, "clean-every", time.Hour, "")
 			flags.BoolVar(&landing, "land", false, "")
 			flags.BoolVar(&reverting, "revert", false, "")
+			flags.BoolVar(&forking, "fork", false, "")
 			flags.StringVar(&checkUser, "check-user", "", "")
 		}
 		flags.BoolVar(&clean, "clean", false, "")
@@ -132,6 +136,9 @@ func run(ctx context.Context, args []string) error {
 	if reverting && !landing {
 		return errors.New("-revert needs -land")
 	}
+	if forking && !landing {
+		return errors.New("-fork needs -land")
+	}
 
 	repo, err := openRepo(".")
 	if err != nil {
@@ -144,7 +151,7 @@ func run(ctx context.Context, args []string) error {
 		}
 	}
 	t := newTrib(repo, backend, os.Stdout)
-	t.local, t.reverts = local, reverting
+	t.local, t.reverts, t.forks = local, reverting, forking
 	t.clean, t.cleanEvery = clean, cleanEvery
 	switch args[0] {
 	case "commit":

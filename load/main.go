@@ -31,6 +31,7 @@ type options struct {
 	conflict, broken, clash    int
 	flaky                      int
 	breakAfter, fixAfter, stop time.Duration
+	beside                     int
 	args                       string
 	seed                       int64
 	keep, verbose              bool
@@ -50,6 +51,7 @@ func main() {
 	flag.IntVar(&o.clash, "clash", 0, "percentage of branches that pass alone but fail with another one")
 	flag.IntVar(&o.flaky, "flaky", 0, "percentage of check runs that fail for no reason")
 	flag.DurationVar(&o.breakAfter, "break-after", 0, "push a commit that breaks main this long after the start")
+	flag.IntVar(&o.beside, "beside", 0, "push this many good commits along with the one that breaks main")
 	flag.DurationVar(&o.fixAfter, "fix-after", 20*time.Second, "hand over the fix this long after main breaks")
 	flag.DurationVar(&o.stop, "timeout", 30*time.Minute, "give up after this long")
 	flag.StringVar(&o.args, "watch", "", "more arguments for trib watch, such as -revert")
@@ -415,11 +417,18 @@ func (l *load) breakMain(ctx context.Context, w *work) error {
 		if err := l.gits(ctx, at, []string{"fetch", "--quiet", "origin"}, []string{"reset", "--quiet", "--hard", "origin/main"}); err != nil {
 			return err
 		}
-		if err := write(at, dir+"/broken-main", ""); err != nil {
-			return err
-		}
-		if err := l.gits(ctx, at, []string{"add", dir}, []string{"commit", "--quiet", "-m", "Break main"}); err != nil {
-			return err
+		// Half of the good ones come before it, and half after.
+		for i := range l.beside + 1 {
+			name := fmt.Sprint("beside-", i)
+			if i == l.beside/2 {
+				name = "broken-main"
+			}
+			if err := write(at, dir+"/"+name, ""); err != nil {
+				return err
+			}
+			if err := l.gits(ctx, at, []string{"add", dir}, []string{"commit", "--quiet", "-m", "Push " + name}); err != nil {
+				return err
+			}
 		}
 		if _, err := l.git(ctx, at, "push", "--quiet", "origin", "main"); err == nil {
 			break
@@ -444,16 +453,32 @@ func (l *load) breakMain(ctx context.Context, w *work) error {
 	return l.land(ctx, at, w)
 }
 
-// settle waits for the watcher to verify the last of what landed.
+// settle waits for the watcher to verify the last of what landed, and to put back what
+// it set aside.
 func (l *load) settle(ctx context.Context) {
-	for range 60 {
+	for range 60 + int(20*l.check.Seconds()) {
 		main, err := l.git(ctx, l.remote, "rev-parse", "main")
 		tag, _ := l.git(ctx, l.remote, "rev-parse", "--verify", "--quiet", "confidence/fast")
-		if main == tag || err != nil {
+		if main == tag && len(l.missing(ctx)) == 0 || err != nil {
 			return
 		}
 		sleep(ctx, time.Second)
 	}
+}
+
+// missing returns the good commits pushed along with the one that broke main that
+// main doesn't have.
+func (l *load) missing(ctx context.Context) (names []string) {
+	if l.broke.IsZero() {
+		return nil
+	}
+	files, _ := l.git(ctx, l.remote, "ls-tree", "--name-only", "main:"+dir)
+	for i := range l.beside + 1 {
+		if name := fmt.Sprint("beside-", i); i != l.beside/2 && !slices.Contains(strings.Fields(files), name) {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 // report says how it went, and whether trib got everything right.
@@ -482,6 +507,9 @@ func (l *load) report(ctx context.Context, all []*work, took time.Duration, runs
 		if strings.HasPrefix(f, "broken-") || strings.HasPrefix(f, "clash-") && strings.HasSuffix(f, "-a") && slices.Contains(on, strings.TrimSuffix(f, "a")+"b") {
 			problems = append(problems, f+" is on main, and breaks it")
 		}
+	}
+	for _, name := range l.missing(ctx) {
+		problems = append(problems, name+" was pushed to main, and is gone")
 	}
 	main, _ := l.git(ctx, l.remote, "rev-parse", "main")
 	if tag, _ := l.git(ctx, l.remote, "rev-parse", "--verify", "--quiet", "confidence/fast"); tag != main {

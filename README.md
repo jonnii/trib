@@ -243,8 +243,8 @@ so new code gets the key only when you deploy it. Deploy a commit you trust, and
 don't redeploy on every push.
 
 By default it only moves tags. To land work too, start it with `tini -- trib-start
-watch -land`. The key then writes to main as well. Add `-revert` to let it take out what breaks
-main.
+watch -land`. The key then writes to main as well. Add `-revert` or `-fork` to let it take out
+what breaks main.
 
 The image comes with this repository's build cache already filled, because a new
 container would otherwise compile Go's standard library during its first check.
@@ -299,6 +299,51 @@ To bring reverted work back, run `trib land` on its branch. Git counts the work 
 merged already, so trib stops and prints the commands that put it back. Fix it, then
 land it again.
 
+## Landing work while main is broken
+
+A revert has to wait for the culprit, and nothing lands until then. With `trib watch
+-land -fork`, trib goes on without everything that could be the culprit, and sorts that
+out afterwards:
+
+```
+$ trib times
+fast was broken
+  commit    lasted  checks  end                                                         why
+  94f4cbb7  1.72s   test    trib set 3 commits aside and put 2 back, left out 5846958e  4 waiting to land, and 3 commits could have broken it
+```
+
+1. It adds a commit to main that brings back the files of the last verified commit.
+   Those have passed already, so work can land again right away. Nothing is rewritten,
+   and everyone's branches still merge.
+2. On the side, it finds the commits that break the check, on top of what main has now.
+   There can be several.
+3. It puts the others back in one merge, through the queue. Those that broke the check
+   stay out, and so do commits that conflict without them. `trib status` and the page
+   say which and why.
+
+So good commits can be missing from main for a few minutes. Work that needs one of them
+is held until they are back, instead of handed back.
+
+What trib does depends on the situation. It takes the first of these that fits:
+
+| Response | When |
+|---|---|
+| Try again | the check hasn't failed twice yet |
+| Fork | work is waiting to land; needs `-fork` |
+| Revert | one commit is to blame; needs `-revert` |
+| Leave it to you | anything else |
+
+`trib times`, the page and `trib status -json` show which one it chose and why. trib doesn't
+know whether undoing a commit is safe, for example after it has changed a database. If
+that matters on your branch, leave both flags off.
+
+It never forks if more than 32 commits are unverified, or for a failure in a later
+stage, since that doesn't stop work from landing. If main breaks again before a fork is
+over, the new suspects join it.
+
+To bring back what was left out, fix it on a new branch. If it came from a branch that
+landed, run `trib land` there: it prints the commands that put the work back.
+
 `trib times` and the page list how long each stage was broken and what ended it,
 whoever fixed it. The time starts when trib first sees a check fail.
 
@@ -315,6 +360,7 @@ or something got lost.
 go run ./load -agents 30 -check 5s             # 1 in 10 fails, and 1 in 10 conflicts
 go run ./load -flaky 15 -broken 0 -conflict 0  # nothing should be handed back
 go run ./load -break-after 10s -over 30s       # someone breaks main on the way
+go run ./load -break-after 5s -beside 4 -watch -fork  # and pushes good commits with it
 go run ./load -trib path/to/another/trib       # compare with another version
 ```
 

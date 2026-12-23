@@ -35,6 +35,9 @@ type Trib struct {
 	// reverts takes commits that break a check out of the branch again. Only
 	// Watch does that, and only if it lands work.
 	reverts bool
+	// forks lets work land while the branch is broken, by setting aside what came
+	// after the last verified commit. It goes with landing too.
+	forks bool
 	// clean runs every check from nothing. Otherwise checks can start from what
 	// earlier runs left, and Watch checks without that once every cleanEvery.
 	clean      bool
@@ -45,6 +48,7 @@ type Trib struct {
 	passed map[string]time.Duration // how long checks this process has seen pass took, by key
 	failed string                   // the last commit this process saw fail
 	since  time.Time                // when it did
+	sure   bool                     // whether it failed twice
 
 	searches searches
 	live     *reporter
@@ -232,8 +236,10 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 			fmt.Fprintf(t.out, "trib: can't land: %v\nretrying in %s\n", landErr, wait)
 		} else {
 			landWait = 0
-			if more {
+			if more && (err == nil || errors.Is(err, errChecksFailed)) {
 				wait = 0
+			} else if more {
+				wait = min(wait, every) // the next work may depend on the same answer
 			}
 		}
 		select {
@@ -337,7 +343,7 @@ func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) 
 	if err != nil {
 		var f *failure
 		if errors.As(err, &f) {
-			t.failed, t.since = p.target, time.Now()
+			t.failed, t.since, t.sure = p.target, time.Now(), f.twice
 			t.live.state("failed")
 			t.live.broke(p.target, f.checks)
 			if p.stage.Environment != "" {
