@@ -27,6 +27,14 @@ type Commit struct {
 	Title  string    `json:"title"`
 	Author string    `json:"author"`
 	Time   time.Time `json:"time"`
+	// These say how it got here, if trib landed it.
+	Branch   string  `json:"branch,omitempty"`
+	Waited   float64 `json:"waited,omitempty"`   // seconds since it was handed over
+	Together int     `json:"together,omitempty"` // how much landed on the same checks, this included
+	// These name the commits that this one deals with, if trib made it to do that.
+	Aside   []string `json:"aside,omitempty"`   // it set these aside
+	Back    []string `json:"back,omitempty"`    // it put these back
+	Reverts string   `json:"reverts,omitempty"` // it took this one out
 }
 
 // StageSnapshot is how far a stage has got and what is happening to the rest.
@@ -100,8 +108,8 @@ func (t *Trib) Snapshot(ctx context.Context, branch string) (*Snapshot, error) {
 			furthest = max(furthest, st.Environment.Behind)
 		}
 	}
-	// Go a little past the last tag, but not through all of a long history.
-	s.Commits, err = t.repo.history(head, 0, min(furthest+8, 100))
+	// Go past the last tag and through recent events, but not all of a long history.
+	s.Commits, err = t.repo.history(head, 0, min(max(furthest+8, 60), 200))
 	return s, err
 }
 
@@ -200,28 +208,40 @@ func (t *Trib) stageSnapshot(head string, config *Config, stage Stage) (*StageSn
 	return s, nil
 }
 
+// trailers is the part of a git log format that gives a trailer's values on one line.
+func trailers(key string) string {
+	return "%(trailers:key=" + key + ",valueonly,separator=%x20)"
+}
+
 // history lists commits from a ref back, following first parents.
 func (r Repo) history(ref string, skip, n int) ([]Commit, error) {
 	out, err := r.git("log", "--first-parent", fmt.Sprint("--skip=", skip), fmt.Sprint("--max-count=", n),
-		"-z", "--format=%H%n%P%n%an%n%cI%n%s%n%b", ref)
+		"-z", "--format=%H%n%P%n%an%n%cI%n"+trailers(landedTrailer)+"%n"+trailers(asideTrailer)+"%n"+
+			trailers(backTrailer)+"%n"+trailers(revertTrailer)+"%n%s%n%b", ref)
 	if err != nil {
 		return nil, err
 	}
 	var commits []Commit
 	for entry := range strings.SplitSeq(strings.TrimSuffix(out, "\x00"), "\x00") {
-		f := strings.SplitN(entry, "\n", 6)
-		if len(f) != 6 {
+		f := strings.SplitN(entry, "\n", 10)
+		if len(f) != 10 {
 			return nil, fmt.Errorf("unexpected output from git log: %q", entry)
 		}
 		when, err := time.Parse(time.RFC3339, f[3])
 		if err != nil {
 			return nil, err
 		}
-		c := Commit{SHA: f[0], Author: f[2], Time: when, Title: f[4]}
+		c := Commit{SHA: f[0], Author: f[2], Time: when, Title: f[8],
+			Aside: strings.Fields(f[5]), Back: strings.Fields(f[6]), Reverts: f[7]}
+		if f[4] != "" {
+			l := Landing{Together: 1}
+			l.read(f[4])
+			c.Branch, c.Waited, c.Together = l.Branch, l.Waited, l.Together
+		}
 		if strings.Contains(f[1], " ") {
 			// A merge's subject only names a branch. GitHub puts what the
 			// branch was for on the next line.
-			if line, _, _ := strings.Cut(strings.TrimSpace(f[5]), "\n"); line != "" {
+			if line, _, _ := strings.Cut(strings.TrimSpace(f[9]), "\n"); line != "" {
 				c.Title = line
 			}
 		}
