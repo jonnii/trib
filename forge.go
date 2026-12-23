@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -304,15 +303,9 @@ func (r Repo) guarded(config *Config, branch, head, work string, below []string)
 	return "", nil
 }
 
-// sayPulls prints the pull requests of work that nobody has handed over.
+// sayPulls says why trib knows nothing newer about pull requests, if it asked.
 func (t *Trib) sayPulls(q *Queue) {
 	if s := q.Forge; s != nil && s.Error != "" {
 		fmt.Fprintf(t.out, "  can't ask %s about pull requests: %s\n", s.From, s.Error)
-	}
-	for _, b := range q.Branches {
-		if p := b.Pull; p != nil {
-			fmt.Fprintf(t.out, "  %-8s %s (%s), not handed over\n           %s\n", "open", p.Title, b.Name,
-				cmp.Or(p.why(), fmt.Sprintf("%s is approved: %s", p, p.URL)))
-		}
 	}
 }

@@ -93,6 +93,8 @@ type unlanded struct {
 	target  string
 	tips    map[string]string          // the newest commit of each branch
 	asks    map[string]bool            // the commits that hand work over
+	work    []workCommit               // a commit comes before its parents
+	commits map[string]workCommit      // the same by commit
 	parents map[string][]string        // of each commit
 	below   map[string]map[string]bool // every commit that one leads to, itself included
 }
@@ -102,7 +104,7 @@ func (r Repo) unlanded(target, head string, requests []Request) (*unlanded, erro
 	if err != nil {
 		return nil, err
 	}
-	u := &unlanded{target: target, tips: map[string]string{}, asks: map[string]bool{}, parents: map[string][]string{}, below: map[string]map[string]bool{}}
+	u := &unlanded{target: target, tips: map[string]string{}, asks: map[string]bool{}, commits: map[string]workCommit{}, parents: map[string][]string{}, below: map[string]map[string]bool{}}
 	for line := range strings.Lines(out) {
 		tip, ref, _ := strings.Cut(strings.TrimSpace(line), " ")
 		if name := strings.TrimPrefix(ref, branchRefs); name != target {
@@ -115,17 +117,11 @@ func (r Repo) unlanded(target, head string, requests []Request) (*unlanded, erro
 	if len(u.tips) == 0 {
 		return u, nil
 	}
-	var span strings.Builder
-	span.WriteString("^" + head + "\n")
-	for _, tip := range u.tips {
-		span.WriteString(tip + "\n")
-	}
-	if out, err = r.gitInput(context.Background(), span.String(), "rev-list", "--parents", "--stdin"); err != nil {
+	if u.work, err = r.work(head, slices.Collect(maps.Values(u.tips))...); err != nil {
 		return nil, err
 	}
-	for line := range strings.Lines(out) {
-		f := strings.Fields(line)
-		u.parents[f[0]] = f[1:]
+	for _, c := range u.work {
+		u.parents[c.sha], u.commits[c.sha] = c.parents, c
 	}
 	return u, nil
 }
@@ -150,11 +146,15 @@ func (u *unlanded) reach(commit string) map[string]bool {
 }
 
 // finished returns the last commit of the work on a branch. That is the newest, except
-// that handing the branch over puts an empty one on top.
+// that announcing work, giving it up and handing it over put empty ones on top.
 func (u *unlanded) finished(branch string) string {
 	tip := u.tips[branch]
-	if parents := u.parents[tip]; u.asks[tip] && len(parents) == 1 {
-		return parents[0]
+	for u.commits[tip].says() {
+		below := u.parents[tip][0]
+		if _, ok := u.parents[below]; !ok {
+			break
+		}
+		tip = below
 	}
 	return tip
 }
