@@ -130,6 +130,9 @@ func (p *party) run(cmd *exec.Cmd) error {
 			refs = append(refs, pushed{commit, ref})
 		}
 		commit, ref = refs[0].commit, refs[0].ref // the others only go along
+		if strings.HasPrefix(ref, eventRefs) && len(refs) > 1 {
+			commit, ref = refs[1].commit, refs[1].ref // it is about how this changed
+		}
 	}
 	fault := pick(p.seed, p.name, ref, time.Now().UnixNano()) % 1000
 	faulty := p.net * 10

@@ -2,7 +2,10 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"math/rand/v2"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -19,10 +22,12 @@ func (f *fixture) happened() (kinds []string) {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	for i, e := range events {
-		if e.N != int64(i+1) {
-			f.t.Fatalf("event %d has number %d", i+1, e.N)
+	last := int64(0)
+	for _, e := range events {
+		if e.N <= last {
+			f.t.Fatalf("event %d comes after %d", e.N, last)
 		}
+		last = e.N
 		kinds = append(kinds, strings.TrimSpace(e.Kind+" "+e.Branch))
 	}
 	return kinds
@@ -91,7 +96,7 @@ func TestEventsFromTwoWriters(t *testing.T) {
 	ctx := context.Background()
 	logs := []*eventLog{newEventLog(a.repo, "main"), newEventLog(b.repo, "main")}
 	for i := range 10 {
-		if err := logs[i%2].add(ctx, []Event{{Kind: fmt.Sprint(i)}}); err != nil {
+		if err := logs[i%2].add(ctx, []Event{{Kind: fmt.Sprint(i)}}, alongside{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -107,7 +112,7 @@ func TestEventsAreCutShort(t *testing.T) {
 	ctx := context.Background()
 	writer, reader := newEventLog(a.repo, "main"), newEventLog(b.repo, "main")
 	for range 25 {
-		if err := writer.add(ctx, []Event{{Kind: "small"}}); err != nil {
+		if err := writer.add(ctx, []Event{{Kind: "small"}}, alongside{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -125,10 +130,10 @@ func TestEventsAreCutShort(t *testing.T) {
 	if n := len(read()); n != 25 {
 		t.Fatalf("read %d events, want 25", n)
 	}
-	if err := writer.add(ctx, make([]Event, 2*keepEvents)); err != nil {
+	if err := writer.add(ctx, make([]Event, 2*keepEvents), alongside{}); err != nil {
 		t.Fatal(err)
 	}
-	last := int64(25 + 2*keepEvents)
+	last := int64(25 + 2*keepEvents) // what comes after that isn't shown
 	events := read()
 	if events[len(events)-1].N != last {
 		t.Errorf("the last one has number %d, want %d", events[len(events)-1].N, last)
@@ -137,4 +142,106 @@ func TestEventsAreCutShort(t *testing.T) {
 	if err != nil || len(fresh) != keepEvents || fresh[len(fresh)-1].N != last {
 		t.Errorf("someone new reads %d events: %v", len(fresh), err)
 	}
+}
+
+// Whatever a report changes to, the edits get there, also after they were written down.
+func TestEditsAddUp(t *testing.T) {
+	random := rand.New(rand.NewPCG(1, 2))
+	var anything func(depth int) any
+	anything = func(depth int) any {
+		switch n := random.IntN(7); {
+		case n < 2 && depth > 0:
+			list := []any{}
+			for range random.IntN(5) {
+				list = append(list, anything(depth-1))
+			}
+			return list
+		case n < 4 && depth > 0:
+			fields := map[string]any{}
+			for _, name := range []string{"a", "b", "c"} {
+				if random.IntN(2) == 0 {
+					fields[name] = anything(depth - 1)
+				}
+			}
+			return fields
+		case n == 4:
+			return nil
+		case n == 5:
+			return float64(random.IntN(3))
+		}
+		return []any{"x", "", false, 0.5}[random.IntN(4)]
+	}
+	added := state{}
+	var now any
+	for i := range 5000 {
+		if list, ok := now.([]any); ok && random.IntN(2) == 0 && len(list) > 0 {
+			// Mostly something is added to a list, or taken from it.
+			at := random.IntN(len(list))
+			now = slices.Concat(list[:at], []any{anything(2)}, list[at+random.IntN(2):])
+		} else {
+			now = anything(3)
+		}
+		data, err := json.Marshal(Event{Changes: map[string][]edit{"x": edits(added["x"], now)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var e Event
+		if err := json.Unmarshal(data, &e); err != nil {
+			t.Fatal(err)
+		}
+		if err := added.take(e); err != nil {
+			t.Fatalf("%d: %v", i, err)
+		}
+		if !reflect.DeepEqual(added["x"], now) {
+			t.Fatalf("%d: got %v, want %v, from %s", i, added["x"], now, data)
+		}
+	}
+}
+
+// A push that brings a report brings what changed it too, and an older one never comes after
+// a newer one.
+func TestReportsFollowFromEvents(t *testing.T) {
+	a, b := twoMachines(t)
+	ctx := context.Background()
+	r := newRecorder(a.repo, "main")
+	r.record(changing(nil, "queue/main", []byte(`{"n":1}`))...)
+	r.record(changing([]Event{{Kind: "second"}}, "queue/main", []byte(`{"n":2,"list":["x"]}`))...)
+	if err := r.flush(ctx, alongside{}, changing(nil, "live/fast", []byte(`{"n":3}`))...); err != nil {
+		t.Fatal(err)
+	}
+	r.record(changing([]Event{{Kind: "third"}}, "queue/main", []byte(`{"n":2,"list":["x","y"]}`))...)
+	// What can't get there takes the events that depend on it along, but not the others.
+	never := alongside{refs: []string{"HEAD~99:refs/heads/main"}}
+	if err := r.flush(ctx, never, Event{Kind: "never"}); err == nil {
+		t.Fatal("it got there")
+	}
+	if err := r.flush(ctx, alongside{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.happened(); !slices.Equal(got, []string{"second", "third"}) {
+		t.Errorf("got %v", got)
+	}
+	log := newEventLog(b.repo, "main")
+	check := func() {
+		t.Helper()
+		if _, err := log.read(); err != nil {
+			t.Fatal(err)
+		}
+		if got := fmt.Sprint(log.state); got != "map[live/fast:map[n:3] queue/main:map[list:[x y] n:2]]" {
+			t.Errorf("the events add up to %s", got)
+		}
+	}
+	check()
+	var queue any
+	if err := b.repo.readReport(queueRefs+"main", &queue); err != nil || !reflect.DeepEqual(queue, log.state["queue/main"]) {
+		t.Errorf("the report says %v: %v", queue, err)
+	}
+	// They still do once the older ones are gone, to those who read them before and to others.
+	if err := r.log.add(ctx, make([]Event, 2*keepEvents), alongside{}); err != nil {
+		t.Fatal(err)
+	}
+	b.happened()
+	check()
+	log = newEventLog(b.repo, "main")
+	check()
 }

@@ -24,7 +24,7 @@ import (
 // deciding takes no access to that machine or to where things run, and what came of it
 // is there even if trib deploys itself and starts again halfway.
 const (
-	promoteRefs = "refs/trib/promote/"
+	promoteRefs = tribRefs + "promote/"
 	askRefs     = promoteRefs + "asked/" // holds the last Ask for each stage
 	doneRefs    = promoteRefs + "done/"  // holds a PromotionReport for each stage
 )
@@ -321,6 +321,7 @@ type promoter struct {
 // startPromoting does that until ctx is cancelled. The returned function waits for the end.
 func (t *Trib) startPromoting(ctx context.Context, branch string, every time.Duration) (wait func()) {
 	p := &promoter{Trib: newTrib(t.repo, t.backend, t.out), branch: branch, page: t.page}
+	p.events = t.events
 	var asked bell // nobody rings it without a page
 	if p.page != nil {
 		asked = p.page.asked
@@ -470,7 +471,7 @@ func (p *promoter) report(ctx context.Context, stage Stage, rep PromotionReport)
 	if err != nil {
 		return err
 	}
-	err = p.repo.publish(ctx, doneRefs+stage.Name, string(data), true)
+	err = p.events.flush(ctx, alongside{}, changing(nil, strings.TrimPrefix(doneRefs, tribRefs)+stage.Name, data)...)
 	p.page.tell()
 	return err
 }

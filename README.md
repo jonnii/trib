@@ -515,6 +515,12 @@ and keep at least the last 5,000. A watcher that starts again finds out what oth
 the meantime, but not what happened to checks while it wasn't there. The page shows the same
 under Events, and can search them.
 
+The events are where trib's state comes from. Each one also has what it changed about the
+queue, a stage or its promotions, so all of them together say how things are now. What is
+under `refs/trib/live/` and `refs/trib/queue/` is the sum of that, kept up to date in the same
+push so that nobody has to add it up. A landing is one push too: the branch, the event and
+the queue change together, or not at all.
+
 `trib times` lists how long recent checks took, and the page shows the same. Use it
 to see whether a change made your checks faster:
 

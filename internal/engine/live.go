@@ -13,6 +13,7 @@ import (
 	"io"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -20,7 +21,7 @@ import (
 // liveRefs holds one ref for each stage, saying what is being checked now. It
 // travels through the repository like the tags do, so that watching the work
 // needs access to the repository and never to the machine doing it.
-const liveRefs = "refs/trib/live/"
+const liveRefs = tribRefs + "live/"
 
 // beat is how often a report is repeated while checks run. A reader can take one
 // that stops for longer than quietAfter to mean that whatever sent it has gone.
@@ -88,9 +89,20 @@ func (r *reporter) update(change func(*Report)) {
 	was.Checks, was.Searches = slices.Clone(was.Checks), slices.Clone(was.Searches)
 	change(&r.report)
 	r.report.Updated = time.Now()
-	r.events.record(stageEvents(r.stage, &was, &r.report)...)
+	events := stageEvents(r.stage, &was, &r.report)
+	if r.recorded() {
+		if data, err := json.Marshal(r.report); err == nil {
+			events = changing(events, strings.TrimPrefix(liveRefs, tribRefs)+r.stage, data)
+		}
+	}
+	r.events.record(events...)
 	r.mu.Unlock()
 	r.poke()
+}
+
+// recorded says whether the reports reach the others along with the events. It needs mu.
+func (r *reporter) recorded() bool {
+	return r.events != nil && r.shared && r.stage != ""
 }
 
 // poke makes the publisher send a report.
@@ -215,10 +227,10 @@ func (t *Trib) startReporting(ctx context.Context) (stop func()) {
 	complained := false
 	send := func(ctx context.Context) {
 		r.mu.Lock()
-		stage, shared := r.stage, r.shared
+		stage, shared, recorded := r.stage, r.shared, r.recorded()
 		data, err := json.Marshal(r.report)
 		r.mu.Unlock()
-		if stage == "" {
+		if stage == "" || recorded {
 			return
 		}
 		if err == nil {
