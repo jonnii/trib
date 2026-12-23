@@ -141,7 +141,7 @@ func (l *lander) restart(ctx context.Context, head string) (bool, error) {
 		l.examined, l.broken, l.doubted, l.most = "", "", "", maxTogether
 		// What failed in the meantime may only have done so because of this.
 		l.searches.forgive()
-		for _, f := range l.later {
+		for _, f := range l.later.all() {
 			f.searches.forgive()
 		}
 		return true, nil

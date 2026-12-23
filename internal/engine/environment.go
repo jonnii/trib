@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -171,11 +173,42 @@ type follower struct {
 	wait  time.Duration
 }
 
-// followers are the later stages a Watch is following, by name.
-type followers map[string]*follower
+// followers are the later stages a Watch is following.
+type followers struct {
+	mu sync.Mutex
+	by map[string]*follower // by name
+}
+
+// all returns them as they are now, because landing goes on while more can come.
+func (fs *followers) all() []*follower {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	return slices.Collect(maps.Values(fs.by))
+}
+
+// meanwhile keeps starting rounds until stop is called, while Watch is busy with work to
+// land or with the first stage. That can take minutes, and an environment that changes in
+// the meantime shouldn't wait for it.
+func (fs *followers) meanwhile(ctx context.Context, t *Trib, branch, ref string, shared bool, every time.Duration) (stop func()) {
+	busy, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-busy.Done():
+				return
+			case <-time.After(every):
+			}
+			// If this fails, it does again once Watch gets to it, which then says so.
+			fs.tick(ctx, t, branch, ref, shared, every)
+		}
+	}()
+	return func() { cancel(); <-done }
+}
 
 // tick starts a round for each later stage that isn't already busy with one.
-func (fs followers) tick(ctx context.Context, t *Trib, branch, ref string, shared bool, every time.Duration) error {
+func (fs *followers) tick(ctx context.Context, t *Trib, branch, ref string, shared bool, every time.Duration) error {
 	head, err := t.repo.commit(ref)
 	if err != nil {
 		return err
@@ -184,15 +217,17 @@ func (fs followers) tick(ctx context.Context, t *Trib, branch, ref string, share
 	if err != nil {
 		return err
 	}
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
 	for _, stage := range config.Stages[1:] {
-		f := fs[stage.Name]
+		f := fs.by[stage.Name]
 		if f == nil {
 			f = &follower{Trib: newTrib(t.repo, apart(t.backend), t.out), stage: stage.Name, idle: make(chan struct{}, 1), wait: every}
 			f.reverts = t.reverts
 			f.clean, f.cleanEvery = t.clean, t.cleanEvery
 			f.stop = f.startReporting(ctx)
 			f.idle <- struct{}{}
-			fs[stage.Name] = f
+			fs.by[stage.Name] = f
 		}
 		select {
 		case <-f.idle:
@@ -218,8 +253,8 @@ func (fs followers) tick(ctx context.Context, t *Trib, branch, ref string, share
 }
 
 // close waits for every round to end, once the context they run in is cancelled.
-func (fs followers) close() {
-	for _, f := range fs {
+func (fs *followers) close() {
+	for _, f := range fs.all() {
 		<-f.idle
 		f.searches.wg.Wait()
 		f.stop()
