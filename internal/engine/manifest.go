@@ -443,6 +443,13 @@ func (t *Trib) lookFor(m *Manifest, config *Config, stage Stage, from, to string
 		}
 		say("It changes %s%s.", strings.Join(names, ", "), more)
 	}
+	if !m.Back {
+		if same, err := t.sameAs(config, from, to); err != nil {
+			return err
+		} else if same == to {
+			say("It only changes files that never need a build, so it needn't go there.")
+		}
+	}
 	var unproven, gone int
 	for _, c := range m.Changes {
 		if slices.ContainsFunc(c.Proof, func(p Proof) bool { return p.By == "none" }) {
