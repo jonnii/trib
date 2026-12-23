@@ -107,6 +107,7 @@ func TestHandingOverAgainAfterALostReply(t *testing.T) {
 	before := a.git("rev-parse", "HEAD")
 	a.handOver()
 	asked := a.git("rev-parse", "HEAD")
+	time.Sleep(1100 * time.Millisecond) // or a new request would be the same commit
 	a.git("update-ref", "refs/heads/work", before)
 	a.handOver()
 	if got := a.git("rev-parse", "HEAD"); got != asked {
