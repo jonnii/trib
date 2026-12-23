@@ -413,12 +413,14 @@ func (t *Trib) share(ctx context.Context, branch string, p *plan) error {
 	tag, old := p.stage.Tag(), p.tagRaw
 	for {
 		pushErr := t.repo.pushTag(ctx, tag, p.target, old)
-		if err := t.repo.fetch(ctx, branch); err != nil {
-			return errors.Join(pushErr, err)
-		}
 		if pushErr == nil {
 			fmt.Fprintf(t.out, "moved %s to %s on %s\n", tag, short(p.target), remoteName)
-			return nil
+			defer t.repo.lockRefs()()
+			_, err := t.repo.git("update-ref", "refs/tags/"+tag, p.target) // which a fetch may have done already
+			return err
+		}
+		if err := t.repo.fetch(ctx, branch); err != nil {
+			return errors.Join(pushErr, err)
 		}
 		raw, tagged, err := t.repo.tag(tag)
 		if err != nil {

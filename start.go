@@ -37,9 +37,16 @@ func (c workCommit) says() bool { return c.empty && c.starts+c.drops+c.asks != "
 // work lists the commits that lead to some others and that head doesn't have. A commit
 // comes before its parents.
 func (r Repo) work(head string, tips ...string) ([]workCommit, error) {
-	out, err := r.gitInput(context.Background(), "^"+head+"\n"+strings.Join(tips, "\n")+"\n",
-		"log", "--stdin", "--topo-order", "--boundary", "--format=%m%x00%H%x00%P%x00%T%x00%aI%x00"+
-			trailers(startTrailer)+"%x00"+trailers(dropTrailer)+"%x00"+trailers(requestTrailer)+"%x00%s")
+	revisions := append([]string{"^" + head}, tips...)
+	log := []string{"log", "--topo-order", "--boundary", "--format=%m%x00%H%x00%P%x00%T%x00%aI%x00" +
+		trailers(startTrailer) + "%x00" + trailers(dropTrailer) + "%x00" + trailers(requestTrailer) + "%x00%s"}
+	var out string
+	var err error
+	if len(revisions) < 1000 {
+		out, err = r.git(append(log, revisions...)...)
+	} else { // that could be too much for a command line
+		out, err = r.gitInput(context.Background(), strings.Join(revisions, "\n")+"\n", append(log, "--stdin")...)
+	}
 	if err != nil {
 		return nil, err
 	}

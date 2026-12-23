@@ -212,7 +212,7 @@ func TestProvenWorkOvertakesWhatIsBeingChecked(t *testing.T) {
 				a.handOver()
 			}
 			files := func() string {
-				return a.git("--git-dir="+a.git("remote", "get-url", "origin"), "ls-tree", "-r", "--name-only", "main")
+				return a.remote("ls-tree", "-r", "--name-only", "main")
 			}
 			// Two that need the web check to run together, and one that needs nothing.
 			hand("web/one")

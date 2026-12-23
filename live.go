@@ -298,11 +298,11 @@ func (r Repo) report(stage string) (rep Report, err error) {
 
 // readReport reads what was last published under a ref, if anything was.
 func (r Repo) readReport(ref string, into any) error {
-	commit, err := r.git("for-each-ref", "--format=%(objectname)", ref)
+	commit, err := r.ref(ref)
 	if err != nil || commit == "" {
 		return err
 	}
-	data, err := r.gitAbout([]string{commit}, "cat-file", "blob", commit+":"+reportFile)
+	data, err := r.git("cat-file", "blob", commit+":"+reportFile)
 	if err != nil {
 		return err
 	}

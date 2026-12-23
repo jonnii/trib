@@ -8,9 +8,12 @@ import (
 	"io"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -43,9 +46,57 @@ func TestMain(m *testing.M) {
 	os.Setenv("XDG_CACHE_HOME", cache)
 	os.Setenv("PATH", testAdapter(cache)+":"+os.Getenv("PATH"))
 	os.Setenv(adapter.PrivatePrefix+"SECRET", "hush")
+	runGit = skipFetches(runGit)
 	code := m.Run()
 	os.RemoveAll(cache)
 	os.Exit(code)
+}
+
+// gitRan counts how often trib and the tests ran git, by directory.
+var gitRan sync.Map
+
+func gitRuns(dir string) int {
+	if n, ok := gitRan.Load(dir); ok {
+		return int(n.(*atomic.Int64).Load())
+	}
+	return 0
+}
+
+// skipFetches leaves out a fetch if neither side has changed since the last one, which is
+// what most of them find out when something polls many times a second.
+func skipFetches(run func(*exec.Cmd) error) func(*exec.Cmd) error {
+	var last sync.Map // both sides, by directory and arguments
+	state := func(dir string) string {
+		if refs, ok := (Repo{dir}).refs(); ok {
+			return "refs\n" + refs.list("HEAD", "refs")
+		}
+		return ""
+	}
+	return func(cmd *exec.Cmd) error {
+		n, _ := gitRan.LoadOrStore(cmd.Dir, new(atomic.Int64))
+		n.(*atomic.Int64).Add(1)
+		if cmd.Args[1] != "fetch" {
+			return run(cmd)
+		}
+		remote, err := Repo{cmd.Dir}.git("remote", "get-url", "origin")
+		if err != nil {
+			return run(cmd)
+		}
+		key := cmd.Dir + strings.Join(cmd.Args, "\x00")
+		// The remote as it is now, since it can change again while git reads it.
+		here, there := state(cmd.Dir), state(remote)
+		if here == "" || there == "" {
+			return run(cmd)
+		}
+		if then, ok := last.Load(key); ok && then == [2]string{here, there} {
+			return nil
+		}
+		err = run(cmd)
+		if err == nil {
+			last.Store(key, [2]string{state(cmd.Dir), there})
+		}
+		return err
+	}
 }
 
 // fixture is a throwaway repository. Its check appends to a log outside the
@@ -242,6 +293,14 @@ func TestRefusedPushIsAnError(t *testing.T) {
 	}
 }
 
+// said is what trib printed so far. It can still be running.
+func (f *fixture) said() string {
+	w := f.Trib.out.(*lockedWriter)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return f.out.String()
+}
+
 // watch runs Watch until the returned function is called.
 func (f *fixture) watch() (stop func()) {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -270,7 +329,22 @@ func eventually(t *testing.T, what string, ok func() bool) {
 // atRemote is what a ref of the remote holds, or empty. It looks right there, because
 // tests that wait for something ask often, and ls-remote takes several programs.
 func (f *fixture) atRemote(ref string) string {
-	return f.git("--git-dir="+f.git("config", "remote.origin.url"), "for-each-ref", "--format=%(objectname)", ref)
+	f.t.Helper()
+	commit, err := Repo{f.git("remote", "get-url", "origin")}.ref(ref)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return commit
+}
+
+// remote runs git in the remote.
+func (f *fixture) remote(args ...string) string {
+	f.t.Helper()
+	out, err := Repo{f.git("remote", "get-url", "origin")}.git(args...)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return out
 }
 
 // sharedTag is the commit the remote's tag points at.

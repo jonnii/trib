@@ -107,6 +107,6 @@ func TestSlowAndMissingHooksDoNotHoldUpLanding(t *testing.T) {
 	a.git("switch", "-q", "main")
 	a.git("pull", "-q", "origin", "main")
 	a.pushAll("broken")
-	eventually(t, "the missing hook is mentioned", func() bool { return strings.Contains(b.out.String(), "trib-hook-absent isn't installed") })
+	eventually(t, "the missing hook is mentioned", func() bool { return strings.Contains(b.said(), "trib-hook-absent isn't installed") })
 	stop() // this has to end the hook
 }
