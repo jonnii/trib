@@ -1,0 +1,21 @@
+#!/bin/sh
+# Clones the repository with a deploy key, then watches it or serves the page.
+# Runs as root, so that checks can run as someone who can't read the key.
+set -eu
+: "${TRIB_DEPLOY_KEY:?set it to the private half of a deploy key, with write access if this is the watcher}"
+case "${1:-}" in
+watch) ;;
+serve) : "${TRIB_PASSWORD:?set it to at least 20 random characters}" ;;
+*) echo "usage: trib-start watch|serve" >&2; exit 2 ;;
+esac
+mkdir -p -m 700 ~/.ssh
+(umask 077 && printf '%s\n' "$TRIB_DEPLOY_KEY" >~/.ssh/id_ed25519)
+# A restarted container still has its old clone.
+rm -rf repo
+git clone --quiet "${TRIB_REPO:-git@github.com:jonnii/trib.git}" repo
+cd repo
+# Start again with nothing from the host in the environment. Checks inherit it.
+case $1 in
+watch) exec env -i PATH="$PATH" HOME="$HOME" trib watch -check-user checks ;;
+serve) exec env -i PATH="$PATH" HOME="$HOME" TRIB_PASSWORD="$TRIB_PASSWORD" trib serve -addr "0.0.0.0:${PORT:-8080}" ;;
+esac
