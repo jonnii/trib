@@ -11,6 +11,10 @@ checks:
   test:
     run: go test -vet=off -parallel 4 ./...
     files: ["!*.md"]
+  # A minute of simulations, other ones each day. It gives way to checks of new work.
+  soak:
+    run: nice go test -count=1 -run '^TestSimulation$' -parallel 2 -v -sim.for 1m -sim.from "$(date -u +%Y%m%d)000" .
+    files: ["!*.md"]
   # The page is up, can read the repository, and keeps strangers out.
   staging-page: |
     url=https://staging-page-staging.up.railway.app
@@ -24,6 +28,8 @@ checks:
 stages:
   - name: fast
     checks: [format, vet, test]
+  - name: soak
+    checks: [soak]
   - name: staging
     environment: https://staging-page-staging.up.railway.app/version
     checks: [staging-page]

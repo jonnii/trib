@@ -494,7 +494,8 @@ one before it, so that a flaky check doesn't get a commit blamed.
 
 `trib watch` keeps verifying new commits during the search, and drops the search
 once the check passes again. If the check turns out to be flaky, `trib watch` verifies
-the commit once more.
+the commit once more. If the search finds nothing to blame, the cause may be outside the
+repository, so it tries the commit again after 5 minutes, then 10, and so on up to an hour.
 
 ## Acting on a break
 
@@ -706,6 +707,38 @@ go run ./load -trib path/to/another/trib       # compare with another version
 ```
 
 Nothing reaches the repository it copied, or that one's remote.
+
+## Simulating many clients
+
+`go run ./load` measures how fast the queue is. The simulator asks something else: does
+everything end up right, whatever happens on the way? Each simulation has a handful of
+made-up clients that share a repository for half an hour or so, with a real `trib watch`
+and `trib land`. What happens is random: they make conflicting changes, break things,
+stack branches, change work that is in line, push straight to main, or never come back. The
+network fails, checks are flaky, the environment breaks, and the watcher gets killed in the
+middle of a push.
+
+```
+go test -run TestSimulation -v .                         # a few, as part of the tests
+go test -run TestSimulation -v -sim.for 10m .            # as many as fit in 10 minutes
+go test -run TestSimulation -sim.seed 7 .                # one, and all that happened in it
+```
+
+It has to settle within a few hours, on its own clock, and then:
+
+- main has every line of all work, once, and nothing that was taken out
+- main was never rewritten, and trib never pushed something broken to a good main
+- the tags were only ever on commits that are good
+- nothing is in line, held or in quarantine any more, and nothing landed twice
+- no work was handed back, reverted or left in quarantine without something wrong with it,
+  unless checks were flaky
+
+The code base is made up too: lines that define a symbol, use one or are a bug. So the
+simulator can tell by itself what is good, and doesn't have to believe trib.
+
+It takes about a second per simulated minute or less, because the clock jumps to the next
+thing that happens. Checks take no real time, only git does. The same seed always gives the
+same simulation, so a failure prints the command that repeats it.
 
 ## Developing trib
 
