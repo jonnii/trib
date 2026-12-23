@@ -219,3 +219,18 @@ func cleanEnv() []string {
 	}
 	return env
 }
+
+// usualEnv is what a check gets even if it declares its variables: who and where it is,
+// how to find programs, and how to reach the network from here.
+var usualEnv = []string{"PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "TZ", "TERM", "LANG", "LC_ALL", "LC_CTYPE",
+	"XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
+	"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
+	"SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS"}
+
+// onlyEnv keeps the usual variables and the named ones.
+func onlyEnv(env, names []string) []string {
+	return slices.DeleteFunc(env, func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return !slices.Contains(usualEnv, name) && !slices.Contains(names, name)
+	})
+}

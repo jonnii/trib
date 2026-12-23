@@ -15,18 +15,18 @@ says what to do next, so follow that where it differs from this. `trib help` has
    shows people that it has begun. It is optional, and touches none of your files. Push your
    commits as you go, so that they can see it move.
 2. Stage the files that belong to the change.
-   `trib commit -m "what it does"` runs the project's checks on what is staged, and commits
-   if they pass. Use it instead of `git commit`, or the checks have to run again later.
-   If something stops it, run it again: it goes on where it was. If one check takes longer than
-   you may run a command, use `git commit`, and let the machine that lands the work run them.
+   `trib commit -wait 90s -m "what it does"` runs the project's checks on what is staged, and
+   commits if they pass. Use it instead of `git commit`, or the checks have to run again later.
+   It stops at the first failure. If that makes no sense, or to see how the other checks did,
+   run the same command again.
 3. `trib land -wait 90s` hands the branch over to be merged into main, and waits.
 
 | Exit status | Meaning | Do |
 |---|---|---|
-| 0 | it landed | nothing more |
+| 0 | it is committed, or it landed | go on, or nothing more |
 | 1 | a check failed, or the work was handed back | mend what the output says, then go back to 2 |
 | 2 | trib couldn't get an answer | read why; it may not be about your change |
-| 3 | it is still in line | run the same command again |
+| 3 | the checks are still running, or it is still in line | run the same command again |
 
 If someone should look at the work first, open a pull request before `trib land`. trib then
 holds the work until a person approves it, and lands it after that, so say that it waits

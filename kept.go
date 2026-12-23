@@ -53,7 +53,7 @@ func (l *Local) keep(ctx context.Context, job Job) (*kept, error) {
 			lock.Close()
 			continue
 		}
-		k := &kept{dir: filepath.Join(home, name), lock: lock, asks: Check{job.Command, job.Files}.asks()}
+		k := &kept{dir: filepath.Join(home, name), lock: lock, asks: Check{job.Command, job.Files, job.Env}.asks()}
 		if err == nil {
 			err = l.prepare(ctx, k, job.Commit, common)
 		}

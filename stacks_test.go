@@ -205,3 +205,27 @@ func TestStacksThatGoInCirclesHoldNothing(t *testing.T) {
 		t.Errorf("landed %q", got)
 	}
 }
+
+func TestAConflictWithWhatABranchWasBuiltOnSaysToRestack(t *testing.T) {
+	a, b := stackedOn(t, "test")
+	a.git("switch", "-q", "-c", "bottom", "origin/main")
+	a.write("one", "old\n")
+	a.git("commit", "-q", "-m", "add one")
+	a.onTop("top", "bottom", "two")
+	a.git("switch", "-q", "bottom")
+	a.write("one", "new\n")
+	a.git("commit", "-q", "--amend", "-m", "add one")
+	a.git("push", "-q", "--force", "origin", "bottom")
+	b.says(`{"branches": [{"name": "top", "on": "bottom"}, {"name": "bottom", "on": "main"}]}`)
+	a.handOverBranch("bottom")
+	a.handOverBranch("top")
+	for range 3 {
+		if err := b.tick(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := a.explained()
+	if len(got) != 1 || !strings.Contains(got[0].Why, "conflicts with main") || !strings.Contains(got[0].Why, "built on bottom") || !strings.Contains(got[0].Next, "Restack") {
+		t.Errorf("explained %+v", got)
+	}
+}
