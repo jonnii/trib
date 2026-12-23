@@ -23,7 +23,7 @@ func TestSkillIsOneThatAgentsCanRead(t *testing.T) {
 		t.Errorf("front matter = %v", about)
 	}
 	// It would mislead if it named something that trib doesn't have.
-	for _, m := range regexp.MustCompile("`trib ([a-z]+)((?: -[a-z]+)*)").FindAllStringSubmatch(parts[2], -1) {
+	for _, m := range regexp.MustCompile("`trib ([a-z]+)((?: -[a-z-]+)*)").FindAllStringSubmatch(parts[2], -1) {
 		if m[1] != "help" && !strings.Contains(usage, "\n  trib "+m[1]+" ") {
 			t.Errorf("trib %s isn't in the help", m[1])
 		}

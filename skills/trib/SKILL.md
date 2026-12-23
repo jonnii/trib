@@ -39,6 +39,16 @@ being worked on. It deletes nothing.
 Don't merge into main or push to it yourself. Don't hand over work that you were told to
 leave for a person to look at.
 
+## Working in a stack
+
+Check `trib status` for overlapping work. Use the project's stacking tool to
+create and restack branches. Keep each change independently shippable. Run
+`trib land -no-wait` on a ready parent and develop its child while it checks.
+Track the parent with `trib status`. A child can include all its ancestors,
+so wait for the parent to land before submitting the child for a separate
+release. If a restack changes submitted commits, check the new tips and
+submit them again. A push that changes a tip withdraws its previous request.
+
 ## Mending a break
 
 1. `trib explain` lists what is broken: the output, the commits it could be, what trib did
