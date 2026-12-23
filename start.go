@@ -34,19 +34,21 @@ type workCommit struct {
 // says reports whether a commit is only there to tell trib something.
 func (c workCommit) says() bool { return c.empty && c.starts+c.drops+c.asks != "" }
 
+// log runs git log on the commits that lead to some others and that head doesn't have.
+func (r Repo) log(head string, tips []string, args ...string) (string, error) {
+	args, revisions := append([]string{"log"}, args...), append([]string{"^" + head}, tips...)
+	if len(revisions) < 1000 {
+		return r.git(append(args, revisions...)...)
+	}
+	// That could be too much for a command line.
+	return r.gitInput(context.Background(), strings.Join(revisions, "\n")+"\n", append(args, "--stdin")...)
+}
+
 // work lists the commits that lead to some others and that head doesn't have. A commit
 // comes before its parents.
 func (r Repo) work(head string, tips ...string) ([]workCommit, error) {
-	revisions := append([]string{"^" + head}, tips...)
-	log := []string{"log", "--topo-order", "--boundary", "--format=%m%x00%H%x00%P%x00%T%x00%aI%x00" +
-		trailers(startTrailer) + "%x00" + trailers(dropTrailer) + "%x00" + trailers(requestTrailer) + "%x00%s"}
-	var out string
-	var err error
-	if len(revisions) < 1000 {
-		out, err = r.git(append(log, revisions...)...)
-	} else { // that could be too much for a command line
-		out, err = r.gitInput(context.Background(), strings.Join(revisions, "\n")+"\n", append(log, "--stdin")...)
-	}
+	out, err := r.log(head, tips, "--topo-order", "--boundary", "--format=%m%x00%H%x00%P%x00%T%x00%aI%x00"+
+		trailers(startTrailer)+"%x00"+trailers(dropTrailer)+"%x00"+trailers(requestTrailer)+"%x00%s")
 	if err != nil {
 		return nil, err
 	}
@@ -216,21 +218,30 @@ func (t *Trib) tell(ctx context.Context, branch, head, title, trailer string) er
 }
 
 // sayBranches prints the work that nobody has handed over.
+const sayAtMost = 20
+
 func sayBranches(out io.Writer, branches []Branch) {
 	if len(branches) == 0 {
 		return
 	}
 	fmt.Fprint(out, "\nbeing worked on:\n")
 	var dormant []string
+	said := 0
 	for _, b := range branches {
 		if b.State == "dormant" {
 			dormant = append(dormant, b.Name)
+			continue
+		}
+		if said++; said > sayAtMost {
 			continue
 		}
 		fmt.Fprintf(out, "  %s (%s)\n           %s\n", b.Title, b.Name, b.progress())
 		if p := b.Pull; p != nil {
 			fmt.Fprintf(out, "           %s\n", cmp.Or(p.why(), fmt.Sprintf("%s is approved: %s", p, p.URL)))
 		}
+	}
+	if said > sayAtMost {
+		fmt.Fprintf(out, "  and %d more\n", said-sayAtMost)
 	}
 	if len(dormant) > 0 {
 		fmt.Fprintf(out, "  nothing for over a day on %s\n", strings.Join(dormant, ", "))

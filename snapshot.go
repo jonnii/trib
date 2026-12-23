@@ -101,6 +101,9 @@ func (t *Trib) snapshot(branch, ref string, shared bool) (*Snapshot, error) {
 		if s.Queue, err = t.queue(branch, head); err != nil {
 			return nil, err
 		}
+		if err := t.repo.folders(head, s.Queue); err != nil {
+			return nil, err
+		}
 	}
 	furthest := 0
 	for _, stage := range config.Stages {

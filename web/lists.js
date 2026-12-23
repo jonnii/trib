@@ -1,0 +1,112 @@
+// Lists the work in a stretch of the river, or what a search finds.
+import { linkOf, runsOf } from "./work.js";
+import { age, el, length, plural, since } from "./words.js";
+
+// A list shows this many at first.
+const atFirst = 12;
+
+// more hides something until people ask for it. Its key keeps it open from then on.
+export function more(key, label, ...content) {
+  const d = el("details", "", el("summary", "", label), ...content);
+  d.dataset.key = key;
+  return d;
+}
+
+// linked draws a pull request. Its address comes from an adapter, so it has to be a web one.
+export function linked(l) {
+  if (!l) return null;
+  const name = isWeb(l.url) ? el("a", "", l.text) : el("span", "", l.text);
+  if (name.matches("a")) name.href = l.url;
+  return el("p", "detail", name, ` ${l.note}`);
+}
+
+export const isWeb = url => /^https?:\/\//.test(url);
+
+// brief is what a line says beside the title.
+function brief(p) {
+  if (p.why) return p.state === "held" && p.below ? `waits for ${p.below.pull ? `#${p.below.pull.number}` : `“${p.below.title}”`}` : p.why;
+  if (p.pull) return `#${p.pull.number}`;
+  if (p.state === "draft") return `${p.commits ? plural(p.commits) : "no commits yet"}${p.on ? ", stacked" : ""}`;
+  return "";
+}
+
+function progress(p) {
+  if (p.handed) return { back: `handed back ${age(since(p.at))} ago`, held: `held for ${age(since(p.at))}`, checking: `being checked for ${length(Math.max(1, Math.floor(since(p.at))))}`,
+    review: "lands once it is approved" }[p.state] ?? `waiting for ${age(since(p.at))}`;
+  return [p.started ? `started ${age(since(p.started))} ago` : "", p.commits ? plural(p.commits) : "no commits yet",
+    p.quiet || p.dormant ? `no activity for ${age(since(p.at))}` : p.commits || !p.started ? `last active ${age(since(p.at))} ago` : ""].filter(Boolean).join(" · ");
+}
+
+const folderName = f => f === "." ? "top of the repository" : `${f}/`;
+
+function line(p) {
+  const note = brief(p), dot = el("i", `dot ${p.state}${p.dormant ? " dormant" : ""}`);
+  dot.setAttribute("aria-hidden", "true");
+  const d = more(`piece ${p.name}`, "",
+    el("p", "detail", `${p.name} · ${p.author} · ${progress(p)}`),
+    p.folders?.length ? el("p", "detail", `changes ${p.folders.map(folderName).join(", ")}`) : null,
+    p.on ? el("p", "detail", `builds on ${p.on}`) : null,
+    p.above.length ? el("p", "detail", `${p.above.length} more ${p.above.length > 1 ? "build" : "builds"} on it`) : null,
+    linked(linkOf(p.pull)),
+    p.why ? el("p", "why", p.why) : null,
+    p.output ? more(`output ${p.name}`, "Output", el("pre", "", p.output)) : null);
+  d.className = `piece${p.state === "back" ? " bad" : ""}`;
+  d.firstElementChild.append(dot, el("span", "title", p.title), el("span", "detail by", [p.author, note].filter(Boolean).join(" · ")), el("span", "time", age(since(p.at)).replace("under ", "<")));
+  return d;
+}
+
+function lines(key, pieces) {
+  const rest = pieces.slice(atFirst);
+  return [...pieces.slice(0, atFirst).map(line), rest.length ? more(`rest ${key}`, `Show ${rest.length} more`, ...rest.map(line)) : null];
+}
+
+const heading = (text, note) => el("h3", "part", text, note ? el("span", "detail", ` ${note}`) : null);
+const none = text => el("p", "none", text);
+
+// grouped lists who or what has the most first. Work in two folders is in both.
+function grouped(pieces, by) {
+  const groups = new Map();
+  for (const p of pieces) for (const name of by === "folder" ? p.folders?.length ? p.folders : [""] : [p.author]) groups.set(name, [...groups.get(name) ?? [], p]);
+  return [...groups].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
+    .map(([name, of]) => more(`${by} ${name}`, `${by === "folder" ? name ? folderName(name) : "no files yet" : name} · ${plural(of.length, "piece")}`, ...of.map(line)));
+}
+
+export function listStretch(data, stretch, pieces, by) {
+  const title = el("h2", "", stretch.name, el("span", "detail", ` ${plural(stretch.pieces.length, "piece")} of work`)), of = stretch.pieces;
+  if (!of.length) return [title, none("Nothing here right now.")];
+  if (by) return [title, ...grouped(of, by)];
+  if (stretch.key === "line") {
+    const held = of.filter(p => p.state === "held");
+    return [title, ...runsOf(data, pieces).runs.flatMap((r, i) => [
+      heading(["Next run", "The run after that"][i] ?? `Run ${i + 1}`, [r.note, r.pieces.length > 1 ? `${r.pieces.length} together` : ""].filter(Boolean).join(", ")), ...lines(`run ${i}`, r.pieces)]),
+    ...(held.length ? [heading("Held", "until something else happens"), ...lines("held", held)] : [])];
+  }
+  if (stretch.key === "drafts") {
+    const asleep = of.filter(p => p.dormant), stacks = data.queue.stacks;
+    const source = stacks && (stacks.error ? `can’t ask ${stacks.from} about stacks: ${stacks.error}` : `stacks from ${stacks.from}`);
+    return [title, source ? el("p", "detail", source) : null, ...lines("drafts", of.filter(p => !p.dormant)),
+      asleep.length ? more("dormant", `${asleep.length === 1 ? "1 branch" : `${asleep.length} branches`} with nothing new for over a day`, ...asleep.map(line)) : null];
+  }
+  const forge = data.queue.forge;
+  return [title, stretch.key === "review" && forge?.error ? el("p", "why", `can’t ask ${forge.from}: ${forge.error}`) : null, ...lines(stretch.key, of)];
+}
+
+// matcher returns what tells whether work matches a search, or null without one.
+export function matcher(text) {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  return words.length ? p => {
+    const all = [p.title, p.name, p.author, p.pull ? `#${p.pull.number}` : "", ...(p.folders ?? []).map(folderName)].join(" ").toLowerCase();
+    return words.every(w => all.includes(w));
+  } : null;
+}
+
+export function listMatches(stretches, matches, by) {
+  const found = stretches.flatMap(s => s.pieces).filter(matches);
+  const title = el("h2", "", found.length === 1 ? "1 match" : `${found.length} matches`, found.length ? el("span", "detail", " lit up in the river") : null);
+  if (!found.length) return [title, none("Nothing that is on its way matches. Try part of a title, a name or a folder.")];
+  if (by) return [title, ...grouped(found, by)];
+  return [title, ...stretches.flatMap(s => {
+    const here = s.pieces.filter(matches);
+    return here.length ? [heading(s.name), ...lines(`found ${s.key}`, here)] : [];
+  })];
+}
