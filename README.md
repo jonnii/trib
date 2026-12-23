@@ -116,6 +116,29 @@ Pushing another commit on top takes the work back. You can stop waiting at any
 time, or not wait at all with `-no-wait`; running `trib land` again picks up where
 it left off.
 
+### From an agent
+
+Any agent that can run shell commands can use trib. There is no plugin, prompt file or
+skill to install: `trib help` is all it needs to read.
+
+Most agents stop a command that runs for too long, often after a few minutes. So have
+them run `trib land -wait 90s`. The exit status is the answer:
+
+| Status | Meaning | Next |
+|---|---|---|
+| 0 | it landed | nothing |
+| 1 | it was handed back, or a check failed | fix what the output says, and run it again |
+| 2 | trib couldn't get an answer | the output says why |
+| 3 | it is still in line | run the same command again |
+
+If the agent's sandbox stops the command anyway, nothing is lost: the work stays in line.
+
+An agent has to be able to write to `.git` and reach your git server. Some sandboxes allow
+neither at first. Codex keeps `.git` read-only and the network off, for example. trib
+doesn't need a home directory it can write to, though checks start from nothing without one.
+
+### In the queue
+
 `trib status` and the page show what is in the queue. `trib times` shows how long
 work waited to land, checks included, and how many landed together.
 

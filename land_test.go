@@ -13,13 +13,13 @@ import (
 
 // land hands over f's branch and waits for the answer.
 func (f *fixture) land() error {
-	return f.Land(context.Background(), "main", "", true, 20*time.Millisecond)
+	return f.Land(context.Background(), "main", "", true, 0, 20*time.Millisecond)
 }
 
 // handOver is land without the waiting.
 func (f *fixture) handOver() {
 	f.t.Helper()
-	if err := f.Land(context.Background(), "main", "", false, 0); err != nil {
+	if err := f.Land(context.Background(), "main", "", false, 0, 0); err != nil {
 		f.t.Fatal(err)
 	}
 }
@@ -372,5 +372,29 @@ func TestLandNeedsABranch(t *testing.T) {
 	a, _ := twoMachines(t)
 	if err := a.land(); err == nil || !strings.Contains(err.Error(), "already on main") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestWaitingCanStopAndGoOn(t *testing.T) {
+	a, b := twoMachines(t)
+	a.work("work", "x", "")
+	wait := func(limit time.Duration) error {
+		return a.Land(context.Background(), "main", "", true, limit, 20*time.Millisecond)
+	}
+	if err := wait(200 * time.Millisecond); !errors.Is(err, errWaiting) {
+		t.Fatalf("err = %v\n%s", err, a.out)
+	}
+	if out := a.out.String(); !strings.Contains(out, "still in line; to go on waiting, run trib land again") {
+		t.Errorf("got:\n%s", out)
+	}
+	asked := a.git("rev-parse", "work")
+	if err := b.tick(); err != nil {
+		t.Fatal(err)
+	}
+	if err := wait(time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if a.git("rev-parse", "work") != asked || a.landed() != "work" {
+		t.Error("handed it over twice")
 	}
 }
