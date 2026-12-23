@@ -36,8 +36,15 @@ func (r Repo) gitContext(ctx context.Context, args ...string) (string, error) {
 // gitInput is git for commands that read something. Some print an answer even when
 // they fail, so it returns the output either way.
 func (r Repo) gitInput(ctx context.Context, input string, args ...string) (string, error) {
+	return r.gitEnv(ctx, nil, input, args...)
+}
+
+func (r Repo) gitEnv(ctx context.Context, env []string, input string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = r.Dir
+	if env != nil {
+		cmd.Env = append(os.Environ(), env...)
+	}
 	cmd.Stdin = strings.NewReader(input)
 	cmd.WaitDelay = time.Second // git's helpers can outlive it and hold its output open
 	var stdout, stderr bytes.Buffer

@@ -70,7 +70,11 @@ func (f *fixture) git(args ...string) string {
 
 func (f *fixture) write(name, content string) {
 	f.t.Helper()
-	if err := os.WriteFile(filepath.Join(f.repo.Dir, name), []byte(content), 0o644); err != nil {
+	at := filepath.Join(f.repo.Dir, name)
+	if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.WriteFile(at, []byte(content), 0o644); err != nil {
 		f.t.Fatal(err)
 	}
 	f.git("add", name)
@@ -825,6 +829,11 @@ func TestConfigRejectsMistakes(t *testing.T) {
 		"empty command":      "checks: {a: \"\"}\nstages: [{name: fast, checks: [a]}]",
 		"environment first":  "checks: {a: b}\nstages: [{name: x, checks: [a], environment: \"https://a.example\"}]",
 		"environment no URL": "checks: {a: b}\nstages: [{name: x, checks: [a]}, {name: y, checks: [a], environment: staging}]",
+		"unknown in check":   "checks: {a: {run: b, file: [c]}}\nstages: [{name: fast, checks: [a]}]",
+		"files, no command":  "checks: {a: {files: [c]}}\nstages: [{name: fast, checks: [a]}]",
+		"no files":           "checks: {a: {run: b, files: []}}\nstages: [{name: fast, checks: [a]}]",
+		"absolute files":     "checks: {a: {run: b, files: [/c]}}\nstages: [{name: fast, checks: [a]}]",
+		"files outside":      "checks: {a: {run: b, files: [c, \"!../d\"]}}\nstages: [{name: fast, checks: [a]}]",
 		"adapter is a path":  "checks: {a: b}\nstages: [{name: x, checks: [a]}]\nadapters: {stacks: ../x}",
 		"unknown adapter":    "checks: {a: b}\nstages: [{name: x, checks: [a]}]\nadapters: {forge: github}",
 		"duplicate stage":    "checks: {a: b}\nstages: [{name: x, checks: [a]}, {name: x, checks: [a]}]",

@@ -188,7 +188,7 @@ func TestCulpritIsRevertedOnce(t *testing.T) {
 	a, b := healing(t, "", "broken")
 	ctx := context.Background()
 	target := a.remoteMain()
-	check := plannedCheck{name: "good", command: "test ! -e broken"}
+	check := plannedCheck{name: "good", Check: Check{Run: "test ! -e broken"}}
 	b.git("fetch", "-q", "origin")
 	r, why, err := b.undo(ctx, "main", target, target, check)
 	if err != nil || why != "" || r.landed != "" {

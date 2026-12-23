@@ -52,6 +52,11 @@ type Trib struct {
 
 	searches searches
 	live     *reporter
+	inputs   struct {
+		mu    sync.Mutex
+		known map[string]input // by tree and patterns
+		since time.Time
+	}
 }
 
 func newTrib(repo Repo, backend Backend, out io.Writer) *Trib {
@@ -98,10 +103,14 @@ type plan struct {
 }
 
 type plannedCheck struct {
-	name, command, key string
-	evidence           string // commit holding passing evidence, or empty
-	keep               bool   // whether it may start from what earlier runs left
-	once               bool   // whether to believe it if that fails
+	name string
+	Check
+	all      bool   // whether it gets all files, whatever it declares
+	key      string // of its evidence
+	note     string // why it gets all files, if that isn't what trib.yaml says
+	evidence string // commit holding passing evidence, or empty
+	keep     bool   // whether it may start from what earlier runs left
+	once     bool   // whether to believe it if that fails
 }
 
 // plan looks at the newest commit that has reached a stage. The config on the
@@ -145,32 +154,43 @@ func (t *Trib) planCommit(target string, config *Config, stage Stage) (*plan, er
 	if err != nil {
 		return nil, err
 	}
-	subject, err := t.repo.tree(target)
-	if err != nil {
-		return nil, err
-	}
-	if stage.Environment != "" {
-		// What passed there is one deployed commit, and not anything else with
-		// the same files.
-		subject = target
-	}
-	p.checks, p.timings = planChecks(config, p.stage, subject, found), timings
-	return p, nil
+	p.timings = timings
+	p.checks, err = t.planChecks(config, p.stage, target, found)
+	return p, err
 }
 
-func planChecks(config *Config, stage Stage, subject string, found map[string]string) []plannedCheck {
+func (t *Trib) planChecks(config *Config, stage Stage, commit string, found map[string]string) ([]plannedCheck, error) {
 	var checks []plannedCheck
 	for _, name := range stage.Checks {
-		command := config.Checks[name]
-		key := evidenceKey(subject, command)
-		checks = append(checks, plannedCheck{name: name, command: command, key: key, evidence: found[key], keep: stage.Environment == ""})
+		c := plannedCheck{name: name, Check: config.Checks[name], keep: stage.Environment == ""}
+		if t.live.short(name, c.Check) {
+			c.all, c.note = true, "it needs files that it doesn't declare, so it got all of them"
+		}
+		if stage.Environment != "" {
+			// What passed there is one deployed commit, and not anything else with
+			// the same files.
+			c.all, c.note, c.key = true, "", evidenceKey(commit, c.Run)
+		} else {
+			in, err := t.input(c, commit)
+			if err != nil {
+				return nil, err
+			}
+			c.key = in.key(c)
+			if in.note != "" {
+				c.note = in.note
+			}
+		}
+		c.evidence = found[c.key]
+		checks = append(checks, c)
 	}
-	return checks
+	return checks, nil
 }
 
 // Run verifies the newest commit that has reached a stage, running only the checks with no
 // evidence, and moves the stage's tag to it if they all pass.
 func (t *Trib) Run(ctx context.Context, branch, stageName string) error {
+	// The last report says which checks can't be trusted, so planning needs it.
+	defer t.startReporting(ctx)()
 	p, shared, err := t.next(ctx, branch, stageName)
 	if err != nil {
 		return err
@@ -183,7 +203,6 @@ func (t *Trib) Run(ctx context.Context, branch, stageName string) error {
 		fmt.Fprintf(t.out, "%s is up to date at %s\n", p.stage.Tag(), short(p.tagged))
 		return nil
 	}
-	defer t.startReporting(ctx)()
 	defer t.searches.wg.Wait()
 	err = t.verify(ctx, branch, p, shared)
 	if err != nil && !errors.Is(err, errChecksFailed) {
@@ -448,8 +467,12 @@ func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedChe
 		note(i, func(s *CheckStatus) { s.State, s.Started, s.Evidence = "running", &started, "" })
 		wg.Go(func() {
 			var output bytes.Buffer
-			res, err := t.backend.Run(ctx, Job{Check: c.name, Command: c.command, Commit: commit,
-				Keep: c.keep && !t.clean && !distrusted, Once: c.once, Forget: distrusted}, &output)
+			job, err := t.job(c, commit)
+			job.Keep, job.Once, job.Forget = c.keep && !t.clean && !distrusted, c.once, distrusted
+			var res Result
+			if err == nil {
+				res, err = t.backend.Run(ctx, job, &output)
+			}
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
@@ -468,8 +491,10 @@ func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedChe
 			}
 			fmt.Fprintf(t.out, "  %s  %-12s run %s, setup %s, queue %s\n",
 				word, c.name, round(res.Run), round(res.Setup), round(res.Queue))
-			if res.Note != "" {
-				fmt.Fprintf(t.out, "        %s\n", res.Note)
+			for _, note := range []string{c.note, res.Note} {
+				if note != "" {
+					fmt.Fprintf(t.out, "        %s\n", note)
+				}
 			}
 			t.out.Write(output.Bytes())
 			if !res.Passed {
@@ -537,7 +562,16 @@ func (t *Trib) Commit(ctx context.Context, stageName string, gitArgs []string) e
 	// checks have to run from nothing.
 	t.live = &reporter{wake: make(chan struct{}, 1)}
 	t.live.open(t.repo, stage.Name, false)
-	trailers, err := t.runChecks(ctx, candidate, planChecks(config, stage, tree, nil), nil)
+	// Checks whose files haven't changed since they last passed have nothing to add.
+	found, _, err := t.repo.evidence(head)
+	if err != nil {
+		return err
+	}
+	checks, err := t.planChecks(config, stage, candidate, found)
+	if err != nil {
+		return err
+	}
+	trailers, err := t.runChecks(ctx, candidate, checks, nil)
 	if err != nil {
 		return err
 	}
@@ -548,7 +582,9 @@ func (t *Trib) Commit(ctx context.Context, stageName string, gitArgs []string) e
 	}
 	args := append([]string{"commit"}, gitArgs...)
 	for _, tr := range trailers {
-		args = append(args, "--trailer", tr)
+		if tr != "" {
+			args = append(args, "--trailer", tr)
+		}
 	}
 	summary, err := t.repo.git(args...)
 	if err != nil {

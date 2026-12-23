@@ -64,7 +64,15 @@ func (t *Trib) undo(ctx context.Context, branch, target, culprit string, c plann
 	if err != nil {
 		return nil, "", err
 	}
-	res, err := t.backend.Run(ctx, Job{Check: c.name, Command: c.command, Commit: candidate}, io.Discard)
+	in, err := t.input(c, candidate)
+	if err != nil {
+		return nil, "", err
+	}
+	job, err := t.job(c, candidate)
+	if err != nil {
+		return nil, "", err
+	}
+	res, err := t.backend.Run(ctx, job, io.Discard)
 	if err != nil {
 		return nil, "", err
 	}
@@ -72,7 +80,7 @@ func (t *Trib) undo(ctx context.Context, branch, target, culprit string, c plann
 		return nil, "the check fails without it too", nil
 	}
 	// With the evidence, landing it doesn't have to run the same check again.
-	message += trailer(c.name, evidenceKey(tree, c.command), res.Run) + "\n"
+	message += trailer(c.name, in.key(c), res.Run) + "\n"
 	r.commit, err = t.repo.commitTree(ctx, message, before, culprit)
 	return r, "", err
 }
@@ -197,8 +205,8 @@ func (t *Trib) reverted(s *search, landed, why string) {
 	} else {
 		s.revert.landed = landed
 	}
-	if t.searches.running[s.command] == s {
-		t.live.fix(s.command, s.revert, why)
+	if t.searches.running[s.asks] == s {
+		t.live.fix(s.asks, s.revert, why)
 	}
 }
 
@@ -206,7 +214,7 @@ func (t *Trib) reverted(s *search, landed, why string) {
 func (t *Trib) knownBroken(commit string, checks []plannedCheck) bool {
 	t.searches.mu.Lock()
 	defer t.searches.mu.Unlock()
-	return commit == t.failed && !slices.ContainsFunc(checks, func(c plannedCheck) bool { return !t.searches.failing[c.command] })
+	return commit == t.failed && !slices.ContainsFunc(checks, func(c plannedCheck) bool { return !t.searches.failing[c.asks()] })
 }
 
 // Outage is a time during which a stage's checks failed.
@@ -319,9 +327,9 @@ func (r *reporter) blamed(culprit string) {
 }
 
 // fix says what became of the revert of a check's culprit.
-func (r *reporter) fix(command string, v *revert, why string) {
+func (r *reporter) fix(asks string, v *revert, why string) {
 	r.update(func(rep *Report) {
-		i := slices.IndexFunc(rep.Searches, func(s SearchStatus) bool { return s.Command == command })
+		i := slices.IndexFunc(rep.Searches, func(s SearchStatus) bool { return s.Command == asks })
 		if i < 0 {
 			return
 		}

@@ -32,6 +32,9 @@ type Report struct {
 	Timings  []Timing       `json:"timings,omitempty"` // of earlier commits too, newest first
 	Outages  []Outage       `json:"outages,omitempty"` // newest first
 	Clean    *CleanCheck    `json:"clean,omitempty"`   // the last one, whichever commit that was
+	// Short has the checks that turned out to need files they don't declare, with what
+	// they asked then. They get all files until that changes.
+	Short map[string]string `json:"short,omitempty"`
 }
 
 // CheckStatus is how far one check has got on one commit.
@@ -46,7 +49,7 @@ type CheckStatus struct {
 // SearchStatus is a hunt for the commit that broke a check.
 type SearchStatus struct {
 	Check   string `json:"check"`
-	Command string `json:"command"`
+	Command string `json:"command"`           // and the files it sees, if it declares those
 	Among   int    `json:"among"`             // how many commits it could be
 	Answer  string `json:"answer,omitempty"`  // empty while still looking
 	Culprit string `json:"culprit,omitempty"` // only if the search is sure
@@ -92,7 +95,7 @@ func (r *reporter) open(repo Repo, stage string, shared bool) {
 	last, _ := repo.report(stage) // losing old timings is no reason to stop
 	r.stage, r.shared = stage, shared
 	r.report.Timings, r.report.Outages, r.report.Error = last.Timings, last.Outages, last.Error
-	r.report.Clean = last.Clean
+	r.report.Clean, r.report.Short = last.Clean, last.Short
 }
 
 // begin starts a report on a new commit. Searches outlive the commit that
@@ -127,7 +130,9 @@ func (r *reporter) timed(commit string) {
 
 // reset takes back what was said about the commit being checked.
 func (r *reporter) reset() {
-	r.update(func(rep *Report) { *rep = Report{Timings: rep.Timings, Outages: rep.Outages, Clean: rep.Clean} })
+	r.update(func(rep *Report) {
+		*rep = Report{Timings: rep.Timings, Outages: rep.Outages, Clean: rep.Clean, Short: rep.Short}
+	})
 }
 
 func (r *reporter) state(state string) {

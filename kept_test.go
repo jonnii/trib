@@ -271,7 +271,7 @@ func (f *fixture) command() string {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	return config.Checks["good"]
+	return config.Checks["good"].Run
 }
 
 func TestKeptFilesCantGetACommitReverted(t *testing.T) {
