@@ -137,7 +137,7 @@ looking by itself.
 **With GitHub:**
 
 - Install it with `go install github.com/jonnii/trib/adapters/trib-forge-github@latest`.
-- To hear from GitHub at once, [add a webhook](README.md#watching-from-a-server).
+- To hear from GitHub at once, [add a webhook](https://jonnii.github.io/trib/monitoring/#watching-from-a-server).
 - It needs `TRIB_ADAPTER_GITHUB_TOKEN`: a fine-grained token for the repository, with
   read-only access to pull requests. It never writes.
 - It makes one request for every 100 open pull requests, two for each branch's reviews
