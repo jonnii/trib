@@ -195,6 +195,8 @@ or after 5 if the adapter only fails.
   `trib watch` is one of them, put it last.
 - The services have to be connected to the repository, and shouldn't deploy new commits by
   themselves.
+- trib's own production is deployed this way. Its page and its `trib watch` took under two
+  minutes together, and `trib watch` went on with the promotion after it was replaced itself.
 
 ## Manifest
 
