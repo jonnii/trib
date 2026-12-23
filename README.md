@@ -587,6 +587,7 @@ go run ./load -agents 30 -check 5s             # 1 in 10 fails, and 1 in 10 conf
 go run ./load -flaky 15 -broken 0 -conflict 0  # nothing should be handed back
 go run ./load -break-after 10s -over 30s       # someone breaks main on the way
 go run ./load -break-after 5s -beside 4 -watch -quarantine  # and pushes good commits with it
+go run ./load -down-after 5s -down-for 30s     # the environment breaks, so the line has to stop
 go run ./load -parts 4 -evidence               # four checks, and agents that run them first
 go run ./load -parts 4 -evidence -declare      # the same, but each check declares its files
 go run ./load -trib path/to/another/trib       # compare with another version

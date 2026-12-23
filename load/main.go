@@ -34,6 +34,7 @@ type options struct {
 	declare, evidence          bool
 	breakAfter, fixAfter, stop time.Duration
 	beside                     int
+	downAfter, downFor         time.Duration
 	args                       string
 	seed                       int64
 	keep, verbose              bool
@@ -59,6 +60,8 @@ func main() {
 	flag.BoolVar(&o.evidence, "evidence", false, "agents run the checks before they hand over good work, with trib commit")
 	flag.DurationVar(&o.breakAfter, "break-after", 0, "push a commit that breaks main this long after the start")
 	flag.IntVar(&o.beside, "beside", 0, "push this many good commits along with the one that breaks main")
+	flag.DurationVar(&o.downAfter, "down-after", 0, "make the check fail whatever it checks, this long after the start")
+	flag.DurationVar(&o.downFor, "down-for", 20*time.Second, "how long that lasts")
 	flag.DurationVar(&o.fixAfter, "fix-after", 20*time.Second, "hand over the fix this long after main breaks")
 	flag.DurationVar(&o.stop, "timeout", 30*time.Minute, "give up after this long")
 	flag.StringVar(&o.args, "watch", "", "more arguments for trib watch, such as -revert")
@@ -108,6 +111,7 @@ type work struct {
 const checkScript = `#!/bin/sh
 echo run >>"$LOAD_LOG"
 sleep "$LOAD_CHECK"
+if [ -e "$LOAD_DOWN" ]; then echo "the environment is down"; exit 1; fi
 bad=$(find "$@" -name 'broken-*')
 if [ -n "$bad" ]; then echo "$bad is broken"; exit 1; fi
 for a in $(find "$@" -name 'clash-*-a'); do
@@ -177,6 +181,7 @@ func run(ctx context.Context, o options) (ok bool, err error) {
 		"GIT_COMMITTER_NAME=agent", "GIT_COMMITTER_EMAIL=agent@localhost",
 		"XDG_CACHE_HOME="+filepath.Join(tmp, "cache"),
 		"LOAD_LOG="+filepath.Join(tmp, "runs"),
+		"LOAD_DOWN="+filepath.Join(tmp, "down"),
 		fmt.Sprint("LOAD_CHECK=", o.check.Seconds()), fmt.Sprint("LOAD_FLAKY=", o.flaky))
 	if err := l.copy(ctx); err != nil {
 		return false, err
@@ -300,6 +305,17 @@ func (l *load) agentsWork(ctx context.Context) []*work {
 				w := all[n*l.agents+i]
 				w.err = l.land(ctx, filepath.Join(l.tmp, fmt.Sprint("agent-", i+1)), w)
 			}
+		})
+	}
+	if l.downAfter > 0 {
+		wg.Go(func() {
+			sleep(ctx, l.downAfter)
+			if err := write(l.tmp, "down", ""); err != nil {
+				fmt.Println(err)
+			}
+			sleep(ctx, l.downFor)
+			os.Remove(filepath.Join(l.tmp, "down"))
+			fmt.Printf("the environment was down until %s after the start\n", time.Since(l.start).Round(time.Second))
 		})
 	}
 	if l.breakAfter > 0 {
