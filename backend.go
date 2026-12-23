@@ -11,6 +11,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -42,7 +43,8 @@ type Backend interface {
 type Local struct {
 	repo  Repo
 	slots chan struct{}
-	as    *account // who checks run as, or nil for the current user
+	trees sync.Mutex // git can't add a checkout while it removes the last one
+	as    *account   // who checks run as, or nil for the current user
 }
 
 func newLocal(repo Repo, parallel int) *Local {
@@ -109,10 +111,17 @@ func (l *Local) Run(ctx context.Context, job Job, out io.Writer) (res Result, er
 	add := exec.CommandContext(ctx, "git", "-c", "core.hooksPath=/dev/null",
 		"worktree", "add", "--detach", dir, job.Commit)
 	add.Dir, add.Env = l.repo.Dir, cleanEnv()
-	if msg, err := add.CombinedOutput(); err != nil {
+	l.trees.Lock()
+	msg, err := add.CombinedOutput()
+	l.trees.Unlock()
+	if err != nil {
 		return res, fmt.Errorf("checking out %s: %w\n%s", short(job.Commit), err, msg)
 	}
-	defer l.repo.git("worktree", "remove", "--force", dir)
+	defer func() {
+		l.trees.Lock()
+		defer l.trees.Unlock()
+		l.repo.git("worktree", "remove", "--force", dir)
+	}()
 	if l.as != nil {
 		if err := l.as.give(tmp); err != nil {
 			return res, err

@@ -1,5 +1,5 @@
 checks:
-  format: test -z "$(gofmt -l . | tee /dev/stderr)"
+  format: files=$(gofmt -l .); echo "$files"; test -z "$files"
   vet: go vet ./...
   test: go test ./...
 

@@ -9,10 +9,12 @@ itself.
   each pass in the commit message. Checks with evidence aren't run again.
 - **Confidence tags.** `trib run` checks the newest commit on main and, if it
   passes, moves a tag such as `confidence/fast` to it.
+- **A merge queue.** `trib land` hands over a branch, and trib merges it into
+  main if the result passes.
 
 ## Use
 
-Install with `go install github.com/jonnii/trib@latest`. It needs git 2.32 or
+Install with `go install github.com/jonnii/trib@latest`. It needs git 2.38 or
 newer, and Linux or macOS. Then commit a `trib.yaml`:
 
 ```yaml
@@ -27,10 +29,11 @@ stages:
 
 ```
 trib commit -m "Add a thing"   # check the staged files, then commit them
+trib land                      # hand over this branch to be merged into main
 trib run                       # check origin's main and move confidence/fast
 trib watch                     # keep doing that as new commits arrive
 trib status                    # show the tag, what is missing and what is running
-trib times                     # show how long recent checks took
+trib times                     # show how long checks and landing took
 trib serve                     # show the same on a web page
 ```
 
@@ -50,6 +53,39 @@ machine or its tool versions.
 
 Evidence is trusted, not signed. Anyone who can write a commit message can claim
 a pass, so don't rely on it for commits from people you don't trust.
+
+## Landing work
+
+Run `trib watch -land` on one machine that can push to main. Then, from a branch
+with finished work:
+
+```
+$ trib land
+handed over add-a-thing, to land on main
+checking it merged with main
+landed on main as 3f2a9c1e, 14s after it was handed over
+```
+
+trib merges the work into the newest main, runs the checks that the result has no
+evidence for, and pushes the merge. If main hasn't moved since you ran `trib
+commit`, the files are the same, so nothing has to run again. Work lands one
+branch at a time, oldest first.
+
+If the work conflicts or a check fails, it is handed back: `trib land` prints why
+and exits with status 1, and the next in line goes ahead. Fix the branch and run
+`trib land` again. If a check already fails on main without your work, it says so.
+
+`trib land` adds an empty commit to the end of the branch, with a `Trib-Land`
+trailer, and pushes it. So handing over needs no access except to that branch.
+Pushing another commit on top takes the work back. You can stop waiting at any
+time, or not wait at all with `-no-wait`; running `trib land` again picks up where
+it left off.
+
+`trib status` and the page show what is in the queue. `trib times` shows how long
+work waited to land, checks included.
+
+Anyone who can push a branch can land it, without a review. If main needs one,
+don't let the key that `trib watch -land` uses push there.
 
 ## Sharing tags
 
@@ -94,7 +130,7 @@ fast
   0254a07d  2026-12-23 02:12  commit  10ms    186ms  8.56s
 ```
 
-`commit` rows come from the evidence in commit messages, and `run` rows from
+`commit` and `land` rows come from the evidence in commit messages, and `run` rows from
 whatever last ran `trib run` or `trib watch`, which keeps the last 20. They are
 often different machines, so compare rows of the same kind.
 
@@ -117,6 +153,9 @@ with other services.
 trib itself does hold the key. It is built into the image rather than from main,
 so new code gets the key only when you deploy it. Deploy a commit you trust, and
 don't redeploy on every push.
+
+By default it only moves tags. To land work too, start it with `tini -- trib-start
+watch -land`. The key then writes to main as well.
 
 The image comes with this repository's build cache already filled, because a new
 container would otherwise compile Go's standard library during its first check.

@@ -14,7 +14,7 @@ const keepTimings = 20
 // Timing is how long checks took on one commit. Only checks that ran are in it.
 type Timing struct {
 	Commit string      `json:"commit"`
-	By     string      `json:"by"`   // commit, or run for trib run and trib watch
+	By     string      `json:"by"`   // commit, land, or run for trib run and trib watch
 	Time   time.Time   `json:"time"` // when they finished
 	Checks []CheckTime `json:"checks"`
 }
@@ -50,7 +50,8 @@ func stageTimings(stage Stage, sources ...[]Timing) []Timing {
 	return newest(all)
 }
 
-// Times shows how long recent checks took, one column for each check.
+// Times shows how long recent checks took, one column for each check, and how long
+// recent work waited to land.
 func (t *Trib) Times(ctx context.Context, branch string) error {
 	s, err := t.Snapshot(ctx, branch)
 	if err != nil {
@@ -79,7 +80,16 @@ func (t *Trib) Times(ctx context.Context, branch string) error {
 			return err
 		}
 	}
-	return nil
+	if s.Queue == nil || len(s.Queue.Landed) == 0 {
+		return nil
+	}
+	fmt.Fprintln(t.out, "landing")
+	w := tabwriter.NewWriter(t.out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "  commit\tlanded\twaited\tbranch")
+	for _, l := range s.Queue.Landed {
+		fmt.Fprintf(w, "  %s\t%s\t%s\t%s\n", short(l.Commit), l.Time.Local().Format("2006-01-02 15:04"), seconds(l.Waited), l.Branch)
+	}
+	return w.Flush()
 }
 
 func (t Timing) cell(check string) string {

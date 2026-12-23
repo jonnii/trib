@@ -258,17 +258,22 @@ func (r Repo) publish(ctx context.Context, ref, report string, shared bool) erro
 
 // report returns what was last published about a stage, or an empty report.
 func (r Repo) report(stage string) (rep Report, err error) {
-	ref := liveRefs + stage
+	err = r.readReport(liveRefs+stage, &rep)
+	return rep, err
+}
+
+// readReport reads what was last published under a ref, if anything was.
+func (r Repo) readReport(ref string, into any) error {
 	commit, err := r.git("for-each-ref", "--format=%(objectname)", ref)
 	if err != nil || commit == "" {
-		return rep, err
+		return err
 	}
 	data, err := r.git("cat-file", "blob", commit+":"+reportFile)
 	if err != nil {
-		return rep, err
+		return err
 	}
-	if err := json.Unmarshal([]byte(data), &rep); err != nil {
-		return rep, fmt.Errorf("reading %s: %w", ref, err)
+	if err := json.Unmarshal([]byte(data), into); err != nil {
+		return fmt.Errorf("reading %s: %w", ref, err)
 	}
-	return rep, nil
+	return nil
 }
