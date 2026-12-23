@@ -1,0 +1,253 @@
+package config
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"net/url"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+)
+
+const File = "trib.yaml"
+
+// Config is a project's trib.yaml. The names of checks and stages are the
+// project's own.
+type Config struct {
+	Checks map[string]Check `yaml:"checks"` // by name
+	Stages []Stage          `yaml:"stages"`
+	// Adapters connect trib to a project's other tools. Without them it uses only git.
+	Adapters struct {
+		Stacks string `yaml:"stacks"` // the name in trib-stacks-<name>
+		Forge  string `yaml:"forge"`  // the name in trib-forge-<name>
+	} `yaml:"adapters"`
+	// Approval has patterns for the files that only change with a person's approval.
+	Approval []string `yaml:"approval"`
+	// Hooks are programs that Watch runs when something happens, by event. Like an
+	// adapter's, these are only the names: a hook called x runs trib-hook-x.
+	Hooks map[string]string `yaml:"hooks"`
+}
+
+// Stage is a tag and the checks a commit must pass before the tag moves to it.
+// Every stage but the first only takes commits that passed the one before.
+type Stage struct {
+	Name   string   `yaml:"name"`
+	Checks []string `yaml:"checks"`
+	// Environment is set if the checks are about a commit where it runs, rather
+	// than about its files. It is a URL that answers with the commit running there.
+	Environment string `yaml:"environment"`
+}
+
+// Tag is the git tag marking the newest commit that passed the stage.
+func (s Stage) Tag() string { return "confidence/" + s.Name }
+
+// EnvironmentTag is the git tag marking the commit that the environment runs,
+// whether or not it passed.
+func (s Stage) EnvironmentTag() string { return "env/" + s.Name }
+
+// Names end up in tags and commit trailers, so they can't hold spaces.
+var validName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+
+// Parse decodes and validates a trib.yaml file.
+func Parse(data []byte) (*Config, error) {
+	var c Config
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&c); err != nil {
+		return nil, fmt.Errorf("%s: %w", File, err)
+	}
+	if err := c.validate(); err != nil {
+		return nil, fmt.Errorf("%s: %w", File, err)
+	}
+	return &c, nil
+}
+
+func (c *Config) validate() error {
+	for name, check := range c.Checks {
+		if !validName.MatchString(name) {
+			return fmt.Errorf("check name %q must be lowercase letters, digits, - or _", name)
+		}
+		if err := check.validate(); err != nil {
+			return fmt.Errorf("check %q %w", name, err)
+		}
+	}
+	for _, a := range [][2]string{{"stacks", c.Adapters.Stacks}, {"the forge", c.Adapters.Forge}} {
+		if a[1] != "" && !validName.MatchString(a[1]) {
+			return fmt.Errorf("the adapter for %s must be a name of lowercase letters, digits, - or _, not %q", a[0], a[1])
+		}
+	}
+	if err := validPatterns(c.Approval); err != nil {
+		return fmt.Errorf("approval %w", err)
+	}
+	if len(c.Approval) > 0 && c.Adapters.Forge == "" {
+		return errors.New("approval needs an adapter for the forge, which knows who approved what")
+	}
+	for event, name := range c.Hooks {
+		if !slices.Contains(HookEvents, event) {
+			return fmt.Errorf("no event called %q for a hook, only %s", event, strings.Join(HookEvents, ", "))
+		}
+		if !validName.MatchString(name) {
+			return fmt.Errorf("the hook for %s must be a name of lowercase letters, digits, - or _, not %q", event, name)
+		}
+	}
+	if len(c.Stages) == 0 {
+		return errors.New("no stages defined")
+	}
+	seen := map[string]bool{}
+	for i, s := range c.Stages {
+		if !validName.MatchString(s.Name) {
+			return fmt.Errorf("stage name %q must be lowercase letters, digits, - or _", s.Name)
+		}
+		if seen[s.Name] {
+			return fmt.Errorf("stage %q is defined twice", s.Name)
+		}
+		seen[s.Name] = true
+		// A stage with no checks would pass everything.
+		if len(s.Checks) == 0 {
+			return fmt.Errorf("stage %q has no checks", s.Name)
+		}
+		if s.Environment != "" {
+			if u, err := url.Parse(s.Environment); err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
+				return fmt.Errorf("stage %q needs a URL for its environment, not %q", s.Name, s.Environment)
+			}
+			// Work is checked against the first stage before it lands, when it
+			// isn't running anywhere.
+			if i == 0 {
+				return fmt.Errorf("stage %q is the first, so it can't have an environment", s.Name)
+			}
+		}
+		for _, name := range s.Checks {
+			if _, ok := c.Checks[name]; !ok {
+				return fmt.Errorf("stage %q uses unknown check %q", s.Name, name)
+			}
+		}
+	}
+	return nil
+}
+
+// Stage finds a stage by name. An empty name means the first one.
+func (c *Config) Stage(name string) (Stage, error) {
+	if name == "" {
+		return c.Stages[0], nil
+	}
+	for _, s := range c.Stages {
+		if s.Name == name {
+			return s, nil
+		}
+	}
+	return Stage{}, fmt.Errorf("no stage named %q in %s", name, File)
+}
+
+// HookEvents are what a hook can be for:
+//
+//	broken       a stage's checks started to fail
+//	blamed       it is known which commit is to blame for that
+//	mended       they pass again
+//	stopped      nothing lands, because checks fail on a commit that passed before
+//	started      that is over
+//	taken-out    trib took a commit out, and somebody has to mend it
+//	handed-back  work can't land as it is
+var HookEvents = []string{"broken", "blamed", "mended", "stopped", "started", "taken-out", "handed-back"}
+
+// Check is a shell command and the files that its answer depends on. In trib.yaml it
+// is only the command if it doesn't declare any.
+type Check struct {
+	Run string
+	// Files are patterns for the only files that the command gets to see, so that a
+	// pass can't depend on any others. Without them it sees all.
+	Files []string
+	// Env names the only variables that the command gets, besides the usual ones. An
+	// empty list means none, and without a list it gets all.
+	Env []string
+}
+
+func (c *Check) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind != yaml.MappingNode {
+		return node.Decode(&c.Run)
+	}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		key, value := node.Content[i], node.Content[i+1]
+		var err error
+		switch key.Value {
+		case "run":
+			err = value.Decode(&c.Run)
+		case "files":
+			if err = value.Decode(&c.Files); err == nil && len(c.Files) == 0 {
+				err = fmt.Errorf("line %d: files is empty; leave it out if the check needs all of them", key.Line)
+			}
+		case "env":
+			c.Env = []string{}
+			err = value.Decode(&c.Env)
+		default:
+			err = fmt.Errorf("line %d: a check has no field %q", key.Line, key.Value)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c Check) validate() error {
+	if c.Run == "" {
+		return errors.New("has no command")
+	}
+	if err := validPatterns(c.Files); err != nil {
+		return fmt.Errorf("files %w", err)
+	}
+	for _, name := range c.Env {
+		if !validVariable.MatchString(name) {
+			return fmt.Errorf("can't use %q in its env: it lists names of variables, without values", name)
+		}
+	}
+	return nil
+}
+
+func validPatterns(patterns []string) error {
+	for _, pattern := range patterns {
+		p := strings.TrimSuffix(strings.TrimPrefix(pattern, "!"), "/")
+		if p == "" || path.IsAbs(p) || path.Clean(p) != p || p == ".." || strings.HasPrefix(p, "../") {
+			return fmt.Errorf("can't have %q: patterns are paths from the top of the repository", pattern)
+		}
+	}
+	return nil
+}
+
+var validVariable = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+func (c Check) Equal(other Check) bool {
+	return c.Run == other.Run && slices.Equal(c.Files, other.Files) &&
+		(c.Env == nil) == (other.Env == nil) && slices.Equal(c.Env, other.Env)
+}
+
+// Asks identifies what the check finds out. Two checks can run the same command on
+// different files.
+func (c Check) Asks() string {
+	asks := c.Command()
+	if len(c.Files) > 0 {
+		asks += fmt.Sprintf("\n# sees only %q", c.Files)
+	}
+	return asks
+}
+
+// Command is what evidence is about, besides files: what runs, and which variables it
+// gets if it declares them. Their values aren't in it, just like versions of tools.
+func (c Check) Command() string {
+	if c.Env == nil {
+		return c.Run
+	}
+	return fmt.Sprintf("%s\n# gets only %q", c.Run, c.Env)
+}
+
+// Before returns the stage that commits have to pass before they reach another.
+func (c *Config) Before(stage Stage) (Stage, bool) {
+	i := slices.IndexFunc(c.Stages, func(s Stage) bool { return s.Name == stage.Name })
+	if i < 1 {
+		return Stage{}, false
+	}
+	return c.Stages[i-1], true
+}

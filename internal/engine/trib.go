@@ -1,0 +1,684 @@
+package engine
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+var ErrChecksFailed = errors.New("checks failed")
+
+// failure is an ErrChecksFailed that says which checks, and what they printed.
+type failure struct {
+	checks []plannedCheck
+	output string
+	twice  bool // each of them failed two runs in a row
+}
+
+func (f *failure) Error() string        { return ErrChecksFailed.Error() }
+func (f *failure) Is(target error) bool { return target == ErrChecksFailed }
+
+// Trib ties a repository to a backend and somewhere to print.
+type Trib struct {
+	repo    Repo
+	backend Backend
+	out     io.Writer
+	// local keeps to this repository. Otherwise, a repository with an origin
+	// verifies origin's branch, and its tags are the ones that count.
+	local bool
+	// reverts takes commits that break a check out of the branch again. Only
+	// Watch does that, and only if it lands work.
+	reverts bool
+	// quarantines lets work land while the branch is broken, by taking out what came
+	// after the last verified commit. It goes with landing too.
+	quarantines bool
+	// clean runs every check from nothing. Otherwise checks can start from what
+	// earlier runs left, and Watch checks without that once every cleanEvery.
+	clean      bool
+	cleanEvery time.Duration
+	cleanTried time.Time
+	cleaning   atomic.Bool
+	cleanStop  func()    // stops the one that is running, unless that was done
+	putOff     time.Time // when one first had to give way, since the last that didn't
+
+	// remembers makes checks that pass count for later runs of trib commit too.
+	remembers bool
+	// failing hears of a check as soon as it has failed, even if what earlier runs left
+	// could be why and it is about to run again from nothing.
+	failing func(check string)
+
+	passed map[string]time.Duration // how long checks this process has seen pass took, by key
+	failed string                   // the last commit this process saw fail
+	since  time.Time                // when it did
+	sure   bool                     // whether it failed twice
+
+	searches searches
+	live     *reporter
+	inputs   struct {
+		mu    sync.Mutex
+		known map[string]input // by tree and patterns
+		since time.Time
+	}
+}
+
+func newTrib(repo Repo, backend Backend, out io.Writer) *Trib {
+	return &Trib{repo: repo, backend: backend, out: &lockedWriter{w: out}}
+}
+
+// lockedWriter lets checks and searches print at the same time.
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
+}
+
+// sync fetches the branch and tags if they are shared, and returns the ref to
+// verify.
+func (t *Trib) sync(ctx context.Context, branch string) (ref string, shared bool, err error) {
+	if t.local {
+		return branch, false, nil
+	}
+	if shared, err = t.repo.hasRemote(); err != nil || !shared {
+		return branch, false, err
+	}
+	if err := t.repo.fetch(ctx, branch); err != nil {
+		return "", false, fmt.Errorf("%w\n(use -local to stay offline)", err)
+	}
+	return remoteName + "/" + branch, true, nil
+}
+
+// plan compares the evidence a stage needs with what history already holds.
+type plan struct {
+	target  string // the commit being verified, or empty
+	waiting string // why there is none
+	stage   Stage
+	tagRaw  string // what the tag ref holds now
+	tagged  string // the commit it leads to
+	pending int    // commits from the tag to the target
+	checks  []plannedCheck
+	timings []Timing // from the evidence in history
+}
+
+type plannedCheck struct {
+	name string
+	Check
+	all      bool   // whether it gets all files, whatever it declares
+	key      string // of its evidence
+	note     string // why it gets all files, if that isn't what trib.yaml says
+	evidence string // commit holding passing evidence, or empty
+	keep     bool   // whether it may start from what earlier runs left
+	once     bool   // whether to believe it if that fails
+}
+
+// plan looks at the newest commit that has reached a stage. The config on the
+// branch decides what it has to pass, since a later stage can be newer than the
+// commit.
+func (t *Trib) plan(ref, stageName string) (*plan, error) {
+	head, err := t.repo.commit(ref)
+	if err != nil {
+		return nil, err
+	}
+	config, err := t.repo.config(head)
+	if err != nil {
+		return nil, err
+	}
+	stage, err := config.Stage(stageName)
+	if err != nil {
+		return nil, err
+	}
+	target, waiting, err := t.reached(config, stage, head)
+	if err != nil {
+		return nil, err
+	}
+	if waiting != "" {
+		p := &plan{waiting: waiting, stage: stage}
+		p.tagRaw, p.tagged, err = t.repo.tag(stage.Tag())
+		return p, err
+	}
+	return t.planCommit(target, config, stage)
+}
+
+func (t *Trib) planCommit(target string, config *Config, stage Stage) (*plan, error) {
+	p := &plan{target: target, stage: stage}
+	var err error
+	if p.tagRaw, p.tagged, err = t.repo.tag(p.stage.Tag()); err != nil {
+		return nil, err
+	}
+	if p.pending, err = t.repo.count(p.tagged, target); err != nil {
+		return nil, err
+	}
+	found, timings, err := t.repo.evidence(target)
+	if err != nil {
+		return nil, err
+	}
+	p.timings = timings
+	p.checks, err = t.planChecks(config, p.stage, target, found)
+	return p, err
+}
+
+func (t *Trib) planChecks(config *Config, stage Stage, commit string, found map[string]string) ([]plannedCheck, error) {
+	var checks []plannedCheck
+	for _, name := range stage.Checks {
+		c := plannedCheck{name: name, Check: config.Checks[name], keep: stage.Environment == ""}
+		if t.live.short(name, c.Check) {
+			c.all, c.note = true, "it needs files that it doesn't declare, so it got all of them"
+		}
+		if stage.Environment != "" {
+			// What passed there is one deployed commit, and not anything else with
+			// the same files.
+			c.all, c.note, c.key = true, "", evidenceKey(commit, c.Command())
+		} else {
+			in, err := t.input(c, commit)
+			if err != nil {
+				return nil, err
+			}
+			c.key = in.key(c)
+			if in.note != "" {
+				c.note = in.note
+			}
+		}
+		c.evidence = found[c.key]
+		checks = append(checks, c)
+	}
+	return checks, nil
+}
+
+// Run verifies the newest commit that has reached a stage, running only the checks with no
+// evidence, and moves the stage's tag to it if they all pass.
+func (t *Trib) Run(ctx context.Context, branch, stageName string) error {
+	// The last report says which checks can't be trusted, so planning needs it.
+	defer t.startReporting(ctx)()
+	p, shared, err := t.next(ctx, branch, stageName)
+	if err != nil {
+		return err
+	}
+	if p.waiting != "" {
+		fmt.Fprintf(t.out, "%s has nothing to check: %s\n", p.stage.Name, p.waiting)
+		return nil
+	}
+	if p.pending == 0 {
+		fmt.Fprintf(t.out, "%s is up to date at %s\n", p.stage.Tag(), short(p.tagged))
+		return nil
+	}
+	defer t.searches.wg.Wait()
+	err = t.verify(ctx, branch, p, shared)
+	if err != nil && !errors.Is(err, ErrChecksFailed) {
+		t.live.problem(err)
+	}
+	return err
+}
+
+// maxRetry is the longest Watch waits between attempts when something is broken.
+const maxRetry = 5 * time.Minute
+
+// Watch verifies the newest commit whenever the branch moves past the stage's
+// tag, until ctx is cancelled. It checks a failing commit once and then waits
+// for a newer one, while the search for what broke goes on. Anything else that
+// goes wrong is retried, less and less often. If it lands work too, it does so
+// one batch at a time, and verifies the branch in between. Without a stage, it
+// verifies the first one that way and follows the others at the same time.
+func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.Duration, land bool) error {
+	fmt.Fprintf(t.out, "watching %s every %s\n", branch, every)
+	defer t.startReporting(ctx)()
+	defer t.searches.wg.Wait()
+	wait := every
+	landWait := time.Duration(0)
+	later := followers{}
+	queue := &lander{Trib: t, branch: branch, stage: stageName, later: later, every: every}
+	defer later.close()
+	hooks := newHooks(t)
+	defer hooks.wg.Wait()
+	for {
+		var p *plan
+		var more bool
+		var landErr error
+		ref, shared, err := t.sync(ctx, branch)
+		if err == nil && land {
+			// Trouble with landing is no reason to stop verifying.
+			more, landErr = queue.next(ctx, ref)
+		}
+		if err == nil {
+			p, err = t.step(ctx, branch, ref, stageName, shared)
+		}
+		if stageName == "" && (err == nil || errors.Is(err, ErrChecksFailed)) {
+			err = errors.Join(err, later.tick(ctx, t, branch, ref, shared, every))
+		}
+		if ctx.Err() != nil {
+			return nil
+		}
+		if err == nil || errors.Is(err, ErrChecksFailed) {
+			hooks.look(ctx, branch, ref, shared)
+		}
+		wait = t.outcome(p, err, every, wait)
+		if landErr != nil {
+			// The next attempt to land is what tells whether this is over.
+			landWait = max(every, min(landWait*2, maxRetry))
+			wait = max(wait, landWait)
+			fmt.Fprintf(t.out, "trib: can't land: %v\nretrying in %s\n", landErr, wait)
+		} else {
+			landWait = 0
+			if more && (err == nil || errors.Is(err, ErrChecksFailed)) {
+				wait = 0
+			} else if more {
+				wait = min(wait, every) // the next work may depend on the same answer
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(wait):
+		}
+	}
+}
+
+// step verifies what has reached a stage, unless it failed already.
+func (t *Trib) step(ctx context.Context, branch, ref, stageName string, shared bool) (*plan, error) {
+	p, err := t.look(ctx, ref, stageName, shared)
+	if err != nil {
+		return p, err
+	}
+	t.checkClean(ctx, p)
+	if p.pending == 0 {
+		if p.waiting == "" {
+			t.live.mended(p.tagged) // someone else verified it, or took it back
+		}
+		return p, nil
+	}
+	if p.target == t.failed && !t.searches.tryAgain(p.target) && (p.stage.Environment == "" || time.Since(t.since) < recheckAfter) {
+		return p, nil
+	}
+	return p, t.verify(ctx, branch, p, shared)
+}
+
+// outcome tells people how a step went, and returns how long to wait before the
+// next one.
+func (t *Trib) outcome(p *plan, err error, every, wait time.Duration) time.Duration {
+	switch {
+	case err == nil:
+		t.live.problem(nil)
+	case errors.Is(err, ErrChecksFailed):
+		t.live.problem(nil)
+		if p.stage.Environment != "" {
+			fmt.Fprintf(t.out, "%s failed in %s, checking again in %s\n", short(p.target), p.stage.Name, recheckAfter)
+		} else {
+			fmt.Fprintf(t.out, "%s failed, waiting for a newer commit\n", short(p.target))
+		}
+	default:
+		wait = max(every, min(wait*2, maxRetry))
+		t.live.problem(err)
+		fmt.Fprintf(t.out, "trib: %v\nretrying in %s\n", err, wait)
+		return wait
+	}
+	return every
+}
+
+// look plans a stage, after asking its environment what is running if it has one.
+func (t *Trib) look(ctx context.Context, ref, stageName string, shared bool) (*plan, error) {
+	config, err := t.repo.config(ref)
+	if err != nil {
+		return nil, err
+	}
+	stage, err := config.Stage(stageName)
+	if err != nil {
+		return nil, err
+	}
+	t.live.open(t.repo, stage.Name, shared)
+	if stage.Environment != "" {
+		if err := t.observe(ctx, ref, stage, shared); err != nil {
+			return nil, err
+		}
+	}
+	return t.plan(ref, stage.Name)
+}
+
+func (t *Trib) next(ctx context.Context, branch, stageName string) (p *plan, shared bool, err error) {
+	ref, shared, err := t.sync(ctx, branch)
+	if err != nil {
+		return nil, false, err
+	}
+	p, err = t.look(ctx, ref, stageName, shared)
+	return p, shared, err
+}
+
+func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) error {
+	past := "no tag yet"
+	if p.tagged != "" {
+		past = commits(p.pending) + " past the tag"
+	}
+	fmt.Fprintf(t.out, "%s: verifying %s (%s)\n", p.stage.Name, short(p.target), past)
+	t.live.begin(t.repo, p, shared)
+	_, err := t.runChecks(ctx, p.target, p.checks, t.live.check)
+	t.live.timed(p.target)
+	if p.stage.Environment != "" && (err == nil || errors.Is(err, ErrChecksFailed)) {
+		moved := stillRunning(ctx, p.stage, p.target)
+		if errors.Is(moved, errMoved) {
+			fmt.Fprintf(t.out, "%s changed during the checks, starting again\n", p.stage.Name)
+			clear(t.passed)
+			t.live.reset()
+			return nil
+		}
+		if err == nil && moved != nil {
+			return moved
+		}
+	}
+	if err != nil {
+		var f *failure
+		if errors.As(err, &f) {
+			t.failed, t.since, t.sure = p.target, time.Now(), f.twice
+			t.live.state("failed")
+			t.live.broke(p.target, f.checks, f.output)
+			if p.stage.Environment != "" {
+				clear(t.passed) // the environment may have changed by the next try
+				return err      // running the check on other commits says nothing about this
+			}
+			if err := t.blame(ctx, branch, p, f.checks); err != nil {
+				fmt.Fprintf(t.out, "couldn't look for what broke: %v\n", err)
+			}
+		}
+		return err
+	}
+	if err := t.blame(ctx, branch, p, nil); err != nil {
+		return err
+	}
+	t.live.mended(p.target)
+	if shared {
+		if err := t.share(ctx, branch, p); err != nil {
+			return err
+		}
+		t.live.state("passed")
+		return nil
+	}
+	if err := t.repo.moveTag(p.stage.Tag(), p.target, p.tagRaw); err != nil {
+		return err
+	}
+	fmt.Fprintf(t.out, "moved %s to %s\n", p.stage.Tag(), short(p.target))
+	t.live.state("passed")
+	return nil
+}
+
+// share moves the remote's tag to a commit that passed. If another machine moved
+// the tag in the meantime, the newer of the two commits wins.
+func (t *Trib) share(ctx context.Context, branch string, p *plan) error {
+	tag, old := p.stage.Tag(), p.tagRaw
+	for {
+		pushErr := t.repo.pushTag(ctx, tag, p.target, old)
+		if pushErr == nil {
+			fmt.Fprintf(t.out, "moved %s to %s on %s\n", tag, short(p.target), remoteName)
+			defer t.repo.lockRefs()()
+			_, err := t.repo.git("update-ref", "refs/tags/"+tag, p.target) // which a fetch may have done already
+			return err
+		}
+		if err := t.repo.fetch(ctx, branch); err != nil {
+			return errors.Join(pushErr, err)
+		}
+		raw, tagged, err := t.repo.tag(tag)
+		if err != nil {
+			return err
+		}
+		if raw == old {
+			return pushErr // nobody moved it, so the push failed for another reason
+		}
+		if tagged != "" {
+			pending, err := t.repo.count(tagged, p.target)
+			if err != nil {
+				return err
+			}
+			if pending == 0 {
+				fmt.Fprintf(t.out, "%s was already moved to %s\n", tag, short(tagged))
+				return nil
+			}
+		}
+		old = raw
+	}
+}
+
+// runChecks runs the checks that have no evidence, all at once, and returns a
+// trailer for each. note hears how each one is getting on, unless it is nil. It lets every check finish, so one run reports every failure.
+func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedCheck, note func(int, func(*CheckStatus))) ([]string, error) {
+	var (
+		wg       sync.WaitGroup
+		mu       sync.Mutex // guards t.out and errs
+		errs     []error
+		failed   []plannedCheck
+		twice    = true
+		printed  strings.Builder
+		trailers = make([]string, len(checks))
+	)
+	if note == nil {
+		note = func(int, func(*CheckStatus)) {}
+	}
+	for i, c := range checks {
+		// A pass is remembered so that retrying a refused push doesn't repeat it.
+		mu.Lock()
+		took, seen := t.passed[c.key]
+		mu.Unlock()
+		// Unless it turned out that this check can pass when it shouldn't.
+		distrusted := t.live.distrusts(c.name)
+		if seen && !distrusted {
+			note(i, func(s *CheckStatus) { s.State = "passed" })
+			if c.evidence == "" {
+				trailers[i] = trailer(c.name, c.key, took)
+			}
+			if t.remembers {
+				mu.Lock()
+				fmt.Fprintf(t.out, "  skip  %-12s already passed here, in %s\n", c.name, round(took))
+				mu.Unlock()
+			}
+			continue
+		}
+		if c.evidence != "" && !distrusted {
+			mu.Lock()
+			fmt.Fprintf(t.out, "  skip  %-12s already passed, evidence in %s\n", c.name, short(c.evidence))
+			mu.Unlock()
+			continue
+		}
+		t.giveWay()
+		started := time.Now()
+		note(i, func(s *CheckStatus) { s.State, s.Started, s.Evidence = "running", &started, "" })
+		wg.Go(func() {
+			var output bytes.Buffer
+			job, err := t.job(c, commit)
+			job.Keep, job.Once, job.Forget = c.keep && !t.clean && !distrusted, c.once, distrusted
+			doubted := false
+			if t.failing != nil {
+				job.Doubt = func(output []byte, took time.Duration) {
+					mu.Lock()
+					defer mu.Unlock()
+					doubted = true
+					fmt.Fprintf(t.out, "  FAIL  %-12s run %s\n%s        making sure: running %s again without files kept from earlier runs\n",
+						c.name, round(took), output, c.name)
+					t.failing(c.name)
+				}
+			}
+			var res Result
+			if err == nil {
+				res, err = t.backend.Run(ctx, job, &output)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", c.name, err))
+				note(i, func(s *CheckStatus) { s.State, s.Started = "waiting", nil })
+				return
+			}
+			word, state := "pass", "passed"
+			if !res.Passed {
+				word, state, failed = "FAIL", "failed", append(failed, c)
+				twice = twice && res.Twice
+			}
+			note(i, func(s *CheckStatus) { s.State, s.Seconds = state, res.Run.Seconds() })
+			if res.Passed {
+				output.Reset() // only failures are worth reading
+			}
+			fmt.Fprintf(t.out, "  %s  %-12s run %s, setup %s, queue %s\n",
+				word, c.name, round(res.Run), round(res.Setup), round(res.Queue))
+			for _, note := range []string{c.note, res.Note} {
+				if note != "" {
+					fmt.Fprintf(t.out, "        %s\n", note)
+				}
+			}
+			if doubted && !res.Passed {
+				fmt.Fprintf(t.out, "        it failed again from nothing, so files kept from earlier runs aren't why\n")
+			} else {
+				t.out.Write(output.Bytes())
+			}
+			if !res.Passed && t.failing != nil {
+				t.failing(c.name)
+			}
+			if !res.Passed {
+				fmt.Fprintf(&printed, "%s:\n%s\n", c.name, output.Bytes())
+				return
+			}
+			if distrusted {
+				t.live.trust(c.name)
+			}
+			if t.passed == nil {
+				t.passed = map[string]time.Duration{}
+			}
+			t.passed[c.key] = res.Run
+			trailers[i] = trailer(c.name, c.key, res.Run)
+			if t.remembers {
+				if err := t.repo.remember(trailers[i]); err != nil {
+					fmt.Fprintf(t.out, "        couldn't note that it passed: %v\n", err)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
+	}
+	if len(failed) > 0 {
+		return nil, &failure{failed, printed.String(), twice}
+	}
+	return trailers, nil
+}
+
+// staged is what is about to be committed, and the stage it has to pass.
+type staged struct {
+	tree, head string
+	config     *Config
+	stage      Stage
+}
+
+func (t *Trib) staging(name string) (*staged, error) {
+	tree, err := t.repo.git("write-tree")
+	if err != nil {
+		return nil, err
+	}
+	head, err := t.repo.commit("HEAD")
+	if err != nil {
+		return nil, err
+	}
+	if headTree, err := t.repo.tree(head); err != nil {
+		return nil, err
+	} else if headTree == tree {
+		// A merge is worth committing even if it leaves the files as they were.
+		if _, err := t.repo.commit("MERGE_HEAD"); err != nil {
+			return nil, errors.New("nothing staged to commit")
+		}
+	}
+	config, err := t.repo.config(tree)
+	if err != nil {
+		return nil, err
+	}
+	stage, err := config.Stage(name)
+	if err != nil {
+		return nil, err
+	}
+	if stage.Environment != "" {
+		return nil, fmt.Errorf("%s checks what is running, so it can't check staged files", stage.Name)
+	}
+	return &staged{tree, head, config, stage}, nil
+}
+
+// Commit runs a stage's checks against the staged files and, if they pass,
+// commits them with the evidence as trailers. The checks see exactly what will
+// be committed, so unstaged edits and stray files can't make them pass.
+func (t *Trib) Commit(ctx context.Context, stageName string, gitArgs []string) error {
+	s, err := t.staging(stageName)
+	if err != nil {
+		return err
+	}
+	trailers, err := t.checkStaged(ctx, s)
+	if err != nil {
+		return err
+	}
+	return t.commitStaged(s, trailers, gitArgs)
+}
+
+// checkStaged runs the checks, and returns the evidence.
+func (t *Trib) checkStaged(ctx context.Context, s *staged) ([]string, error) {
+	// Backends run commits, so wrap the staged files in one no branch points to.
+	candidate, err := t.repo.git("-c", "commit.gpgSign=false", "commit-tree", s.tree, "-p", s.head, "-m", "trib: staged files")
+	if err != nil {
+		return nil, err
+	}
+	fmt.Fprintf(t.out, "%s: checking staged files\n", s.stage.Name)
+	// Nothing is reported from here, but the last report that was fetched says which
+	// checks have to run from nothing.
+	t.live = &reporter{wake: make(chan struct{}, 1)}
+	t.live.open(t.repo, s.stage.Name, false)
+	// Checks whose files haven't changed since they last passed have nothing to add.
+	found, _, err := t.repo.evidence(s.head)
+	if err != nil {
+		return nil, err
+	}
+	checks, err := t.planChecks(s.config, s.stage, candidate, found)
+	if err != nil {
+		return nil, err
+	}
+	// An earlier try may have got some of the way with the same files.
+	t.remembers = true
+	if !t.clean {
+		if t.passed, err = t.repo.remembered(); err != nil {
+			return nil, err
+		}
+	}
+	trailers, err := t.runChecks(ctx, candidate, checks, nil)
+	if ctx.Err() != nil {
+		return nil, errors.New("stopped before every check had an answer, so nothing was committed; run it again to go on with the rest")
+	}
+	return trailers, err
+}
+
+// commitStaged commits the staged files, if they are still what was checked.
+func (t *Trib) commitStaged(s *staged, trailers, gitArgs []string) error {
+	if now, err := t.repo.git("write-tree"); err != nil {
+		return err
+	} else if now != s.tree {
+		return errors.New("staged files changed while the checks ran, so nothing was committed")
+	}
+	args := append([]string{"commit"}, gitArgs...)
+	for _, tr := range trailers {
+		if tr != "" {
+			args = append(args, "--trailer", tr)
+		}
+	}
+	summary, err := t.repo.git(args...)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(t.out, summary)
+	return nil
+}
+
+func short(commit string) string { return commit[:min(len(commit), 8)] }
+
+func commits(n int) string {
+	if n == 1 {
+		return "1 commit"
+	}
+	return fmt.Sprintf("%d commits", n)
+}

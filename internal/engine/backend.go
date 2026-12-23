@@ -1,0 +1,266 @@
+package engine
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"os/user"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// Job is one check to run against one commit.
+type Job struct {
+	Check   string
+	Command string
+	Commit  string
+	// Files are the patterns that chose what is in the commit, if it isn't everything.
+	Files []string
+	// Keep lets the job start from what earlier runs of the check left behind, if
+	// the backend has any of it. Otherwise it starts with nothing but the files.
+	Keep bool
+	// Once takes the first answer, even if what earlier runs left could be what makes
+	// the job fail. It is for when a failure only leads to more runs.
+	Once bool
+	// Forget deletes all of that first, because it can't be trusted.
+	Forget bool
+	// Env names the only variables that the command gets, besides the ones that nearly
+	// everything needs. Without it, it gets them all.
+	Env []string
+	// Doubt, if there is one, hears what the job printed when it failed in a way that
+	// earlier runs could be the reason for, before it runs again from nothing.
+	Doubt func(output []byte, took time.Duration)
+}
+
+// Result is the answer to a job, and where the time went.
+type Result struct {
+	Passed bool
+	Twice  bool          // it failed, and then failed again from nothing
+	Note   string        // anything odd about how the answer came about
+	Queue  time.Duration // waiting for somewhere to run
+	Setup  time.Duration // preparing the files
+	Run    time.Duration // the command itself
+}
+
+// Backend runs jobs somewhere. Run blocks until the job ends, writes the
+// command's output to out as it arrives, and stops early if ctx is cancelled.
+// An error means the backend couldn't get an answer, which is not the same as
+// the check failing.
+type Backend interface {
+	Run(ctx context.Context, job Job, out io.Writer) (Result, error)
+}
+
+// Local runs each job on this machine, in a checkout that no other job is using.
+type Local struct {
+	repo  Repo
+	slots chan struct{}
+	trees *sync.Mutex // git can't add a checkout while it removes the last one
+	as    *account    // who checks run as, or nil for the current user
+}
+
+func newLocal(repo Repo, parallel int) *Local {
+	return &Local{repo: repo, slots: make(chan struct{}, parallel), trees: new(sync.Mutex)}
+}
+
+// apart returns a backend that runs as many jobs as this one does, without
+// competing with it for a slot. Other kinds of backend are shared.
+func apart(b Backend) Backend {
+	l, ok := b.(*Local)
+	if !ok {
+		return b
+	}
+	other := *l
+	other.slots = make(chan struct{}, cap(l.slots))
+	return &other
+}
+
+// account is a user to run checks as. Checks run whatever has been committed, so
+// this keeps them away from the credentials trib pushes with. It needs root.
+type account struct {
+	name, home string
+	uid, gid   int
+}
+
+func lookupAccount(name string) (*account, error) {
+	u, err := user.Lookup(name)
+	if err != nil {
+		return nil, err
+	}
+	uid, err := strconv.Atoi(u.Uid)
+	if err != nil {
+		return nil, err
+	}
+	gid, err := strconv.Atoi(u.Gid)
+	if err != nil {
+		return nil, err
+	}
+	return &account{u.Username, u.HomeDir, uid, gid}, nil
+}
+
+// give hands a directory over to the account. The directory itself goes last:
+// until then nothing else running as the account can get in and swap a file for
+// a link to something it shouldn't own.
+func (a *account) give(dir string) error {
+	err := filepath.WalkDir(dir, func(path string, _ fs.DirEntry, err error) error {
+		if err != nil || path == dir {
+			return err
+		}
+		return os.Lchown(path, a.uid, a.gid)
+	})
+	if err != nil {
+		return err
+	}
+	return os.Lchown(dir, a.uid, a.gid)
+}
+
+func (l *Local) Run(ctx context.Context, job Job, out io.Writer) (res Result, err error) {
+	start := time.Now()
+	select {
+	case l.slots <- struct{}{}:
+		defer func() { <-l.slots }()
+	case <-ctx.Done():
+		return res, ctx.Err()
+	}
+	res.Queue = time.Since(start)
+
+	if job.Forget {
+		if err := l.forget(job.Check); err != nil {
+			return res, err
+		}
+	}
+	if job.Keep {
+		start := time.Now()
+		k, err := l.keep(ctx, job)
+		res.Setup = time.Since(start)
+		if err == nil {
+			err = l.runKept(ctx, job, k, out, &res)
+			return res, err
+		}
+		if ctx.Err() != nil {
+			return res, ctx.Err()
+		}
+		res.Note = fmt.Sprintf("couldn't keep its checkout, so it started from nothing: %v", err)
+	}
+	err = l.runClean(ctx, job, out, &res)
+	return res, err
+}
+
+// runKept runs a job in a kept checkout. What earlier runs left there could be what
+// makes it fail, so a failure only counts if it also fails without that.
+func (l *Local) runKept(ctx context.Context, job Job, k *kept, out io.Writer, res *Result) error {
+	reusable := false
+	defer func() { k.release(reusable) }()
+	var output bytes.Buffer
+	if err := l.check(ctx, job, k.dir, &output, res); err != nil {
+		return err
+	}
+	if res.Passed || k.fresh || job.Once {
+		reusable = true
+		_, err := out.Write(output.Bytes())
+		return err
+	}
+	if job.Doubt != nil {
+		job.Doubt(output.Bytes(), res.Run)
+	}
+	if err := l.runClean(ctx, job, out, res); err != nil {
+		return err
+	}
+	if res.Passed {
+		res.Note = "failed with files kept from earlier runs, and passed without them"
+	}
+	reusable, res.Twice = !res.Passed, !res.Passed
+	return nil
+}
+
+// runClean runs a job in a new checkout, and removes it afterwards.
+func (l *Local) runClean(ctx context.Context, job Job, out io.Writer, res *Result) error {
+	start := time.Now()
+	tmp, err := os.MkdirTemp("", "trib-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	dir := filepath.Join(tmp, "src-"+filepath.Base(tmp))
+	// The repository's own hooks are for people's checkouts, not this one.
+	add := exec.CommandContext(ctx, "git", "-c", "core.hooksPath=/dev/null",
+		"worktree", "add", "--detach", dir, job.Commit)
+	add.Dir, add.Env = l.repo.Dir, cleanEnv()
+	l.trees.Lock()
+	msg, err := add.CombinedOutput()
+	l.trees.Unlock()
+	if err != nil {
+		return fmt.Errorf("checking out %s: %w\n%s", short(job.Commit), err, msg)
+	}
+	defer func() {
+		l.trees.Lock()
+		defer l.trees.Unlock()
+		l.repo.git("worktree", "remove", "--force", dir)
+	}()
+	if l.as != nil {
+		if err := l.as.give(tmp); err != nil {
+			return err
+		}
+	}
+	res.Setup += time.Since(start)
+	return l.check(ctx, job, dir, out, res)
+}
+
+// check runs a job's command in a checkout. It adds to the time in res, so that a
+// job that has to run twice says how long it really took.
+func (l *Local) check(ctx context.Context, job Job, dir string, out io.Writer, res *Result) error {
+	cmd := l.command(ctx, dir, out, "sh", "-c", job.Command)
+	if job.Env != nil {
+		cmd.Env = onlyEnv(cmd.Env, job.Env)
+	}
+	took, err := finish(ctx, cmd)
+	res.Run += took
+	var exit *exec.ExitError
+	if err != nil && !errors.As(err, &exit) {
+		return err
+	}
+	res.Passed = err == nil
+	return nil
+}
+
+// command prepares a program to run as whoever runs the checks.
+func (l *Local) command(ctx context.Context, dir string, out io.Writer, name string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir, cmd.Env = dir, cleanEnv()
+	cmd.Stdout, cmd.Stderr = out, out
+	// Run in a process group, so cancelling reaches everything it started.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if l.as != nil {
+		cmd.SysProcAttr.Credential = &syscall.Credential{Uid: uint32(l.as.uid), Gid: uint32(l.as.gid)}
+		cmd.Env = append(cmd.Env, "HOME="+l.as.home, "USER="+l.as.name, "LOGNAME="+l.as.name)
+	}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
+	cmd.WaitDelay = 5 * time.Second
+	return cmd
+}
+
+// finish runs a command to its end and stops anything it left behind. The error is
+// an *exec.ExitError if the command itself failed.
+func finish(ctx context.Context, cmd *exec.Cmd) (took time.Duration, err error) {
+	start := time.Now()
+	if err := cmd.Start(); err != nil {
+		return 0, err
+	}
+	err = cmd.Wait()
+	syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	took = time.Since(start)
+	if ctx.Err() != nil {
+		return took, ctx.Err()
+	}
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil // it succeeded, but something held on to its output
+	}
+	return took, err
+}
