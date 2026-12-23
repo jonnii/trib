@@ -117,7 +117,54 @@ function row(c, i, data) {
     el("td", "age", age(since(c.time))));
 }
 
-const doers = { commit: "before committing", run: "after landing" };
+const queued = {
+  waiting: r => `waiting for ${age(since(r.time))}`,
+  checking: r => `being checked for ${length(since(r.since))}`,
+  returned: r => `handed back ${age(since(r.since))} ago`,
+};
+const queueMarks = { waiting: "waiting", checking: "running", returned: "failed" };
+
+// queue draws the work that was handed over and hasn't landed.
+function queue(q) {
+  if (!q || !(q.requests?.length || q.landed?.length || q.error)) return [];
+  const requests = q.requests ?? [];
+  const waiting = requests.filter(r => r.state !== "returned").length;
+  const back = requests.length - waiting;
+  const parts = [waiting ? `${waiting} waiting to land` : "Nothing waiting to land"];
+  if (back) parts.push(`${back} handed back`);
+  return [el("section", q.error ? "queue trouble" : "queue",
+    el("h2", "", parts.join(", ")),
+    q.error ? el("p", "why", `Nothing can land: ${q.error}`) : null,
+    el("ul", "", ...requests.map(r => {
+      const mark = el("span", "mark", marks[queueMarks[r.state]] ?? "?");
+      mark.setAttribute("aria-hidden", "true");
+      const log = r.output ? el("details", "", el("summary", "", "Output"), el("pre", "", r.output)) : null;
+      if (log) log.dataset.request = r.sha;
+      return el("li", queueMarks[r.state] ?? "", mark,
+        el("div", "",
+          el("div", "", r.title, " ", el("span", "detail", queued[r.state]?.(r) ?? r.state)),
+          el("div", "detail", `${r.branch} · ${r.author}`),
+          r.why ? el("p", "why", r.why) : null, log));
+    })))];
+}
+
+// landings draws how long recent work took from being handed over to landing.
+function landings(q) {
+  if (!q?.landed?.length) return [];
+  const longest = Math.max(1, ...q.landed.map(l => l.waited));
+  return [el("section", "timings",
+    el("h2", "", "How long work waited to land"),
+    el("ul", "", ...q.landed.map(l => {
+      const bar = el("span", "bar");
+      bar.style.width = `${100 * l.waited / longest}%`;
+      return el("li", "",
+        el("span", "", el("span", "sha", short(l.commit)), `${length(l.waited)} · ${l.title}`),
+        el("span", "detail", `${age(since(l.time))} ago`),
+        el("span", "track", bar));
+    })))];
+}
+
+const doers = { commit: "before committing", land: "before landing", run: "after landing" };
 
 // timings draws how long recent checks took. They all run at once, so the bar is
 // the slowest one.
@@ -146,6 +193,13 @@ function heading(className, text) {
 
 let data, reached = 0;
 
+// drawQueue keeps open the output someone is reading.
+function drawQueue(q) {
+  const open = new Set([...document.querySelectorAll("#queue details[open]")].map(d => d.dataset.request));
+  $("queue").replaceChildren(...queue(q));
+  for (const d of document.querySelectorAll("#queue details")) d.open = open.has(d.dataset.request);
+}
+
 function draw() {
   $("fresh").textContent = !reached ? "Loading"
     : since(reached) > 15 ? `Lost touch with trib serve ${age(since(reached))} ago` : "Live";
@@ -157,6 +211,8 @@ function draw() {
   $("repo").textContent = data.repo;
   $("stages").replaceChildren(...data.stages.map(s => stage(s, data.commits)));
   $("timings").replaceChildren(...data.stages.filter(s => s.timings).map(timings));
+  drawQueue(data.queue);
+  $("landings").replaceChildren(...landings(data.queue));
   $("history").hidden = false;
   $("branch").textContent = data.branch;
   $("channels").replaceChildren(

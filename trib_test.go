@@ -220,7 +220,7 @@ func TestRefusedPushIsAnError(t *testing.T) {
 func (f *fixture) watch() (stop func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error)
-	go func() { done <- f.Watch(ctx, "main", "", 20*time.Millisecond) }()
+	go func() { done <- f.Watch(ctx, "main", "", 20*time.Millisecond, true) }()
 	return func() {
 		f.t.Helper()
 		cancel()

@@ -30,7 +30,8 @@ func (r Repo) gitContext(ctx context.Context, args ...string) (string, error) {
 	return r.gitInput(ctx, "", args...)
 }
 
-// gitInput is git for commands that read something.
+// gitInput is git for commands that read something. Some print an answer even when
+// they fail, so it returns the output either way.
 func (r Repo) gitInput(ctx context.Context, input string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = r.Dir
@@ -38,10 +39,11 @@ func (r Repo) gitInput(ctx context.Context, input string, args ...string) (strin
 	cmd.WaitDelay = time.Second // git's helpers can outlive it and hold its output open
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("git %s: %w\n%s", args[0], err, strings.TrimSpace(stderr.String()))
+	err := cmd.Run()
+	if err != nil {
+		err = fmt.Errorf("git %s: %w\n%s", args[0], err, strings.TrimSpace(stderr.String()))
 	}
-	return strings.TrimRight(stdout.String(), "\n"), nil
+	return strings.TrimRight(stdout.String(), "\n"), err
 }
 
 func openRepo(dir string) (Repo, error) {
@@ -96,14 +98,16 @@ func (r Repo) hasRemote() (bool, error) {
 	return slices.Contains(strings.Fields(out), remoteName), err
 }
 
-// fetch updates the remote's branch and makes the local confidence tags and
-// progress reports match the remote's. It has to force the tags, because git
-// otherwise refuses to move a tag it already has.
+// fetch updates the remote's branch and makes the local confidence tags, progress
+// reports and copies of its branches match the remote's. It has to force the tags,
+// because git otherwise refuses to move a tag it already has.
 func (r Repo) fetch(ctx context.Context, branch string) error {
 	_, err := r.remoteGit(ctx, "fetch", "--quiet", "--no-tags", "--prune", remoteName,
 		"+refs/heads/"+branch+":refs/remotes/"+remoteName+"/"+branch,
 		"+refs/tags/confidence/*:refs/tags/confidence/*",
-		"+"+liveRefs+"*:"+liveRefs+"*")
+		"+"+liveRefs+"*:"+liveRefs+"*",
+		"+"+queueRefs+"*:"+queueRefs+"*",
+		"+refs/heads/*:"+branchRefs+"*")
 	return err
 }
 

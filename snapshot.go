@@ -17,6 +17,7 @@ type Snapshot struct {
 	Taken   time.Time       `json:"taken"`
 	Commits []Commit        `json:"commits"` // newest first; a merged branch is one commit
 	Stages  []StageSnapshot `json:"stages"`
+	Queue   *Queue          `json:"queue,omitempty"` // work on its way here, if there is a remote
 }
 
 type Commit struct {
@@ -65,6 +66,9 @@ func (t *Trib) Snapshot(ctx context.Context, branch string) (*Snapshot, error) {
 	if shared {
 		if url, err := t.repo.git("remote", "get-url", remoteName); err == nil {
 			s.Repo = strings.TrimSuffix(path.Base(url), ".git")
+		}
+		if s.Queue, err = t.queue(branch, head); err != nil {
+			return nil, err
 		}
 	}
 	furthest := 0
@@ -210,6 +214,7 @@ func (t *Trib) Status(ctx context.Context, branch string) error {
 			fmt.Fprintf(t.out, "  %s: %s\n", search.Check, answer)
 		}
 	}
+	t.sayQueue(s.Queue)
 	return nil
 }
 

@@ -72,6 +72,9 @@ func (r Repo) evidence(ref string) (found map[string]string, timings []Timing, e
 		commit, date, _ := strings.Cut(header, " ")
 		timing := Timing{Commit: commit, By: "commit"}
 		timing.Time, _ = time.Parse(time.RFC3339, date)
+		if strings.Contains(message, "\n"+landedTrailer+": ") {
+			timing.By = "land"
+		}
 		for _, e := range parseTrailers(message) {
 			if _, ok := found[e.key]; ok {
 				continue // a squash or cherry-pick repeats the same evidence

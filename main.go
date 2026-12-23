@@ -17,22 +17,28 @@ const usage = `trib verifies commits and marks how far verification has got.
 
   trib commit [-stage name] -m message   check the staged files, then commit
                                          them with the evidence attached
+  trib land [-ref main] [-m title]       hand over the current branch to be merged
+                                         into main, and wait until it has landed
+                                         or been handed back; add -no-wait to leave
   trib run [-ref main] [-stage name]     check the newest commit, skipping what
                                          has evidence, and move the stage's tag
   trib watch [-every 10s]                keep doing that as new commits arrive;
                                          takes the same flags as run
+      -land                              also land the work handed over by trib
+                                         land, one branch at a time
       -check-user name                   run the checks as another user, who
                                          can't read your credentials; needs root
-  trib status [-ref main] [-json]        show each stage's tag, what's missing and
-                                         what is being checked now
-  trib times [-ref main]                 show how long recent checks took
+  trib status [-ref main] [-json]        show each stage's tag, what's missing,
+                                         what is being checked and what is waiting
+  trib times [-ref main]                 show how long recent checks took, and how long
+                                         work waited to land
   trib serve [-addr 127.0.0.1:7337]      show the same on a web page; to let other
                                          machines in, set TRIB_PASSWORD
 
 If there is a remote named origin, trib uses its branch and its tags, and
 pushes the tags it moves. Add -local to use only this repository.
 Without -stage, trib uses the first stage in trib.yaml.
-Exit status is 1 if a check failed, and 2 if trib couldn't get an answer.
+Exit status is 1 if a check failed or work was handed back, and 2 if trib couldn't get an answer.
 `
 
 func main() {
@@ -42,7 +48,7 @@ func main() {
 	switch {
 	case err == nil:
 	case errors.Is(err, flag.ErrHelp):
-	case errors.Is(err, errChecksFailed):
+	case errors.Is(err, errChecksFailed), errors.Is(err, errReturned):
 		fmt.Fprintln(os.Stderr, "trib:", err)
 		os.Exit(1)
 	default:
@@ -65,16 +71,22 @@ func run(ctx context.Context, args []string) error {
 	flags.Usage = func() { fmt.Fprint(flags.Output(), usage) }
 	var ref, stage, checkUser string
 	var addr string
-	var local, asJSON bool
+	var title string
+	var local, asJSON, landing, noWait bool
 	var every time.Duration
 	var msgs messages
 	switch args[0] {
 	case "commit":
 		flags.StringVar(&stage, "stage", "", "")
 		flags.Var(&msgs, "m", "")
+	case "land":
+		flags.StringVar(&ref, "ref", "main", "")
+		flags.StringVar(&title, "m", "", "")
+		flags.BoolVar(&noWait, "no-wait", false, "")
 	case "run", "watch":
 		if args[0] == "watch" {
 			flags.DurationVar(&every, "every", 10*time.Second, "")
+			flags.BoolVar(&landing, "land", false, "")
 			flags.StringVar(&checkUser, "check-user", "", "")
 		}
 		flags.StringVar(&ref, "ref", "main", "")
@@ -102,6 +114,9 @@ func run(ctx context.Context, args []string) error {
 	if args[0] == "watch" && every <= 0 {
 		return errors.New("-every must be more than zero")
 	}
+	if landing && local {
+		return errors.New("-land needs a remote, so it can't go with -local")
+	}
 
 	repo, err := openRepo(".")
 	if err != nil {
@@ -125,10 +140,12 @@ func run(ctx context.Context, args []string) error {
 			gitArgs = append(gitArgs, "-m", m)
 		}
 		return t.Commit(ctx, stage, gitArgs)
+	case "land":
+		return t.Land(ctx, ref, title, !noWait, 3*time.Second)
 	case "run":
 		return t.Run(ctx, ref, stage)
 	case "watch":
-		return t.Watch(ctx, ref, stage, every)
+		return t.Watch(ctx, ref, stage, every, landing)
 	case "times":
 		return t.Times(ctx, ref)
 	case "serve":

@@ -22,7 +22,7 @@ h1, h2, h3, p { margin: 0; }
 header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
 h1 { font-size: 1rem; }
 #fresh, .detail { color: var(--quiet); font-size: .875rem; }
-#problem, .stage.trouble { background: var(--bad-ground); border-radius: 8px; padding: 1rem 1.25rem; margin-top: 1.5rem; }
+#problem, .stage.trouble, .queue.trouble { background: var(--bad-ground); border-radius: 8px; padding: 1rem 1.25rem; margin-top: 1.5rem; }
 #problem { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .stage { margin-top: 2rem; }
@@ -35,6 +35,14 @@ h1 { font-size: 1rem; }
 .failed .mark { color: var(--bad); }
 .running .mark { color: var(--water); }
 .waiting .mark { color: var(--quiet); }
+
+.queue { margin-top: 3rem; }
+.queue h2 { font-size: 1rem; }
+.queue ul { list-style: none; margin: .5rem 0 0; padding: 0; }
+.queue li { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); padding: .5rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.queue .why { font-size: .875rem; margin-top: .25rem; }
+.queue summary { cursor: pointer; font-size: .875rem; color: var(--quiet); }
+.queue pre { margin: .5rem 0 0; font: .8125rem/1.5 ui-monospace, monospace; white-space: pre-wrap; max-height: 20rem; overflow: auto; }
 
 #history { margin-top: 3rem; }
 #history h2 { font-size: 1rem; }
