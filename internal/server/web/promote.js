@@ -27,7 +27,8 @@ export function going(data, s) {
   return `${what}${p.why ? `: ${p.why}` : ""}.`;
 }
 
-export const pick = (commit, draw) => open(looking.stage, commit, draw);
+// shownCommit is the commit that the page shows, once that is known.
+export const shownCommit = () => looking.manifest?.to.sha;
 
 export function open(stage, commit, draw) {
   redraw = draw;
