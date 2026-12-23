@@ -22,7 +22,7 @@
     <section id="pane">
       <div id="tools">
         <input id="find" type="search" placeholder="Find work" aria-label="Find work, a name or a folder" autocomplete="off">
-        <select id="by" aria-label="Group by">
+        <select id="by" aria-label="Group by" autocomplete="off">
           <option value="">In order</option>
           <option value="author">By author</option>
           <option value="folder">By folder</option>
@@ -35,7 +35,7 @@
       </div>
     </section>
   </div>
-  <details id="more" hidden>
+  <details id="more" data-key="times" hidden>
     <summary>How long things took</summary>
     <div id="times"></div>
   </details>

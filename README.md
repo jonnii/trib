@@ -471,6 +471,10 @@ check fails. Commits that were quarantined leave it for a line beside it, and th
 were put back join it again. An hour after main was mended, that folds into one row, as do
 long stretches in which nothing broke.
 
+The address keeps what you are looking at: the stretch, the search and what you opened. So a
+link shows somebody else the same, and the back button and a reload keep your place. A link to
+an open piece of work finds it after it has moved on to another stretch, until it lands.
+
 With an [adapter for your forge](#asking-for-a-persons-approval), each branch also shows its
 pull request. Work that was neither pushed nor announced with `trib start` isn't there, and
 branches nobody touched for two weeks are left out, unless their pull request is open and not
