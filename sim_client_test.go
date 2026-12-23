@@ -514,6 +514,7 @@ func (c *client) checkOn() {
 			return
 		}
 		if w.branch == "" {
+			w.abandoned = false
 			w.branch = fmt.Sprintf("%s-again", w.id)
 			c.must("switch", "--quiet", "--no-track", "-c", w.branch, "origin/main")
 			files := c.files()

@@ -3,6 +3,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -284,4 +287,48 @@ func TestBrokenWorkIsHandedBackAfterACheckFromNothingFailed(t *testing.T) {
 		q := a.queued().Requests
 		return len(q) == 1 && q[0].State == "returned"
 	})
+}
+
+// Once a commit has passed after all, it isn't put in quarantine because the tag couldn't be
+// pushed at that moment.
+func TestWhatPassedInTheEndIsNotQuarantined(t *testing.T) {
+	a, b := twoMachines(t)
+	down := filepath.Join(t.TempDir(), "down")
+	a.write("trib.yaml", "checks:\n  good: test ! -e "+down+"\nstages:\n  - name: fast\n    checks: [good]\n")
+	a.git("commit", "-q", "-m", "needs a service")
+	a.git("push", "-q", "origin", "main")
+	b.quarantines = true
+	if err := b.run(); err != nil {
+		t.Fatal(err)
+	}
+	a.write("x", "")
+	a.git("commit", "-q", "-m", "add x")
+	a.git("push", "-q", "origin", "main")
+	if err := os.WriteFile(down, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.run(); !errors.Is(err, errChecksFailed) {
+		t.Fatalf("err = %v, want errChecksFailed", err)
+	}
+	b.searches.wg.Wait()
+	os.Remove(down)
+	hook := filepath.Join(strings.TrimSpace(a.git("remote", "get-url", "origin")), "hooks", "pre-receive")
+	if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.run(); err == nil {
+		t.Fatal("the tag was pushed all the same")
+	}
+	os.Remove(hook)
+	a.work("work", "y", "")
+	a.handOver()
+	if err := tickWith(b.Trib); err != nil {
+		t.Fatal(err)
+	}
+	if out := b.out.String(); strings.Contains(out, "quarantined") {
+		t.Errorf("good commits were put in quarantine:\n%s", out)
+	}
 }

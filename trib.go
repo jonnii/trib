@@ -412,6 +412,9 @@ func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) 
 		}
 		return err
 	}
+	if t.failed == p.target {
+		t.failed = "" // even if nobody can be told yet, or the lander would still act on it
+	}
 	if err := t.blame(ctx, branch, p, nil); err != nil {
 		return err
 	}
