@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -18,10 +20,16 @@ type fake struct {
 	railway
 	deployments map[string][]string // by service, newest first
 	started     []string
+	saved       map[string]string // the commit Railway has for a service, if any
+	staged      string            // what somebody else has staged
+	meanwhile   string            // what they stage after trib looked
+	next        map[string]string // what trib staged
+	refuses     bool              // to apply it
+	applied     int
 }
 
 func newFake(t *testing.T) *fake {
-	f := &fake{deployments: map[string][]string{}}
+	f := &fake{deployments: map[string][]string{}, saved: map[string]string{}, next: map[string]string{}, staged: `{}`}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Project-Access-Token") != "token" {
 			fmt.Fprint(w, `{"errors": [{"message": "Not Authorized"}]}`)
@@ -34,7 +42,15 @@ func newFake(t *testing.T) *fake {
 				Service, Commit string
 			}
 		}
-		if err := json.NewDecoder(r.Body).Decode(&q); err != nil {
+		var stage struct {
+			Variables struct {
+				Input struct {
+					Services map[string]struct{ Source struct{ CommitSha string } }
+				}
+			}
+		}
+		body, _ := io.ReadAll(r.Body)
+		if err := json.Unmarshal(body, &q); err != nil {
 			t.Error(err)
 		}
 		switch {
@@ -47,6 +63,34 @@ func newFake(t *testing.T) *fake {
 				nodes = append(nodes, `{"node": `+d+`}`)
 			}
 			fmt.Fprintf(w, `{"data": {"deployments": {"edges": [%s]}}}`, strings.Join(nodes, ","))
+		case strings.Contains(q.Query, "environmentStagedChanges"):
+			var services []string
+			for id, commit := range f.saved {
+				services = append(services, fmt.Sprintf(`%q: {"source": {"repo": "o/r", "commitSha": %q}}`, id, commit))
+			}
+			fmt.Fprintf(w, `{"data": {"environment": {"config": {"services": {%s}}}, "environmentStagedChanges": {"status": "STAGED", "patch": %s}}}`,
+				strings.Join(services, ","), f.staged)
+		case strings.Contains(q.Query, "environmentStageChanges"):
+			if err := json.Unmarshal(body, &stage); err != nil {
+				t.Error(err)
+			}
+			var services []string
+			for id, s := range stage.Variables.Input.Services {
+				f.next[id] = s.Source.CommitSha
+				services = append(services, fmt.Sprintf(`%q: {"source": {"commitSha": %q}}`, id, s.Source.CommitSha))
+			}
+			fmt.Fprintf(w, `{"data": {"environmentStageChanges": {"patch": {"services": {%s}%s}}}}`, strings.Join(services, ","), f.meanwhile)
+		case strings.Contains(q.Query, "environmentPatchCommitStaged"):
+			if !strings.Contains(q.Query, "skipDeploys: true") {
+				t.Error("this would deploy")
+			}
+			if f.refuses {
+				fmt.Fprint(w, `{"errors": [{"message": "Not Authorized"}]}`)
+				return
+			}
+			f.applied++
+			maps.Copy(f.saved, f.next)
+			fmt.Fprint(w, `{"data": {"environmentPatchCommitStaged": "workflow"}}`)
 		default:
 			f.started = append(f.started, q.Variables.Service)
 			f.add(q.Variables.Service, q.Variables.Commit, "BUILDING", time.Now())
@@ -120,5 +164,40 @@ func TestNothingIsDeployedToTheWrongPlace(t *testing.T) {
 	}
 	if len(f.started) > 0 {
 		t.Errorf("started %v", f.started)
+	}
+}
+
+func TestRailwaySavesWhatRuns(t *testing.T) {
+	for name, c := range map[string]struct {
+		saved, staged, meanwhile string
+		refuses                  bool
+		want, why                string
+		applied                  int
+	}{
+		"older":            {saved: "old", want: "new", applied: 1},
+		"the same":         {saved: "new", want: "new"},
+		"follows main":     {saved: ""},
+		"left by trib":     {saved: "old", staged: `{"services": {"s-page": {"source": {"commitSha": "other"}}}}`, want: "new", applied: 1},
+		"somebody's":       {saved: "old", staged: `{"services": {"s-page": {"deploy": {"startCommand": "x"}}}}`, want: "old", why: "other changes are staged"},
+		"a removal":        {saved: "old", staged: `{"services": {"s-other": null}}`, want: "old", why: "other changes are staged"},
+		"a variable":       {saved: "old", staged: `{"sharedVariables": {"A": null}}`, want: "old", why: "other changes are staged"},
+		"at the same time": {saved: "old", meanwhile: `, "sharedVariables": {"A": {"value": "b"}}`, want: "old", why: "at the same time"},
+		"not allowed":      {saved: "old", refuses: true, want: "old", why: "Not Authorized"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t)
+			if c.staged != "" {
+				f.staged = c.staged
+			}
+			f.saved["s-page"], f.meanwhile, f.refuses = c.saved, c.meanwhile, c.refuses
+			f.add("s-page", "new", "SUCCESS", time.Now())
+			a, err := f.deploy(context.Background(), adapter.DeployRequest{Stage: "production", Commit: "new", Since: time.Now().Add(-time.Minute)}, []string{"page"})
+			if err != nil || a.State != "deployed" || !strings.Contains(a.Why, c.why) || (c.why == "") != (a.Why == "") {
+				t.Errorf("%+v, %v; want %q", a, err, c.why)
+			}
+			if f.saved["s-page"] != c.want || f.applied != c.applied || len(f.started) > 0 {
+				t.Errorf("saved %q, applied %d times, started %v; want %q, %d", f.saved["s-page"], f.applied, f.started, c.want, c.applied)
+			}
+		})
 	}
 }
