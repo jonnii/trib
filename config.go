@@ -15,8 +15,8 @@ const configFile = "trib.yaml"
 // Config is a project's trib.yaml. The names of checks and stages are the
 // project's own.
 type Config struct {
-	Checks map[string]string `yaml:"checks"` // name to shell command
-	Stages []Stage           `yaml:"stages"`
+	Checks map[string]Check `yaml:"checks"` // by name
+	Stages []Stage          `yaml:"stages"`
 }
 
 // Stage is a tag and the checks a commit must pass before the tag moves to it.
@@ -53,12 +53,12 @@ func parseConfig(data []byte) (*Config, error) {
 }
 
 func (c *Config) validate() error {
-	for name, command := range c.Checks {
+	for name, check := range c.Checks {
 		if !validName.MatchString(name) {
 			return fmt.Errorf("check name %q must be lowercase letters, digits, - or _", name)
 		}
-		if command == "" {
-			return fmt.Errorf("check %q has no command", name)
+		if err := check.validate(); err != nil {
+			return fmt.Errorf("check %q %w", name, err)
 		}
 	}
 	if len(c.Stages) == 0 {

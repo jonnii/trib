@@ -30,6 +30,8 @@ type options struct {
 	over, check, latency       time.Duration
 	conflict, broken, clash    int
 	flaky                      int
+	parts, common, docs        int
+	declare, evidence          bool
 	breakAfter, fixAfter, stop time.Duration
 	beside                     int
 	args                       string
@@ -50,6 +52,11 @@ func main() {
 	flag.IntVar(&o.broken, "broken", 10, "percentage of branches that fail the check")
 	flag.IntVar(&o.clash, "clash", 0, "percentage of branches that pass alone but fail with another one")
 	flag.IntVar(&o.flaky, "flaky", 0, "percentage of check runs that fail for no reason")
+	flag.IntVar(&o.parts, "parts", 0, "split the code into this many parts, each with a check of its own")
+	flag.IntVar(&o.common, "common", 15, "with -parts, percentage of branches that change code all parts use")
+	flag.IntVar(&o.docs, "docs", 15, "with -parts, percentage of branches that change what no check needs")
+	flag.BoolVar(&o.declare, "declare", false, "with -parts, have each check declare its files")
+	flag.BoolVar(&o.evidence, "evidence", false, "agents run the checks before they hand over good work, with trib commit")
 	flag.DurationVar(&o.breakAfter, "break-after", 0, "push a commit that breaks main this long after the start")
 	flag.IntVar(&o.beside, "beside", 0, "push this many good commits along with the one that breaks main")
 	flag.DurationVar(&o.fixAfter, "fix-after", 20*time.Second, "hand over the fix this long after main breaks")
@@ -86,6 +93,7 @@ const (
 type work struct {
 	name   string
 	kind   kind
+	at     string // the directory it changes
 	pair   string // the two branches of a clash share this
 	asked  time.Time
 	took   time.Duration // zero until it lands
@@ -96,24 +104,49 @@ type work struct {
 }
 
 // checkScript stands in for a repository's checks. It fails for the same reasons
-// real ones do, and writes down each run.
+// real ones do, and writes down each run. It looks in the directories it is given.
 const checkScript = `#!/bin/sh
 echo run >>"$LOAD_LOG"
 sleep "$LOAD_CHECK"
-cd "$(dirname "$0")" || exit 1
-for f in broken-*; do
-	if [ -e "$f" ]; then echo "$f is broken"; exit 1; fi
-done
-for f in clash-*-a; do
-	if [ -e "$f" ] && [ -e "${f%-a}-b" ]; then echo "$f clashes with ${f%-a}-b"; exit 1; fi
+bad=$(find "$@" -name 'broken-*')
+if [ -n "$bad" ]; then echo "$bad is broken"; exit 1; fi
+for a in $(find "$@" -name 'clash-*-a'); do
+	b=$(basename "$a" -a)-b
+	if [ -n "$(find "$@" -name "$b")" ]; then echo "$a clashes with $b"; exit 1; fi
 done
 if [ $(($(od -An -N2 -tu2 /dev/urandom) % 100)) -lt "$LOAD_FLAKY" ]; then echo "failed for no reason"; exit 1; fi
 `
 
 const (
 	dir    = "trib-load" // where the branches make their changes
-	config = "checks:\n  test: sh " + dir + "/check\n\nstages:\n  - name: fast\n    checks: [test]\n"
+	common = dir + "/common"
+	docs   = dir + "/docs"
 )
+
+func part(n int) string { return fmt.Sprint(dir, "/part-", n+1) }
+
+// config is the copy's trib.yaml.
+func (o options) config() string {
+	if o.parts == 0 {
+		return "checks:\n  test: sh " + dir + "/check " + dir + "\n\nstages:\n  - name: fast\n    checks: [test]\n"
+	}
+	var checks strings.Builder
+	var names []string
+	for n := range o.parts {
+		name := fmt.Sprint("part-", n+1)
+		names = append(names, name)
+		fmt.Fprintf(&checks, "  %s:\n    run: sh %s/check %s %s\n", name, dir, part(n), common)
+		if o.declare {
+			fmt.Fprintf(&checks, "    files: [%s/check, %s, %s]\n", dir, part(n), common)
+		}
+	}
+	yaml := "checks:\n" + checks.String() + "\nstages:\n  - name: fast\n    checks: [" + strings.Join(names, ", ") + "]\n"
+	if !o.declare {
+		// Versions of trib without declared files only know this form.
+		yaml = strings.ReplaceAll(yaml, ":\n    run: ", ": ")
+	}
+	return yaml
+}
 
 type load struct {
 	options
@@ -164,10 +197,10 @@ func run(ctx context.Context, o options) (ok bool, err error) {
 	if err := watcher.Start(); err != nil {
 		return false, err
 	}
-	before := l.runs()
+	before := l.runs("runs")
 	all := l.agentsWork(ctx)
 	took := time.Since(l.start)
-	runs := l.runs() - before
+	runs := l.runs("runs") - before
 	l.settle(ctx)
 	watcher.Process.Signal(syscall.SIGTERM)
 	watcher.Wait()
@@ -203,9 +236,14 @@ func (l *load) copy(ctx context.Context) error {
 			return err
 		}
 	}
-	for name, content := range map[string]string{
-		"trib.yaml": config, dir + "/check": checkScript, dir + "/shared": "nobody\n",
-	} {
+	files := map[string]string{"trib.yaml": l.config(), dir + "/check": checkScript, dir + "/shared": "nobody\n"}
+	if l.parts > 0 {
+		files[common+"/start"] = ""
+		for n := range l.parts {
+			files[part(n)+"/start"] = ""
+		}
+	}
+	for name, content := range files {
 		if err := write(seed, name, content); err != nil {
 			return err
 		}
@@ -265,7 +303,10 @@ func (l *load) agentsWork(ctx context.Context) []*work {
 		})
 	}
 	if l.breakAfter > 0 {
-		w := &work{name: "fix", kind: fix}
+		w := &work{name: "fix", kind: fix, at: dir}
+		if l.parts > 0 {
+			w.at = part(0)
+		}
 		all = append(all, w)
 		wg.Go(func() { w.err = l.breakMain(ctx, w) })
 	}
@@ -296,9 +337,29 @@ func (l *load) plan() []*work {
 	for len(all) < total {
 		all = append(all, &work{kind: good})
 	}
-	rand.New(rand.NewSource(l.seed)).Shuffle(total, func(i, j int) { all[i], all[j] = all[j], all[i] })
+	random := rand.New(rand.NewSource(l.seed))
+	random.Shuffle(total, func(i, j int) { all[i], all[j] = all[j], all[i] })
+	pairsAt := map[string]string{}
 	for i, w := range all {
-		w.name = fmt.Sprintf("work-%03d", i+1)
+		w.name, w.at = fmt.Sprintf("work-%03d", i+1), dir
+		if l.parts == 0 {
+			continue
+		}
+		switch n := random.Intn(100); {
+		case n < l.common:
+			w.at = common
+		case n < l.common+l.docs && w.kind != broken && w.kind != clash:
+			w.at = docs
+		default:
+			w.at = part(random.Intn(l.parts))
+		}
+		if w.pair != "" { // they only clash in the same place
+			pair := w.pair[:len(w.pair)-1]
+			if at, ok := pairsAt[pair]; ok {
+				w.at = at
+			}
+			pairsAt[pair] = w.at
+		}
 	}
 	return all
 }
@@ -309,17 +370,17 @@ func (l *load) land(ctx context.Context, at string, w *work) error {
 	if err := l.gits(ctx, at, []string{"fetch", "--quiet", "origin"}, []string{"switch", "--quiet", "-c", w.name, "origin/main"}); err != nil {
 		return err
 	}
-	files := map[string]string{dir + "/" + w.name: w.name + "\n"}
+	files := map[string]string{w.at + "/" + w.name: w.name + "\n"}
 	switch w.kind {
 	case conflict:
 		files[dir+"/shared"] = w.name + "\n"
 	case broken:
-		files[dir+"/broken-"+w.name] = ""
+		files[w.at+"/broken-"+w.name] = ""
 	case clash:
-		files[dir+"/"+w.pair] = ""
+		files[w.at+"/"+w.pair] = ""
 	case fix:
-		delete(files, dir+"/"+w.name)
-		if err := os.Remove(filepath.Join(at, dir, "broken-main")); errors.Is(err, os.ErrNotExist) {
+		delete(files, w.at+"/"+w.name)
+		if err := os.Remove(filepath.Join(at, w.at, "broken-main")); errors.Is(err, os.ErrNotExist) {
 			return errMended
 		} else if err != nil {
 			return err
@@ -330,7 +391,17 @@ func (l *load) land(ctx context.Context, at string, w *work) error {
 			return err
 		}
 	}
-	if err := l.gits(ctx, at, []string{"add", "--all", dir}, []string{"commit", "--quiet", "-m", fmt.Sprintf("Add %s (%s)", w.name, w.kind)}); err != nil {
+	message := fmt.Sprintf("Add %s (%s)", w.name, w.kind)
+	if _, err := l.git(ctx, at, "add", "--all", dir); err != nil {
+		return err
+	}
+	if l.evidence && (w.kind == good || w.kind == conflict) {
+		cmd := l.command(ctx, at, l.trib, "commit", "-m", message)
+		cmd.Env = append(cmd.Env, "LOAD_FLAKY=0", "LOAD_LOG="+filepath.Join(l.tmp, "agents-runs"))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("trib commit: %w\n%s", err, out)
+		}
+	} else if _, err := l.git(ctx, at, "commit", "--quiet", "-m", message); err != nil {
 		return err
 	}
 	w.asked = time.Now()
@@ -397,15 +468,15 @@ func (l *load) mend(ctx context.Context, at string, w *work) (mended bool, err e
 	bad := "broken-" + w.name
 	if w.kind == clash {
 		other := map[byte]string{'a': "b", 'b': "a"}[w.pair[len(w.pair)-1]]
-		if _, err := os.Stat(filepath.Join(at, dir, w.pair[:len(w.pair)-1]+other)); err != nil {
+		if _, err := os.Stat(filepath.Join(at, w.at, w.pair[:len(w.pair)-1]+other)); err != nil {
 			return false, nil // the other one hasn't landed, so there is no clash yet
 		}
 		bad = w.pair
 	}
-	if _, err := os.Stat(filepath.Join(at, dir, bad)); err != nil {
+	if _, err := os.Stat(filepath.Join(at, w.at, bad)); err != nil {
 		return false, nil
 	}
-	return true, l.gits(ctx, at, []string{"rm", "--quiet", dir + "/" + bad}, []string{"commit", "--quiet", "-m", "Mend " + w.name})
+	return true, l.gits(ctx, at, []string{"rm", "--quiet", w.at + "/" + bad}, []string{"commit", "--quiet", "-m", "Mend " + w.name})
 }
 
 // breakMain pushes a commit that fails the check straight to main, and lands its fix
@@ -423,7 +494,7 @@ func (l *load) breakMain(ctx context.Context, w *work) error {
 			if i == l.beside/2 {
 				name = "broken-main"
 			}
-			if err := write(at, dir+"/"+name, ""); err != nil {
+			if err := write(at, w.at+"/"+name, ""); err != nil {
 				return err
 			}
 			if err := l.gits(ctx, at, []string{"add", dir}, []string{"commit", "--quiet", "-m", "Push " + name}); err != nil {
@@ -442,7 +513,7 @@ func (l *load) breakMain(ctx context.Context, w *work) error {
 	defer wg.Wait()
 	wg.Go(func() {
 		for ctx.Err() == nil {
-			if files, err := l.git(ctx, l.remote, "ls-tree", "--name-only", "main:"+dir); err == nil && !slices.Contains(strings.Fields(files), "broken-main") {
+			if files, err := l.files(ctx); err == nil && !slices.Contains(files, "broken-main") {
 				l.mended = time.Now()
 				return
 			}
@@ -472,13 +543,22 @@ func (l *load) missing(ctx context.Context) (names []string) {
 	if l.broke.IsZero() {
 		return nil
 	}
-	files, _ := l.git(ctx, l.remote, "ls-tree", "--name-only", "main:"+dir)
+	files, _ := l.files(ctx)
 	for i := range l.beside + 1 {
-		if name := fmt.Sprint("beside-", i); i != l.beside/2 && !slices.Contains(strings.Fields(files), name) {
+		if name := fmt.Sprint("beside-", i); i != l.beside/2 && !slices.Contains(files, name) {
 			names = append(names, name)
 		}
 	}
 	return names
+}
+
+// files returns the names of the files that main has now, without their directories.
+func (l *load) files(ctx context.Context) (names []string, err error) {
+	out, err := l.git(ctx, l.remote, "ls-tree", "-r", "--name-only", "main:"+dir)
+	for _, name := range strings.Fields(out) {
+		names = append(names, filepath.Base(name))
+	}
+	return names, err
 }
 
 // report says how it went, and whether trib got everything right.
@@ -486,11 +566,10 @@ func (l *load) report(ctx context.Context, all []*work, took time.Duration, runs
 	var waits []time.Duration
 	var problems []string
 	back, wrong := 0, 0
-	files, err := l.git(ctx, l.remote, "ls-tree", "--name-only", "main:"+dir)
+	on, err := l.files(ctx)
 	if err != nil {
 		return false, err
 	}
-	on := strings.Fields(files)
 	for _, w := range all {
 		back += len(w.back)
 		wrong += len(w.wrong)
@@ -535,6 +614,9 @@ func (l *load) report(ctx context.Context, all []*work, took time.Duration, runs
 	fmt.Fprintf(out, "landed\t%d of %d in %s, %.1f a minute\n", len(waits), len(all), took.Round(time.Second), float64(len(waits))/took.Minutes())
 	fmt.Fprintf(out, "waited\thalf up to %s, 9 in 10 up to %s, longest %s, mending included\n", at(0.5), at(0.9), at(1))
 	fmt.Fprintf(out, "check runs\t%d, %.2f for each branch\n", runs, float64(runs)/float64(max(1, len(waits))))
+	if l.evidence {
+		fmt.Fprintf(out, "\t%d more by the agents, before they handed over\n", l.runs("agents-runs"))
+	}
 	fmt.Fprintf(out, "handed back\t%d times, %d of them for no fault of the work\n", back, wrong)
 	if !l.broke.IsZero() {
 		if l.mended.IsZero() {
@@ -561,9 +643,9 @@ func (l *load) report(ctx context.Context, all []*work, took time.Duration, runs
 	return len(problems) == 0, nil
 }
 
-// runs counts how often the check has run.
-func (l *load) runs() int {
-	data, _ := os.ReadFile(filepath.Join(l.tmp, "runs"))
+// runs counts how often checks have run, by a log of theirs.
+func (l *load) runs(log string) int {
+	data, _ := os.ReadFile(filepath.Join(l.tmp, log))
 	return bytes.Count(data, []byte("\n"))
 }
 

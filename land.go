@@ -240,6 +240,12 @@ type lander struct {
 // it dealt with any, in which case there may be more.
 func (l *lander) next(ctx context.Context, ref string) (busy bool, err error) {
 	if !l.loaded {
+		// The stage's last report says which checks can't be trusted.
+		if config, err := l.repo.config(ref); err == nil {
+			if stage, err := config.stage(l.stage); err == nil {
+				l.live.open(l.repo, stage.Name, true)
+			}
+		}
 		// Remember what an earlier process handed back. If its report can't be
 		// read, the worst that happens is that the work is tried again.
 		l.repo.readReport(queueRefs+l.branch, &l.report)
@@ -561,7 +567,7 @@ func describe(work []Request) string {
 // passes says whether a check is known to pass on a commit of the branch.
 func (l *lander) passes(head string, c plannedCheck) bool {
 	config, err := l.repo.config(head)
-	if err != nil || config.Checks[c.name] != c.command {
+	if err != nil || !config.Checks[c.name].equal(c.Check) {
 		return true // whatever brought the check is what fails it
 	}
 	stage, err := config.stage(l.stage)
@@ -573,7 +579,7 @@ func (l *lander) passes(head string, c plannedCheck) bool {
 	}
 	p, err := l.planCommit(head, config, stage)
 	return err == nil && (p.tagged == head || slices.ContainsFunc(p.checks, func(b plannedCheck) bool {
-		return b.command == c.command && (b.evidence != "" || l.passed[b.key] > 0)
+		return b.name == c.name && (b.evidence != "" || l.passed[b.key] > 0)
 	}))
 }
 
@@ -585,7 +591,11 @@ func (l *lander) failBefore(ctx context.Context, head string, failed []plannedCh
 			continue
 		}
 		if !l.knownBroken(head, []plannedCheck{c}) {
-			res, err := l.backend.Run(ctx, Job{Check: c.name, Command: c.command, Commit: head}, discard{})
+			job, err := l.job(c, head)
+			if err != nil {
+				return nil, err
+			}
+			res, err := l.backend.Run(ctx, job, discard{})
 			if err != nil {
 				return nil, err
 			}

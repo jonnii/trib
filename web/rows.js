@@ -72,7 +72,7 @@ export function headline(data) {
   const later = data.stages.find(s => s.state === "failed" && s.name !== gate?.name);
   if (later) return say(later.environment ? `${later.name} is failing ${list(failing(later))}` : `${list(failing(later))} failed on ${name}`, true, why(later));
   const unclean = data.stages.find(s => s.clean?.failed?.length);
-  if (unclean) return say(`${list(unclean.clean.failed)} only passes with what earlier checks left behind`, true, why(unclean));
+  if (unclean) return say(`${list(unclean.clean.failed)} passed on ${name}, but not when checked again from nothing`, true, why(unclean));
   if (fork) return say("Work can land again", false,
     `${plural(fork.suspects.length)} ${fork.suspects.length > 1 ? "are" : "is"} set aside while trib finds out what broke ${name}. The good ones come back by themselves.`, unharmed);
 
@@ -86,10 +86,12 @@ export function headline(data) {
   return say(`${name} is healthy`, false, pending, ...(todo.some(Boolean) ? todo : ["Nothing needs you."]));
 }
 
+const lacks = check => `${check} needs files that it doesn’t declare, so it gets all of them until its files in trib.yaml change.`;
+
 // why says what stands in a stage's way.
 export function why(s) {
   if (s.state === "stuck") return s.error;
-  if (s.clean?.failed?.length) return `${list(s.clean.failed)} passed at ${short(s.clean.commit)}, but not when run from nothing.`;
+  if (s.clean?.failed?.length) return `${list(s.clean.failed)} passed at ${short(s.clean.commit)}, but not when run from nothing with all files.${(s.clean.broke ?? []).map(b => `\n${b}`).join("")}${(s.short ?? []).map(c => `\n${lacks(c)}`).join("")}`;
   if (s.waiting) return `Waiting, because ${s.waiting}.`;
   if (s.state === "quiet") return `Nothing has been heard for ${age(since(s.updated))}, so trib watch may have stopped.`;
   return (s.searches ?? []).map(q => q.answer
@@ -209,7 +211,7 @@ function tagsOf(s, n, data, at) {
     const gate = s.name === gateOf(data).name;
     const rest = !gate && s.state !== "passed" ? { checking: ", checking what came after", failed: ", what came after fails" }[s.state] ?? "" : "";
     row(s.behind, `${data.branch.replace(/^origin\//, "")} passes up to here${far(s.behind)}${rest}`,
-      { bad: troubled(s) && !gate, checks: s.behind && gate ? null : s.checks, clean, notes: [gate ? "" : why(s)] });
+      { bad: troubled(s) && !gate, checks: s.behind && gate ? null : s.checks, clean, notes: [gate ? "" : why(s), ...(s.clean?.failed?.length ? [] : (s.short ?? []).map(lacks))] });
     return rows;
   }
   const ready = e.ready ? `${short(e.ready)} passed ${e.after} and is ${plural(e.newer)} newer.` : "";

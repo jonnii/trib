@@ -22,6 +22,8 @@ type Job struct {
 	Check   string
 	Command string
 	Commit  string
+	// Files are the patterns that chose what is in the commit, if it isn't everything.
+	Files []string
 	// Keep lets the job start from what earlier runs of the check left behind, if
 	// the backend has any of it. Otherwise it starts with nothing but the files.
 	Keep bool

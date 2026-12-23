@@ -96,6 +96,9 @@ func (l *lander) unverified(head string) (base string, suspects []string, err er
 	if err != nil {
 		return "", nil, err
 	}
+	if slices.ContainsFunc(stage.Checks, l.live.distrusts) {
+		return "", nil, nil // the last commit to pass may be broken too
+	}
 	if _, base, err = l.repo.tag(stage.Tag()); err != nil || base == "" {
 		return "", nil, err
 	}
@@ -164,12 +167,16 @@ func (l *lander) fork(ctx context.Context, head string, waiting int) (busy bool,
 	if err != nil {
 		return false, err
 	}
-	tree, err := l.repo.tree(base)
+	checks, err := l.planChecks(config, stage, base, nil)
 	if err != nil {
 		return false, err
 	}
-	for _, name := range stage.Checks {
-		message += trailer(name, evidenceKey(tree, config.Checks[name]), 0) + "\n"
+	for _, c := range checks {
+		message += trailer(c.name, c.key, 0) + "\n"
+	}
+	tree, err := l.repo.tree(base)
+	if err != nil {
+		return false, err
 	}
 	commit, err := l.repo.commitTree(ctx, message, tree, head)
 	if err != nil {
@@ -255,6 +262,7 @@ func (l *lander) tend(ctx context.Context, head string) error {
 			return nil
 		}
 		side := newTrib(l.repo, apart(l.backend), l.out) // so that landing doesn't wait for it
+		side.live = l.live                               // it knows which checks can't be trusted
 		tr, items := &triage{done: make(chan struct{})}, f.undecided()
 		ctx, cancel := context.WithCancel(ctx)
 		l.triage, l.stopTriage = tr, cancel
@@ -410,16 +418,18 @@ func (t *Trib) tryAll(ctx context.Context, commit, stageName string) (failed []p
 	if err != nil {
 		return nil, nil, err
 	}
-	tree, err := t.repo.tree(commit)
+	checks, err := t.planChecks(config, stage, commit, nil)
 	if err != nil {
 		return nil, nil, err
 	}
-	checks := planChecks(config, stage, tree, nil)
 	results, errs := make([]Result, len(checks)), make([]error, len(checks))
 	var wg sync.WaitGroup
 	for i, c := range checks {
 		wg.Go(func() {
-			results[i], errs[i] = t.backend.Run(ctx, Job{Check: c.name, Command: c.command, Commit: commit}, io.Discard)
+			var job Job
+			if job, errs[i] = t.job(c, commit); errs[i] == nil {
+				results[i], errs[i] = t.backend.Run(ctx, job, io.Discard)
+			}
 		})
 	}
 	wg.Wait()

@@ -17,9 +17,9 @@ import (
 // whatever git ignores still in it. That is where build tools leave what they
 // already know, and they only reuse it at the same path with files as old as before.
 type kept struct {
-	dir     string
-	lock    *os.File // held while in use; it holds the command that last finished there
-	command string
+	dir  string
+	lock *os.File // held while in use; it says what last finished there
+	asks string   // what is going to run there
 	// fresh means that nothing from an earlier run is in it.
 	fresh bool
 }
@@ -53,7 +53,7 @@ func (l *Local) keep(ctx context.Context, job Job) (*kept, error) {
 			lock.Close()
 			continue
 		}
-		k := &kept{dir: filepath.Join(home, name), lock: lock, command: job.Command}
+		k := &kept{dir: filepath.Join(home, name), lock: lock, asks: Check{job.Command, job.Files}.asks()}
 		if err == nil {
 			err = l.prepare(ctx, k, job.Commit, common)
 		}
@@ -103,7 +103,7 @@ func (l *Local) forget(check string) error {
 // starts from nothing.
 func (k *kept) release(reusable bool) {
 	if reusable {
-		k.lock.WriteAt([]byte(k.command), 0)
+		k.lock.WriteAt([]byte(k.asks), 0)
 	}
 	k.lock.Close()
 }
@@ -137,7 +137,7 @@ func (l *Local) prepare(ctx context.Context, k *kept, commit, common string) err
 	if err != nil {
 		return err
 	}
-	k.fresh = string(last) != k.command
+	k.fresh = string(last) != k.asks
 	// Until the command finishes, nothing in there is worth keeping. If this process
 	// dies, the next one finds the file empty.
 	if err := k.lock.Truncate(0); err != nil {

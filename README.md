@@ -67,15 +67,66 @@ saves. Add `-clean` to `trib commit`, `trib run` or `trib watch` to start from
 nothing. The files are in `trib` in your user cache directory, usually `~/.cache`,
 and are safe to delete while no check is running.
 
+## Checking only what a change affects
+
+By default every check runs again after any change. A check that needs only some of the
+files can say which:
+
+```yaml
+checks:
+  web:
+    run: cd web && npm test
+    files: [web, shared, package.json]
+  api:
+    run: make -C api test
+    files: ["api/**", shared, "!api/docs"]
+  links: ./check-links
+```
+
+Then it runs again only if one of those files or its command changes. So work on `web`
+lands without the `api` check running, even if someone else changed `api` in the
+meantime, and both can land together on the evidence they came with.
+
+Patterns are paths from the top of the repository. A directory stands for all that is in
+it, `*` stays within one directory, and `**` goes through any number of them. `!` leaves
+files out, and wins. With only those, the check gets everything else: `["!docs"]` is a
+safe start, because it includes new files by itself. YAML needs quotes around a pattern
+that starts with `!` or `*`.
+
+The risk is a check that needs a file it doesn't declare, since a change to that file
+could then break it unnoticed. trib limits that in four ways:
+
+- The check gets a checkout with only those files, and no history. If it needs another
+  one, it normally fails the first time, on the machine of whoever declared it. The
+  `.gitignore` and `.gitattributes` files that apply come along.
+- If a pattern matches nothing, or nothing is left, the check gets all files, and trib
+  says so.
+- Some checks don't mind that a file is missing, such as one that looks for all files of
+  a kind. The hourly check from nothing (see above) therefore gives every check all
+  files. If one fails there, trib looks for the commit that broke it since the last time
+  that went well, and names it in `trib status` and on the page.
+- If such a check fails with all files but passes with those that it declares, trib stops
+  using that declaration. The check gets all files, on every machine, until its `files`
+  change.
+
+So a miss of that kind can stay on main until the next hourly check, which only `trib
+watch` does. Nothing is reverted or set aside for it, because the last verified commit
+may be broken as well. A check that depends on something outside the repository isn't
+helped by any of this, with or without `files`.
+
+The search for what broke skips commits that changed nothing the check gets to see. A
+stage with an `environment` ignores `files`. Older versions of trib refuse a `trib.yaml`
+that has them, so update whatever runs `trib watch` first.
+
 ## Evidence
 
 ```
 Trib-Evidence: test passed key=5f0c… run=3.2s
 ```
 
-The key is a hash of the commit's files and the check's command. It survives
-rewording, squashing and rebasing as long as the files end up the same. If any
-file or the command changes, the check runs again. The key doesn't cover the
+The key is a hash of the commit's files, or those that the check declares, and the
+check's command. It survives rewording, squashing and rebasing as long as the files end
+up the same. If any of them or the command changes, the check runs again. The key doesn't cover the
 machine or its tool versions.
 
 Evidence is trusted, not signed. Anyone who can write a commit message can claim
@@ -95,7 +146,8 @@ landed on main as 3f2a9c1e, 14s after it was handed over
 
 trib merges the work into the newest main, runs the checks that the result has no
 evidence for, and pushes the merge. If main hasn't moved since you ran `trib
-commit`, the files are the same, so nothing has to run again.
+commit`, the files are the same, so nothing has to run again. If it has, that still goes
+for checks whose own files didn't change (see above).
 
 Work that is in line at the same time lands together, up to 32 branches on one run of
 the checks. Each still gets a merge of its own. If the checks fail, trib tries half of
@@ -347,7 +399,8 @@ What trib does depends on the situation. It takes the first of these that fits:
 know whether undoing a commit is safe, for example after it has changed a database. If
 that matters on your branch, leave both flags off.
 
-It never forks if more than 32 commits are unverified, or for a failure in a later
+It never forks if more than 32 commits are unverified, while a check is known to have
+passed when it shouldn't, or for a failure in a later
 stage, since that doesn't stop work from landing. If main breaks again before a fork is
 over, the new suspects join it.
 
@@ -371,6 +424,8 @@ go run ./load -agents 30 -check 5s             # 1 in 10 fails, and 1 in 10 conf
 go run ./load -flaky 15 -broken 0 -conflict 0  # nothing should be handed back
 go run ./load -break-after 10s -over 30s       # someone breaks main on the way
 go run ./load -break-after 5s -beside 4 -watch -fork  # and pushes good commits with it
+go run ./load -parts 4 -evidence               # four checks, and agents that run them first
+go run ./load -parts 4 -evidence -declare      # the same, but each check declares its files
 go run ./load -trib path/to/another/trib       # compare with another version
 ```
 

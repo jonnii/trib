@@ -61,6 +61,7 @@ type StageSnapshot struct {
 	Outages  []Outage       `json:"outages,omitempty"` // when its checks were failing, newest first
 	Waiting  string         `json:"waiting,omitempty"`
 	Clean    *CleanCheck    `json:"clean,omitempty"` // the last time a verified commit was checked from nothing
+	Short    []string       `json:"short,omitempty"` // checks that need files that they don't declare
 	// Environment is where the stage's commits run, if its checks need them running.
 	Environment *EnvironmentSnapshot `json:"environment,omitempty"`
 }
@@ -156,6 +157,11 @@ func (t *Trib) stageSnapshot(head string, config *Config, stage Stage) (*StageSn
 		s.Outages = s.Outages[1:] // it is over, but whoever reported it hasn't noticed
 	}
 	s.Timings, s.Clean = stageTimings(p.stage, p.timings, rep.Timings), rep.Clean
+	for _, c := range p.checks {
+		if asked, ok := rep.Short[c.name]; ok && asked == c.asks() {
+			s.Short = append(s.Short, c.name)
+		}
+	}
 	if stage.Environment != "" && rep.Error != "" {
 		// Without an answer, not even the tags are sure to be right.
 		s.State, s.Error, s.Updated = "stuck", rep.Error, &rep.Updated
@@ -330,6 +336,12 @@ func (t *Trib) Status(ctx context.Context, branch string) error {
 func (s StageSnapshot) sayClean(out io.Writer) {
 	if s.Clean != nil {
 		fmt.Fprintf(out, "  %s (%s)\n", s.Clean, s.Clean.Time.Local().Format(time.DateTime))
+		for _, line := range s.Clean.Broke {
+			fmt.Fprintf(out, "  %s\n", line)
+		}
+	}
+	for _, name := range s.Short {
+		fmt.Fprintf(out, "  %s\n", sayShort(name))
 	}
 }
 
