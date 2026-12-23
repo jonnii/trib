@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jonnii/trib/adapter"
 )
 
 func TestMain(m *testing.M) {
@@ -29,6 +31,8 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	os.Setenv("XDG_CACHE_HOME", cache)
+	os.Setenv("PATH", testAdapter(cache)+":"+os.Getenv("PATH"))
+	os.Setenv(adapter.PrivatePrefix+"SECRET", "hush")
 	code := m.Run()
 	os.RemoveAll(cache)
 	os.Exit(code)
@@ -830,6 +834,8 @@ func TestConfigRejectsMistakes(t *testing.T) {
 		"no files":           "checks: {a: {run: b, files: []}}\nstages: [{name: fast, checks: [a]}]",
 		"absolute files":     "checks: {a: {run: b, files: [/c]}}\nstages: [{name: fast, checks: [a]}]",
 		"files outside":      "checks: {a: {run: b, files: [c, \"!../d\"]}}\nstages: [{name: fast, checks: [a]}]",
+		"adapter is a path":  "checks: {a: b}\nstages: [{name: x, checks: [a]}]\nadapters: {stacks: ../x}",
+		"unknown adapter":    "checks: {a: b}\nstages: [{name: x, checks: [a]}]\nadapters: {forge: github}",
 		"duplicate stage":    "checks: {a: b}\nstages: [{name: x, checks: [a]}, {name: x, checks: [a]}]",
 	} {
 		if _, err := parseConfig([]byte(data)); err == nil {

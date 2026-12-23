@@ -38,10 +38,11 @@ type Request struct {
 	Title  string    `json:"title"`
 	Author string    `json:"author"`
 	Time   time.Time `json:"time"` // when it was handed over
-	// State is waiting, checking, held or returned. Held work waits until trib has
-	// decided about commits it builds on. Returned work is no longer in line.
+	// State is waiting, checking, held or returned. Held work waits for something it
+	// builds on: a branch, or commits that trib hasn't decided about. Returned work is no longer in line.
 	State string    `json:"state"`
 	Since time.Time `json:"since"`            // when that state began
+	On    string    `json:"on,omitempty"`     // the branch it is stacked on, if that hasn't landed either
 	Why   string    `json:"why,omitempty"`    // what has to change before it can land
 	Log   string    `json:"output,omitempty"` // the end of what the failing checks printed
 
@@ -70,6 +71,8 @@ type Queue struct {
 	Landed   []Landing `json:"landed"`          // newest first
 	Error    string    `json:"error,omitempty"` // why nothing can land
 	Fork     *Fork     `json:"fork,omitempty"`  // the last one, while there is something to say about it
+	// Stacks is where trib learned what builds on what, if not from the commits.
+	Stacks *StackSource `json:"stacks,omitempty"`
 }
 
 // QueueReport is what the machine landing work last said about it. Work is known
@@ -79,6 +82,8 @@ type QueueReport struct {
 	With     []string  `json:"with,omitempty"`     // the requests being checked along with it
 	Returned []Verdict `json:"returned,omitempty"`
 	Held     []Verdict `json:"held,omitempty"`
+	Behind   []Verdict `json:"behind,omitempty"` // held for a branch below it
+	Stacks   *Stacks   `json:"stacks,omitempty"`
 	Fork     *Fork     `json:"fork,omitempty"`
 	Error    string    `json:"error,omitempty"`
 }
@@ -174,6 +179,11 @@ func (t *Trib) queue(branch, head string) (*Queue, error) {
 	if err != nil {
 		return nil, err
 	}
+	u, err := t.repo.unlanded(branch, head, requests)
+	if err != nil {
+		return nil, err
+	}
+	requests = u.inOrder(requests)
 	landed, err := t.repo.landings(head, "", keepTimings)
 	if err != nil {
 		return nil, err
@@ -188,13 +198,24 @@ func (t *Trib) queue(branch, head string) (*Queue, error) {
 			q.State, q.Since, q.Why, q.Log = "returned", v.Time, v.Why, v.Log
 		} else if v := verdict(rep.Held, q.SHA); v != nil {
 			q.State, q.Since, q.Why, q.Log = "held", v.Time, v.Why, v.Log
+		} else if v := verdict(rep.Behind, q.SHA); v != nil {
+			q.State, q.Since, q.Why = "held", v.Time, v.Why
 		} else if rep.Checking != nil && (rep.Checking.Request == q.SHA || slices.Contains(rep.With, q.SHA)) {
 			q.State, q.Since = "checking", rep.Checking.Time
 		}
 	}
 	q := &Queue{Requests: requests, Landed: landed, Error: rep.Error}
-	if q.Branches, err = t.repo.branches(head, requests); err != nil {
+	if q.Branches, err = t.repo.branches(u, head, requests); err != nil {
 		return nil, err
+	}
+	for i := range requests {
+		requests[i].On = u.on(requests[i].Branch, rep.Stacks)
+	}
+	for i := range q.Branches {
+		q.Branches[i].On = u.on(q.Branches[i].Name, rep.Stacks)
+	}
+	if rep.Stacks != nil {
+		q.Stacks = &rep.Stacks.StackSource
 	}
 	if f := rep.Fork; f.open() || f != nil && len(f.Out) > 0 && time.Since(*f.Ended) < showFork {
 		q.Fork = f
@@ -228,6 +249,9 @@ type lander struct {
 	suspects []string // requests that failed together
 	doubted  string   // the files they failed with
 	broken   string   // the newest commit, if it fails without any more work
+
+	asked      time.Time       // when the adapter for stacks last had to answer
+	askedAbout map[string]bool // the requests there were then
 
 	// These are about the fork in the report, while that is open.
 	triage      *triage // nil unless it is under way or has an answer
@@ -290,6 +314,13 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	if err != nil {
 		return false, err
 	}
+	u, err := l.repo.unlanded(l.branch, head, requests)
+	if err != nil {
+		return false, err
+	}
+	requests = u.inOrder(requests)
+	l.learnStacks(ctx, head, u, requests)
+	l.holdBack(u, requests)
 	if l.back != nil {
 		requests = append([]Request{*l.back}, requests...)
 	}
@@ -301,7 +332,8 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	l.report.Held = slices.DeleteFunc(l.report.Held, func(v Verdict) bool { return gone(v.Request) })
 	l.suspects = slices.DeleteFunc(l.suspects, gone)
 	waiting := slices.DeleteFunc(requests, func(q Request) bool {
-		return verdict(l.report.Returned, q.SHA) != nil || verdict(l.report.Held, q.SHA) != nil
+		return verdict(l.report.Returned, q.SHA) != nil || verdict(l.report.Held, q.SHA) != nil ||
+			verdict(l.report.Behind, q.SHA) != nil
 	})
 	if l.forks && len(waiting) > 0 && head == l.failed {
 		if busy, err := l.fork(ctx, head, len(waiting)); busy || err != nil {
@@ -932,6 +964,9 @@ func (t *Trib) sayQueue(q *Queue) {
 		for _, o := range f.Out {
 			fmt.Fprintf(t.out, "  %-8s %s (%s)\n           %s\n", "left out", o.Title, short(o.Commit), o.Why)
 		}
+	}
+	if s := q.Stacks; s != nil && s.Error != "" {
+		fmt.Fprintf(t.out, "  can't ask %s what builds on what: %s\n", s.From, s.Error)
 	}
 	for _, r := range q.Requests {
 		fmt.Fprintf(t.out, "  %-8s %s (%s)\n", r.State, r.Title, r.Branch)

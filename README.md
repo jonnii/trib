@@ -171,6 +171,11 @@ it left off.
 `trib status` and the page show what is in the queue. `trib times` shows how long
 work waited to land, checks included, and how many landed together.
 
+A branch that builds on another lands after it, whichever was handed over first. Landing
+the top of a stack takes along everything below it. If your team keeps stacks with
+stackit or GitHub, trib can ask those, so that it also knows once the lower branch has
+changed: see [ADAPTERS.md](ADAPTERS.md).
+
 Anyone who can push a branch can land it, without a review. If main needs one,
 don't let the key that `trib watch -land` uses push there.
 
