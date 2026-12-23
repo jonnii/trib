@@ -150,6 +150,9 @@ func (r Repo) count(from, to string) (n int, err error) {
 const remoteName = "origin"
 
 func (r Repo) hasRemote() (bool, error) {
+	if config, ok := r.shared("config"); ok && strings.Contains(config, "\n[remote \""+remoteName+"\"]\n") {
+		return true, nil
+	}
 	out, err := r.git("remote")
 	return slices.Contains(strings.Fields(out), remoteName), err
 }
