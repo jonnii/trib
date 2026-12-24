@@ -317,6 +317,8 @@ to skip fetching. Staged and unstaged changes stay out of the preview.
 
 Git tries each merge without changing your checkout. The report separates
 conflicts from files both sides changed cleanly since their common ancestor.
+For other branches, it omits overlaps inherited from the target and conflicts
+already present there on paths your branch left alone.
 If the reported parent changed, restack with your stacking tool and check again.
 A clean preview can change as branches move or multiple changes land together.
 

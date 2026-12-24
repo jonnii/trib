@@ -103,3 +103,20 @@ func TestConflictPreviewRecommendsRestackAfterParentMoves(t *testing.T) {
 		t.Fatalf("%v: %+v", err, got)
 	}
 }
+
+func TestConflictPreviewOmitsInheritedConflicts(t *testing.T) {
+	a, b := twoMachines(t)
+	b.work("other", "old", "other")
+	b.git("push", "-q", "origin", "other")
+	a.write("old", "main")
+	a.git("commit", "-qm", "change on main")
+	a.git("push", "-q", "origin", "main")
+	a.onTop("mine", "main", "mine")
+	a.out.Reset()
+	if err := a.Conflicts(t.Context(), "main", false); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.out.String(); !strings.Contains(got, "No conflicts") || strings.Contains(got, "old") {
+		t.Fatal(got)
+	}
+}

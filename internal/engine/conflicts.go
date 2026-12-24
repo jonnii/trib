@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -70,10 +71,37 @@ func (t *Trib) Conflicts(ctx context.Context, branch string, asJSON bool) error 
 			}
 		}
 	}
+	target := p.Against[0].SHA
+	var own map[string]bool
 	for i := range p.Against {
 		c := &p.Against[i]
 		if err := c.compare(ctx, t.repo, head); err != nil {
 			return fmt.Errorf("comparing with %s: %w", c.Branch, err)
+		}
+		if i == 0 || p.Against[0].Unrelated || len(c.Conflicts)+len(c.Shared) == 0 {
+			continue
+		}
+		// Other branches can predate changes already on the target. Don't
+		// attribute those changes to HEAD. A rename can put a conflict on
+		// a path we didn't edit, so confirm it also conflicts without us.
+		if own == nil {
+			paths, err := t.repo.gitContext(ctx, "diff", "--name-only", "--no-renames", "-z", target+"..."+head)
+			if err != nil {
+				return err
+			}
+			own = map[string]bool{}
+			for file := range strings.SplitSeq(paths, "\x00") {
+				own[file] = true
+			}
+		}
+		inherited := func(file string) bool { return !own[file] }
+		c.Shared = slices.DeleteFunc(c.Shared, inherited)
+		if slices.ContainsFunc(c.Conflicts, inherited) {
+			baseline := comparison{SHA: c.SHA}
+			if err := baseline.compare(ctx, t.repo, target); err != nil {
+				return err
+			}
+			c.Conflicts = slices.DeleteFunc(c.Conflicts, func(file string) bool { return inherited(file) && slices.Contains(baseline.Conflicts, file) })
 		}
 	}
 	if asJSON {
