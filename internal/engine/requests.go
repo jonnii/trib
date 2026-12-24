@@ -349,38 +349,26 @@ func (l *lander) cleanRequests(ctx context.Context, stale []marker) {
 // Recheck the source tips after running checks. Consume the exact request
 // refs in the same atomic push as the merge, so replacing one stops the batch.
 func (l *lander) guardRequests(ctx context.Context, work []Request) (deletes git.Transaction, changed bool, err error) {
-	want := map[string]string{}
+	want := map[git.Ref]git.CommitID{}
 	for _, q := range work {
 		if q.reverts != "" || len(q.restores) > 0 {
 			continue
 		}
-		want["refs/heads/"+q.Branch] = q.SHA
+		want[git.Branch(q.Branch)] = git.CommitID(q.SHA)
 		if q.consolidated() {
 			for _, m := range q.plan.Members {
-				want["refs/heads/"+m.Branch] = m.Commit
+				want[git.Branch(m.Branch)] = git.CommitID(m.Commit)
 			}
 		}
 		if q.marker != "" {
-			want[q.markerRef] = q.marker
-			deletes = append(deletes, git.RefUpdate{Ref: git.Ref(q.markerRef), Old: q.marker})
+			ref := git.Ref(q.markerRef)
+			want[ref] = git.CommitID(q.marker)
+			deletes = append(deletes, git.RefUpdate{Ref: ref, Old: q.marker})
 		}
 	}
-	if len(want) == 0 {
-		return nil, false, nil
-	}
-	args := []string{"ls-remote", "--refs", remoteName}
-	for name := range want {
-		args = append(args, name)
-	}
-	out, err := l.repo.commands().Remote(ctx, args...)
+	matches, err := l.repo.commands().RemoteMatches(ctx, remoteName, want)
 	if err != nil {
 		return nil, false, err
 	}
-	for line := range strings.Lines(out) {
-		id, name, _ := strings.Cut(strings.TrimSpace(line), "\t")
-		if want[name] == id {
-			delete(want, name)
-		}
-	}
-	return deletes, len(want) > 0, nil
+	return deletes, !matches, nil
 }
