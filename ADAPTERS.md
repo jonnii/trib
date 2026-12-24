@@ -22,7 +22,7 @@ can say that one branch builds on another, but not that something should land.
 A seam is settled once two real tools use it. Until then, expect it to change.
 
 To run something of yours when main breaks or work is handed back, use a
-[hook](README.md#running-something-of-yours).
+[hook](README.md#hooks).
 
 Agents aren't a seam. trib never starts one: they use trib [through its
 commands](README.md#from-an-agent), like people do. A hook can start one, if you want that.
