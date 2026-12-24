@@ -1,0 +1,321 @@
+package engine
+
+import (
+	"bytes"
+	"context"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+const testPassword = "a password for the tests"
+
+// pooled makes a fixture hand its checks to workers, which connect to the returned address.
+func pooled(t *testing.T, f *fixture) (p *Pool, address string) {
+	t.Helper()
+	p = newPool(f.repo, testPassword, f.Trib.out)
+	p.quiet = 5 * time.Second
+	p.begin(context.Background(), "main")
+	f.backend = p
+	server := httptest.NewServer(p)
+	t.Cleanup(server.Close)
+	return p, server.URL
+}
+
+// worker is a machine with a clone of its own, that works until the returned function is
+// called or the test ends.
+func worker(t *testing.T, a *fixture, address, take string, most int) (stop func()) {
+	t.Helper()
+	dir := t.TempDir()
+	if _, err := (Repo{dir}).run("clone", "-q", a.git("remote", "get-url", "origin"), "."); err != nil {
+		t.Fatal(err)
+	}
+	repo, out := Repo{dir}, &bytes.Buffer{}
+	w := newTrib(repo, newLocal(repo, 1), out)
+	limits, err := ParseTake(take)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Work(ctx, address, testPassword, limits, most) }()
+	stopped := false
+	stop = func() {
+		if stopped {
+			return
+		}
+		stopped = true
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("Work returned %v", err)
+		}
+		if t.Failed() {
+			w.out.(*lockedWriter).mu.Lock()
+			defer w.out.(*lockedWriter).mu.Unlock()
+			t.Logf("the worker said:\n%s", out)
+		}
+	}
+	t.Cleanup(stop)
+	return stop
+}
+
+// unpushed is a job for a commit that is only in the watcher's repository.
+func (f *fixture) unpushed(command, kind string) Job {
+	f.t.Helper()
+	commit, err := f.repo.commitTree(context.Background(), "not on any branch\n", f.git("rev-parse", "HEAD^{tree}"))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return Job{Check: "c", Command: command, Commit: commit, Kind: kind}
+}
+
+func TestWorkersLandWork(t *testing.T) {
+	a, b := twoMachines(t)
+	_, address := pooled(t, b)
+	worker(t, a, address, "fast=2", 2)
+	a.work("good-work", "file", "x")
+	a.handOver()
+	work := a.git("rev-parse", "HEAD")
+	stop := b.watch()
+	eventually(t, "it landed", func() bool {
+		a.git("fetch", "-q", "origin")
+		ok, err := a.repo.contains("origin/main", work)
+		return err == nil && ok
+	})
+	eventually(t, "the tag moved", func() bool { return a.sharedTag() == a.atRemote("refs/heads/main") })
+	stop()
+	if !strings.Contains(b.said(), "worker ") {
+		t.Errorf("doesn't mention the worker:\n%s", b.said())
+	}
+}
+
+func TestAWorkerGetsWhatNoBranchHas(t *testing.T) {
+	a, b := twoMachines(t)
+	p, address := pooled(t, b)
+	worker(t, a, address, "other=1", 1)
+	var out bytes.Buffer
+	job := b.unpushed("echo hello; test $TRIB_SLOT = 0 && test -d $TMPDIR && test ! -e broken", "fast")
+	res, err := p.Run(context.Background(), job, &out)
+	if err != nil || !res.Passed || out.String() != "hello\n" {
+		t.Fatalf("%+v, %v:\n%s", res, err, &out)
+	}
+	if a.atRemote(jobRefs+"main/"+job.Commit) == "" {
+		t.Error("the remote doesn't have it any more, though another check may come")
+	}
+	newPool(b.repo, testPassword, &out).begin(context.Background(), "main")
+	if a.atRemote(jobRefs+"main/"+job.Commit) != "" {
+		t.Error("a new watcher left it on the remote")
+	}
+	job.Command = "echo why; exit 1"
+	out.Reset()
+	if res, err := p.Run(context.Background(), job, &out); err != nil || res.Passed || out.String() != "why\n" {
+		t.Fatalf("%+v, %v:\n%s", res, err, &out)
+	}
+}
+
+func TestWorkersKeepToTheirLimits(t *testing.T) {
+	a, b := twoMachines(t)
+	p, address := pooled(t, b)
+	dir := t.TempDir()
+	hold := func(kind string) Job {
+		return b.unpushed("echo $TRIB_SLOT > "+dir+"/"+kind+"-$TRIB_SLOT; until test -e "+dir+"/go; do sleep 0.02; done", kind)
+	}
+	started := func(kind string) int {
+		found, _ := filepath.Glob(dir + "/" + kind + "-*")
+		return len(found)
+	}
+	results := make(chan error, 20)
+	run := func(job Job) {
+		go func() {
+			res, err := p.Run(context.Background(), job, &bytes.Buffer{})
+			if err == nil && !res.Passed {
+				err = ErrChecksFailed
+			}
+			results <- err
+		}()
+	}
+	for range 3 {
+		run(hold("soak"))
+		run(hold("fast"))
+		run(hold("gpu"))
+	}
+	eventually(t, "they wait", func() bool { return len(p.status().Waiting) == 3 })
+	worker(t, a, address, "soak=1,fast=4", 3)
+	eventually(t, "it is full", func() bool { return started("soak")+started("fast") == 3 })
+	time.Sleep(100 * time.Millisecond)
+	if started("soak") > 1 || started("soak")+started("fast") != 3 || started("gpu") != 0 {
+		t.Errorf("runs %d soaks, %d fast and %d others", started("soak"), started("fast"), started("gpu"))
+	}
+	if s := p.status().String(); !strings.Contains(s, "no worker takes gpu") {
+		t.Errorf("doesn't say that nobody takes some:\n%s", s)
+	}
+	os.WriteFile(dir+"/go", nil, 0o644)
+	for range 6 {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+	worker(t, a, address, "other=3", 3)
+	for range 3 {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func TestWhatSomebodyWaitsForGoesFirst(t *testing.T) {
+	p := newPool(Repo{}, testPassword, &bytes.Buffer{})
+	w := &poolWorker{Offer: Offer{Name: "w", Take: map[string]int{Other: 1}, Most: 1}, running: map[string]int{}}
+	for _, job := range []Job{{Check: "search", Aside: true}, {Check: "soak", Rank: 1}, {Check: "land"}, {Check: "land too"}} {
+		p.put(&task{job: job, ctx: context.Background()})
+	}
+	for _, want := range []string{"land", "land too", "soak", "search"} {
+		asks := make(chan *task, 1)
+		w.asks = asks
+		p.offer(w)
+		got := <-asks
+		if got.job.Check != want {
+			t.Errorf("got %s, want %s", got.job.Check, want)
+		}
+		p.free(got)
+	}
+}
+
+func TestAJobSurvivesItsWorker(t *testing.T) {
+	a, b := twoMachines(t)
+	p, address := pooled(t, b)
+	dir := t.TempDir()
+	stop := worker(t, a, address, "fast=1", 1)
+	job := b.unpushed("echo ran >> "+dir+"/log; until test -e "+dir+"/go; do sleep 0.02; done", "fast")
+	ended := make(chan outcome, 1)
+	go func() {
+		res, err := p.Run(context.Background(), job, &bytes.Buffer{})
+		ended <- outcome{res: res, err: err}
+	}()
+	ran := func() int {
+		data, _ := os.ReadFile(dir + "/log")
+		return strings.Count(string(data), "ran")
+	}
+	eventually(t, "it runs", func() bool { return ran() == 1 })
+	stop()
+	worker(t, a, address, "fast=1", 1)
+	eventually(t, "it runs on the other", func() bool { return ran() == 2 })
+	os.WriteFile(dir+"/go", nil, 0o644)
+	if o := <-ended; o.err != nil || !o.res.Passed {
+		t.Errorf("%+v, %v", o.res, o.err)
+	}
+}
+
+func TestAJobThatStopsWorkersFails(t *testing.T) {
+	a, b := twoMachines(t)
+	p, address := pooled(t, b)
+	p.quiet = 100 * time.Millisecond
+	// These take a job, say that they have it, and are never heard of again.
+	ended := make(chan outcome, 1)
+	var out bytes.Buffer
+	go func() {
+		res, err := p.Run(context.Background(), b.unpushed("true", "fast"), &out)
+		ended <- outcome{res: res, err: err}
+	}()
+	w := &workshop{Trib: a.Trib, base: address, password: testPassword, offer: Offer{Name: "w", Take: map[string]int{"fast": 1}, Most: 1}}
+	for range mostLosses {
+		sent, err := w.next(context.Background())
+		if err != nil || sent == nil {
+			t.Fatal(sent, err)
+		}
+		if _, err := w.post(context.Background(), JobPath+sent.ID, strings.NewReader("{}\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if o := <-ended; o.err != nil || o.res.Passed || !strings.Contains(out.String(), "went away") {
+		t.Errorf("%+v, %v:\n%s", o.res, o.err, &out)
+	}
+}
+
+func TestAWorkerStopsWhatNobodyWaitsFor(t *testing.T) {
+	a, b := twoMachines(t)
+	p, address := pooled(t, b)
+	worker(t, a, address, "fast=1", 1)
+	dir := t.TempDir()
+	ctx, cancel := context.WithCancel(context.Background())
+	ended := make(chan error, 1)
+	go func() {
+		_, err := p.Run(ctx, b.unpushed("trap 'touch "+dir+"/stopped; exit 1' TERM; touch "+dir+"/runs; while :; do sleep 0.02; done", "fast"), &bytes.Buffer{})
+		ended <- err
+	}()
+	there := func(name string) bool {
+		_, err := os.Stat(filepath.Join(dir, name))
+		return err == nil
+	}
+	eventually(t, "it runs", func() bool { return there("runs") })
+	cancel()
+	if err := <-ended; err != context.Canceled {
+		t.Errorf("Run returned %v", err)
+	}
+	eventually(t, "it was stopped", func() bool { return there("stopped") })
+	if res, err := p.Run(context.Background(), b.unpushed("true", "fast"), &bytes.Buffer{}); err != nil || !res.Passed {
+		t.Errorf("the worker takes nothing after that: %+v, %v", res, err)
+	}
+}
+
+func TestWorkersNeedThePassword(t *testing.T) {
+	a, b := twoMachines(t)
+	_, address := pooled(t, b)
+	w := &workshop{Trib: a.Trib, base: address, password: "another one", offer: Offer{Name: "w", Most: 1}}
+	if job, err := w.next(context.Background()); err == nil || job != nil || !strings.Contains(err.Error(), "wrong password") {
+		t.Errorf("got %v, %v", job, err)
+	}
+	if err := b.Workers("127.0.0.1:0", "short"); err == nil {
+		t.Error("a short password will do")
+	}
+}
+
+func TestChecksDontSeeTheWorkPassword(t *testing.T) {
+	t.Setenv(WorkPasswordVariable, testPassword)
+	for _, kv := range cleanEnv() {
+		if strings.HasPrefix(kv, WorkPasswordVariable) {
+			t.Error("checks get", kv)
+		}
+	}
+}
+
+func TestWhatWasGivenUpIsGivenUpEverywhere(t *testing.T) {
+	a, b := twoMachines(t)
+	b.write(".gitignore", "built\n")
+	b.git("commit", "-q", "-m", "ignore what is built")
+	b.git("push", "-q", "origin", "main")
+	p, address := pooled(t, b)
+	worker(t, a, address, "fast=1", 1)
+	run := func() bool {
+		t.Helper()
+		job := Job{Check: "c", Command: "test -e built && warm=yes; touch built; echo ${warm:-no}", Commit: b.git("rev-parse", "main"), Kind: "fast", Keep: true}
+		var out bytes.Buffer
+		if res, err := p.Run(context.Background(), job, &out); err != nil || !res.Passed {
+			t.Fatalf("%+v, %v", res, err)
+		}
+		return strings.TrimSpace(out.String()) == "yes"
+	}
+	if run() || !run() {
+		t.Error("a worker doesn't start from what the last run left")
+	}
+	p.mu.Lock()
+	p.since["c"] = "now" // as if another worker had got the job that forgets
+	p.mu.Unlock()
+	if run() {
+		t.Error("it used what can't be trusted")
+	}
+}
+
+func TestParseTake(t *testing.T) {
+	if take, err := ParseTake("fast=4, soak=3"); err != nil || take["fast"] != 4 || take["soak"] != 3 {
+		t.Errorf("got %v, %v", take, err)
+	}
+	for _, bad := range []string{"", "fast", "fast=0", "fast=x", "fast=1,fast=2"} {
+		if _, err := ParseTake(bad); err == nil {
+			t.Errorf("%q will do", bad)
+		}
+	}
+}

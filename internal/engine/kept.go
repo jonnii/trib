@@ -24,6 +24,9 @@ type kept struct {
 	fresh bool
 }
 
+// temp is where the check puts temporary files, on a worker.
+func (k *kept) temp() string { return k.dir + ".tmp" }
+
 // keep finds a checkout that no other run of the check is using, in this process
 // or any other, and gives it a commit's files. The locks are in the repository, out
 // of reach of the account that checks run as.
@@ -53,7 +56,7 @@ func (l *Local) keep(ctx context.Context, job Job) (*kept, error) {
 			lock.Close()
 			continue
 		}
-		k := &kept{dir: filepath.Join(home, name), lock: lock, asks: Check{Run: job.Command, Files: job.Files, Env: job.Env}.Asks()}
+		k := &kept{dir: filepath.Join(home, name), lock: lock, asks: Check{Run: job.Command, Files: job.Files, Env: job.Env}.Asks() + job.Since}
 		if err == nil {
 			err = l.prepare(ctx, k, job.Commit, common)
 		}
@@ -117,7 +120,8 @@ func (k *kept) release(reusable bool) {
 // runs as whoever runs the checks: git obeys the configuration it finds, and a check
 // could have left some.
 const prepareKept = `set -e
-dir=$1 fresh=$2 commit=$3 common=$4 url=$5
+dir=$1 fresh=$2 commit=$3 common=$4 url=$5 temp=$6
+if [ -n "$temp" ]; then rm -rf "$temp"; mkdir -p "$temp"; fi
 if [ "$fresh" = true ]; then
 	rm -rf "$dir"
 	mkdir -p "$dir"
@@ -151,8 +155,12 @@ func (l *Local) prepare(ctx context.Context, k *kept, commit, common string) err
 		return err
 	}
 	url, _ := l.repo.git("config", "--get", "remote."+remoteName+".url") // there may be none
+	temp := ""                                                           // it stays the same, because build tools can take a new one for a change
+	if l.numbers != nil {
+		temp = k.temp()
+	}
 	var out bytes.Buffer
-	cmd := l.command(ctx, "/", &out, "sh", "-c", prepareKept, "sh", k.dir, fmt.Sprint(k.fresh), commit, common, url)
+	cmd := l.command(ctx, "/", &out, "sh", "-c", prepareKept, "sh", k.dir, fmt.Sprint(k.fresh), commit, common, url, temp)
 	cmd.Stdin = strings.NewReader(refs)
 	if _, err := finish(ctx, cmd); err != nil {
 		return fmt.Errorf("preparing %s: %w\n%s", k.dir, err, out.Bytes())

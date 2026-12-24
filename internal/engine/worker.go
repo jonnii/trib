@@ -38,6 +38,8 @@ type Worker struct {
 	State        string        `json:"state"`
 	Request      string        `json:"request,omitempty"`
 	Checks       []CheckStatus `json:"checks,omitempty"`
+	// Pool has the machines that run the checks, if this one doesn't.
+	Pool *PoolStatus `json:"pool,omitempty"`
 }
 
 type workerReporter struct {
@@ -85,6 +87,9 @@ func (l *lander) reportWorker(ctx context.Context) func() {
 			w.mu.Lock()
 			report := Worker{Version: Version(), Updated: time.Now(), Capabilities: []string{"request-refs", "request-branches", "progressive-stacks"}, Request: w.request, Checks: w.checks}
 			w.mu.Unlock()
+			if p, ok := l.backend.(*Pool); ok {
+				report.Pool = p.status()
+			}
 			data, err := json.Marshal(report)
 			if err == nil {
 				err = l.repo.publish(ctx, workerRefs+l.branch, string(data), true)
@@ -114,7 +119,7 @@ func (r Repo) workerStatus(branch string, checking *Verdict) *Worker {
 	}
 	if time.Since(w.Updated) > quietAfter {
 		w.State = "quiet"
-		w.Checks = nil
+		w.Checks, w.Pool = nil, nil
 	}
 	return &w
 }

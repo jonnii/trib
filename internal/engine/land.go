@@ -1130,6 +1130,9 @@ func (t *Trib) sayQueue(q *Queue) {
 	if q != nil {
 		if q.Worker != nil {
 			fmt.Fprintln(t.out, "\n"+q.Worker.summary())
+			if q.Worker.Pool != nil {
+				fmt.Fprint(t.out, q.Worker.Pool)
+			}
 			if detail := q.Worker.progressText(); detail != "" {
 				fmt.Fprintln(t.out, "  "+detail)
 			}
