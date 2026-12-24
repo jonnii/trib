@@ -150,18 +150,8 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	if err := l.retryHotfix(head, requests); err != nil {
 		return false, err
 	}
-	// Forget work that has landed, or that has been changed since.
-	gone := func(request string) bool {
-		return !slices.ContainsFunc(requests, func(q Request) bool { return q.id() == request })
-	}
-	l.report.Returned = slices.DeleteFunc(l.report.Returned, func(v Verdict) bool { return gone(v.Request) })
-	l.report.Held = slices.DeleteFunc(l.report.Held, func(v Verdict) bool { return gone(v.Request) })
-
-	l.about = map[string]Request{}
-	for _, q := range requests {
-		l.about[q.id()] = q
-	}
-	waiting := slices.DeleteFunc(requests, l.report.blocked)
+	var waiting []Request
+	l.about, waiting = l.report.reconcile(requests)
 	// A previously suspected child may now be waiting for its parent.
 	// It must not keep the parent out of the next batch.
 	l.batch.retain(waiting)
