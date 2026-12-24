@@ -87,7 +87,11 @@ func (h *Host) run(ctx context.Context, p Project, before *runner) *runner {
 // once runs the programs until one of them stops, and then stops the other.
 func (h *Host) once(ctx context.Context, r *runner) error {
 	p := r.project
-	if err := h.get(ctx, p); err != nil {
+	l, err := h.logIn(ctx, p)
+	if err != nil {
+		return err
+	}
+	if err := h.get(ctx, p, l); err != nil {
 		return err
 	}
 	page, err := freeAddress()
@@ -105,9 +109,12 @@ func (h *Host) once(ctx context.Context, r *runner) error {
 		watch = append(watch, "-land", "-drain", "20s")
 	}
 	var wg sync.WaitGroup
+	if l != nil {
+		go h.renew(ctx, p, l)
+	}
 	for _, args := range [][]string{{"serve", "-hosted", "-addr", page}, watch} {
 		cmd := exec.CommandContext(ctx, h.Program, args...)
-		cmd.Dir, cmd.Env = h.clone(p.Name), h.environment(p)
+		cmd.Dir, cmd.Env = h.clone(p.Name), h.environment(p, l)
 		out := h.out.of(p.Name)
 		cmd.Stdout, cmd.Stderr = out, out
 		// It passes the signal on to its own programs, which would otherwise get it twice.

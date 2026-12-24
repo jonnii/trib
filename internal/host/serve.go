@@ -117,6 +117,16 @@ func (h *Host) Handler() http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	mux.HandleFunc("GET /connect", h.connect)
+	mux.HandleFunc("GET /connected", h.connected)
+	mux.HandleFunc("GET /connections.json", h.connections)
+	mux.HandleFunc("DELETE /connections/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if err := h.Disconnect(r.PathValue("id")); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("/p/{name}/", h.toPage)
 	mux.HandleFunc("GET /p/{name}", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/p/"+url.PathEscape(r.PathValue("name"))+"/", http.StatusSeeOther)
@@ -127,6 +137,7 @@ func (h *Host) Handler() http.Handler {
 	open := http.NewServeMux()
 	open.HandleFunc("/p/{name}/work/", h.toWork)
 	open.HandleFunc("POST /p/{name}/hooks/forge", h.toPage)
+	open.HandleFunc("POST /hooks/{id}", h.hook)
 	open.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") })
 	open.HandleFunc("GET /version", func(w http.ResponseWriter, _ *http.Request) {
 		if engine.Version() == "" {
@@ -154,7 +165,7 @@ func (h *Host) Handler() http.Handler {
 		}
 		if !strings.HasPrefix(r.URL.Path, "/p/") { // those say it themselves
 			head := w.Header()
-			head.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+			head.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 			head.Set("X-Content-Type-Options", "nosniff")
 			head.Set("Referrer-Policy", "no-referrer")
 			head.Set("Cache-Control", "no-store")

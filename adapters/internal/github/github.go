@@ -23,6 +23,13 @@ import (
 // perPage is the most that GitHub gives at once.
 const perPage = 100
 
+const (
+	// WebhookVariable has what GitHub signs its webhooks with.
+	WebhookVariable = adapter.PrivatePrefix + "GITHUB_WEBHOOK_SECRET"
+	// TokenFileVariable names a file with a token, which somebody else keeps up to date.
+	TokenFileVariable = adapter.PrivatePrefix + "GITHUB_TOKEN_FILE"
+)
+
 // ErrNotFound is GitHub's answer for what isn't there, or what the token can't see.
 var ErrNotFound = errors.New("not found")
 
@@ -74,6 +81,10 @@ func Open(ctx context.Context, remote string) (Repo, error) {
 		}
 	}
 	api, err := apiURL(name)
+	if file := os.Getenv(TokenFileVariable); file != "" && err == nil {
+		token, err := os.ReadFile(file)
+		return Repo{API: api, Token: strings.TrimSpace(string(token))}, err
+	}
 	return Repo{API: api, Token: cmp.Or(os.Getenv(adapter.PrivatePrefix+"GITHUB_TOKEN"), os.Getenv("GH_TOKEN"), os.Getenv("GITHUB_TOKEN"))}, err
 }
 

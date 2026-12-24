@@ -19,10 +19,20 @@
   <form id="add">
     <h2>Add a project</h2>
     <p class="detail">trib only checks its main branch at first, and changes nothing there.</p>
+    <div id="connections"></div>
     <div class="line">
       <label for="url">Address of the repository</label>
       <input id="url" type="text" required placeholder="https://example.com/you/project.git" autocomplete="off" autocapitalize="off" spellcheck="false">
       <button class="go" type="submit">Add</button>
+    </div>
+  </form>
+  <form id="connect" action="connect" hidden>
+    <h2>Connect an account</h2>
+    <p class="detail">Then trib gets into its repositories by itself, without keys that you have to make.</p>
+    <div class="line">
+      <label for="owner">Name of the organization, or empty for your own account</label>
+      <input id="owner" name="owner" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button class="go" type="submit">Connect</button>
     </div>
   </form>
 </main>

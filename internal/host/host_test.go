@@ -20,6 +20,10 @@ import (
 
 // The tests run this program as trib, since a host runs one for each project.
 func TestMain(m *testing.M) {
+	if os.Getenv("TRIB_TEST_HOST") != "" && len(os.Args) == 1 {
+		connector.Main()
+		return
+	}
 	if os.Getenv("TRIB_TEST_HOST") != "" && len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-test.") {
 		cli.Main()
 		return
@@ -91,7 +95,7 @@ func open(t *testing.T, dir string, out io.Writer) *host.Host {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := host.Open(host.Options{Dir: dir, Password: password, Out: out, Program: program})
+	h, err := host.Open(host.Options{Dir: dir, Password: password, Out: out, Program: program, Connector: program})
 	if err != nil {
 		t.Fatal(err)
 	}

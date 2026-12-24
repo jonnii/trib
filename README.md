@@ -1003,8 +1003,18 @@ alone. Settings and clones are in `/data`, or in `-dir` for `trib host` without 
 folder: the workers' passwords are made from a secret in it. `TRIB_PROJECTS`, such as
 `one=https://example.com/you/one.git two=...`, adds projects at the start.
 
-Everybody with the page's password can see and change all projects. For repositories that need a
-key, set `TRIB_DEPLOY_KEY`. GitHub takes a deploy key for one repository only.
+Everybody with the page's password can see and change all projects.
+
+**Repositories on GitHub.** "Connect an account" on the page makes a GitHub App that belongs to you
+or your organization, and you choose which repositories it can see. Then you pick one from a list.
+trib gets a login for each project that works for an hour and for that repository only, and GitHub
+tells trib about pushes and pull requests at once if it can reach the page. The app may write code
+and workflows, because landing does that, and read pull requests and comments. Its key stays in
+`/data`. If a rule on GitHub protects main, let the app bypass it before you turn landing on.
+
+Without that, a host reaches public repositories, and with `TRIB_DEPLOY_KEY` whatever that key opens.
+GitHub takes a deploy key for one repository only. Outside the image, start it with
+`trib host -connect github`, with `trib-connect-github` on the `PATH`.
 
 ## Running checks on other machines
 
