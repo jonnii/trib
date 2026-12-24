@@ -16,6 +16,9 @@ func TestOpenPullsReadsEveryPage(t *testing.T) {
 			fmt.Fprint(w, `{"message": "Bad credentials"}`)
 			return
 		}
+		if r.URL.Query().Get("state") != "open" {
+			t.Errorf("missing state in %s", r.URL)
+		}
 		n := perPage
 		if r.URL.Query().Get("page") == "2" {
 			n = 1
@@ -53,5 +56,26 @@ func TestFindingTheRepository(t *testing.T) {
 	}
 	if got, err := apiURL("o/r"); err != nil || got != "https://api.github.com/repos/o/r" {
 		t.Errorf("GH_REPO: %q, %v", got, err)
+	}
+}
+
+func TestInstallationRepositoriesReadsEveryPage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/installation/repositories" || r.URL.Query().Get("per_page") != "100" {
+			t.Errorf("unexpected URL %s", r.URL)
+		}
+		switch r.URL.Query().Get("page") {
+		case "1":
+			fmt.Fprint(w, `{"repositories":[`+strings.Repeat("{},", perPage-1)+`{"archived":true}]}`)
+		case "2":
+			fmt.Fprint(w, `{"repositories":[{"full_name":"org/repo","clone_url":"https://example.org/repo"}]}`)
+		default:
+			http.Error(w, "unexpected page", 400)
+		}
+	}))
+	defer srv.Close()
+	repos, err := (Repo{API: srv.URL}).InstallationRepositories(t.Context())
+	if err != nil || len(repos) != perPage+1 || !repos[perPage-1].Archived || repos[perPage].FullName != "org/repo" || repos[perPage].CloneURL != "https://example.org/repo" {
+		t.Fatalf("got %d repositories, %v", len(repos), err)
 	}
 }
