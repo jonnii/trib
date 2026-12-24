@@ -293,7 +293,7 @@ func (t *Trib) Explain(ctx context.Context, branch, only string) (*Explanation, 
 	}
 	if only != "" {
 		e.Breaks = slices.DeleteFunc(e.Breaks, func(b Break) bool {
-			return b.Branch != only && (len(only) < 4 || !strings.HasPrefix(b.Commit, only) && !strings.HasPrefix(b.Culprit, only))
+			return b.Branch != only && b.Branch != earlierName(only, b.Commit) && (len(only) < 4 || !strings.HasPrefix(b.Commit, only) && !strings.HasPrefix(b.Culprit, only))
 		})
 	}
 	return e, nil

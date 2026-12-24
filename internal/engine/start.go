@@ -137,7 +137,9 @@ func (t *Trib) Start(ctx context.Context, target, title string) error {
 	if len(work) > 0 {
 		if _, pending, err := t.repo.pending(target, branch, work); err != nil {
 			return err
-		} else if pending {
+		} else if goOn, err := t.repo.leavesInLine(target); err != nil {
+			return err
+		} else if pending && !goOn {
 			return fmt.Errorf("the work on %s is still queued to land, and this would take it back\n"+
 				"use another branch for what comes next, on top of this one if it needs this work", branch)
 		}

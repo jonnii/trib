@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jonnii/trib/adapter"
@@ -67,7 +68,7 @@ func (l *lander) learnStacks(ctx context.Context, config *Config, u *unlanded, r
 	}
 	s := &Stacks{StackSource: StackSource{From: name}}
 	if len(u.tips) > 0 {
-		branches := slices.Sorted(maps.Keys(u.tips))
+		branches := u.branches()
 		var err error
 		if s.On, err = l.repo.askStacks(ctx, name, l.branch, branches); err != nil {
 			if ctx.Err() != nil {
@@ -91,6 +92,8 @@ func (l *lander) learnStacks(ctx context.Context, config *Config, u *unlanded, r
 type unlanded struct {
 	target  string
 	tips    map[string]string          // the newest commit of each branch
+	of      map[string]string          // the branch of what was handed over before that went on, by name
+	passed  map[string]bool            // which of that doesn't hold up the rest of its branch
 	asks    map[string]RequestID       // request ID by submitted commit
 	work    []workCommit               // a commit comes before its parents
 	commits map[string]workCommit      // the same by commit
@@ -99,14 +102,17 @@ type unlanded struct {
 }
 
 func (r Repo) unlanded(target, head string, requests []Request) (*unlanded, error) {
-	tips, err := r.tips(head)
+	tips, err := r.tipsFor(target, head)
 	if err != nil {
 		return nil, err
 	}
-	u := &unlanded{target: target, tips: map[string]string{}, asks: map[string]RequestID{}, commits: map[string]workCommit{}, parents: map[string][]string{}, below: map[string]map[string]bool{}}
+	u := &unlanded{target: target, tips: map[string]string{}, of: map[string]string{}, asks: map[string]RequestID{}, commits: map[string]workCommit{}, parents: map[string][]string{}, below: map[string]map[string]bool{}}
 	for _, tip := range tips {
 		if tip.branch != target {
 			u.tips[tip.branch] = tip.sha
+			if tip.of != "" {
+				u.of[tip.branch] = tip.of
+			}
 		}
 	}
 	for _, q := range requests {
@@ -198,7 +204,7 @@ func (u *unlanded) behind(q Request, s *Stacks, explicit bool) string {
 	}
 	seen := map[string]bool{q.Branch: true}
 	parent := ""
-	for on := s.On[q.Branch]; on != "" && on != u.target && u.tips[on] != ""; on = s.On[on] {
+	for on := s.On[q.work()]; on != "" && on != u.target && u.tips[on] != ""; on = s.On[on] {
 		// Ignore cyclic metadata and edges contradicting Git ancestry.
 		if seen[on] || u.has(u.tips[on], q.Branch) {
 			return ""
@@ -218,9 +224,9 @@ func (l *lander) waitsFor(u *unlanded, config *Config, head string, q Request) (
 	// A rewritten or withdrawn parent disappears from the submitted ancestry.
 	// Keep the dependency until the original base lands or the child is replaced.
 	base := ""
-	if old := verdict(l.report.Behind, q.id()); old != nil && old.Base != "" && !isHotfixBranch(old.BlockedBy) {
+	if old := verdict(l.report.Behind, q.id()); old != nil && old.Base != "" && !isHotfixBranch(old.BlockedBy) && u.asks[old.Base] == "" {
 		if _, pending := u.commits[old.Base]; pending {
-			on, base = old.BlockedBy, old.Base
+			on, base = strings.TrimSuffix(old.BlockedBy, earlierName("", old.Base)), old.Base
 			if tip := u.tips[on]; tip == "" || !u.reach(tip)[base] || u.reach(tip)[q.SHA] {
 				return &Verdict{BlockedBy: on, Base: base, Restack: true,
 					Why: fmt.Sprintf("it still includes %s from %s. Restack this branch and run trib land again", short(base), on)}, nil
@@ -242,7 +248,7 @@ func (l *lander) waitsFor(u *unlanded, config *Config, head string, q Request) (
 	} else {
 		why += ", which lands first"
 	}
-	if u.reach(q.SHA)[u.tips[on]] {
+	if u.reach(q.SHA)[u.tips[on]] && u.of[on] != q.work() {
 		base = u.tips[on]
 	}
 	return &Verdict{Why: why, BlockedBy: on, Base: base}, nil
@@ -254,6 +260,7 @@ func (l *lander) holdBack(u *unlanded, head string, requests []Request) error {
 	if err != nil {
 		config = &Config{} // whoever needs it says so, and what mends it can land
 	}
+	u.passBy(&l.report, requests)
 	var behind []Verdict
 	gateWait := map[RequestID]time.Duration{}
 	for _, q := range requests {

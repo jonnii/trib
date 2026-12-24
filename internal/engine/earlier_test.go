@@ -1,0 +1,257 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jonnii/trib/adapter"
+	"github.com/jonnii/trib/internal/protocol"
+)
+
+// more commits a file on the branch that is checked out.
+func (f *fixture) more(file string) (commit string) {
+	f.t.Helper()
+	f.write(file, "")
+	f.git("add", "--all")
+	f.git("commit", "-q", "-m", "add "+file)
+	return f.git("rev-parse", "HEAD")
+}
+
+// letsGoOn says that the worker leaves work in line while its branch goes on.
+func (f *fixture) letsGoOn() {
+	f.t.Helper()
+	data, err := json.Marshal(Worker{Updated: time.Now(), Capabilities: []string{"request-refs", "request-branches", goesOn}})
+	if err == nil {
+		err = f.repo.publish(context.Background(), protocol.Workers+"main", string(data), true)
+	}
+	if err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func inQueue(q *Queue) string {
+	var all []string
+	for _, r := range q.Requests {
+		all = append(all, r.Branch+" "+string(r.State))
+	}
+	return strings.Join(all, ", ")
+}
+
+func TestWorkStaysInLineWhileItsBranchGoesOn(t *testing.T) {
+	a, b := twoMachines(t)
+	b.letsGoOn()
+	a.work("work", "one", "")
+	one := a.git("rev-parse", "HEAD")
+	a.handOver()
+	two := a.more("two")
+	a.git("push", "-q", "origin", "work")
+
+	q := a.queued()
+	if got, want := inQueue(q), earlierName("work", one)+" waiting"; got != want {
+		t.Fatalf("queue = %s, want %s", got, want)
+	}
+	if len(q.Branches) != 1 || q.Branches[0].Name != "work" || q.Branches[0].On != earlierName("work", one) {
+		t.Errorf("branches = %+v", q.Branches)
+	}
+	a.handOver()
+	three := a.more("three")
+	a.handOver()
+	q = a.queued()
+	if got, want := inQueue(q), earlierName("work", one)+" waiting, "+earlierName("work", two)+" waiting, work waiting"; got != want {
+		t.Fatalf("queue = %s, want %s", got, want)
+	}
+	for _, commit := range []string{one, two, three} {
+		b.mustTick()
+		if on, err := b.repo.contains(a.remoteMain(), commit); err != nil || !on {
+			t.Fatalf("%s isn't on main yet: %v\n%s", short(commit), err, b.out)
+		}
+	}
+	b.mustTick()
+	if left := a.git("ls-remote", "origin", protocol.Requests+"*"); left != "" {
+		t.Errorf("requests are left:\n%s", left)
+	}
+}
+
+// Cloud agents can push only branches, and often have only one of their own.
+func TestWorkStaysInLineWhereOnlyBranchesCanBePushed(t *testing.T) {
+	a, b := twoMachines(t)
+	b.letsGoOn()
+	a.refuse("refs/trib/requests/*")
+	a.work("work", "one", "")
+	one := a.git("rev-parse", "HEAD")
+	a.handOver()
+	a.more("two")
+	a.handOver()
+	if got, want := inQueue(a.queued()), earlierName("work", one)+" waiting, work waiting"; got != want {
+		t.Fatalf("queue = %s, want %s", got, want)
+	}
+	for range 3 {
+		b.mustTick()
+	}
+	if got, want := a.landed(), "work"; !strings.HasPrefix(got, want) || len(a.queued().Requests) != 0 {
+		t.Errorf("landed %q, left %s", got, inQueue(a.queued()))
+	}
+	if left := a.git("ls-remote", "origin", "refs/heads/"+protocol.RequestBranches+"*"); left != "" {
+		t.Errorf("requests are left:\n%s", left)
+	}
+}
+
+// If a reply gets lost, a client can hand work over twice: with a request, and then with a
+// commit that asks for it.
+func TestARequestBelowACommitThatAsksForTheSame(t *testing.T) {
+	a, b := twoMachines(t)
+	b.letsGoOn()
+	a.work("work", "one", "")
+	a.handOver()
+	a.git("commit", "-q", "--allow-empty", "-m", "add one\n\nTrib-Land: main")
+	a.git("push", "-q", "origin", "work")
+	a.handOver() // that finds it in line
+	if got := inQueue(a.queued()); got != "work waiting" {
+		t.Fatalf("queue = %s", got)
+	}
+	b.mustTick()
+	a.wantLanded("work")
+}
+
+func TestAnnouncingMoreLeavesWorkInLine(t *testing.T) {
+	a, b := twoMachines(t)
+	b.letsGoOn()
+	a.work("work", "one", "")
+	one := a.git("rev-parse", "HEAD")
+	a.handOver()
+	if err := a.Start(context.Background(), "main", "What comes next"); err != nil {
+		t.Fatal(err)
+	}
+	a.handOver() // there is nothing new
+	if got, want := inQueue(a.queued()), earlierName("work", one)+" waiting"; got != want {
+		t.Fatalf("queue = %s, want %s", got, want)
+	}
+	b.mustTick()
+	if on, _ := b.repo.contains(a.remoteMain(), one); !on {
+		t.Errorf("it didn't land:\n%s", b.out)
+	}
+}
+
+func TestChangingOrDroppingWorkStillTakesItBack(t *testing.T) {
+	for name, change := range map[string]func(a *fixture){
+		"amended": func(a *fixture) {
+			a.git("commit", "-q", "--amend", "-m", "something else")
+			a.git("push", "-q", "--force", "origin", "work")
+		},
+		"dropped": func(a *fixture) {
+			a.more("two")
+			if err := a.Drop(context.Background(), "main"); err != nil {
+				a.t.Fatal(err)
+			}
+		},
+		"dropped, then gone on with": func(a *fixture) {
+			if err := a.Drop(context.Background(), "main"); err != nil {
+				a.t.Fatal(err)
+			}
+			a.more("two")
+			a.git("push", "-q", "origin", "work")
+		},
+		"deleted": func(a *fixture) { a.git("push", "-q", "origin", ":work") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, b := twoMachines(t)
+			b.letsGoOn()
+			a.work("work", "one", "")
+			a.handOver()
+			before := a.remoteMain()
+			change(a)
+			if q := a.queued(); len(q.Requests) != 0 {
+				t.Errorf("queue = %s", inQueue(q))
+			}
+			b.mustTick()
+			if a.remoteMain() != before {
+				t.Error("it landed")
+			}
+		})
+	}
+}
+
+// What comes later may well be the fix, so it has to get its turn.
+func TestLaterWorkIsTriedAfterEarlierWorkCameBack(t *testing.T) {
+	a, b := twoMachines(t)
+	b.letsGoOn()
+	a.work("work", "broken", "")
+	a.handOver()
+	a.git("rm", "-q", "broken")
+	a.more("fixed")
+	a.handOver()
+	b.mustTick()
+	if got := inQueue(a.queued()); !strings.Contains(got, "returned") || !strings.Contains(got, ", work ") {
+		t.Fatalf("queue = %s", got)
+	}
+	if back, err := a.repo.cameBack("main"); err != nil || len(back) != 0 {
+		t.Errorf("came back = %+v, %v, but what is in line may fix it", back, err)
+	}
+	b.mustTick()
+	if a.landed() != "work" {
+		t.Errorf("the fix didn't land:\n%s", b.out)
+	}
+	b.mustTick()
+	if q := a.queued(); len(q.Requests) != 0 {
+		t.Errorf("queue = %s", inQueue(q))
+	}
+}
+
+func TestAnotherBranchWaitsForWhatItIsBuiltOn(t *testing.T) {
+	a, b := twoMachines(t)
+	b.letsGoOn()
+	a.work("below", "one", "")
+	one := a.git("rev-parse", "HEAD")
+	a.handOver()
+	a.git("switch", "-q", "-c", "above")
+	above := a.more("two")
+	a.handOver()
+	a.git("switch", "-q", "below")
+	a.more("three")
+	a.git("push", "-q", "origin", "below")
+	if got, want := inQueue(a.queued()), earlierName("below", one)+" waiting, above waiting"; got != want {
+		t.Fatalf("queue = %s, want %s", got, want)
+	}
+	b.mustTick()
+	b.mustTick()
+	if on, _ := b.repo.contains(a.remoteMain(), above); !on {
+		t.Errorf("above didn't land:\n%s", b.out)
+	}
+}
+
+func TestThePullRequestOfABranchThatGoesOn(t *testing.T) {
+	u := &unlanded{of: map[string]string{"work@1": "work"}, tips: map[string]string{"work": "2", "work@1": "1"}}
+	l := &lander{Trib: &Trib{}, branch: "main", report: QueueReport{Pulls: &Pulls{Open: map[string]adapter.Pull{"work": {Number: 7, URL: "https://example.com/7"}}}}}
+	q := Request{SHA: "1", Branch: "work@1", Of: "work"}
+	v, err := l.approval(u, &Config{}, "", q)
+	if err != nil || v == nil || !strings.Contains(v.Why, "#7") {
+		t.Errorf("verdict = %+v, %v", v, err)
+	}
+	if u.passBy(&l.report, []Request{q}); !u.passed["work@1"] {
+		t.Error("it holds up what is on its branch now")
+	}
+}
+
+// The branch can go on while trib checks what was handed over.
+func TestABranchGoesOnWhileItsWorkIsChecked(t *testing.T) {
+	a, b := twoMachines(t)
+	a.work("work", "one", "")
+	one := a.git("rev-parse", "HEAD")
+	a.handOver()
+	l := lander{Trib: b.Trib, branch: "main"}
+	work := b.queued().Requests
+	a.more("two")
+	a.git("push", "-q", "origin", "work")
+	if _, changed, err := l.guardRequests(t.Context(), work); err != nil || changed {
+		t.Errorf("changed = %t, %v", changed, err)
+	}
+	a.git("reset", "-q", "--hard", one+"^")
+	a.more("other")
+	a.git("push", "-q", "--force", "origin", "work")
+	if _, changed, err := l.guardRequests(t.Context(), work); err != nil || !changed {
+		t.Errorf("changed = %t, %v, though the work is gone", changed, err)
+	}
+}

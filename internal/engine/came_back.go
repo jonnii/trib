@@ -63,6 +63,11 @@ func (r Repo) cameBack(target string) ([]cameBack, error) {
 		if !ok {
 			continue
 		}
+		if again, err := r.handedOverSince(markers, why, m); err != nil {
+			return nil, err
+		} else if again {
+			continue
+		}
 		c := cameBack{marker: m, why: reason}
 		if c.here, err = r.contains(head, m.head); err != nil {
 			return nil, err
@@ -178,7 +183,24 @@ func (t *Trib) sayQueued(ctx context.Context, target, branch, request string) er
 	if done || err != nil {
 		return err
 	}
-	fmt.Fprintln(t.out, "No need to wait. Go on with what comes next: on a branch on top of this one if it needs this work, or else on one off "+target+".\n"+
+	next := "on a branch on top of this one if it needs this work, or else on one off " + target
+	if goOn, err := t.repo.leavesInLine(target); err == nil && goOn {
+		next = "here if it needs this work, or else on a branch off " + target
+	}
+	fmt.Fprintln(t.out, "No need to wait. Go on with what comes next: "+next+".\n"+
 		"If this is handed back, the next trib command here says so. trib land -wait 90s waits for the answer.")
 	return nil
+}
+
+// handedOverSince says whether newer work with the same commits is in line.
+func (r Repo) handedOverSince(markers []marker, returned map[RequestID]string, was marker) (bool, error) {
+	for _, m := range markers {
+		if _, back := returned[RequestID(m.id)]; back || m.branch != was.branch || m.head == was.head {
+			continue
+		}
+		if on, err := r.contains(m.head, was.head); err != nil || on {
+			return on, err
+		}
+	}
+	return false, nil
 }
