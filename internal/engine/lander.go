@@ -229,6 +229,9 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 			fmt.Fprintf(l.out, "%s is broken at %s, trying one at a time\n", l.branch, short(head))
 		} else {
 			fmt.Fprintf(l.out, "%d together failed, trying fewer\n", len(a.work))
+			if n := len(l.batch.cleared); n > 0 {
+				fmt.Fprintf(l.out, "%d of them can't be to blame for %s, so they go first\n", n, strings.Join(names(a.failed), ", "))
+			}
 		}
 		return true, nil
 	}
@@ -304,11 +307,13 @@ type attempt struct {
 	head      string    // where the branch was afterwards, if this didn't land
 	overtaken bool      // the checks passed, but other work landed first
 	// The rest is only there if the merged work can't land. why is about the last of it.
-	why     string
-	output  string
-	failed  []plannedCheck
-	before  []string // the failed checks that fail without the work too
-	stopped *Stop    // set if it isn't about the work at all
+	why    string
+	output string
+	failed []plannedCheck
+	before []string // the failed checks that fail without the work too
+	// suspects are those that can be to blame, if there was more than one.
+	suspects []Request
+	stopped  *Stop // set if it isn't about the work at all
 }
 
 // A landingPlan pins the base and the tree after each merge. The temporary
@@ -440,12 +445,13 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 		if a.before, err = l.failBefore(ctx, head, f.checks); err != nil {
 			return nil, err
 		}
+		a.failed = f.checks
 		decision := l.batch.afterFailure(a, f.twice)
 		if decision.confirm {
 			// Nobody should have to look into a fluke.
 			fmt.Fprintf(l.out, "%s failed, making sure\n", short(a.work[0].SHA))
 			if trailers, err = l.runChecks(ctx, tip, p.checks, note); err == nil {
-				f = nil
+				f, a.failed = nil, nil
 			} else if !errors.As(err, &f) {
 				return nil, err
 			}
@@ -453,6 +459,11 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 		if f != nil {
 			a.failed, a.output = f.checks, tail(f.output)
 			a.why = explain(l.branch, head, f.checks, a.before)
+			if len(a.work) > 1 && len(a.before) == 0 {
+				if a.suspects, err = l.suspects(head, a, batch.trees); err != nil {
+					return nil, err
+				}
+			}
 			if l.hotfix == "" && l.report.Stopped == nil && decision.checkEnvironment {
 				a.stopped, err = l.suspectEnvironment(ctx, head, f.checks, a.before)
 			}
