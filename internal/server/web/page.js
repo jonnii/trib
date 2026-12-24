@@ -11,7 +11,7 @@ import { places, view as viewWorkers } from "./workers.js";
 import { colorLevels, drawRiver } from "./river.js";
 import { headline, rows, troubled } from "./rows.js";
 import { go, read, save, start, view } from "./view.js";
-import { closedOf, needs, piecesOf, stretches } from "./work.js";
+import { closedOf, holder, needs, piecesOf, sizeOf, stretches } from "./work.js";
 import { age, el, length, plural, short, since } from "./words.js";
 
 const $ = id => document.getElementById(id);
@@ -251,11 +251,7 @@ function tracking(upper) {
   return [link, stop];
 }
 
-function stackOf(piece) {
-  const stack = new Set(piece.above);
-  for (let p = piece; p && !stack.has(p); p = p.below) stack.add(p);
-  return p => stack.has(p);
-}
+const stackOf = piece => p => p === piece || piece.group != null && p.group === piece.group;
 
 // drawWork draws the river of all work and the list beside it.
 function drawWork(bad) {
@@ -453,8 +449,9 @@ function tip(dot) {
   for (const n of $("dots").querySelectorAll(".pointed")) n.classList.remove("pointed");
   if (!dot) { cursor = ""; return; }
   dot.node?.classList.add("pointed");
-  const p = dot.piece, band = plan.bands.find(b => b.key === dot.band);
-  tip.replaceChildren(el("b", "", p.title), el("span", "", [`${p.author}, ${age(since(p.at))} ago`, p.trouble, checksText(p), p.lines ? `${plural(p.lines, "line")} changed` : "", band.name, band.note].filter(Boolean).join(" · ")));
+  for (const t of plan.ties) if (t.a === dot.piece || t.a.group && t.a.group === dot.piece.group) t.node?.classList.add("pointed");
+  const p = dot.piece, held = holder(p.group ?? [p]), band = plan.bands.find(b => b.key === dot.band);
+  tip.replaceChildren(el("b", "", p.title), el("span", "", [`${p.author}, ${age(since(p.at))} ago`, p.trouble, p.group || p.stack ? `stack of ${sizeOf(p.group ?? [p])}${held ? `, ${held.why}` : ""}` : "", checksText(p), p.lines ? `${plural(p.lines, "line")} changed` : "", band.name, band.note].filter(Boolean).join(" · ")));
   tip.style.left = `${Math.max(0, Math.min(dot.x + 10, $("flow").clientWidth - tip.offsetWidth))}px`;
   tip.style.top = `${dot.y + 12}px`;
 }
@@ -463,7 +460,7 @@ $("flow").addEventListener("pointerleave", () => { if (!cursor) tip(); });
 $("bands").addEventListener("focusout", () => tip());
 $("bands").addEventListener("keydown", e => {
   const key = e.target.dataset.show;
-  const dots = plan.dots.filter(d => d.band === key);
+  const dots = plan.dots.filter(d => d.band === key && d.name === d.piece.name);
   if (!dots.length) return;
   if (cursor && ["Enter", " "].includes(e.key)) {
     e.preventDefault();

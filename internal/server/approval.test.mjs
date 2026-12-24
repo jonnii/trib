@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { piecesOf, stretches } from "./web/work.js";
+import { holder, needs, piecesOf, standing, stretches } from "./web/work.js";
 
 function approvals(branches) {
   const data = { stages: [], queue: { branches: branches.map(([name, on, state = "review"]) =>
@@ -33,4 +33,28 @@ test("a consolidated review stays separate from individual stacked reviews", () 
   const review = stretches(data, piecesOf(data)).find(s => s.key === "review");
   assert.deepEqual(review.blocks.map(group => group.map(p => p.pull.number)), [[1, 2], [4]]);
   assert.deepEqual(review.singles[0].stack.members, [member]);
+});
+
+test("a stack knows all of its work and what holds it up, wherever that is", () => {
+  const pull = (number, state) => ({ number, state });
+  const data = { stages: [], queue: {
+    requests: [
+      { branch: "base", state: "waiting", title: "Base", pull: pull(1, "approved") },
+      { branch: "middle", on: "base", state: "held", why: "pull request #2 waits for approval", title: "Middle", pull: pull(2, "review") },
+    ],
+    branches: [{ name: "top", on: "middle", title: "Top" }, { name: "other", title: "Other" }],
+  } };
+  const [base, middle, top, other] = piecesOf(data);
+  assert.deepEqual(base.group, [base, middle, top]);
+  assert.equal(other.group, undefined);
+  assert.equal(holder(base.group).why, "#2 waits for an approval");
+  assert.deepEqual([base, middle, top].map(standing), ["in line", "to approve", "not handed over"]);
+  assert.deepEqual(needs(data, [base, middle, top]).map(n => n.piece), [middle]);
+});
+
+test("what a handed over branch builds on lands with it", () => {
+  const data = { stages: [], queue: { requests: [{ branch: "top", on: "base", state: "waiting", title: "Top" }], branches: [{ name: "base", title: "Base" }] } };
+  const top = piecesOf(data).find(p => p.name === "top");
+  assert.equal(holder(top.group), undefined);
+  assert.equal(standing(top.below), "lands with “Top”");
 });

@@ -73,7 +73,33 @@ export function piecesOf(data) {
     p.below = names.get(p.on);
     p.forgotten = p.state === "back" && since(p.at) > forgottenAfter;
   }
+  for (const group of stacksOf(pieces.filter(p => p.state !== "closed"))) if (group.length > 1) for (const p of group) p.group = group;
   return pieces;
+}
+
+// others lists the pull requests that land with a piece of work, as one commit.
+export const others = p => (p.stack?.members ?? []).filter(m => m.branch !== p.name);
+export const sizeOf = group => group.reduce((n, p) => n + (p.stack?.members.length ?? 1), 0);
+
+const nameOf = p => p.pull ? `#${p.pull.number}` : `“${p.title}”`;
+const moving = p => ["ready", "checking"].includes(p.state);
+// Handing over a branch hands over what it builds on too, if it has all of that.
+const alongWith = p => p.state === "draft" ? p.above.find(moving) : null;
+
+// standing says in a few words how one piece of a stack is doing.
+export function standing(p) {
+  const along = alongWith(p), approved = p.pull?.state === "approved";
+  return { review: { changed: "changed since it was approved", refused: "changes asked for" }[p.pull?.state] ?? "to approve", back: "handed back", checking: "being checked", ready: "in line",
+    held: p.below ? `waits for ${nameOf(p.below)}` : "held" }[p.state] ?? (along ? `lands with ${nameOf(along)}` : p.pull?.state === "draft" ? "a draft" : approved ? "approved, not handed over" : "not handed over");
+}
+
+// holder is what keeps a stack from landing, if anything does: the lowest piece of it that
+// isn't on its way.
+export function holder(group) {
+  const p = group.find(p => !moving(p) && !alongWith(p) && !(p.state === "held" && p.below && !moving(p.below))) ?? group.find(p => p.state === "held");
+  // A pull request that only puts a stack together can be approved for all of it.
+  const own = p?.stack?.members.find(m => m.branch === p.name) && p.stack.members.find(m => !m.approved);
+  return p && { piece: p, why: `${own ? `#${own.pr}` : nameOf(p)} ${{ review: { changed: "has changed since it was approved", refused: "needs changes" }[p.pull?.state] ?? "waits for an approval", back: "was handed back", held: "is held" }[p.state] ?? (p.pull?.state === "draft" ? "is a draft" : "isn’t handed over")}` };
 }
 
 // closedOf lists what is only left of closed pull requests, starting with the last one.
@@ -82,11 +108,14 @@ export const closedOf = pieces => pieces.filter(p => p.state === "closed").sort(
 // needs lists what only a person can move on, starting with what holds up the most.
 export function needs(data, pieces) {
   const out = (data.queue?.quarantine?.out ?? []).map(o => ({ key: `out ${o.commit}`, title: o.title, note: `in quarantine: ${o.why}`, to: "main" }));
-  return [...out, ...pieces.filter(p => p.state === "review" || p.forgotten)
+  // One stack asks for one thing at a time, from its base up.
+  const wanted = pieces.filter(p => p.state === "review" || p.forgotten), firstOf = p => p.group?.find(o => wanted.includes(o)) ?? p;
+  const also = p => p.group?.filter(o => o !== p && o.state === "review").length ?? 0;
+  return [...out, ...wanted.filter(p => firstOf(p) === p)
     .sort((a, b) => b.above.length - a.above.length || new Date(a.at) - new Date(b.at))
     .map(p => ({ key: `ask ${p.name}`, title: p.title, piece: p, pull: p.state === "review" ? p.pull : null, to: "back",
       note: [p.author, p.forgotten ? `handed back ${age(since(p.at))} ago, not picked up` : p.pull.state === "changed" ? linkOf(p.pull).note : `waiting ${age(since(p.at))}`,
-        p.above.length ? `holds up ${p.above.length}` : ""].filter(Boolean).join(" · ") }))];
+        p.group || p.stack ? `stack of ${sizeOf(p.group ?? [p])}` : p.above.length ? `holds up ${p.above.length}` : "", also(p) ? `${also(p)} more to approve` : ""].filter(Boolean).join(" · ") }))];
 }
 
 // Keep each stack together, starting at its base. Visit each branch once
@@ -150,18 +179,18 @@ export function landing(data) {
 export function stretches(data, pieces) {
   const of = state => pieces.filter(p => p.state === state), q = data.queue;
   const drafts = [...stacksOf(of("draft").filter(p => !p.dormant)).flat(), ...of("draft").filter(p => p.dormant)];
-  const asleep = drafts.filter(p => p.dormant).length, back = of("back"), forgotten = back.filter(p => p.forgotten).length;
+  const asleep = drafts.filter(p => p.dormant).length, back = stacksOf(of("back")).flat(), forgotten = back.filter(p => p.forgotten).length;
   // Group before filtering so an approved middle PR keeps its place in the chain.
   const stacks = stacksOf(pieces).map(group => group.filter(p => p.state === "review")).filter(group => group.length > 1);
   const members = new Set(stacks.flat()), singles = of("review").filter(p => !members.has(p));
   const review = [...members, ...singles], over = new Set(review.flatMap(p => p.above)).size;
-  const held = of("held"), { runs, left } = runsOf(data, pieces), checking = of("checking"), stuck = q?.stopped || q?.error;
+  const held = stacksOf(of("held")).flat(), { runs, left } = runsOf(data, pieces), checking = of("checking"), stuck = q?.stopped || q?.error;
   return [
     { key: "drafts", name: "In progress", pieces: drafts, blocks: [drafts], note: asleep ? `${asleep} quiet for a day` : "not handed over" },
     { key: "back", name: "Handed back", pieces: back, blocks: [back], side: true, bad: back.some(p => p.trouble), note: forgotten ? `${forgotten} not picked up` : "to whoever made it" },
     { key: "review", name: "To approve", pieces: review, stacks, singles, blocks: singles.length ? [...stacks, singles] : stacks, side: true, note: q?.forge?.error ? `can’t ask ${q.forge.from}` : over ? `${over > 1 ? "hold" : "holds"} up ${over} more` : "by a person" },
     { key: "line", name: "In line", pieces: [...runs.flatMap(r => r.pieces), ...held], blocks: [held, ...runs.map(r => r.pieces).reverse()].filter(b => b.length),
       note: stuck ? "nothing can land" : held.length ? `${held.length} held` : runs[0]?.note || "next to be checked" },
-    { key: "checking", name: "Checking", elapsed: checking.length ? length(Math.max(1, Math.floor(since(checking[0].at)))) : "", pieces: checking, blocks: [checking], note: stuck ? "stopped" : left != null ? left < 5 ? "lands any moment" : `lands in ${about(left)}` : checking.length ? "lands if it passes" : "" },
+    { key: "checking", name: "Checking", elapsed: checking.length ? (since(checking[0].at) < 60 ? length : age)(Math.max(1, Math.floor(since(checking[0].at)))) : "", pieces: checking, blocks: [checking], note: stuck ? "stopped" : left != null ? left < 5 ? "lands any moment" : `lands in ${about(left)}` : checking.length ? "lands if it passes" : "" },
   ];
 }
