@@ -103,6 +103,15 @@ func (engine *Trib) checkStaged(ctx context.Context, s *staged, out io.Writer, o
 	if len(s.config.Skipped) > 0 {
 		fmt.Fprintln(t.out, saySkipped("this version of trib", s.config.Skipped))
 	}
+	if usesMise(s.config, s.stage) {
+		files := func(name string) string {
+			data, _ := t.repo.git("cat-file", "blob", s.tree+":"+name)
+			return data
+		}
+		if warning := cfg.LooseTools(files); warning != "" {
+			fmt.Fprintln(t.out, warning)
+		}
+	}
 	// Nothing is reported from here, but the last report that was fetched says which
 	// checks have to run from nothing.
 	t.live = &reporter{wake: make(chan struct{}, 1)}
@@ -128,6 +137,10 @@ func (engine *Trib) checkStaged(ctx context.Context, s *staged, out io.Writer, o
 		return nil, errors.New("stopped before every check had an answer, so nothing was committed; run it again to go on with the rest")
 	}
 	return trailers, err
+}
+
+func usesMise(config *Config, stage Stage) bool {
+	return slices.ContainsFunc(stage.Checks, func(name string) bool { return len(config.Checks[name].Mise) > 0 })
 }
 
 // commitStaged commits the staged files, if they are still what was checked.

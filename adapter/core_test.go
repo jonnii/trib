@@ -14,6 +14,7 @@ func TestTheCoreNamesNoTool(t *testing.T) {
 	tools := regexp.MustCompile(`(?i)stackit|github|gitlab|railway|octopus|mergiraf|refs/pull/`)
 	allowed := []string{
 		"github.com/jonnii/trib",          // where trib is
+		"github.com/BurntSushi/toml",      // a library, by where it is
 		"trib adapter check forge github", // an example of a command
 		"trib-forge-github",               // what that runs
 		`"x-github-event": "push"`,        // what any adapter is tried with
