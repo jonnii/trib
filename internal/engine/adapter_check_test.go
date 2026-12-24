@@ -100,7 +100,7 @@ func TestCheckAnAdapterThatFails(t *testing.T) {
 // buildAdapter installs one of the adapters in this repository under another name.
 func buildAdapter(t *testing.T, adapter, name string) {
 	t.Helper()
-	if out, err := exec.Command("go", "build", "-o", filepath.Join(testBin(t), name), "../../adapters/"+adapter).CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", "build", "-buildvcs=false", "-o", filepath.Join(testBin(t), name), "../../adapters/"+adapter).CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 }
