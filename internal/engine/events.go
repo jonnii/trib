@@ -257,15 +257,24 @@ func (r Repo) eventsSince(from, to string) (events []Event, err error) {
 	if err != nil {
 		return nil, err
 	}
+	datas, err = r.reportBlobs(strings.Fields(list))
+	if err != nil {
+		return nil, err
+	}
+	return parseEvents(datas)
+}
+
+// reportBlobs reads the reports in the same order as their commits.
+func (r Repo) reportBlobs(commits []string) ([]string, error) {
 	var ask strings.Builder
-	for commit := range strings.FieldsSeq(list) {
+	for _, commit := range commits {
 		fmt.Fprintf(&ask, "%s:%s\n", commit, reportFile)
 	}
 	out, err := r.gitInput(context.Background(), ask.String(), "cat-file", "--batch")
 	if err != nil {
 		return nil, err
 	}
-	datas = nil
+	datas := make([]string, 0, len(commits))
 	for out != "" {
 		head, rest, _ := strings.Cut(out, "\n")
 		f := strings.Fields(head)
@@ -273,13 +282,16 @@ func (r Repo) eventsSince(from, to string) (events []Event, err error) {
 			return nil, fmt.Errorf("unexpected output from git cat-file: %q", head)
 		}
 		size, err := strconv.Atoi(f[2])
-		if err != nil || size > len(rest) {
+		if err != nil || size < 0 || size > len(rest) {
 			return nil, fmt.Errorf("unexpected output from git cat-file: %q", head)
 		}
 		datas = append(datas, rest[:size])
 		out = strings.TrimPrefix(rest[size:], "\n")
 	}
-	return parseEvents(datas)
+	if len(datas) != len(commits) {
+		return nil, fmt.Errorf("got %d reports for %d commits", len(datas), len(commits))
+	}
+	return datas, nil
 }
 
 func parseEvents(datas []string) (all []Event, err error) {
