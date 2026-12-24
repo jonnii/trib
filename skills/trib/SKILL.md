@@ -19,7 +19,13 @@ says what to do next, so follow that where it differs from this. `trib help` has
    commits if they pass. Use it instead of `git commit`, or the checks have to run again later.
    It stops at the first failure. If that makes no sense, or to see how the other checks did,
    run the same command again.
-3. `trib land -wait 90s` hands the branch over to be merged into main, and waits.
+3. Where the project defaults to landing, submit ready work without asking
+   for separate confirmation. Honor requests to hold work or leave it for review.
+   Use `trib land -no-wait` to submit the branch and keep working. Exit status 0
+   confirms submission. Check `trib status` before reporting what landed.
+   When you need to wait for a result, use `trib land -wait 90s`.
+
+These exit codes apply to `trib commit` and `trib land` with `-wait`.
 
 | Exit status | Meaning | Do |
 |---|---|---|
@@ -47,12 +53,19 @@ leave for a person to look at.
 ## Working in a stack
 
 Check `trib status` for overlapping work. Use the project's stacking tool to
-create and restack branches. Keep each change independently shippable. Run
-`trib land -no-wait` on a ready parent and develop its child while it checks.
-Track the parent with `trib status`. A child can include all its ancestors,
-so wait for the parent to land before submitting the child for a separate
-release. If a restack changes submitted commits, check the new tips and
-submit them again. A push that changes a tip withdraws its previous request.
+create and restack branches. Keep each change independently shippable.
+
+When `trib status` lists `progressive-stacks` for the worker, submit each ready
+branch with `trib land -no-wait`, starting with the parent. Start the next
+branch as soon as submission succeeds. Submit it when ready, even if its
+parent is still checking. The queue lands them in order. Submitting only
+the tip can land unsubmitted ancestors with it. Without `progressive-stacks`,
+keep developing but wait for the parent to land before submitting a child
+for a separate release.
+
+Follow the stack with `trib status`. If a parent is handed back, fix it and
+restack its descendants. Check and resubmit changed tips in order. A push
+that changes a tip withdraws its previous request.
 
 To land a whole stack at once with only GitHub, get every pull request approved,
 then run `trib land --stack` from the top branch. `trib land --stack --dry-run`

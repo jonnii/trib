@@ -30,13 +30,20 @@ branch there is fine. Leave other agents' checkouts and changes alone.
 
 Run `script/trib status` before starting. Check for work on the same files.
 Split a feature where each step can safely run in production by itself.
-Submit a ready parent with `script/trib land -no-wait` before starting the
-next dependent branch with Stackit. Continue developing while it checks.
+Land ready work by default without asking for separate confirmation. Honor
+requests to hold work or leave it for review. Follow required review and
+deployment steps.
 
-Use `stackit log` and `script/trib status` to follow the stack. Wait for the
-parent to land before submitting a child that would include it. If the parent
-changes, use Stackit to restack, resolve conflicts, check the resulting tree
-and resubmit changed tips. Use a separate worktree for independent work.
+Submit each ready branch with `script/trib land -no-wait`, starting at the
+bottom of the stack. Once TRIB accepts the request, immediately
+create the next branch with Stackit and continue working. Submit a ready child
+even while its parent is queued or checking. TRIB lands the parent first.
+
+Check `stackit log` and `script/trib status` between steps and before reporting
+results. Distinguish queued work from landed work. If a parent is handed back,
+fix it, restack its descendants with Stackit, resolve conflicts, check the
+resulting trees and resubmit changed tips in order. Use a separate worktree
+for independent work.
 
 For changes to the client and watcher protocol, ship the watcher first.
 Verify the deployed watcher and exercise the new behavior before submitting
@@ -66,9 +73,10 @@ announcement that the general skill describes as optional.
 - Stage only your changes with `git add`, then run
   `script/trib commit -wait 90s -m "Describe the change"` to check and commit
   them with evidence. Use this for follow-up commits too.
-- When authorized to land, use `script/trib land -wait 90s`. Landing a
-  branch includes its ancestors, so check that every change below it is
-  ready and authorized. Never merge or push directly to main.
+- Before submitting, check that every ancestor is ready and in scope.
+  Landing a branch can include unsubmitted ancestors. Use
+  `script/trib land -wait 90s` when you need to confirm the final result.
+  Never merge or push directly to main.
 - `script/trib land` pushes the task branch and a request to land it. Where only
   branches can be pushed, as in cloud sessions, the request is a branch under
   `trib/requests/`. The maintainer allows that, also for agents that are told to
