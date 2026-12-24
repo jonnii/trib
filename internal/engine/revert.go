@@ -255,8 +255,11 @@ func (o Outage) lasted() time.Duration {
 	return o.Ended.Sub(o.Began)
 }
 
-// how says what ended it.
-func (o Outage) how() string {
+// DurationText reports elapsed time at the same precision as check timings.
+func (o Outage) DurationText() string { return seconds(o.lasted().Seconds()) }
+
+// Resolution says what ended the outage.
+func (o Outage) Resolution() string {
 	switch {
 	case o.Ended == nil:
 		return "still broken"

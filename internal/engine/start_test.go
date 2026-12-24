@@ -169,9 +169,7 @@ func TestWorkGoesQuietAndThenOutOfTheWay(t *testing.T) {
 	if len(states) != 3 || states["now"] != "active" || states["quiet"] != "quiet" || states["asleep"] != "dormant" {
 		t.Errorf("states = %v", states)
 	}
-	if err := b.writeStatus(context.Background(), false); err != nil {
-		t.Fatal(err)
-	}
+	b.writeQueue()
 	want := `
 being worked on:
   Work on now (now)
@@ -221,9 +219,7 @@ func TestAPullRequestKeepsOldWorkInSight(t *testing.T) {
 	if q := a.queued().Branches; len(q) != 1 || q[0].Name != "asks" || q[0].State != "active" {
 		t.Errorf("branches = %+v", q)
 	}
-	if err := a.writeStatus(context.Background(), false); err != nil {
-		t.Fatal(err)
-	}
+	a.writeQueue()
 	if out := a.out.String(); strings.Count(out, "(asks)") != 1 || !strings.Contains(out, "https://forge.example/asks") {
 		t.Errorf("status:\n%s", out)
 	}
