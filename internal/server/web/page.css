@@ -290,3 +290,6 @@ body { font-variant-numeric: tabular-nums; }
 .trouble.detail, .why.trouble { color: var(--bad); }
 .job { display: grid; grid-template-columns: auto 1fr auto; align-items: center; column-gap: .625rem; padding: .375rem 0; font-size: var(--text); overflow-wrap: anywhere; }
 .job .by { grid-column: 2 / -1; }
+
+.review-stack { margin-top: 1rem; padding-left: .875rem; border-left: 3px solid var(--water); }
+.review-stack .part { padding-top: 0; }
