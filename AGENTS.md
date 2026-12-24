@@ -34,7 +34,7 @@ Land ready work by default without asking for separate confirmation. Honor
 requests to hold work or leave it for review. Follow required review and
 deployment steps.
 
-Submit each ready branch with `script/trib land -no-wait`, starting at the
+Submit each ready branch with `script/trib land`, starting at the
 bottom of the stack. Once TRIB accepts the request, immediately
 create the next branch with Stackit and continue working. Submit a ready child
 even while its parent is queued or checking. TRIB lands the parent first.

@@ -19,20 +19,23 @@ says what to do next, so follow that where it differs from this. `trib help` has
    commits if they pass. Use it instead of `git commit`, or the checks have to run again later.
    It stops at the first failure. If that makes no sense, or to see how the other checks did,
    run the same command again.
-3. Where the project defaults to landing, submit ready work without asking
-   for separate confirmation. Honor requests to hold work or leave it for review.
-   Use `trib land -no-wait` to submit the branch and keep working. Exit status 0
-   confirms submission. Check `trib status` before reporting what landed.
-   When you need to wait for a result, use `trib land -wait 90s`.
-
-These exit codes apply to `trib commit` and `trib land` with `-wait`.
+3. `trib land` hands the branch over to be merged into main, says where it is in line, and
+   returns. Go on with what comes next, on a branch on top of this one if it needs this work.
+   If the work is handed back, the next `trib` command that you run says so. Where the project
+   defaults to landing, submit ready work without asking for separate confirmation. Honor
+   requests to hold work or leave it for review. Before you report that something landed,
+   check `trib status`, or wait for the answer with `trib land -wait 90s`.
 
 | Exit status | Meaning | Do |
 |---|---|---|
-| 0 | it is committed, or it landed | go on, or nothing more |
+| 0 | it is committed, handed over, or landed | go on with what comes next |
 | 1 | a check failed, or the work was handed back | mend what the output says, then go back to 2 |
 | 2 | trib couldn't get an answer | read why; it may not be about your change |
 | 3 | the checks are still running, or it is still queued | run the same command again |
+
+If trib says "handed back" about earlier work, mend that first, on the branch that it names,
+and run `trib land` there. Then restack what you built on it, or merge that branch into it.
+`trib land -again` hands over the same commits once more, for when the reason wasn't in them.
 
 Both warn if the work conflicts with main, or with someone else's. If it is main, merge that
 before you go on, or restack if the branch is part of a stack, since the work can't land
@@ -56,7 +59,7 @@ Check `trib status` for overlapping work. Use the project's stacking tool to
 create and restack branches. Keep each change independently shippable.
 
 When `trib status` lists `progressive-stacks` for the worker, submit each ready
-branch with `trib land -no-wait`, starting with the parent. Start the next
+branch with `trib land`, starting with the parent. Start the next
 branch as soon as submission succeeds. Submit it when ready, even if its
 parent is still checking. The queue lands them in order. Submitting only
 the tip can land unsubmitted ancestors with it. Without `progressive-stacks`,

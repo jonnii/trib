@@ -223,6 +223,9 @@ func (t *Trib) CommitInSteps(ctx context.Context, opts CommitOptions, gitArgs []
 			t.warnBeforeCommit(ctx, s, opts.Target)
 		}
 	}
+	if opts.Target != "" {
+		defer t.listen(ctx, opts.Target)()
+	}
 	interrupted := make(chan os.Signal, 1)
 	signal.Notify(interrupted, os.Interrupt)
 	defer signal.Stop(interrupted)

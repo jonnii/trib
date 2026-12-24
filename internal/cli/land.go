@@ -15,6 +15,7 @@ func landCommand(ctx context.Context, flags *flag.FlagSet, args []string) error 
 	flags.IntVar(&resume, "resume", 0, "")
 	var stack, preview, abort bool
 	var ref, title, hotfix string
+	var again bool
 	wait := waitFlags(flags)
 	flags.BoolVar(&stack, "stack", false, "")
 	flags.BoolVar(&preview, "dry-run", false, "")
@@ -22,6 +23,7 @@ func landCommand(ctx context.Context, flags *flag.FlagSet, args []string) error 
 	flags.StringVar(&ref, "ref", "main", "")
 	flags.StringVar(&hotfix, "hotfix", "", "")
 	flags.StringVar(&title, "m", "", "")
+	flags.BoolVar(&again, "again", false, "")
 	if err := parse(flags, args); err != nil {
 		return err
 	}
@@ -43,6 +45,9 @@ func landCommand(ctx context.Context, flags *flag.FlagSet, args []string) error 
 	if err := validateWait(wait); err != nil {
 		return err
 	}
+	if again && (stack || hotfix != "") {
+		return errors.New("-again is for a branch by itself; a stack or a hotfix has another go when you run the same command")
+	}
 	t, err := engine.Open(".", os.Stdout, engine.Options{Jobs: runtime.NumCPU()})
 	if err != nil {
 		return err
@@ -63,5 +68,7 @@ func landCommand(ctx context.Context, flags *flag.FlagSet, args []string) error 
 	if hotfix != "" { // it goes on top of what that stage runs, and trib brings it to ref later
 		return t.LandHotfix(ctx, ref, hotfix, title, *wait)
 	}
-	return t.Land(ctx, ref, title, *wait)
+	// Landing goes on by itself. A stack and a hotfix have more to do here once they landed.
+	wait.NoWait = wait.Timeout == 0
+	return t.Land(ctx, ref, engine.LandOptions{Title: title, Again: again, Wait: *wait})
 }

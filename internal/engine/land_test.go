@@ -16,13 +16,13 @@ import (
 
 // land hands over f's branch and waits for the answer.
 func (f *fixture) land() error {
-	return f.Land(context.Background(), "main", "", WaitOptions{Interval: 20 * time.Millisecond})
+	return f.Land(context.Background(), "main", LandOptions{Again: true, Wait: WaitOptions{Interval: 20 * time.Millisecond}})
 }
 
 // handOver is land without the waiting.
 func (f *fixture) handOver() {
 	f.t.Helper()
-	if err := f.Land(context.Background(), "main", "", WaitOptions{NoWait: true}); err != nil {
+	if err := f.Land(context.Background(), "main", LandOptions{Again: true, Wait: WaitOptions{NoWait: true}}); err != nil {
 		f.t.Fatal(err)
 	}
 }
@@ -471,12 +471,12 @@ func TestWaitingCanStopAndGoOn(t *testing.T) {
 	a, b := twoMachines(t)
 	a.work("work", "x", "")
 	wait := func(limit time.Duration) error {
-		return a.Land(context.Background(), "main", "", WaitOptions{Timeout: limit, Interval: 20 * time.Millisecond})
+		return a.Land(context.Background(), "main", LandOptions{Wait: WaitOptions{Timeout: limit, Interval: 20 * time.Millisecond}})
 	}
 	if err := wait(200 * time.Millisecond); !errors.Is(err, ErrWaiting) {
 		t.Fatalf("err = %v\n%s", err, a.out)
 	}
-	if out := a.out.String(); !strings.Contains(out, "still queued; to go on waiting, run trib land again") {
+	if out := a.out.String(); !strings.Contains(out, "still queued; to go on waiting, run trib land -wait 90s again") {
 		t.Errorf("got:\n%s", out)
 	}
 	asked := a.git("rev-parse", "work")
@@ -521,7 +521,7 @@ func TestRetryKeepsWorkAndTitle(t *testing.T) {
 	a, b := twoMachines(t)
 	a.work("topic/fix", "trib.yaml", "stages: []\n")
 	head := a.git("rev-parse", "HEAD")
-	if err := a.Land(context.Background(), "main", "A better title", WaitOptions{NoWait: true}); err != nil {
+	if err := a.Land(context.Background(), "main", LandOptions{Title: "A better title", Wait: WaitOptions{NoWait: true}}); err != nil {
 		t.Fatal(err)
 	}
 	b.mustTick()
@@ -703,7 +703,7 @@ func TestRejectedRequestLeavesBranchAlone(t *testing.T) {
 	a.work("work", "x", "")
 	head := a.git("rev-parse", "HEAD")
 	a.refuse("refs/trib/requests/*|refs/heads/*")
-	err := a.Land(context.Background(), "main", "", WaitOptions{NoWait: true})
+	err := a.Land(context.Background(), "main", LandOptions{Wait: WaitOptions{NoWait: true}})
 	if err == nil || !strings.Contains(err.Error(), "hook declined") {
 		t.Fatalf("expected request rejection, got %v", err)
 	}
@@ -750,7 +750,7 @@ func TestRequestsInBothPlaces(t *testing.T) {
 	a.earlierRequest()
 	a.handOver()
 	a.refuse("refs/trib/requests/*")
-	if err := a.Land(context.Background(), "main", "A better title", WaitOptions{NoWait: true}); err != nil {
+	if err := a.Land(context.Background(), "main", LandOptions{Title: "A better title", Wait: WaitOptions{NoWait: true}}); err != nil {
 		t.Fatal(err)
 	}
 	if q := a.queued().Requests; len(q) != 1 || q[0].Title != "A better title" {
@@ -809,7 +809,7 @@ func TestObserverSeesRequestWithoutBranchMovement(t *testing.T) {
 	known := newKnownWork()
 	known.take(Event{Kind: WorkPushed, Branch: "work", Commit: head})
 	for _, title := range []string{"first", "revised"} {
-		if err := a.Land(context.Background(), "main", title, WaitOptions{NoWait: true}); err != nil {
+		if err := a.Land(context.Background(), "main", LandOptions{Title: title, Wait: WaitOptions{NoWait: true}}); err != nil {
 			t.Fatal(err)
 		}
 		b.queued()
