@@ -115,14 +115,18 @@ body { padding-bottom: 11rem; }
 html:not(.raised) #happened .part { display: none; }
 #happened .part { padding-top: .5rem; }
 .event { border-bottom: 1px solid var(--line); font-size: .875rem; overflow-wrap: anywhere; }
-.event > :not(p) { display: flex; gap: .75rem; width: 100%; padding: .4375rem .25rem; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; }
-.event button { cursor: pointer; }
+.event > :is(button, div), .event summary { display: flex; align-items: baseline; gap: .75rem; width: 100%; min-height: 0; padding: .4375rem .25rem; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; }
+.event button, .event summary { cursor: pointer; }
 .event button[aria-pressed=true] { background: var(--picked); box-shadow: inset 0 0 0 2px var(--water); }
-.event p { padding: 0 .25rem .4375rem; }
+.event > p { margin-top: -.25rem; padding: 0 .25rem .4375rem 6.25rem; font-size: .8125rem; }
 .event .time { width: 5.25rem; font-size: .8125rem; line-height: inherit; }
 .event .text { flex: 1; }
-.event.bad .text { color: var(--bad); }
-.event.good .text { color: var(--good); }
+.event .count { flex: none; font-size: .8125rem; color: var(--link); }
+.event.bad > * > .text, .event.bad > details > summary > .text, .event > .failure { color: var(--bad); }
+.event.good > * > .text, .event.good > details > summary > .text { color: var(--good); }
+.event ol { margin: 0 0 .5rem .5rem; padding: 0 0 0 .5rem; border-left: 3px solid var(--bed); list-style: none; }
+.event ol .event { border: 0; }
+.event ol .event > div { padding-block: .1875rem; }
 @media (max-width: 899px) { html:not(.raised) .event .text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
 
 #pane { container-type: inline-size; }

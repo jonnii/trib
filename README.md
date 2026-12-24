@@ -537,7 +537,9 @@ long stretches in which nothing broke.
 What happened is beside the river, newest first, and grows as it happens. On a phone it stays at
 the bottom of the screen. Pick a stage, a commit or a piece of work, or search, and only the
 events about that are left. Pick an event, and the river shows where the work or commit is
-now. Pick something again to let go of it.
+now. Pick something again to let go of it. The steps of a landing, of a stage that
+checks a commit and of a promotion are one entry, which says how that stands and which checks
+failed on the way. Open it to see each step.
 
 The address keeps what you are looking at: what you picked, the search and what you opened. So a
 link shows somebody else the same, and the back button and a reload keep your place. A link to
