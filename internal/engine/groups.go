@@ -262,10 +262,7 @@ func (g *groups) related(head string, work []Request) (related [][]Request, err 
 		return nil, nil
 	}
 	work = work[:min(len(work), 2*g.most*maxTogether)]
-	seers, err := g.seers(head)
-	if err != nil {
-		return nil, err
-	}
+	seers := g.seers(head)
 	if err := g.learnFiles(head, work); err != nil {
 		return nil, err
 	}
@@ -379,14 +376,14 @@ func (r Repo) changes(head string, work []Request) (map[string][]string, error) 
 }
 
 // seers returns which files each check gets to see, for those that don't get all of them.
-func (g *groups) seers(head string) (map[string]func(file string) bool, error) {
+func (g *groups) seers(head string) map[string]func(file string) bool {
 	config, err := g.repo.config(head)
 	if err != nil {
-		return nil, nil // landing says so
+		return nil // landing says so
 	}
 	stage, err := config.Stage(g.stage)
 	if err != nil {
-		return nil, nil
+		return nil
 	}
 	found := map[string]func(string) bool{}
 	for _, name := range stage.Checks {
@@ -407,7 +404,7 @@ func (g *groups) seers(head string) (map[string]func(file string) bool, error) {
 			return slices.ContainsFunc(with, match) && !slices.ContainsFunc(without, match)
 		}
 	}
-	return found, nil
+	return found
 }
 
 // likely matches the files that git would for a pattern, bar rare ones.
@@ -540,7 +537,7 @@ func (g *groups) beginOn(on *aheadOf, m merging, why *failure, run Run) error {
 
 // sounds says whether a check is one of those that pass.
 func sounds(sound []plannedCheck, c plannedCheck) bool {
-	return slices.ContainsFunc(sound, func(s plannedCheck) bool { return s.name == c.name && s.Check.Equal(c.Check) })
+	return slices.ContainsFunc(sound, func(s plannedCheck) bool { return s.name == c.name && s.Equal(c.Check) })
 }
 
 // setAside leaves work that failed to the landing, where one piece can stop everything
