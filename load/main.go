@@ -388,6 +388,7 @@ func (l *load) land(ctx context.Context, at string, w *work) error {
 	}
 	files := map[string]string{w.at + "/" + w.name: w.name + "\n"}
 	switch w.kind {
+	case good: // The ordinary change above is enough.
 	case conflict:
 		files[dir+"/shared"] = w.name + "\n"
 	case broken:
@@ -571,7 +572,7 @@ func (l *load) missing(ctx context.Context) (names []string) {
 // files returns the names of the files that main has now, without their directories.
 func (l *load) files(ctx context.Context) (names []string, err error) {
 	out, err := l.git(ctx, l.remote, "ls-tree", "-r", "--name-only", "main:"+dir)
-	for _, name := range strings.Fields(out) {
+	for name := range strings.FieldsSeq(out) {
 		names = append(names, filepath.Base(name))
 	}
 	return names, err

@@ -80,17 +80,17 @@ func writePromotionPreview(w io.Writer, preview *engine.PromotionPreview, last *
 
 func proofText(p engine.Proof) string {
 	switch p.By {
-	case "commit":
+	case engine.ProofCommit:
 		return "passed before committing"
-	case "land":
+	case engine.ProofLand:
 		return "passed before landing"
-	case "run":
+	case engine.ProofRun:
 		return "passed"
-	case "later":
+	case engine.ProofLater:
 		return "passed later, on " + short(p.Commit)
-	case "skipped":
+	case engine.ProofSkipped:
 		return "skipped"
-	case "none": // No check result is on record.
+	case engine.ProofNone: // No check result is on record.
 	}
 	return "not proven"
 }

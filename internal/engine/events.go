@@ -606,7 +606,7 @@ func (e Event) String() string {
 	case WorkHeld:
 		said = "held: " + work
 	case WorkReleased:
-		said = "back in line: " + work
+		said = "queued again: " + work
 	case WorkReturned:
 		said = "handed back: " + work
 	case WorkLanded:

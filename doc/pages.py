@@ -34,6 +34,8 @@ def on_files(files, config):
     stages = "## Stages and environments"
     monitoring = "## Watching"
     recovery = "## Finding what broke"
+    hooks = "## Hooks"
+    fixing = "## Fixing what broke"
     development = "## Trying the queue under load"
 
     guides = {
@@ -45,7 +47,7 @@ def on_files(files, config):
         "monitoring": """# Monitoring
 
 Run `trib serve` and open [the dashboard](http://127.0.0.1:7337/).
-In this sample repository, select **In line** to see the four branches
+In this sample repository, select **Queued** to see the four branches
 that will share the next run of the checks.
 
 [![Four branches in the merge queue](assets/demos/queue.png)](assets/demos/queue.png)
@@ -56,7 +58,8 @@ and `smoke` is three behind. Choose **Checks** to inspect a stage.
 [![Stage labels along the commit history](assets/demos/stages.png)](assets/demos/stages.png)
 
 """ + section(monitoring, recovery),
-        "recovery": "# Recover from failures\n" + section(recovery, development),
+        "recovery": "# Recover from failures\n" + section(recovery, hooks) + section(fixing, development),
+        "hooks": "# Hooks\n" + section(hooks, fixing).replace("\n## Hooks\n", "", 1),
         "development": "# Developing TRIB\n" + section(development),
     }
     # The README links to its own headings, which end up on several pages.
@@ -65,6 +68,8 @@ and `smoke` is three behind. Choose **Checks** to inspect a stage.
         for name, content in guides.items()
         for heading in re.findall(r"^#{2,} (.+)$", content, re.M)
     }
+
+    pages["hooks"] = "hooks"  # that page's title has replaced the heading
 
     def link(match):
         page = pages.get(match[1])

@@ -76,7 +76,7 @@ func (r railway) workers(ctx context.Context, want int, service string) (a adapt
 		region, a.Have = name, there.NumReplicas
 	}
 	if region == "" {
-		return a, fmt.Errorf("Railway doesn't say in which region %s runs", service)
+		return a, fmt.Errorf("no region reported by Railway for %s", service)
 	}
 	if want < 1 {
 		want, a.Why = 1, "Railway keeps at least one"
@@ -103,7 +103,7 @@ func (r railway) workers(ctx context.Context, want int, service string) (a adapt
 			"service": id, "environment": at.EnvironmentID,
 			"input": object{"multiRegionConfig": object{region: object{"numReplicas": n}}}}, &changed)
 		if err == nil && !changed.ServiceInstanceUpdate {
-			err = errors.New("Railway didn't say that it changed the number")
+			err = errors.New("no confirmation from Railway that it changed the number")
 		}
 		return err
 	}

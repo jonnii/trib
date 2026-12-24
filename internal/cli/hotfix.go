@@ -44,7 +44,11 @@ func writeHotfixStatus(out io.Writer, name, base string, line *engine.HotfixLine
 
 func writeHotfixes(out io.Writer, stage string, h *engine.HotfixLine) {
 	for _, r := range h.Requests {
-		fmt.Fprintf(out, "  hotfix %-8s %s (%s)\n", r.State, r.Title, r.Branch)
+		state := r.State
+		if state == engine.QueueStateWaiting {
+			state = "queued"
+		}
+		fmt.Fprintf(out, "  hotfix %-8s %s (%s)\n", state, r.Title, r.Branch)
 		if r.Why != "" {
 			fmt.Fprintf(out, "           %s\n", r.Why)
 		}

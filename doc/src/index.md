@@ -48,7 +48,7 @@ go install github.com/jonnii/trib@latest
 
 ## Follow the merge queue
 
-Each dot is a branch. Here, four branches are in progress and four are ready to share one run of the checks. Select **In line** in `trib serve` to see which changes will land together.
+Each dot is a branch. Here, four branches are in progress and four are ready to share one run of the checks. Select **Queued** in `trib serve` to see which changes will land together.
 
 [Explore the dashboard →](monitoring.md)
 
@@ -91,7 +91,7 @@ Follow a commit from its first passing checks to staging and production.
 
 ## [Monitoring →](monitoring.md)
 
-See what's in line, which branches need attention and how long checks take.
+See what's queued, which branches need attention and how long checks take.
 
 </div>
 <div markdown>

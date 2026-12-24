@@ -55,7 +55,7 @@ func prepare(ctx context.Context, req adapter.PrepareRequest) (p adapter.StackPl
 		return p, err
 	}
 	if r.Base.Branch != req.Target {
-		return p, fmt.Errorf("Stackit would land this on %q, not on %s", r.Base.Branch, req.Target)
+		return p, fmt.Errorf("would land on %q with Stackit, not on %s", r.Base.Branch, req.Target)
 	}
 	p = adapter.StackPlan{Combines: true, Notes: r.Warnings}
 	for _, m := range r.Members {
@@ -133,7 +133,7 @@ func finish(ctx context.Context, req adapter.FinishRequest) (a adapter.FinishAns
 		return a, err
 	}
 	if got := r.Consolidation; got.PR != c.Number || got.SHA != c.Commit || got.Branch != c.Branch {
-		return a, errors.New("Stackit reported cleanup of a different preparation")
+		return a, errors.New("unexpected cleanup by Stackit of a different preparation")
 	}
 	return adapter.FinishAnswer{Done: true, Why: strings.Join(r.Warnings, "\n")}, nil
 }

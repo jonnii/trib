@@ -26,7 +26,7 @@ says what to do next, so follow that where it differs from this. `trib help` has
 | 0 | it is committed, or it landed | go on, or nothing more |
 | 1 | a check failed, or the work was handed back | mend what the output says, then go back to 2 |
 | 2 | trib couldn't get an answer | read why; it may not be about your change |
-| 3 | the checks are still running, or it is still in line | run the same command again |
+| 3 | the checks are still running, or it is still queued | run the same command again |
 
 If someone should look at the work first, open a pull request before `trib land`. trib then
 holds the work until a person approves it, and lands it after that, so say that it waits

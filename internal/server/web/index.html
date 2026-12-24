@@ -14,6 +14,7 @@
   <img src="favicon.svg" alt="" width="24" height="24">
   <h1 id="repo">trib</h1>
   <nav id="hosted" hidden><a href="../../">All projects</a> <select id="project" aria-label="Project" autocomplete="off"></select></nav>
+  <select id="me" aria-label="Whose work stands out" autocomplete="off"></select>
   <p id="fresh" role="status">Loading</p>
 </header>
 <p id="problem" hidden></p>
@@ -28,6 +29,15 @@
       <div id="bands" role="group" aria-label="Show the work in"></div>
       <div id="log" role="group" aria-label="Show what happened on"></div>
       <p id="tip" role="status" hidden></p>
+      <details id="key" data-key="key">
+        <summary>How to read this</summary>
+        <ul>
+          <li>Each dot is a piece of work. It moves down as it is handed over, checked and landed on the branch.</li>
+          <li>Below that is the branch, newest first. A label shows what a stage has got to: that commit and all below it.</li>
+          <li>A striped line is a stage on its way to a newer commit.</li>
+          <li>Orange is a hotfix. It goes straight to an environment, and to the branch after that.</li>
+        </ul>
+      </details>
     </div>
     <input id="find" type="search" placeholder="Find work and events  /" aria-keyshortcuts="/" aria-label="Find work, events, a name or a folder" autocomplete="off">
     <section id="pane" aria-label="Details" hidden>

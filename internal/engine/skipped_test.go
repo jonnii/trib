@@ -37,9 +37,9 @@ func TestSkippedRelease(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := "verified"
+		want := VerificationVerified
 		if id == skipped {
-			want = "superseded"
+			want = VerificationSuperseded
 		}
 		if m.Verification != want || m.Choices[1].Verification != "superseded" || m.Choices[2].Verification != "verified" {
 			t.Fatalf("verdict %s: %+v", id, m)

@@ -82,12 +82,12 @@ func TestPromoteFromTrib(t *testing.T) {
 	if !preview.Shared || preview.DeployError != nil || preview.From != first || preview.To.SHA != second || preview.To.Title != "start it otherwise" || len(preview.Changes) != 1 || preview.Files != 1 || preview.Added != 1 || preview.Cut != 0 {
 		t.Fatalf("preview: %+v", preview.Manifest)
 	}
-	if len(preview.Proof) != 2 || preview.Proof[0].Name != "good" || preview.Proof[0].By != "run" || preview.Proof[1].Name != "staging" || preview.Proof[1].By != "run" {
+	if len(preview.Proof) != 2 || preview.Proof[0].Name != "good" || preview.Proof[0].By != ProofRun || preview.Proof[1].Name != "staging" || preview.Proof[1].By != ProofRun {
 		t.Errorf("proofs: %+v", preview.Proof)
 	}
 	change := preview.Changes[0]
 	if !slices.Contains(preview.Look, "It changes deploy/start.") || !slices.Contains(change.Made, "Robot") ||
-		len(change.Proof) != 1 || change.Proof[0].By != "run" {
+		len(change.Proof) != 1 || change.Proof[0].By != ProofRun {
 		t.Errorf("changes: %+v, look: %q", preview.Changes, preview.Look)
 	}
 	if err := a.promote("", second); err == nil {
@@ -148,7 +148,7 @@ func TestWhatCannotBePromoted(t *testing.T) {
 	a.push("x")
 	second := a.git("rev-parse", "main")
 	eventually(t, "fast passes", func() bool { return a.shared("confidence/fast") == second })
-	if m := a.preview(second); m.After != "staging" || m.Verification != "unverified" {
+	if m := a.preview(second); m.After != "staging" || m.Verification != VerificationUnverified {
 		t.Fatalf("preview: %+v", m.Manifest)
 	}
 	if err := a.promote(first, second); err == nil || !strings.Contains(err.Error(), "hasn't passed staging") {
