@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -61,10 +62,7 @@ func (w *world) employ(t *Trib) (closed func()) {
 		w.workerJobs.Add(1)
 		pool.scale = func(ctx context.Context) {
 			defer w.workerJobs.Done()
-			pool.keep(ctx, w.workers, func(want int) (adapter.WorkersAnswer, error) {
-				w.resize(want)
-				return adapter.WorkersAnswer{Have: want}, nil
-			})
+			pool.keep(ctx, w.workers, w.askWorkers)
 		}
 	}
 	t.backend = pool
@@ -201,6 +199,36 @@ func (m *machine) cut() {
 	}
 }
 
+// askWorkers can fail before or after applying a change. Repeating a request
+// whose reply got lost must leave the machines already started alone.
+func (w *world) askWorkers(want int) (adapter.WorkersAnswer, error) {
+	w.mu.Lock()
+	have := len(w.machines)
+	if want == have {
+		w.mu.Unlock()
+		return adapter.WorkersAnswer{Have: have}, nil
+	}
+	w.nth["resize"]++
+	n := w.nth["resize"]
+	w.mu.Unlock()
+	if w.workerFaults {
+		switch pick(w.seed, "resize", n) % 10 {
+		case 0:
+			w.count("worker adapter errors")
+			return adapter.WorkersAnswer{}, errors.New("worker service unavailable")
+		case 1:
+			w.count("worker requests refused")
+			return adapter.WorkersAnswer{Have: have, Why: "worker service is busy"}, nil
+		case 2:
+			w.resize(want)
+			w.count("worker replies lost")
+			return adapter.WorkersAnswer{}, errNet
+		}
+	}
+	w.resize(want)
+	return adapter.WorkersAnswer{Have: want}, nil
+}
+
 // resize stands in for the workers adapter. The machines outlive the watcher.
 // Give replacements fresh names and clones even if their predecessors are still exiting.
 func (w *world) resize(want int) {
@@ -235,6 +263,12 @@ func (w *world) worker(lifetime context.Context, who string, first bool) {
 	take := map[string]int{Other: 1 + int(pick(w.seed, who, "other")%2)}
 	if !first {
 		take = []map[string]int{{"fast": 2}, {"fast": 2, "slow": 1}, take}[pick(w.seed, who, "take")%3]
+	}
+	if w.workerFaults && w.chance(25, who, "late start") {
+		w.count("slow worker starts")
+		if !w.sleepContext(lifetime, scaleSlow+time.Minute, who) {
+			return
+		}
 	}
 	var p *party
 	for n := 0; lifetime.Err() == nil; n++ {
@@ -320,5 +354,27 @@ func TestSimulatedWorkersScaleToZero(t *testing.T) {
 	}
 	if w.seen["worker scale-ups"] == 0 || w.seen["worker scale-downs"] == 0 || len(w.machines) != 0 {
 		t.Errorf("got %d workers after %v", len(w.machines), w.seen)
+	}
+}
+
+// The adapter fails, refuses the retry, then loses the reply after starting a
+// worker. Its first job errors and the first attempt to scale down fails too.
+func TestQueueRecoversFromWorkerErrors(t *testing.T) {
+	t.Parallel()
+	w := simulate(t, simOptions{seed: 89907, workers: Scale{0, 1}, workerFaults: true, clients: 1, works: 1})
+	for _, wrong := range w.wrong {
+		t.Error(wrong)
+	}
+	if w.nextMachine != 1 {
+		t.Errorf("started %d machines after losing the reply, want one", w.nextMachine)
+	}
+	for what, least := range map[string]int{
+		"slow worker starts":    1,
+		"worker adapter errors": 2, "worker requests refused": 1, "worker replies lost": 1,
+		"jobs lost: worker ran out of disk space": 1, "landed": 1, "worker scale-downs": 1,
+	} {
+		if w.seen[what] < least {
+			t.Errorf("expected at least %d %s, got %v", least, what, w.seen)
+		}
 	}
 }

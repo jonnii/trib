@@ -1161,7 +1161,9 @@ network fails, checks are flaky, the environment breaks, and the watcher gets ki
 middle of a push. In half of the simulations, workers run the checks, and
 those stop, crash, get slow, or can't be reached for a while. Some runs let the watcher
 start more workers when checks wait and stop them again after five idle minutes. The
-minimum can be zero, so the next check has to wake the workers up again.
+minimum can be zero, so the next check has to wake the workers up again. A request to
+change the number of workers can fail, be refused, or lose its reply after it succeeds.
+Workers can take several minutes to start or run out of disk space during a check.
 
 ```
 go test ./internal/engine -run TestSimulation -v                # a few, as part of the tests
