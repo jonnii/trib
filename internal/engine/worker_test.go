@@ -113,7 +113,7 @@ func TestLandSaysThatLandingIsOff(t *testing.T) {
 	defer l.reportWorker(context.Background(), false)()
 	eventually(t, "a report", func() bool { w := a.queued().Worker; return w != nil && w.OnlyChecks })
 	a.work("work", "work.txt", "work")
-	err := a.Land(context.Background(), "main", "", true, 2*time.Second, 50*time.Millisecond)
+	err := a.Land(context.Background(), "main", "", WaitOptions{Timeout: 2 * time.Second, Interval: 50 * time.Millisecond})
 	if !strings.Contains(a.out.String(), "landing is off") {
 		t.Errorf("%v\n%s", err, a.out)
 	}

@@ -101,15 +101,6 @@ func (w *workshop) run(ctx, closing context.Context) {
 	}
 }
 
-func pause(ctx context.Context, d time.Duration) {
-	if d > 0 {
-		select {
-		case <-ctx.Done():
-		case <-time.After(d):
-		}
-	}
-}
-
 type workshop struct {
 	*Trib
 	client   *http.Client

@@ -131,11 +131,24 @@ func (r Repo) recoverLegacy(branch, target, head, remote string) (string, error)
 	if err != nil || len(above) != 1 || !above[0].empty || above[0].parents[0] != head || above[0].asks != target {
 		return head, err
 	}
-	_, err = r.git("update-ref", "-m", "trib land", "refs/heads/"+branch, remote, head)
+	_, err = r.git("update-ref", "-m", "trib land", git.Branch(branch).String(), remote, head)
 	return remote, err
 }
 
-func (t *Trib) submit(ctx context.Context, head, ref, branch, target, title string, trailers ...string) (string, error) {
+// A submission names the work and where it should land. Base can be a
+// tracking ref or the commit currently deployed for a hotfix.
+type submission struct {
+	Head           git.CommitID
+	Base           git.Revision
+	Branch, Target git.BranchName
+	Title          string
+}
+
+// submit returns the tip to watch, which includes the request commit
+// when talking to a legacy watcher.
+func (t *Trib) submit(ctx context.Context, s submission, trailers ...string) (string, error) {
+	head, ref := string(s.Head), string(s.Base)
+	branch, target, title := string(s.Branch), string(s.Target), s.Title
 	if landed, err := t.repo.contains(ref, head); err != nil || landed {
 		return head, err
 	}
@@ -164,7 +177,7 @@ func (t *Trib) submit(ctx context.Context, head, ref, branch, target, title stri
 	if pending && title == "" {
 		// A legacy trailer can be present locally before its first push.
 		if m.id == head && remote != head {
-			_, err = t.repo.commands().Remote(ctx, "push", "--quiet", "--no-verify", remoteName, head+":refs/heads/"+branch)
+			err = t.repo.pushTip(ctx, s.Branch, git.CommitID(head))
 		}
 		return head, err
 	}
@@ -186,7 +199,7 @@ func (t *Trib) submit(ctx context.Context, head, ref, branch, target, title stri
 	}
 	if !refs {
 		fmt.Fprintln(t.out, "the worker predates request refs, using an empty Trib-Land commit")
-		return t.submitCommit(ctx, head, branch, target, title)
+		return t.submitCommit(ctx, head, s.Branch, target, title)
 	}
 	// A retry in the same second must not inherit the previous verdict.
 	id, err := t.repo.emptyCommit(ctx, head, t.by.message(fmt.Sprintf("%s\n\nSubmitted: %d\n%s", title, time.Now().UnixNano(), strings.Join(trailers, ""))))
@@ -210,7 +223,7 @@ func (t *Trib) submit(ctx context.Context, head, ref, branch, target, title stri
 			return "", readErr
 		}
 		tx := git.Transaction{
-			{Mode: git.FastForward, Ref: git.Branch(branch), New: head},
+			{Mode: git.FastForward, Ref: s.Branch.Ref(), New: head},
 			{Ref: place.remote, Old: old, New: id},
 		}
 		_, pushErr := t.repo.commands().Remote(ctx, tx.PushArgs(remoteName)...)
@@ -227,7 +240,7 @@ func (t *Trib) submit(ctx context.Context, head, ref, branch, target, title stri
 		return "", err // who lands those knows requests, and doesn't look for commits that ask
 	}
 	if err != nil {
-		id, commitErr := t.submitCommit(ctx, head, branch, target, title)
+		id, commitErr := t.submitCommit(ctx, head, s.Branch, target, title)
 		if commitErr != nil {
 			return "", err
 		}
@@ -238,16 +251,22 @@ func (t *Trib) submit(ctx context.Context, head, ref, branch, target, title stri
 	return head, nil
 }
 
+func (r Repo) pushTip(ctx context.Context, branch git.BranchName, head git.CommitID) error {
+	tx := git.Transaction{{Mode: git.FastForward, Ref: branch.Ref(), New: string(head)}}
+	_, err := r.commands().Remote(ctx, tx.PushArgs(remoteName)...)
+	return err
+}
+
 // submitCommit hands work over with an empty commit on its branch.
-func (t *Trib) submitCommit(ctx context.Context, head, branch, target, title string) (string, error) {
+func (t *Trib) submitCommit(ctx context.Context, head string, branch git.BranchName, target, title string) (string, error) {
 	id, err := t.repo.emptyCommit(ctx, head, t.by.message(fmt.Sprintf("%s\n\n%s: %s\n", title, requestTrailer, target)))
 	if err != nil {
 		return "", err
 	}
-	if _, err = t.repo.commands().Remote(ctx, "push", "--quiet", "--no-verify", remoteName, id+":refs/heads/"+branch); err != nil {
+	if err = t.repo.pushTip(ctx, branch, git.CommitID(id)); err != nil {
 		return "", err
 	}
-	_, err = t.repo.git("update-ref", "-m", "trib land", "refs/heads/"+branch, id, head)
+	_, err = t.repo.git("update-ref", "-m", "trib land", branch.Ref().String(), id, head)
 	return id, err
 }
 
