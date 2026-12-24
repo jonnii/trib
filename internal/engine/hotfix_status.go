@@ -2,7 +2,6 @@ package engine
 
 import (
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 
@@ -73,16 +72,16 @@ func (r Repo) hotfixTip(stage string) (string, error) {
 
 // hotfixLine is what a snapshot says about the hotfixes of a stage. It is nil if there is
 // nothing to say.
-func (t *Trib) hotfixLine(ref string, stage Stage, q *Queue) (*HotfixLine, error) {
-	tip, err := t.repo.hotfixTip(stage.Name)
+func (t *Trib) hotfixLine(ref, stage string, q *Queue) (*HotfixLine, error) {
+	tip, err := t.repo.hotfixTip(stage)
 	if err != nil || tip == "" {
 		return nil, err
 	}
-	line, err := t.hotfixes(ref, stage.Name, tip)
+	line, err := t.hotfixes(ref, stage, tip)
 	if err != nil {
 		return nil, err
 	}
-	branch := hotfixBranch(stage.Name)
+	branch := hotfixBranch(stage)
 	if asked, err := t.repo.markers(branch); err != nil {
 		return nil, err
 	} else if len(asked) > 0 {
@@ -105,34 +104,8 @@ func (t *Trib) hotfixLine(ref string, stage Stage, q *Queue) (*HotfixLine, error
 	return line, nil
 }
 
-// WriteStatus prints how the hotfixes are doing.
-func (h *HotfixLine) WriteStatus(out io.Writer, stage string) {
-	for _, r := range h.Requests {
-		fmt.Fprintf(out, "  hotfix %-8s %s (%s)\n", r.State, r.Title, r.Branch)
-		if r.Why != "" {
-			fmt.Fprintf(out, "           %s\n", r.Why)
-		}
-	}
-	for _, f := range h.Fixes {
-		where := "waits to go to " + stage
-		if f.Live {
-			where = "is on " + stage
-		}
-		has := "the main branch doesn't have it yet"
-		if f.In != "" {
-			has = fmt.Sprintf("%s in %s", f.How, short(f.In))
-		} else if h.Merge != nil && h.Merge.Why != "" {
-			has = h.Merge.Why
-		}
-		fmt.Fprintf(out, "  hotfix %s %s\n           it %s; %s\n", short(f.SHA), f.Title, where, has)
-		if len(f.Skipped) > 0 {
-			fmt.Fprintf(out, "           skipped %s: %s%s\n", strings.Join(f.Skipped, ", "), f.Why, f.since())
-		}
-	}
-}
-
-// since says how the skipped checks did afterwards.
-func (f Hotfix) since() string {
+// SkippedResults says how the skipped checks did afterwards.
+func (f Hotfix) SkippedResults() string {
 	by := map[CheckState][]string{}
 	for _, c := range f.Checks {
 		by[c.State] = append(by[c.State], c.Name)
@@ -154,7 +127,7 @@ func (t *Trib) hotfixLines(ref string, config *Config, q *Queue) (map[string]*Ho
 		if stage.Environment == "" {
 			continue
 		}
-		line, err := t.hotfixLine(ref, stage, q)
+		line, err := t.hotfixLine(ref, stage.Name, q)
 		if err != nil {
 			return nil, err
 		}
@@ -189,7 +162,7 @@ func (m *Manifest) lookAtHotfixes() {
 		case m.Back && in || m.Back && !m.Hotfix && f.Live && f.In == "":
 			m.Look = append(m.Look, "It takes away "+name+".")
 		case in && len(f.Skipped) > 0:
-			m.Look = append(m.Look, fmt.Sprintf("%s skipped %s: %s%s.", strings.ToUpper(name[:1])+name[1:], strings.Join(f.Skipped, ", "), f.Why, f.since()))
+			m.Look = append(m.Look, fmt.Sprintf("%s skipped %s: %s%s.", strings.ToUpper(name[:1])+name[1:], strings.Join(f.Skipped, ", "), f.Why, f.SkippedResults()))
 		case !m.Hotfix && f.How == "matched":
 			m.Look = append(m.Look, fmt.Sprintf("Instead of %s, it has %s, which says that it takes its place.", name, short(f.In)))
 		}

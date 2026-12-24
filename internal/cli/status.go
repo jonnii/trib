@@ -136,7 +136,7 @@ func writeEnvironment(out io.Writer, s engine.StageSnapshot) {
 		fmt.Fprintf(out, "  %s needn't go there, since it only changes files that never need a build\n", short(e.Same))
 	}
 	if e.Hotfix != nil {
-		e.Hotfix.WriteStatus(out, s.Name)
+		writeHotfixes(out, s.Name, e.Hotfix)
 	}
 	if e.Ready != "" && e.Running != "" {
 		fmt.Fprintf(out, "  %s passed %s and is %s newer\n", short(e.Ready), e.After, commits(e.Newer))
