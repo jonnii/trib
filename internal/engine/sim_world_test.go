@@ -34,9 +34,9 @@ type simOptions struct {
 	crashes              int  // how often the watcher stops halfway
 	pushes               int  // how often someone pushes to main without asking
 	stacks, amends       bool
-	vanish               bool // some clients never come back
-	outages              int  // how often checks fail on everything for a while
-	workers              int  // how many machines run the checks, or none if the watcher does
+	vanish               bool  // some clients never come back
+	outages              int   // how often checks fail on everything for a while
+	workers              Scale // fixed if Min == Max, local checks if Max == 0
 }
 
 // world is one simulation. It runs inside a synctest bubble, whose clock only moves
@@ -59,8 +59,11 @@ type world struct {
 	codes        map[string]code
 	moves        []move
 	publications [][]pushed
-	extra        []*work    // what nobody looks after yet, as after a push right before the watcher's
-	workplace    *workplace // where the watcher waits for workers now, if it does
+	extra        []*work              // what nobody looks after yet, as after a push right before the watcher's
+	workplace    *workplace           // where the watcher waits for workers now, if it does
+	machines     []context.CancelFunc // requested workers, including any restarting
+	nextMachine  int
+	workerJobs   sync.WaitGroup
 	busy         atomic.Int32
 	racing       int
 	sorting      bool // a quarantine is open
@@ -402,9 +405,13 @@ func (w *world) chance(percentage int, about ...any) bool {
 // sleep waits, and reports whether the simulation still goes on after that. No two
 // parties wake up in the same instant, so that their order doesn't depend on luck.
 func (w *world) sleep(d time.Duration, who string) bool {
+	return w.sleepContext(w.ctx, d, who)
+}
+
+func (w *world) sleepContext(ctx context.Context, d time.Duration, who string) bool {
 	d += time.Duration(pick(w.seed, who, time.Now().UnixNano()) % uint64(time.Second))
 	select {
-	case <-w.ctx.Done():
+	case <-ctx.Done():
 		return false
 	case <-time.After(d):
 		return true
@@ -607,7 +614,7 @@ func (w *world) watch() {
 		p.die = cancel
 		t := newTrib(p.repo, simBackend{party: p}, &voice{world: w, who: "watcher"})
 		closed := func() {}
-		if w.workers > 0 {
+		if w.workers.Max > 0 {
 			closed = w.employ(t)
 			p.die = func() { cancel(); closed() }
 		}

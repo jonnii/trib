@@ -58,7 +58,11 @@ func simulation(seed uint64) simOptions {
 		o.crashEventKind = []string{WorkLanded, CheckPassed, StagePassed, CommitsQuarantined}[draw("trigger", 4)]
 	}
 	if seed > 3 && draw("workers", 2) == 0 {
-		o.workers = 1 + draw("how many workers", 3)
+		n := 1 + draw("how many workers", 3)
+		o.workers = Scale{n, n}
+		if draw("scale", 2) == 0 {
+			o.workers.Min = draw("minimum workers", min(n, 2))
+		}
 	}
 	return o
 }
@@ -93,10 +97,8 @@ func simulate(t *testing.T, o simOptions) (w *world) {
 
 		var wg sync.WaitGroup
 		var clients []*client
+		w.resize(o.workers.Min)
 		wg.Go(w.watch)
-		for i := range o.workers {
-			wg.Go(func() { w.worker(i) })
-		}
 		w.busy.Store(int32(o.clients) + 1)
 		for i := range o.clients {
 			c := w.client(fmt.Sprint("client", i))
@@ -109,7 +111,8 @@ func simulate(t *testing.T, o simOptions) (w *world) {
 		why := w.settle(clients)
 		cancel()
 		wg.Wait()
-		if o.workers > 0 {
+		w.workerJobs.Wait()
+		if o.workers.Max > 0 {
 			time.Sleep(time.Minute) // connections take a while to close
 		}
 		w.count("simulated minutes")
@@ -167,8 +170,14 @@ func (w *world) settle(clients []*client) (why string) {
 		}
 		if why = w.open(clients); why != "" {
 			calm = 0
-		} else if calm++; calm == 5 {
-			return ""
+		} else if calm++; calm >= 5 {
+			w.mu.Lock()
+			extra := len(w.machines) - w.workers.Min
+			w.mu.Unlock()
+			if extra == 0 {
+				return ""
+			}
+			why = fmt.Sprintf("%d extra workers still requested", extra)
 		}
 	}
 	return why
@@ -350,7 +359,7 @@ func (w *world) rightly(v Verdict) {
 	tree := strings.Fields(w.setUp(p.repo.Dir, "merge-tree", "--write-tree", "--no-messages", m[1], v.Request))[0]
 	for _, check := range v.Checks {
 		if p.read(tree).fails(check) == "" {
-			if w.workers > 0 && w.ended(v.Time) {
+			if w.workers.Max > 0 && w.ended(v.Time) {
 				// It failed in the outage, and what it was compared with had to wait for a worker
 				// and passed after it. Only running everything again would tell.
 				w.count("handed back because an outage ended")

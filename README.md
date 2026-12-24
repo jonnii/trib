@@ -1159,7 +1159,9 @@ and `trib land`. What happens is random: they make conflicting changes, break th
 stack branches, change work that is in line, push straight to main, or never come back. The
 network fails, checks are flaky, the environment breaks, and the watcher gets killed in the
 middle of a push. In half of the simulations, workers run the checks, and
-those stop, crash, get slow, or can't be reached for a while.
+those stop, crash, get slow, or can't be reached for a while. Some runs let the watcher
+start more workers when checks wait and stop them again after five idle minutes. The
+minimum can be zero, so the next check has to wake the workers up again.
 
 ```
 go test ./internal/engine -run TestSimulation -v                # a few, as part of the tests
