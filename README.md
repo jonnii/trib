@@ -400,7 +400,11 @@ shown. A draft or request for changes on any of them blocks both paths.
 TRIB checks the merge tree, member heads, bases and reviews again before
 landing. A changed member requires a new preparation.
 
-After a timeout or `-no-wait`, run `trib land --stack` again on the same
+After a timeout or `-no-wait`, run `trib land --stack --resume 27` from any
+Stackit-enabled clone with the same GitHub origin, using your consolidation
+PR number. This checks the GitHub pull ref and preparation, follows an existing
+request, and finalizes after landing. It never resubmits withdrawn work.
+Alternatively, run `trib land --stack` again on the same
 branch in the same clone. It resumes the request or asks Stackit to finalize
 the landed PR and clean up. Retry the same command if cleanup fails. To
 withdraw before landing, use `trib land --stack --abort` from that branch.

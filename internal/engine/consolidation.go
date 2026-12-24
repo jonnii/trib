@@ -55,6 +55,10 @@ func (r Repo) preparation(branch, sha, target, head string) (preparation, error)
 	if !ok || strings.Count(strings.ToLower(msg), "stackit-preparation:") != 1 || json.Unmarshal([]byte(data), &p) != nil {
 		return p, errors.New("missing or malformed Stackit preparation")
 	}
+	// Recovery can derive the utility name from a GitHub pull ref even after deletion.
+	if branch == "" {
+		branch = p.branch()
+	}
 	canonical, _ := json.Marshal(p)
 	if data != string(canonical) || p.Version != 1 || p.Base.Branch != target || p.Repository == "" || !isID(p.Base.SHA) || len(p.Base.SHA) != len(sha) || len(p.Members) == 0 || branch != p.branch() {
 		return p, errors.New("invalid Stackit preparation or target")

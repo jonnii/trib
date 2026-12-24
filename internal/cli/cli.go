@@ -45,6 +45,7 @@ To get work onto main, make a branch and stage your changes, then run
                                          land goes on waiting for it
       --stack                            prepare a Stackit consolidation and land it
       --stack --dry-run                  show members without opening a PR
+      --stack --resume PR                resume a queued or landed PR from any clone
       --stack --abort                    withdraw and abandon the prepared PR
       -no-wait                           hand it over and leave, with status 0
       -hotfix production                 put it on top of what that stage runs, instead of
@@ -160,6 +161,7 @@ func run(ctx context.Context, args []string) error {
 	var follow bool
 	var last int
 	var stack, preview, abort bool
+	var resume int
 	var local, asJSON, landing, reverting, quarantining, noWait, clean, worker bool
 	var every, cleanEvery, limit time.Duration
 	var msgs messages
@@ -179,6 +181,7 @@ func run(ctx context.Context, args []string) error {
 	case "hotfix":
 		flags.StringVar(&ref, "ref", "main", "")
 	case "land":
+		flags.IntVar(&resume, "resume", 0, "")
 		flags.BoolVar(&stack, "stack", false, "")
 		flags.BoolVar(&preview, "dry-run", false, "")
 		flags.BoolVar(&abort, "abort", false, "")
@@ -261,6 +264,15 @@ func run(ctx context.Context, args []string) error {
 		return nil
 	}
 
+	resumeSet := false
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "resume" {
+			resumeSet = true
+		}
+	})
+	if resumeSet && (!stack || resume <= 0 || preview || abort || noWait || title != "") {
+		return errors.New("use land --stack --resume PR with a positive PR number and optionally -ref or -wait")
+	}
 	if stack && hotfix != "" {
 		return errors.New("choose either --stack or --hotfix")
 	}
@@ -373,6 +385,9 @@ func run(ctx context.Context, args []string) error {
 	case "hotfix":
 		return t.Hotfix(ctx, ref, flags.Arg(0), flags.Arg(1))
 	case "land":
+		if resumeSet {
+			return t.ResumeStack(ctx, ref, resume, limit, 3*time.Second)
+		}
 		if stack {
 			return t.LandStack(ctx, ref, title, !noWait, preview, abort, limit, 3*time.Second)
 		}
