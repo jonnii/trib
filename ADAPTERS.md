@@ -71,8 +71,8 @@ Commits show a stack only until someone changes the lower branch. Then the upper
 still has the old commits, and would land them. With an adapter, trib knows better:
 
 - Work lands after the branches below it, whatever order it was handed over in.
-- Work that has everything from the branches below it takes them along, as in git.
-- Work that lacks something from a branch below it is held until that has landed. If
+- Each submitted parent must land before its child, even if the child contains every parent commit.
+- The stacks adapter can identify a parent that has no request yet. If
   that isn't handed over, or was handed back, `trib status` and the page say so.
 - A branch that landed or was deleted holds nothing up.
 

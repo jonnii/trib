@@ -382,7 +382,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	}
 	l.report.Returned = slices.DeleteFunc(l.report.Returned, func(v Verdict) bool { return gone(v.Request) })
 	l.report.Held = slices.DeleteFunc(l.report.Held, func(v Verdict) bool { return gone(v.Request) })
-	l.suspects = slices.DeleteFunc(l.suspects, func(sha string) bool { return !contains(requests, sha) })
+
 	l.about = map[string]Request{}
 	for _, q := range requests {
 		l.about[q.id()] = q
@@ -391,6 +391,9 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		return verdict(l.report.Returned, q.id()) != nil || verdict(l.report.Held, q.id()) != nil ||
 			verdict(l.report.Behind, q.id()) != nil
 	})
+	// A previously suspected child may now be waiting for its parent.
+	// It must not keep the parent out of the next batch.
+	l.suspects = slices.DeleteFunc(l.suspects, func(sha string) bool { return !contains(waiting, sha) })
 	if l.report.Stopped != nil {
 		return l.tryNew(ctx, head, waiting)
 	}

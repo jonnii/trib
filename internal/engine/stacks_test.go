@@ -87,6 +87,8 @@ func TestAStackLandsFromTheBottomUp(t *testing.T) {
 	if err := b.tick(); err != nil {
 		t.Fatal(err)
 	}
+	a.wantLanded("bottom")
+	b.mustTick()
 	if got := a.landed(); got != "bottom top" {
 		t.Errorf("landed %q", got)
 	}
@@ -228,5 +230,45 @@ func TestAConflictWithWhatABranchWasBuiltOnSaysToRestack(t *testing.T) {
 	got := a.explained()
 	if len(got) != 1 || !strings.Contains(got[0].Why, "conflicts with main") || !strings.Contains(got[0].Why, "built on bottom") || !strings.Contains(got[0].Next, "Restack") {
 		t.Errorf("explained %+v", got)
+	}
+}
+
+func TestChildCannotHideBrokenParent(t *testing.T) {
+	a, b := twoMachines(t)
+	a.onTop("base", "origin/main", "broken")
+	a.git("switch", "-qc", "repair")
+	a.git("rm", "-q", "broken")
+	a.write("two", "")
+	a.git("commit", "-qm", "repair the parent")
+	a.handOver()
+	a.handOverBranch("base")
+	b.mustTick()
+	a.wantLanded("")
+	a.onTop("independent", "origin/main", "three")
+	a.handOver()
+	b.mustTick()
+	a.wantLanded("independent")
+	q := a.queued()
+	if len(q.Requests) != 2 || q.Requests[0].State != "returned" || q.Requests[1].State != "held" || !strings.Contains(q.Requests[1].Why, "base, which was handed back") {
+		t.Fatalf("requests = %+v", q.Requests)
+	}
+}
+
+func TestExplicitStackNeedsSeparateSubmissions(t *testing.T) {
+	a, b := stackedOn(t, "test")
+	a.onTop("base", "origin/main", "one")
+	a.onTop("middle", "base", "two")
+	a.onTop("top", "middle", "three")
+	b.says(`{"branches":[{"name":"top","on":"middle"},{"name":"middle","on":"base"}]}`)
+	a.handOver()
+	b.mustTick()
+	a.wantState("held", "Run trib land on middle")
+	a.handOverBranch("middle")
+	b.mustTick()
+	a.wantLanded("")
+	a.handOverBranch("base")
+	for _, want := range []string{"base", "base middle", "base middle top"} {
+		b.mustTick()
+		a.wantLanded(want)
 	}
 }
