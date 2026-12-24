@@ -191,7 +191,7 @@ func TestKeepingWorksInAShallowClone(t *testing.T) {
 	f.git("commit", "-q", "-m", "second")
 	dir := filepath.Join(t.TempDir(), "clone")
 	f.git("clone", "-q", "--depth=1", "file://"+f.repo.Dir, dir)
-	repo := Repo{dir}
+	repo := Repo{Dir: dir}
 	job := Job{Check: "a", Command: "git log --oneline | wc -l; git config remote.origin.url", Commit: f.git("rev-parse", "main"), Keep: true}
 	var out bytes.Buffer
 	res, err := newLocal(repo, 1).Run(context.Background(), job, &out)

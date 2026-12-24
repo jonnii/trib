@@ -38,14 +38,14 @@ func worker(t *testing.T, a *fixture, address, take string, most int) (stop func
 func closingWorker(t *testing.T, a *fixture, closing context.Context, address, take string, most int) (stop func()) {
 	t.Helper()
 	dir := t.TempDir()
-	if _, err := (Repo{dir}).run("clone", "-q", a.git("remote", "get-url", "origin"), "."); err != nil {
+	if _, err := (Repo{Dir: dir}).run("clone", "-q", a.git("remote", "get-url", "origin"), "."); err != nil {
 		t.Fatal(err)
 	}
 	// It gets nothing from the remote, only from the watcher.
-	if _, err := (Repo{dir}).run("remote", "remove", "origin"); err != nil {
+	if _, err := (Repo{Dir: dir}).run("remote", "remove", "origin"); err != nil {
 		t.Fatal(err)
 	}
-	repo, out := Repo{dir}, &bytes.Buffer{}
+	repo, out := Repo{Dir: dir}, &bytes.Buffer{}
 	w := newTrib(repo, newLocal(repo, 1), out)
 	limits, err := ParseTake(take)
 	if err != nil {
@@ -334,7 +334,7 @@ func TestAWorkerStartsWithAnEmptyRepository(t *testing.T) {
 	_, b := twoMachines(t)
 	b.git("tag", "confidence/fast", "main")
 	_, address := pooled(t, b)
-	dir := Repo{t.TempDir()}
+	dir := Repo{Dir: t.TempDir()}
 	if _, err := dir.run("init", "-q"); err != nil {
 		t.Fatal(err)
 	}

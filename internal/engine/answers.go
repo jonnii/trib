@@ -77,7 +77,9 @@ func (r Repo) ask(args []string) (string, error) {
 		return said.out, said.err
 	}
 	// A ref may have moved before git got to it.
-	if now, ok := r.about(args); ok && now == about {
+	// A snapshot may still have the old name after Git read a new one.
+	// Only the live refs can validate an entry for the shared answer cache.
+	if now, ok := (Repo{Dir: r.Dir}).about(args); ok && now == about {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		if a.size += len(key) + len(said.out); a.size > maxAnswers {
@@ -337,6 +339,9 @@ type refs map[string]string
 // refs reads the refs. The files that they are in have a fixed format: see git help
 // gitrepository-layout and git help pack-refs. It reports false if they aren't in those.
 func (r Repo) refs() (refs, bool) {
+	if r.view != nil {
+		return *r.view, true
+	}
 	dirs, ok := r.gitDirs()
 	if !ok {
 		return nil, false
@@ -466,28 +471,14 @@ func (r Repo) listRefs(under ...string) (string, error) {
 
 // ref returns what a ref holds, by its full name. It is empty if there is no such ref.
 func (r Repo) ref(name string) (string, error) {
+	if r.view != nil {
+		return (*r.view).id(name), nil
+	}
 	// A loose ref wins over a packed one. Read packed-refs second, since
 	// Git packs a ref before removing its loose file. Leave symbolic refs
 	// and other storage formats to the usual resolver.
-	if strings.HasPrefix(name, "refs/") && fs.ValidPath(name) && !strings.Contains(name, "\\") {
-		if dirs, ok := r.gitDirs(); ok {
-			if _, err := os.Lstat(filepath.Join(dirs[1], "reftable")); errors.Is(err, fs.ErrNotExist) {
-				data, err := os.ReadFile(filepath.Join(dirs[1], name))
-				if id := strings.TrimSpace(string(data)); err == nil && isID(id) {
-					return id, nil
-				}
-				if errors.Is(err, fs.ErrNotExist) {
-					if packed, ok := r.shared("packed-refs"); ok {
-						for line := range strings.Lines(packed) {
-							if id, ref, ok := strings.Cut(strings.TrimSuffix(line, "\n"), " "); ok && ref == name && isID(id) {
-								return id, nil
-							}
-						}
-						return "", nil
-					}
-				}
-			}
-		}
+	if id, ok := r.singleRef(name); ok {
+		return id, nil
 	}
 	out, err := r.listRefs(name)
 	for line := range strings.Lines(out) {
@@ -496,6 +487,37 @@ func (r Repo) ref(name string) (string, error) {
 		}
 	}
 	return "", err
+}
+
+func (r Repo) singleRef(name string) (string, bool) {
+	if !strings.HasPrefix(name, "refs/") || !fs.ValidPath(name) || strings.Contains(name, "\\") {
+		return "", false
+	}
+	dirs, ok := r.gitDirs()
+	if !ok {
+		return "", false
+	}
+	if _, err := os.Lstat(filepath.Join(dirs[1], "reftable")); !errors.Is(err, fs.ErrNotExist) {
+		return "", false
+	}
+	data, err := os.ReadFile(filepath.Join(dirs[1], name))
+	if err == nil {
+		id := strings.TrimSpace(string(data))
+		return id, isID(id)
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return "", false
+	}
+	packed, ok := r.shared("packed-refs")
+	if !ok {
+		return "", false
+	}
+	for line := range strings.Lines(packed) {
+		if id, ref, ok := strings.Cut(strings.TrimSuffix(line, "\n"), " "); ok && ref == name && isID(id) {
+			return id, true
+		}
+	}
+	return "", true
 }
 
 // isID says whether a revision is the full id of an object, rather than a name that can

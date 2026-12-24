@@ -421,7 +421,7 @@ func (w *world) sleepContext(ctx context.Context, d time.Duration, who string) b
 
 // join gives somebody a clone.
 func (w *world) join(name string) *party {
-	p := &party{world: w, name: name, repo: Repo{filepath.Join(w.dir, name)}}
+	p := &party{world: w, name: name, repo: Repo{Dir: filepath.Join(w.dir, name)}}
 	// A concurrent push can remove its temporary object directory while a
 	// local clone copies it. Fetch from advertised refs as a remote client would.
 	w.setUp(w.dir, "clone", "--no-local", "--quiet", "remote.git", name)

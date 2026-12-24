@@ -77,15 +77,17 @@ type Trib struct {
 		log *eventLog
 	}
 	page   *pageLink // where Watch hears of promotions besides the repository
-	inputs struct {
-		mu    sync.Mutex
-		known map[string]input // by tree and patterns
-		since time.Time
-	}
+	inputs *inputCache
+}
+
+type inputCache struct {
+	mu    sync.Mutex
+	known map[string]input // by tree and patterns
+	since time.Time
 }
 
 func newTrib(repo Repo, backend Backend, out io.Writer) *Trib {
-	return &Trib{repo: repo, backend: backend, out: &lockedWriter{w: out}}
+	return &Trib{repo: repo, inputs: &inputCache{}, backend: backend, out: &lockedWriter{w: out}}
 }
 
 // lockedWriter lets checks and searches print at the same time.
