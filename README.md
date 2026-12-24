@@ -948,3 +948,34 @@ flags. Record the commit and keep the raw output for each run. Compare repeated
 runs before interpreting a change. The load command includes time spent mending
 work in its wait percentiles. With fewer than 100 landings p99 is the longest
 wait. Simulation minutes use a virtual clock and do not measure throughput.
+
+### Extended verification
+
+The nightly GitHub workflow runs a ten-minute simulation on main and takes
+five samples per event benchmark. It retains logs and reports for 30 days.
+It has read-only access and does not move confidence tags or deploy anything.
+A failed run leaves logs instead of a passing report.
+
+To run it locally, use Python 3.9 or newer, Go, Git and tar. Run from the
+repository root and give each run a new directory. The script runs code from
+a temporary archive of the named revision (default HEAD), so use trusted
+commits only. Local edits are excluded.
+
+```sh
+script/verify run /tmp/candidate --revision confidence/staging
+script/verify run /tmp/running --revision env/production
+script/verify review /tmp/candidate --baseline /tmp/running
+```
+
+Review reads the current production preview with `script/trib promote -json
+production`. It checks both revisions before comparing median time per
+operation. Positive percentages mean slower. Use the same machine and Go
+version under similar load. A difference is a reason to repeat the measurement.
+Omit `--baseline` to review only the candidate, for example when production
+predates the benchmarks. Use `--stage` to review another environment.
+
+Use `--duration 1m --seed 2` for a shorter run. The budget stops new seeds
+from starting. Look in `soak.log` for coverage, `bench.log` for raw samples
+and `report.json` for the exact revision and completed seeds. Reproduce a
+failure on that revision with `go test ./internal/engine -run '^TestSimulation$'
+-sim.seed 2`, replacing 2 with the failing seed.
