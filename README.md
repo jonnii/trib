@@ -309,6 +309,9 @@ and exits with status 1, and the rest goes ahead. Fix the branch and run
 `trib land` again. A check has to fail twice before trib hands work back for it, so
 that a flaky one rarely does.
 
+A [merge tool](ADAPTERS.md#merging) can settle some of the conflicts that git can't, before
+work is handed back for them. There is none unless `trib.yaml` names one.
+
 If a check already fails on main without your work, it says so.
 
 `trib land` pushes your branch and a request under `refs/trib/requests/<target>/<branch>`
