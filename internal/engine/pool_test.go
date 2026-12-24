@@ -419,8 +419,9 @@ func TestAWorkerStartsWithAnEmptyRepository(t *testing.T) {
 
 func TestChecksDontSeeTheWorkPassword(t *testing.T) {
 	t.Setenv(WorkPasswordVariable, testPassword)
+	t.Setenv(MetricsTokenVariable, testPassword)
 	for _, kv := range cleanEnv() {
-		if strings.HasPrefix(kv, WorkPasswordVariable) {
+		if strings.HasPrefix(kv, WorkPasswordVariable) || strings.HasPrefix(kv, MetricsTokenVariable) {
 			t.Error("checks get", kv)
 		}
 	}

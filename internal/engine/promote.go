@@ -656,6 +656,9 @@ const AskedPath = "/asked.json"
 // a flag, because every user of a machine can see its processes' flags.
 const PasswordVariable = "TRIB_PASSWORD"
 
+// MetricsTokenVariable grants read-only access to the metrics endpoint.
+const MetricsTokenVariable = "TRIB_METRICS_TOKEN"
+
 func Loopback(host string) bool {
 	ip := net.ParseIP(host)
 	return host == "localhost" || ip != nil && ip.IsLoopback()

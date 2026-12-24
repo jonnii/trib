@@ -1,0 +1,113 @@
+package server
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jonnii/trib/internal/engine"
+)
+
+func TestMetrics(t *testing.T) {
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.org", "GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.org")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-b", "main")
+	if err := os.WriteFile(filepath.Join(dir, "trib.yaml"), []byte("checks:\n  good: echo ok\nstages:\n  - name: fast\n    checks: [good]\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "trib.yaml")
+	land := func(wait string) engine.Commit {
+		git("commit", "--allow-empty", "-m", "test", "-m", "Trib-Landed: secret-branch request=abc waited="+wait)
+		return engine.Commit{SHA: git("rev-parse", "HEAD")}
+	}
+	land("invalid")
+	first := land("15s")
+	tr, err := engine.Open(dir, io.Discard, engine.Options{Local: true, Jobs: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const token = "test-only-metrics-secret"
+	page := handler(t.Context(), tr, "main", "password", token, false)
+	get := func(h http.Handler, path, auth string, status int) string {
+		t.Helper()
+		r := httptest.NewRequest("GET", "http://localhost"+path, nil)
+		if auth == "basic" {
+			r.SetBasicAuth("trib", "password")
+		} else if auth != "" {
+			r.Header.Set("Authorization", "Bearer "+auth)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != status || status == 200 && !strings.Contains(w.Header().Get("Content-Type"), "version=0.0.4") {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		return w.Body.String()
+	}
+	get(page, "/metrics", "", 401)
+	get(page, "/metrics", "bad", 401)
+	get(page, "/status.json", token, 401)
+	get(Handler(t.Context(), tr, "missing", "password"), "/metrics", "basic", 503)
+	for _, auth := range []string{"basic", token} {
+		body := get(page, "/metrics", auth, 200)
+		for _, line := range []string{"# TYPE trib_time_to_land_seconds histogram", "trib_time_to_land_seconds_bucket{le=\"5\"} 0", "trib_time_to_land_seconds_bucket{le=\"15\"} 1", "trib_time_to_land_seconds_bucket{le=\"+Inf\"} 1", "trib_time_to_land_seconds_count 1", "trib_time_to_land_seconds_sum 15"} {
+			if !strings.Contains(body, line+"\n") {
+				t.Fatalf("missing %s in %s", line, body)
+			}
+		}
+		if strings.Contains(body, "secret-branch") || strings.Contains(body, "trib_queue_requests") {
+			t.Fatal(body)
+		}
+	}
+	var h landingHistogram
+	check := func(commits []engine.Commit, n int64, sum float64) {
+		t.Helper()
+		if err := h.update(tr, commits); err != nil || h.count != n || h.sum != sum {
+			t.Fatalf("count %d sum %g err %v", h.count, h.sum, err)
+		}
+	}
+	check([]engine.Commit{first}, 1, 15)
+	second := land("0s")
+	check([]engine.Commit{second, first}, 2, 15)
+	check([]engine.Commit{second, first}, 2, 15)
+	check([]engine.Commit{first}, 1, 15)
+	if body := get(Handler(t.Context(), tr, "main", "password"), "/metrics", "basic", 200); !strings.Contains(body, "trib_time_to_land_seconds_count 2\n") {
+		t.Fatal(body)
+	}
+}
+
+func TestMetricsGauges(t *testing.T) {
+	now := time.Unix(1000, 0)
+	s := &engine.Snapshot{Taken: now, Queue: &engine.Queue{
+		Requests: []engine.Request{{State: "waiting", Time: now.Add(-20 * time.Second)}, {State: "waiting", Time: now.Add(-10 * time.Second)}, {State: "held", Time: now.Add(time.Second)}},
+		Worker:   &engine.Worker{Updated: now, Pool: &engine.PoolStatus{Workers: []engine.WorkerStatus{{Offer: engine.Offer{Most: 4}, Running: map[string]int{"kind": 2}}}, Waiting: map[string]int{"kind": 3}}},
+	}, Stages: []engine.StageSnapshot{{Name: "fast", State: "passed", Timings: []engine.Timing{
+		{Checks: []engine.CheckTime{{Name: "a\"\\\nb", Seconds: 2.5}}},
+		{Checks: []engine.CheckTime{{Name: "a\"\\\nb", Seconds: 4}}},
+	}}}}
+	var b strings.Builder
+	writeMetrics(&b, s, &landingHistogram{})
+	for _, line := range []string{"trib_queue_requests{state=\"waiting\"} 2", "trib_queue_requests{state=\"returned\"} 0", "trib_queue_oldest_request_age_seconds{state=\"waiting\"} 20", "trib_queue_oldest_request_age_seconds{state=\"held\"} 0", "trib_stage_state{stage=\"fast\",state=\"passed\"} 1", "trib_check_last_duration_seconds{stage=\"fast\",check=\"a\\\"\\\\\\nb\"} 2.5", "trib_pool_slots 4", "trib_pool_running_jobs 2", "trib_pool_waiting_jobs 3"} {
+		if !strings.Contains(b.String(), line+"\n") {
+			t.Errorf("missing %q in %s", line, b.String())
+		}
+	}
+	if strings.Count(b.String(), "trib_check_last_duration_seconds{") != 1 {
+		t.Error("duplicate check")
+	}
+}

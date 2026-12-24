@@ -885,6 +885,58 @@ Two addresses answer without the password, so that a stage can check the page it
 the repository. If it was built without git's information, put the commit in
 `TRIB_VERSION`.
 
+### Scraping metrics
+
+`GET /metrics` on `trib serve` returns Prometheus text format 0.0.4. Try
+`curl -fsS http://127.0.0.1:7337/metrics` on a local page. The page's access
+rules apply, including HTTP Basic authentication when you set `TRIB_PASSWORD`.
+For a standalone password-protected page, set `TRIB_METRICS_TOKEN` to a
+separate random secret of at least 20 characters. This lets a scraper read only
+`GET /metrics`. Put the same token in the scraper's credentials file. Use HTTPS
+when scraping across a network.
+
+```yaml
+scrape_configs:
+  - job_name: trib
+    scheme: https
+    scrape_interval: 30s
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/trib.token
+    static_configs:
+      - targets: [trib.example.org]
+        labels:
+          project: example
+          branch: main
+```
+
+Scrape one instance per project and branch to avoid double counting. The server
+labels series by stage, check and state. A failed snapshot or history read
+returns HTTP 503, so monitor `up{job="trib"}` for failed scrapes.
+
+`trib_time_to_land_seconds` measures handover through landing, including holds
+and checks. A consolidated stack handed over once counts once. Each timed
+request in a batch counts separately. The first scrape rebuilds the histogram
+from `Trib-Landed` trailers in available first-parent history. Later scrapes
+add new landings. Rewriting or truncating history can reset the totals. Rates
+measure changes since scraping began, so historical totals don't backfill a chart.
+
+Estimate p90 over the last day with PromQL. Use 0.50 for the median or 0.99 for p99.
+Check the sample count alongside the estimate, especially on quiet branches.
+
+```promql
+histogram_quantile(0.90, rate(trib_time_to_land_seconds_bucket[1d]))
+increase(trib_time_to_land_seconds_count[1d])
+```
+
+Compare `trib_queue_requests` and `trib_queue_oldest_request_age_seconds` by
+state to see where work is waiting. Age starts at handover. Returned work is
+out of line. Compare `trib_pool_running_jobs` with `trib_pool_slots` while
+`trib_pool_waiting_jobs` is positive. Check `trib_pool_unserved_kinds` for jobs
+no worker can take. Queue and pool series appear only when reported.
+`trib_stage_commits_behind`, `trib_stage_state` and `trib_check_last_duration_seconds`
+show stage progress and the latest run of each check in recent timings.
+
 ## Watching from a server
 
 `deploy/Dockerfile` keeps `trib watch` running on this repository. It needs one

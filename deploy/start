@@ -54,7 +54,7 @@ work)
 		set -- "$name=$(printenv "$name")" "$@"
 	done
 	exec env -i PATH="$PATH" HOME="$HOME" TRIB_WORK_PASSWORD="${TRIB_WORK_PASSWORD:-}" "$@" ;;
-serve) exec env -i PATH="$PATH" HOME="$HOME" TRIB_PASSWORD="$TRIB_PASSWORD" \
+serve) exec env -i TRIB_METRICS_TOKEN="${TRIB_METRICS_TOKEN:-}" PATH="$PATH" HOME="$HOME" TRIB_PASSWORD="$TRIB_PASSWORD" \
 	TRIB_ADAPTER_GITHUB_WEBHOOK_SECRET="${TRIB_ADAPTER_GITHUB_WEBHOOK_SECRET:-}" \
 	TRIB_VERSION="${TRIB_VERSION:-${RAILWAY_GIT_COMMIT_SHA:-}}" trib serve -addr "0.0.0.0:${PORT:-8080}" "$@" ;;
 esac
