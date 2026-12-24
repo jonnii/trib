@@ -500,6 +500,10 @@ An approval is for one commit. If anything changes after that, the work needs an
 Handing it over doesn't count as a change. If someone asks for changes, the work is
 handed back until they approve or withdraw that, and a draft waits until it is ready.
 
+**Closing a pull request without merging it stops the work**, even while its checks run. It is
+handed back, and so is other work that includes its commits, until you reopen it or somebody
+opens another one. Only a branch that was rewritten without those commits counts as new work.
+
 Work that includes the branch of another pull request waits for that approval too. A
 stacked pull request has to go into main by the time it lands. trib says so when that is
 all that is missing: a forge can't show it as merged otherwise.
