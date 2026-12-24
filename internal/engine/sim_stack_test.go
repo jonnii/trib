@@ -10,8 +10,8 @@ import (
 )
 
 // Exercise a real remote and the forge adapter at the boundary between two
-// watchers. Replay any schedule with -run TestStackitSimulation -sim.seed N.
-func TestStackitSimulation(t *testing.T) {
+// watchers. Replay any schedule with -run TestCombinedSimulation -sim.seed N.
+func TestCombinedSimulation(t *testing.T) {
 	seeds := []uint64{1, 2, 3, 4, 5, 6}
 	if *simSeed != 0 {
 		seeds = []uint64{*simSeed}
@@ -20,13 +20,14 @@ func TestStackitSimulation(t *testing.T) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			a, b, p, pulls := preparedStack(t)
 			ctx := context.Background()
-			c := stackCandidate{stackRevision{p.branch(), pulls[2].Head}, 3, pulls[2].URL}
-			a.git("push", "-q", "origin", c.SHA+":refs/pull/3/head")
+			c := p.Combined
+			b.answers("made", asJSON(t, p))
+			a.answers("made", asJSON(t, p))
 			a.git("switch", "-q", "main")
 			if _, _, err := a.sync(ctx, "main"); err != nil {
 				t.Fatal(err)
 			}
-			if err := a.submitStack(ctx, "main", "one release", c); err != nil {
+			if err := a.handOverCombined(ctx, remoteBranchRef("main"), "main", "one release", p); err != nil {
 				t.Fatal(err)
 			}
 			b.stackReviews(pulls)
@@ -34,7 +35,7 @@ func TestStackitSimulation(t *testing.T) {
 			a.wantState("held", "whole stack")
 			approve := func() {
 				if seed%2 == 0 {
-					pulls[2].Reviews = approved(c.SHA)
+					pulls[2].Reviews = approved(c.Commit)
 				} else {
 					for i := range p.Members {
 						pulls[i].Reviews = approved(pulls[i].Head)
@@ -92,7 +93,7 @@ func TestStackitSimulation(t *testing.T) {
 			}
 			head := a.remoteMain()
 			a.git("fetch", "-q", "origin")
-			for _, sha := range []string{"main", c.SHA, p.Members[0].SHA, p.Members[1].SHA} {
+			for _, sha := range []string{"main", c.Commit, p.Members[0].Commit, p.Members[1].Commit} {
 				a.git("merge-base", "--is-ancestor", sha, head)
 			}
 			if got := a.git("rev-list", "--first-parent", "--count", "main.."+head); got != "1" {

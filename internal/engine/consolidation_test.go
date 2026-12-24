@@ -4,26 +4,28 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/jonnii/trib/adapter"
 )
 
-// A real two-parent candidate with the same record Stackit stores. Neither
-// member changes its base or gets a request of its own.
-func preparedStack(t *testing.T) (a, b *fixture, p preparation, pulls []adapter.Pull) {
+// preparedStack makes a stack of two and a pull request that combines them. Neither member
+// changes its base or gets a request of its own.
+func preparedStack(t *testing.T) (a, b *fixture, plan adapter.StackPlan, pulls []adapter.Pull) {
 	a, b = withForge(t, "")
 	a.onTop("bottom", "main", "one")
 	a.onTop("top", "bottom", "two")
-	p = preparation{1, "github.com/o/r", stackRevision{"main", a.git("rev-parse", "main")}, []stackMember{
-		{stackRevision{"bottom", a.git("rev-parse", "bottom")}, 1, "main"},
-		{stackRevision{"top", a.git("rev-parse", "top")}, 2, "bottom"},
-	}}
-	data, _ := json.Marshal(p)
-	sha := a.git("commit-tree", "top^{tree}", "-p", "main", "-p", "top", "-m", "stack\n\n"+stackTrailer+string(data))
-	a.git("push", "-q", "origin", sha+":refs/heads/"+p.branch())
-	for _, m := range append(p.Members, stackMember{stackRevision{p.branch(), sha}, 3, "main"}) {
-		pulls = append(pulls, adapter.Pull{Branch: m.Branch, Number: m.PR, Into: m.Base, Head: m.SHA, URL: fmt.Sprintf("https://%s/pull/%d", p.Repository, m.PR)})
+	sha := a.git("commit-tree", "top^{tree}", "-p", "main", "-p", "top", "-m", "stack")
+	a.git("push", "-q", "origin", sha+":refs/heads/combined")
+	member := func(branch, commit, into string, number int) adapter.StackMember {
+		return adapter.StackMember{Branch: branch, Commit: commit, Into: into, Number: number, URL: fmt.Sprintf("https://forge.example/%d", number)}
+	}
+	all := member("combined", sha, "main", 3)
+	plan = adapter.StackPlan{Combines: true, Combined: &all, Members: []adapter.StackMember{
+		member("bottom", a.git("rev-parse", "bottom"), "main", 1), member("top", a.git("rev-parse", "top"), "bottom", 2)}}
+	for _, m := range append(slices.Clone(plan.Members), all) {
+		pulls = append(pulls, adapter.Pull{Branch: m.Branch, Number: m.Number, Into: m.Into, Head: m.Commit, URL: m.URL})
 	}
 	return
 }
@@ -34,16 +36,20 @@ func (f *fixture) stackReviews(pulls []adapter.Pull) {
 	f.answers("pulls", string(data))
 }
 
-func TestStackitApproval(t *testing.T) {
+func TestCombinedApproval(t *testing.T) {
 	for _, mode := range []string{"individual", "combined", "revoked", "moved"} {
 		t.Run(mode, func(t *testing.T) {
 			a, b, p, pulls := preparedStack(t)
-			sha := pulls[2].Head
-			id, err := a.repo.emptyCommit(context.Background(), sha, "stack\n\nTrib-Stackit-PR: 3\n")
+			sha, base := pulls[2].Head, a.remoteMain()
+			trailer, err := stackOnRequest(p)
 			if err != nil {
 				t.Fatal(err)
 			}
-			a.git("push", "-q", "origin", id+":"+requestPrefix("main")+p.branch())
+			id, err := a.repo.emptyCommit(context.Background(), sha, "stack\n\n"+trailer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a.git("push", "-q", "origin", id+":"+requestPrefix("main")+p.Combined.Branch)
 			pulls[0].Reviews = approved(pulls[0].Head)
 			b.stackReviews(pulls)
 			b.mustTick()
@@ -82,23 +88,51 @@ func TestStackitApproval(t *testing.T) {
 					}
 				}}
 				b.mustTick()
-				if a.remoteMain() != p.Base.SHA {
+				if a.remoteMain() != base {
 					t.Fatal("landed a stale stack")
 				}
 				return
 			}
 			b.mustTick()
-			a.wantLanded(p.branch())
+			a.wantLanded(p.Combined.Branch)
 			a.git("merge-base", "--is-ancestor", sha, a.remoteMain())
 		})
 	}
 }
 
-func TestStackitRejectsDifferentTree(t *testing.T) {
-	a, _, p, _ := preparedStack(t)
-	data, _ := json.Marshal(p)
-	bad := a.git("commit-tree", "bottom^{tree}", "-p", "main", "-p", "top", "-m", "stack\n\n"+stackTrailer+string(data))
-	if _, err := a.repo.preparation(p.branch(), bad, "main", p.Base.SHA); err == nil {
-		t.Error("accepted different tree")
+func TestCombinedIsOnlyTheStack(t *testing.T) {
+	a, _, good, _ := preparedStack(t)
+	base := a.git("rev-parse", "main")
+	if err := a.repo.checkCombined(&good, "main", base); err != nil {
+		t.Fatal(err)
+	}
+	commit := func(tree string, parents ...string) func(p *adapter.StackPlan) {
+		args := []string{"commit-tree", tree, "-m", "stack"}
+		for _, parent := range parents {
+			args = append(args, "-p", parent)
+		}
+		sha := a.git(args...)
+		return func(p *adapter.StackPlan) { p.Combined.Commit = sha }
+	}
+	for name, change := range map[string]func(p *adapter.StackPlan){
+		"other files":             commit("bottom^{tree}", "main", "top"),
+		"another parent":          commit("top^{tree}", "main", "bottom"),
+		"one parent":              commit("top^{tree}", "main"),
+		"not based on the target": commit("top^{tree}", "bottom", "top"),
+		"another target":          func(p *adapter.StackPlan) { p.Combined.Into = "release" },
+		"no combined one":         func(p *adapter.StackPlan) { p.Combined = nil },
+		"a number twice":          func(p *adapter.StackPlan) { p.Members[1].Number = 1 },
+		"its own number":          func(p *adapter.StackPlan) { p.Members[1].Number = 3 },
+		"an empty member":         func(p *adapter.StackPlan) { p.Members[0].Commit = p.Members[1].Commit },
+		"in the wrong order": func(p *adapter.StackPlan) {
+			p.Members[0].Commit, p.Members[1].Commit = p.Members[1].Commit, p.Members[0].Commit
+		},
+	} {
+		all := *good.Combined
+		bad := adapter.StackPlan{Combines: true, Combined: &all, Members: slices.Clone(good.Members)}
+		change(&bad)
+		if err := a.repo.checkCombined(&bad, "main", base); err == nil {
+			t.Errorf("accepted %s", name)
+		}
 	}
 }

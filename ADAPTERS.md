@@ -122,7 +122,10 @@ ask that again after an interruption. If it fails, it leaves things as they were
 
 A tool that makes one more pull request of the whole stack says `"combines": true`, and once that is
 there, has it in `combined`, with the same fields as a member. Then that lands, and it can be
-approved in place of the members. `notes` are for the person who runs trib, and trib gives `keep` back
+approved in place of the members. trib checks that it is nothing but a clean merge of the top member
+into a commit of the target. To go on with one from another machine, trib asks with its `number` in
+place of `branch` and `plan`, and the adapter answers with the plan that it was made with, even if it
+is closed by then. `notes` are for the person who runs trib, and trib gives `keep` back
 as it is.
 
 ```json
@@ -377,8 +380,6 @@ would run where the page or the command runs, because a person waits for the ans
 
 ## Where trib assumes a tool today
 
-The program itself assumes only git, with a remote called `origin`, with one exception: what
-lands a stack that Stackit combined still reads Stackit's own format, and expects pull requests at
-`/pull/` and `refs/pull/` as on GitHub. That is to move behind the seam. `deploy/` assumes
+The program itself assumes only git, with a remote called `origin`. `deploy/` assumes
 GitHub and Railway, because it is how trib runs for its own repository. It has the adapters
 for the forge and for deploying, and passes only their settings on.

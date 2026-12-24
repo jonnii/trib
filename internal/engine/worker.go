@@ -95,7 +95,7 @@ func (l *lander) reportWorker(ctx context.Context) func() {
 			case <-timer.C:
 			}
 			w.mu.Lock()
-			report := Worker{Version: Version(), Updated: time.Now(), Capabilities: []string{"request-refs", "request-branches", "progressive-stacks", hotfixCapability, stackCapability}, Request: w.request, Checks: w.checks}
+			report := Worker{Version: Version(), Updated: time.Now(), Capabilities: []string{"request-refs", "request-branches", "progressive-stacks", hotfixCapability, combinedStacks}, Request: w.request, Checks: w.checks}
 			w.mu.Unlock()
 			if p, ok := l.backend.(*Pool); ok {
 				report.Pool = p.status()

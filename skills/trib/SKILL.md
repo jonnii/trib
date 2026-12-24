@@ -56,7 +56,7 @@ lists the members and what is missing. Run it again to go on, or with
 
 For a single release with Stackit 0.32+, submit all member PRs with Stackit.
 From the tip, preview with `trib land --stack --dry-run`, then use
-`trib land --stack` once the worker advertises `stackit-preparation-v1`.
+`trib land --stack` once the worker advertises `combined-stacks`.
 Keep the members out of the separate queue. Approval of the consolidation
 or every member suffices, subject to drafts and change requests. Resume with
 `trib land --stack --resume PR` from any Stackit clone of the same GitHub repository. To withdraw an unlanded

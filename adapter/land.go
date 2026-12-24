@@ -22,6 +22,10 @@ type PrepareRequest struct {
 	// the stack is and changes nothing. With it, it gets exactly that ready. It can be asked
 	// again if that was interrupted, and then goes on from there.
 	Plan *StackPlan `json:"plan,omitempty"`
+	// Number is set in place of Branch and Plan to ask about a combined pull request that was
+	// made earlier, perhaps on another machine. The answer is the plan that it was made with,
+	// Combined included, and nothing changes. It can be closed already.
+	Number int `json:"number,omitempty"`
 }
 
 // StackPlan is a stack that can land.

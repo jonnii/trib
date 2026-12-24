@@ -2,8 +2,6 @@ package engine
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -13,82 +11,53 @@ import (
 	"github.com/jonnii/trib/adapter"
 )
 
-const (
-	stackPrefix     = "stack-merge-external-"
-	stackCapability = "stackit-preparation-v1"
-	stackTrailer    = "Stackit-Preparation: "
-)
+// combinedStacks is what a worker says that can land one pull request with a whole stack.
+const combinedStacks = "combined-stacks"
 
-// Field order is part of Stackit 0.32's canonical preparation and branch name.
-type stackRevision struct {
-	Branch string `json:"branch"`
-	SHA    string `json:"sha"`
-}
-type stackMember struct {
-	stackRevision
-	PR   int    `json:"pr"`
-	Base string `json:"base"`
-}
-type preparation struct {
-	Version    int           `json:"version"`
-	Repository string        `json:"repository"`
-	Base       stackRevision `json:"base"`
-	Members    []stackMember `json:"members"`
-}
-
-func (p preparation) branch() string {
-	p.Base.SHA = ""
-	data, _ := json.Marshal(p)
-	return fmt.Sprintf("%s%x", stackPrefix, sha256.Sum256(data))
-}
-
-// The trailer is only a claim. Rebuild the merge and check both parents,
-// the captured trunk and each link in the proposed stack independently.
-func (r Repo) preparation(branch, sha, target, head string) (preparation, error) {
-	var p preparation
-	raw, err := r.git("--no-replace-objects", "show", "-s", "--format=%P %T%n%B", sha)
+// checkCombined makes sure that a pull request with a whole stack in it is only that: a clean
+// merge of the top member into a commit of the target, where each member has the work of the
+// one below. What the request says about it is only a claim.
+func (r Repo) checkCombined(plan *adapter.StackPlan, target, head string) error {
+	c := plan.Combined
+	if c == nil {
+		return errors.New("the request doesn't name the combined pull request")
+	}
+	if c.Into != target || plan.Members[0].Into != target {
+		return errors.New("the stack isn't for " + target)
+	}
+	parents, err := r.git("--no-replace-objects", "show", "-s", "--format=%P %T", c.Commit)
 	if err != nil {
-		return p, err
+		return err
 	}
-	header, msg, _ := strings.Cut(raw, "\n")
-	lines := strings.Split(strings.TrimSpace(msg), "\n")
-	data, ok := strings.CutPrefix(lines[len(lines)-1], stackTrailer)
-	if !ok || strings.Count(strings.ToLower(msg), "stackit-preparation:") != 1 || json.Unmarshal([]byte(data), &p) != nil {
-		return p, errors.New("missing or malformed Stackit preparation")
+	base, _, _ := strings.Cut(parents, " ")
+	if !isID(base) {
+		return errors.New("the combined commit has no parents")
 	}
-	// Recovery can derive the utility name from a GitHub pull ref even after deletion.
-	if branch == "" {
-		branch = p.branch()
+	if _, err := r.git("--no-replace-objects", "merge-base", "--is-ancestor", base, head); err != nil {
+		return errors.New("the combined commit isn't based on " + target)
 	}
-	canonical, _ := json.Marshal(p)
-	if data != string(canonical) || p.Version != 1 || p.Base.Branch != target || p.Repository == "" || !isID(p.Base.SHA) || len(p.Base.SHA) != len(sha) || len(p.Members) == 0 || branch != p.branch() {
-		return p, errors.New("invalid Stackit preparation or target")
-	}
-	if _, err := r.git("--no-replace-objects", "merge-base", "--is-ancestor", p.Base.SHA, head); err != nil {
-		return p, errors.New("prepared base is no longer on " + target)
-	}
-	seen := map[string]bool{branch: true, target: true}
-	numbers := map[int]bool{}
-	prev := p.Base
-	for i, m := range p.Members {
-		if m.Base != prev.Branch || m.Branch == "" || seen[m.Branch] || numbers[m.PR] || m.PR <= 0 || !isID(m.SHA) || len(m.SHA) != len(sha) || m.SHA == prev.SHA {
-			return p, errors.New("invalid Stackit member chain")
+	seen, numbers := map[string]bool{c.Branch: true, target: true}, map[int]bool{c.Number: true}
+	prev := base
+	for i, m := range plan.Members {
+		if seen[m.Branch] || numbers[m.Number] || m.Commit == prev {
+			return fmt.Errorf("%s doesn't add anything to the stack, or is in it twice", m.Branch)
 		}
 		if i > 0 {
-			if _, err := r.git("--no-replace-objects", "merge-base", "--is-ancestor", prev.SHA, m.SHA); err != nil {
-				return p, fmt.Errorf("%s no longer contains %s", m.Branch, prev.Branch)
+			if _, err := r.git("--no-replace-objects", "merge-base", "--is-ancestor", prev, m.Commit); err != nil {
+				return fmt.Errorf("%s no longer contains %s", m.Branch, plan.Members[i-1].Branch)
 			}
 		}
-		seen[m.Branch], numbers[m.PR], prev = true, true, m.stackRevision
+		seen[m.Branch], numbers[m.Number], prev = true, true, m.Commit
 	}
-	tree, err := r.git("--no-replace-objects", "merge-tree", "--write-tree", p.Base.SHA, prev.SHA)
-	if err != nil || header != p.Base.SHA+" "+prev.SHA+" "+tree {
-		return p, errors.New("prepared parents or tree differ from the clean stack merge")
+	tree, err := r.git("--no-replace-objects", "merge-tree", "--write-tree", base, prev)
+	if err != nil || parents != base+" "+prev+" "+tree {
+		return errors.New("the combined commit isn't a clean merge of the stack")
 	}
-	return p, nil
+	return nil
 }
 
-func (q Request) consolidated() bool { return strings.HasPrefix(q.Branch, stackPrefix) }
+// consolidated says whether this is one pull request with a whole stack.
+func (q Request) consolidated() bool { return q.Combines }
 
 // StackSummary is attached only when the pinned member PRs still match.
 type StackSummary struct {
@@ -97,64 +66,56 @@ type StackSummary struct {
 }
 
 type StackPull struct {
-	stackMember
+	Branch   string `json:"branch"`
+	SHA      string `json:"sha"`
+	PR       int    `json:"pr"`
+	Base     string `json:"base"`
 	Title    string `json:"title"`
 	URL      string `json:"url"`
 	Approved bool   `json:"approved"`
 }
 
-// Approval covers the exact utility PR or every original PR. Neither
+// Approval covers the exact combined pull request or every original PR. Neither
 // overrides a draft, a change request, a stale head or an unrelated PR.
 func (l *lander) stackApproval(u *unlanded, head string, q Request) (*Verdict, error) {
 	return l.inspectStack(u, head, q, nil)
 }
 
 // The dashboard uses the same validation and review decisions as landing.
-// A mismatched preparation must never hide an independent review request.
+// A stack that changed must never hide an independent review request.
 func (l *lander) inspectStack(u *unlanded, head string, q Request, summary *StackSummary) (*Verdict, error) {
 	hold := func(why string) (*Verdict, error) { return &Verdict{Why: why}, nil }
 	pulls := l.report.Pulls
 	if pulls == nil || pulls.Error != "" {
-		return hold("waiting for current pull requests for the Stackit consolidation")
+		return hold("waiting for current pull requests for the stack")
 	}
-	p, err := l.repo.preparation(q.Branch, q.SHA, l.branch, head)
-	if err != nil {
+	if err := l.repo.checkCombined(q.plan, l.branch, head); err != nil {
 		return hold(err.Error())
 	}
-	if q.marker == "" {
-		return hold("use trib land --stack to submit a prepared stack")
-	}
-	marker, err := l.repo.git("show", "-s", "--format=%(trailers:key=Trib-Stackit-PR,valueonly)", q.marker)
-	if err != nil {
-		return nil, err
-	}
-	utility := pulls.Open[q.Branch]
-	if utility.Number <= 0 || strings.TrimSpace(marker) != fmt.Sprint(utility.Number) {
-		return hold("waiting for the pinned Stackit consolidation PR")
-	}
-	all := append(slices.Clone(p.Members), stackMember{stackRevision{q.Branch, q.SHA}, utility.Number, l.branch})
+	utility := *q.plan.Combined
+	all := append(slices.Clone(q.plan.Members), utility)
 	included := map[string]bool{}
 	var missing []string
 	var members []StackPull
 	combined := false
 	for _, m := range all {
 		open := pulls.Open[m.Branch]
-		if u.tips[m.Branch] != m.SHA {
-			return hold(fmt.Sprintf("%s changed or landed after preparation", m.Branch))
+		if u.tips[m.Branch] != m.Commit {
+			return hold(fmt.Sprintf("%s changed or landed after the stack was made ready", m.Branch))
 		}
-		if open.Number != m.PR || open.Into != m.Base || open.Head != m.SHA || !strings.EqualFold(open.URL, fmt.Sprintf("https://%s/pull/%d", p.Repository, m.PR)) {
-			return hold(fmt.Sprintf("waiting for matching head, base and repository on pull request #%d", m.PR))
+		if open.Number != m.Number || open.Into != m.Into || open.Head != m.Commit || !strings.EqualFold(open.URL, m.URL) {
+			return hold(fmt.Sprintf("waiting for matching head, base and repository on pull request #%d", m.Number))
 		}
 		included[m.Branch] = true
 		if open.Draft {
-			return hold(fmt.Sprintf("pull request #%d is still a draft", m.PR))
+			return hold(fmt.Sprintf("pull request #%d is still a draft", m.Number))
 		}
 		approved := false
 		for _, review := range open.Reviews {
 			if review.Says == adapter.Changes {
-				return &Verdict{Why: fmt.Sprintf("%s asked for changes in pull request #%d", review.By, m.PR), Refused: true}, nil
+				return &Verdict{Why: fmt.Sprintf("%s asked for changes in pull request #%d", review.By, m.Number), Refused: true}, nil
 			}
-			if review.Says == adapter.Approved && review.Commit == m.SHA {
+			if review.Says == adapter.Approved && review.Commit == m.Commit {
 				approved = true
 			}
 		}
@@ -163,15 +124,15 @@ func (l *lander) inspectStack(u *unlanded, head string, q Request, summary *Stac
 			continue
 		}
 		if summary != nil {
-			members = append(members, StackPull{m, open.Title, open.URL, approved})
+			members = append(members, StackPull{m.Branch, m.Commit, m.Number, m.Into, open.Title, open.URL, approved})
 		}
 		if !approved {
-			missing = append(missing, fmt.Sprintf("#%d", m.PR))
+			missing = append(missing, fmt.Sprintf("#%d", m.Number))
 		}
 	}
 	for name, open := range pulls.Open {
 		if !included[name] && u.tips[name] != "" && u.has(q.SHA, name) {
-			return hold(fmt.Sprintf("pull request #%d is included but missing from the preparation", open.Number))
+			return hold(fmt.Sprintf("pull request #%d is included but missing from the stack", open.Number))
 		}
 	}
 	if summary != nil {

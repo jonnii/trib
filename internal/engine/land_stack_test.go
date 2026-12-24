@@ -16,12 +16,17 @@ import (
 func (f *fixture) plans(plan, ready adapter.StackPlan) {
 	f.t.Helper()
 	for name, p := range map[string]adapter.StackPlan{"plan": plan, "ready": ready} {
-		data, err := json.Marshal(p)
-		if err != nil {
-			f.t.Fatal(err)
-		}
-		f.answers(name, string(data))
+		f.answers(name, asJSON(f.t, p))
 	}
+}
+
+func asJSON(t *testing.T, v any) string {
+	t.Helper()
+	data, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }
 
 // calls is what the adapter for stacks was asked, in order.
@@ -41,18 +46,15 @@ func TestLandingACombinedStack(t *testing.T) {
 		t.Run(map[bool]string{true: "abort", false: "finalize"}[abort], func(t *testing.T) {
 			a, b, p, pulls := preparedStack(t)
 			ctx := context.Background()
-			c := stackCandidate{stackRevision{p.branch(), pulls[2].Head}, 3, pulls[2].URL}
-			plan := adapter.StackPlan{Combines: true, Members: p.plan()}
-			ready := plan
-			ready.Combined = &adapter.StackMember{Branch: c.Branch, Commit: c.SHA, Into: "main", Number: 3, URL: c.URL}
-			a.plans(plan, ready)
-			if err := a.landStack(false, false); err == nil || !strings.Contains(err.Error(), stackCapability) {
+			c, base := p.Combined, a.remoteMain()
+			a.plans(adapter.StackPlan{Combines: true, Members: p.Members}, p)
+			if err := a.landStack(false, false); err == nil || !strings.Contains(err.Error(), combinedStacks) {
 				t.Fatalf("missing capability: %v", err)
 			}
 			if err := a.landStack(true, false); err != nil || !strings.Contains(a.out.String(), "not ready: update trib watch") {
 				t.Fatalf("%v\n%s", err, a.out)
 			}
-			data, _ := json.Marshal(Worker{Capabilities: []string{stackCapability}, Updated: time.Now()})
+			data, _ := json.Marshal(Worker{Capabilities: []string{combinedStacks}, Updated: time.Now()})
 			if err := b.repo.publish(ctx, workerRefs+"main", string(data), true); err != nil {
 				t.Fatal(err)
 			}
@@ -61,17 +63,20 @@ func TestLandingACombinedStack(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			// Another clone has no local preparation. Only the exact pull ref
-			// and request together authorize waiting for this landing.
-			a.git("push", "-q", "origin", c.SHA+":refs/pull/3/head", c.SHA+":refs/pull/4/head")
-			if err := b.ResumeStack(ctx, "main", 4, time.Second, time.Millisecond); err == nil || !strings.Contains(err.Error(), "different Stackit PR") {
+			// Another clone remembers nothing, so there the adapter says what the stack was. Only
+			// the exact request authorizes waiting for it.
+			fourth := *c
+			fourth.Number = 4
+			b.answers("made", asJSON(t, adapter.StackPlan{Combines: true, Combined: &fourth, Members: p.Members}))
+			if err := b.ResumeStack(ctx, "main", 4, time.Second, time.Millisecond); err == nil || !strings.Contains(err.Error(), "isn't for #4") {
 				t.Fatalf("wrong PR: %v", err)
 			}
+			b.answers("made", asJSON(t, p))
 			if err := b.ResumeStack(ctx, "main", 3, 200*time.Millisecond, time.Millisecond); err != ErrWaiting {
 				t.Fatalf("resume: %v", err)
 			}
 			if !abort {
-				pulls[2].Reviews = approved(c.SHA)
+				pulls[2].Reviews = approved(c.Commit)
 				b.stackReviews(pulls)
 				b.mustTick()
 				a.wantLanded(c.Branch)
@@ -105,7 +110,7 @@ func TestLandingACombinedStack(t *testing.T) {
 			}
 			b.stackReviews(pulls)
 			b.mustTick()
-			if a.remoteMain() != p.Base.SHA || a.git("ls-remote", "origin", requestPrefix("main")+c.Branch) != "" {
+			if a.remoteMain() != base || a.git("ls-remote", "origin", requestPrefix("main")+c.Branch) != "" {
 				t.Fatal("withdrawal left a request or landed")
 			}
 		})

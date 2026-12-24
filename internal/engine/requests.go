@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jonnii/trib/adapter"
 	"github.com/jonnii/trib/internal/git"
 )
 
@@ -49,19 +50,23 @@ type marker struct {
 	branch          string // the work it hands over
 	ref             string // where the remote has it
 	when            time.Time
+	stack           *adapter.StackPlan // what it says about a stack, if it lands a whole one
 }
+
+// stackTrailer has the stack that a request lands at once, for whoever checks or shows it.
+const stackTrailer = "Trib-Stack"
 
 // markers lists the requests to land on a branch, newest first.
 func (r Repo) markers(target string) ([]marker, error) {
 	refs, branches := requestPrefix(target), branchRefs+requestBranchPrefix(target)
-	out, err := r.git("for-each-ref", "--sort=-committerdate", "--format=%(refname)%00%(objectname)%00%(parent)%00%(committerdate:iso-strict)%00%(contents:subject)", refs, branches)
+	out, err := r.git("for-each-ref", "--sort=-committerdate", "--format=%(refname)%00%(objectname)%00%(parent)%00%(committerdate:iso-strict)%00%(contents:subject)%00%(contents:trailers:key="+stackTrailer+",valueonly,separator=%0a)%01", refs, branches)
 	if err != nil {
 		return nil, err
 	}
 	var found []marker
-	for line := range strings.Lines(out) {
-		f := strings.SplitN(strings.TrimSuffix(line, "\n"), "\x00", 5)
-		if len(f) != 5 || !isID(f[2]) {
+	for entry := range strings.SplitSeq(out, "\x01") {
+		f := strings.SplitN(strings.TrimPrefix(entry, "\n"), "\x00", 6)
+		if len(f) != 6 || !isID(f[2]) {
 			continue
 		}
 		when, err := time.Parse(time.RFC3339, f[3])
@@ -73,6 +78,10 @@ func (r Repo) markers(target string) ([]marker, error) {
 			m.branch, m.ref = branch, "refs/heads/"+strings.TrimPrefix(f[0], branchRefs)
 		} else {
 			m.branch = strings.TrimPrefix(f[0], refs)
+		}
+		var plan adapter.StackPlan
+		if f[5] != "" && adapter.Read([]byte(f[5]), &plan) == nil {
+			m.stack = &plan
 		}
 		found = append(found, m)
 	}
@@ -294,6 +303,7 @@ func (r Repo) scan(target, head string) (found []Request, stale []marker, err er
 		q := Request{SHA: tip.sha, Branch: tip.branch, Author: tip.author, email: tip.email, Time: tip.time, Title: tip.title, State: "waiting"}
 		if ok {
 			q.marker, q.markerRef, q.Time, q.Title = m.id, m.ref, m.when, m.title
+			q.plan, q.Combines = m.stack, m.stack != nil && m.stack.Combines
 			used[m.ref] = true
 		} else if tip.lands != target {
 			continue
@@ -340,12 +350,8 @@ func (l *lander) guardRequests(ctx context.Context, work []Request) (deletes git
 		}
 		want["refs/heads/"+q.Branch] = q.SHA
 		if q.consolidated() {
-			p, err := l.repo.preparation(q.Branch, q.SHA, l.branch, remoteBranchRef(l.branch))
-			if err != nil {
-				return nil, false, err
-			}
-			for _, m := range p.Members {
-				want["refs/heads/"+m.Branch] = m.SHA
+			for _, m := range q.plan.Members {
+				want["refs/heads/"+m.Branch] = m.Commit
 			}
 		}
 		if q.marker != "" {
