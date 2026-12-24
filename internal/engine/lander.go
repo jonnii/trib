@@ -440,7 +440,8 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 		if a.before, err = l.failBefore(ctx, head, f.checks); err != nil {
 			return nil, err
 		}
-		if len(a.work) == 1 && len(a.before) == 0 && !f.twice && a.tree != l.batch.failedTree {
+		decision := l.batch.afterFailure(a, f.twice)
+		if decision.confirm {
 			// Nobody should have to look into a fluke.
 			fmt.Fprintf(l.out, "%s failed, making sure\n", short(a.work[0].SHA))
 			if trailers, err = l.runChecks(ctx, tip, p.checks, note); err == nil {
@@ -452,7 +453,7 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 		if f != nil {
 			a.failed, a.output = f.checks, tail(f.output)
 			a.why = explain(l.branch, head, f.checks, a.before)
-			if l.hotfix == "" && l.report.Stopped == nil && (len(a.work) == 1 || len(a.before) > 0) {
+			if l.hotfix == "" && l.report.Stopped == nil && decision.checkEnvironment {
 				a.stopped, err = l.suspectEnvironment(ctx, head, f.checks, a.before)
 			}
 			return nil, err

@@ -39,6 +39,23 @@ func (b *batchPolicy) accept(work []Request) {
 	}
 }
 
+type failureDecision struct {
+	confirm          bool
+	checkEnvironment bool
+}
+
+// afterFailure decides what to investigate once we know which checks also
+// failed without the work. Split a failing batch before blaming the environment
+// unless the branch itself failed. Confirm a lone failure only once per tree.
+func (b batchPolicy) afterFailure(a *attempt, twice bool) failureDecision {
+	single := len(a.work) == 1
+	broken := len(a.before) > 0
+	return failureDecision{
+		confirm:          single && !broken && !twice && a.tree != b.failedTree,
+		checkEnvironment: single || broken,
+	}
+}
+
 // retry reports whether to try one fix at a time. If every failure was
 // present on the target, batching can hide a fix. Otherwise bisect the batch.
 func (b *batchPolicy) retry(a *attempt) bool {
