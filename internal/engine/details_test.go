@@ -23,7 +23,7 @@ func TestStatusTracesHoldToUnsubmittedThenFailedParent(t *testing.T) {
 	a.handOverBranch("base")
 	b.mustTick()
 	a.out.Reset()
-	if err := a.StatusJSON(t.Context(), "main"); err != nil {
+	if err := a.writeStatus(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
 	var s Snapshot
@@ -36,7 +36,7 @@ func TestStatusTracesHoldToUnsubmittedThenFailedParent(t *testing.T) {
 		}
 	}
 	a.out.Reset()
-	if err := a.Status(t.Context(), "main"); err != nil {
+	if err := a.writeStatus(t.Context(), false); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"built on base (test)", "built on middle (git)", "trib explain -only base"} {
@@ -79,7 +79,7 @@ func TestStatusEvidenceFollowsInputs(t *testing.T) {
 		t.Fatalf("before = %+v", b)
 	}
 	a.out.Reset()
-	if err := a.Status(t.Context(), "main"); err != nil {
+	if err := a.writeStatus(t.Context(), false); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(a.out.String(), "good @ "+short(proof)) {

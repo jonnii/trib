@@ -96,7 +96,7 @@ func TestPromotion(t *testing.T) {
 		t.Errorf("production doesn't show what is ready: %+v %+v", s, s.Environment)
 	}
 	a.out.Reset()
-	if err := a.Status(context.Background(), "main"); err != nil {
+	if err := a.writeStatus(context.Background(), false); err != nil {
 		t.Fatal(err)
 	}
 	if want := "production: running " + short(first) + ", which passed\n  " + short(second) + " passed staging and is 1 commit newer\n"; !strings.Contains(a.out.String(), want) {

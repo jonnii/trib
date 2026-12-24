@@ -422,10 +422,3 @@ func (r Repo) guarded(config *Config, branch, head, work string, below []string)
 	}
 	return "", nil
 }
-
-// sayPulls says why trib knows nothing newer about pull requests, if it asked.
-func (t *Trib) sayPulls(q *Queue) {
-	if s := q.Forge; s != nil && s.Error != "" {
-		fmt.Fprintf(t.out, "  can't ask %s about pull requests: %s\n", s.From, s.Error)
-	}
-}
