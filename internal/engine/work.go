@@ -208,7 +208,7 @@ func (c *call) end() (heard bool) {
 // between the two machines can have a limit on how long one takes, or hold it back until the
 // end.
 func (w *workshop) do(leaving, closing context.Context, sent *SentJob) {
-	job := sent.Job
+	job := sent.execution()
 	finish := w.measure(sent)
 	defer finish()
 	fmt.Fprintf(w.out, "  run   %-12s on %s\n", job.Check, short(job.Commit))
@@ -246,7 +246,6 @@ func (w *workshop) do(leaving, closing context.Context, sent *SentJob) {
 			say(JobNews{Doubt: append([]byte{}, output...), Took: took})
 		}
 	}
-	job.Since = sent.Since
 	var output bytes.Buffer
 	var res Result
 	start := time.Now()

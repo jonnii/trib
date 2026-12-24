@@ -123,15 +123,6 @@ func (w *poolWorker) room(kind string) bool {
 	return ok && w.busy < w.Most && w.running[lane] < w.Take[lane]
 }
 
-// SentJob is a job on its way to a worker.
-type SentJob struct {
-	ID     string `json:"id"`
-	Since  string `json:"since,omitempty"`
-	Doubts bool   `json:"doubts,omitempty"`
-	Calls  bool   `json:"calls,omitempty"` // the worker can say how it goes in several calls
-	Job    Job    `json:"job"`
-}
-
 // JobNews is a line of what a worker says about a job. One without anything only means that
 // it is still there.
 type JobNews struct {
@@ -549,7 +540,7 @@ func (p *Pool) next(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	sent := SentJob{ID: t.id, Since: p.since[t.job.Check], Doubts: t.job.Doubt != nil, Calls: true, Job: t.job}
+	sent := SentJob{ID: t.id, Since: p.since[t.job.Check], Doubts: t.job.Doubt != nil, Calls: true, Job: t.job.wire()}
 	p.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(sent) // if this fails, the job is missed soon
