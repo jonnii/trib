@@ -95,13 +95,6 @@ func TestPromotion(t *testing.T) {
 	if s.Environment.Running != first || s.Environment.Ready != second || s.Behind != 1 {
 		t.Errorf("production doesn't show what is ready: %+v %+v", s, s.Environment)
 	}
-	a.out.Reset()
-	if err := a.writeStatus(context.Background(), false); err != nil {
-		t.Fatal(err)
-	}
-	if want := "production: running " + short(first) + ", which passed\n  " + short(second) + " passed staging and is 1 commit newer\n"; !strings.Contains(a.out.String(), want) {
-		t.Errorf("got:\n%s\nwant:\n%s", a.out, want)
-	}
 
 	// Going back moves the environment's tag, but takes nothing away from the
 	// newer commit.

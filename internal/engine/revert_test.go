@@ -254,7 +254,7 @@ func TestFlukeIsVerifiedAgain(t *testing.T) {
 	eventually(t, "it passes", func() bool { return b.verified("fast") })
 	eventually(t, "the outage ends", func() bool { o := a.see().Outages; return len(o) == 1 && o[0].Ended != nil })
 	stop()
-	if o := a.see().Outages[0]; a.remoteMain() != main || o.how() != "passed when tried again" {
+	if o := a.see().Outages[0]; a.remoteMain() != main || o.Resolution() != "passed when tried again" {
 		t.Errorf("outage = %+v", o)
 	}
 }
@@ -277,7 +277,7 @@ func TestOutageOutlivesTheProcessAndEndsWithAnyFix(t *testing.T) {
 	if err := newTrib(b.repo, b.backend, b.out).Run(context.Background(), "main", ""); err != nil {
 		t.Fatal(err)
 	}
-	if o := a.see().Outages; len(o) != 1 || o[0].Commit != first || o[0].Fixed != a.remoteMain() || o[0].Ended == nil || !strings.HasPrefix(o[0].how(), "fixed by") {
+	if o := a.see().Outages; len(o) != 1 || o[0].Commit != first || o[0].Fixed != a.remoteMain() || o[0].Ended == nil || !strings.HasPrefix(o[0].Resolution(), "fixed by") {
 		t.Errorf("outages = %+v", o)
 	}
 }

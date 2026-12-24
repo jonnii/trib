@@ -3,8 +3,10 @@ package engine
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -136,5 +138,25 @@ func TestStagedChecksLeaveWatcherStateAlone(t *testing.T) {
 	}
 	if f.live != live || f.Trib.out != out || len(f.passed) != 1 || f.passed["watcher"] != time.Second {
 		t.Fatal("commit worker changed watcher state")
+	}
+}
+
+func TestFollowReportsEachFailedCheckOnce(t *testing.T) {
+	at := steps{log: filepath.Join(t.TempDir(), "progress")}
+	const log = `{"id":"one"}
+{"failed":"build, test"}
+{"failed":"test"}
+{"failed":"build, test"}
+{"failed":"lint"}
+`
+	if err := os.WriteFile(at.log, []byte(log), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	tr := Trib{out: io.Discard}
+	got, err := tr.follow(ctx, at, "one", false)
+	if err != nil || got.Failed != "build, test, test, lint" {
+		t.Fatalf("failed checks: %q, %v", got.Failed, err)
 	}
 }

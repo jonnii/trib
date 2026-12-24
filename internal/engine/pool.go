@@ -176,10 +176,10 @@ const shortestWorkPassword = 20
 
 // Run waits until a worker has an answer. If a worker goes away, another one gets the job.
 func (p *Pool) Run(ctx context.Context, job Job, out io.Writer) (res Result, err error) {
-	return p.run(ctx, job, out, nil)
+	return p.runQueued(ctx, job, out, nil)
 }
 
-func (p *Pool) run(ctx context.Context, job Job, out io.Writer, queued chan struct{}) (res Result, err error) {
+func (p *Pool) runQueued(ctx context.Context, job Job, out io.Writer, queued chan<- struct{}) (res Result, err error) {
 	t := &task{job: job, ctx: ctx, ended: make(chan outcome, 1), came: time.Now(), queued: time.Now()}
 	p.mu.Lock()
 	if job.Forget {
@@ -719,6 +719,8 @@ type WorkerStatus struct {
 	Running map[string]int `json:"running,omitempty"`
 	Jobs    []PoolJob      `json:"jobs,omitempty"` // the same ones, longest first
 }
+
+func (p *Pool) changes() <-chan struct{} { return p.news }
 
 func (p *Pool) status() *PoolStatus {
 	p.mu.Lock()
