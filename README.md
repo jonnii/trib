@@ -443,6 +443,19 @@ higher `-jobs`) they only wait for each other. The batch that is landing goes fi
 a test with 400 branches in line, 5% of them broken, and one check of 5 seconds, 11 landed
 in a minute with one batch at a time and 108 with eight groups, on four checks at once.
 
+### Testing the next batch before its turn
+
+`trib watch -land -workers ADDR -ahead` puts the next batch together while one is still
+being checked, and tests it on top of that one, as if it had landed already. If it does
+land, the next batch has a head start, or lands at once. If it doesn't, what was tried on
+top of it is given up, and that work starts again.
+
+So this only uses workers that landing leaves idle, and gives them back when something
+urgent comes. While more than a quarter of the last eight batches failed, trib doesn't do
+it. Nothing lands on a guess: the evidence only counts if main has exactly the files that
+the batch was tested on. It goes with `-groups` too, where one more group is tried on top of
+the batch that is landing.
+
 ### Trying a check ahead of time
 
 With a worker pool, `trib watch -land -workers ADDR -lookahead` can try one

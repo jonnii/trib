@@ -33,13 +33,17 @@ type groups struct {
 	files   map[string][]string // what each tip changes
 	good    float64             // how much work landed lately
 	bad     float64             // and was to blame for a failure
+	ahead   bool                // whether to try work on top of what isn't checked yet
+	recent  []bool              // which of the last batches passed
 }
 
 // group is some work whose checks run, on the branch as it was then.
 type group struct {
 	*attempt
 	trees  []string
-	trib   *Trib // its own, since the landing uses the other one at the same time
+	tip    string   // the last merge
+	ahead  *aheadOf // set until what it builds on has landed
+	trib   *Trib    // its own, since the landing uses the other one at the same time
 	checks []plannedCheck
 	sound  []plannedCheck // those that passed without the work
 	why    *failure       // of work that is alone, if this runs its checks without it
@@ -54,13 +58,14 @@ type Trial struct {
 	Requests []string  `json:"requests"`
 	Since    time.Time `json:"since"`
 	Run      Run       `json:"run"`
+	Ahead    int       `json:"ahead,omitempty"` // how much unlanded work it is tried on top of
 }
 
 // useful says whether there is anything to gain now. While the branch needs attention,
 // trib goes one step at a time.
 func (g *groups) useful(head string, waiting []Request) bool {
 	l := g.lander
-	return g.most > 1 && l.hotfix == "" && l.back == nil && l.report.Stopped == nil && !l.report.Quarantine.open() &&
+	return (g.most > 1 || g.ahead) && l.hotfix == "" && l.back == nil && l.report.Stopped == nil && !l.report.Quarantine.open() &&
 		head != l.retry.commit && head != l.batch.brokenHead && head != g.broken &&
 		!slices.ContainsFunc(waiting, special)
 }
@@ -85,8 +90,14 @@ func (g *groups) drop() {
 // choose starts what there is room for, and returns what to land now. There may be nothing
 // yet, although there is work in line.
 func (g *groups) choose(head string, waiting []Request) (work []Request, err error) {
-	if err := g.collect(waiting); err != nil {
-		return nil, err
+	for _, look := range []func() error{
+		func() error { return g.settle(head, waiting) },
+		func() error { return g.collect(waiting) },
+		func() error { return g.settle(head, waiting) }, // what one builds on may just have failed
+	} {
+		if err := look(); err != nil {
+			return nil, err
+		}
 	}
 	waiting = slices.DeleteFunc(slices.Clone(waiting), g.report.blocked)
 	gone := func(sha string) bool { return !contains(waiting, sha) }
@@ -128,7 +139,12 @@ func (g *groups) choose(head string, waiting []Request) (work []Request, err err
 		busy = append(busy, part...)
 	}
 	rest := slices.DeleteFunc(slices.Clone(waiting), func(q Request) bool { return slices.Contains(busy, q.SHA) })
-	room := g.most - len(g.running)
+	room := g.most
+	for _, r := range g.running {
+		if r.ahead == nil {
+			room--
+		}
+	}
 	if len(work) > 0 {
 		room--
 	}
@@ -160,7 +176,7 @@ func (g *groups) choose(head string, waiting []Request) (work []Request, err err
 		if len(m.work) == 0 {
 			break
 		}
-		if len(work)+len(g.running) == 0 && len(related) == 0 {
+		if !g.ahead && len(work)+len(g.running) == 0 && len(related) == 0 {
 			// There is no more than this, so it can land right away if it passes.
 			g.fresh = true
 			return m.work, nil
@@ -170,14 +186,18 @@ func (g *groups) choose(head string, waiting []Request) (work []Request, err err
 		}
 		room--
 	}
-	return work, nil
+	return work, g.goAhead(head, work, related)
 }
 
 // tell puts what is being tried in the report.
 func (g *groups) tell() {
 	g.report.Groups = nil
 	for _, r := range g.running {
-		g.report.Groups = append(g.report.Groups, Trial{Requests: batchIDs(r.work), Since: r.began, Run: r.run})
+		t := Trial{Requests: batchIDs(r.work), Since: r.began, Run: r.run}
+		if r.ahead != nil {
+			t.Ahead = len(r.ahead.tips)
+		}
+		g.report.Groups = append(g.report.Groups, t)
 	}
 }
 
@@ -427,7 +447,12 @@ func (g *groups) start(m merging) error {
 // begin does that in a run. If why is set, it is one piece of work that failed for that, and
 // the same checks run without it, to see whether they still work at all.
 func (g *groups) begin(m merging, why *failure, run Run) error {
-	r := &group{attempt: &attempt{run: run, head: m.head, work: m.work, tree: m.tree()}, trees: m.trees, why: why, began: time.Now(), done: make(chan struct{})}
+	return g.beginOn(nil, m, why, run)
+}
+
+// beginOn is that for a group which may be ahead of its turn.
+func (g *groups) beginOn(on *aheadOf, m merging, why *failure, run Run) error {
+	r := &group{tip: m.tip, ahead: on, attempt: &attempt{run: run, head: m.head, work: m.work, tree: m.tree()}, trees: m.trees, why: why, began: time.Now(), done: make(chan struct{})}
 	t := newTrib(g.repo, g.backend, g.out)
 	t.clean, t.live, t.inputs, t.history = g.clean, g.live, g.inputs, g.history.forGroup()
 	r.trib = t
@@ -450,6 +475,9 @@ func (g *groups) begin(m merging, why *failure, run Run) error {
 			stage, err = g.stageOf(config, nil)
 		}
 		if err != nil || stage.Environment != "" {
+			if on != nil {
+				return nil
+			}
 			// Landing knows what to say about that.
 			g.setAside(r)
 			return nil
@@ -459,22 +487,31 @@ func (g *groups) begin(m merging, why *failure, run Run) error {
 			return err
 		}
 		r.checks = p.checks
-		if g.on != r.head {
+		if g.on != r.head && on == nil {
 			g.on, g.sound = r.head, nil
 		}
 		for i, c := range r.checks {
 			// Once other work has landed, trib doesn't look at this commit any more.
-			if !sounds(g.sound, c) && g.passes(r.head, c) {
+			if on == nil && !sounds(g.sound, c) && g.passes(r.head, c) {
 				g.sound = append(g.sound, c)
 			}
 			r.checks[i].once = len(r.work) > 1
 		}
-		r.sound = slices.Clone(g.sound)
+		if on == nil {
+			r.sound = slices.Clone(g.sound)
+		}
 		note = g.noteRun(r.run, r.work, p, func([]CheckStatus) {})
-		fmt.Fprintf(g.out, "trying %s\n", describe(r.work))
+		if on == nil {
+			fmt.Fprintf(g.out, "trying %s\n", describe(r.work))
+		} else {
+			fmt.Fprintf(g.out, "trying %s ahead of its turn\n", describe(r.work))
+		}
 	}
 	for i := range r.checks {
 		r.checks[i].beside = true
+		if on != nil {
+			r.checks[i].turn = on.turn
+		}
 	}
 	g.giveWay()
 	ctx, cancel := context.WithCancel(g.ctx)
@@ -511,6 +548,9 @@ func (g *groups) collect(waiting []Request) error {
 	var errs []error
 	var done []*group
 	g.running = slices.DeleteFunc(g.running, func(r *group) bool {
+		if r.ahead != nil {
+			return false // whatever it found, it is too early to say what that means
+		}
 		select {
 		case <-r.done:
 			done = append(done, r)
@@ -553,6 +593,7 @@ func (g *groups) take(r *group) error {
 		g.setAside(r) // it may not be the work at all
 		return nil
 	case r.err == nil:
+		g.record(true)
 		for _, q := range r.work {
 			g.ready = append(g.ready, q.SHA)
 		}
@@ -568,6 +609,7 @@ func (g *groups) take(r *group) error {
 		return nil
 	}
 	r.failed, r.output = f.checks, tail(f.output)
+	g.record(false)
 	if len(r.work) > 1 {
 		suspects, err := g.suspects(r.head, r.attempt, r.trees)
 		if err != nil {

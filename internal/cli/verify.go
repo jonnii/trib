@@ -13,12 +13,13 @@ import (
 
 func verifyCommand(ctx context.Context, flags *flag.FlagSet, args []string) error {
 	var ref, stage, checkUser, workers, page, scale, scaleWith string
-	var lookahead, landing, reverting, quarantining, local, clean bool
+	var ahead, lookahead, landing, reverting, quarantining, local, clean bool
 	var drain, every, cleanEvery time.Duration
 	groups := 1
 	jobs := runtime.GOMAXPROCS(0) // which knows of a container's limit
 	if flags.Name() == "watch" {
 		flags.BoolVar(&lookahead, "lookahead", false, "")
+		flags.BoolVar(&ahead, "ahead", false, "")
 		flags.IntVar(&groups, "groups", groups, "")
 		flags.DurationVar(&drain, "drain", 0, "")
 		flags.DurationVar(&every, "every", 10*time.Second, "")
@@ -53,6 +54,9 @@ func verifyCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 	if lookahead && (!landing || workers == "") {
 		return errors.New("-lookahead needs -land and -workers")
 	}
+	if ahead && (!landing || workers == "") {
+		return errors.New("-ahead needs -land and -workers")
+	}
 	if groups < 1 {
 		return errors.New("-groups must be at least 1")
 	}
@@ -70,7 +74,7 @@ func verifyCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 	}
 
 	t, err := engine.Open(".", os.Stdout, engine.Options{
-		Jobs: jobs, Groups: groups, CheckUser: checkUser, Local: local, Revert: reverting,
+		Jobs: jobs, Groups: groups, Ahead: ahead, CheckUser: checkUser, Local: local, Revert: reverting,
 		Quarantine: quarantining, Clean: clean, CleanEvery: cleanEvery, Drain: drain, Lookahead: lookahead,
 	})
 	if err != nil {

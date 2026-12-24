@@ -71,7 +71,7 @@ func (t *Trib) checkInput(c plannedCheck, commit string, checkout bool) (input, 
 func (t *Trib) job(c plannedCheck, commit string) (Job, error) {
 	in, err := t.checkInput(c, commit, true)
 	job := Job{Check: c.name, Command: c.Run, Commit: in.commit, Env: c.Env, Kind: c.kind, Rank: c.rank}
-	job.Beside = c.beside
+	job.Beside, job.Aside, job.Hurry = c.beside, c.turn != nil, c.turn
 	if in.only {
 		job.Files = c.Files
 	}

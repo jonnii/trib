@@ -207,6 +207,9 @@ func (p *Pool) runQueued(ctx context.Context, job Job, out io.Writer, queued cha
 			if p.unserved(t) {
 				fmt.Fprintf(p.out, "%s waits, because no worker takes %s\n", job.Check, job.Kind)
 			}
+		case <-job.Hurry:
+			job.Hurry = nil
+			p.hurry(t)
 		case <-ctx.Done():
 			p.mu.Lock()
 			defer p.mu.Unlock()
@@ -214,6 +217,17 @@ func (p *Pool) runQueued(ctx context.Context, job Job, out io.Writer, queued cha
 			p.waiting = slices.DeleteFunc(p.waiting, func(o *task) bool { return o == t })
 			return res, ctx.Err()
 		}
+	}
+}
+
+// hurry makes a job that nobody waited for as urgent as others.
+func (p *Pool) hurry(t *task) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	t.job.Aside = false
+	if at := slices.Index(p.waiting, t); at >= 0 {
+		p.waiting = slices.Delete(p.waiting, at, at+1)
+		p.put(t)
 	}
 }
 

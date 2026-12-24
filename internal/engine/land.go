@@ -175,6 +175,10 @@ func (t *Trib) answer(ctx context.Context, target, branch, request string, say f
 	case mine.State == "held":
 		say("waiting: " + mine.Why)
 	case mine.State == "checking":
+		if mine.Ahead > 0 {
+			say(fmt.Sprintf("checking it ahead of its turn, on top of %d that aren't on %s yet", mine.Ahead, target))
+			break
+		}
 		if mine.Among > 0 {
 			say(fmt.Sprintf("checking it merged with %s, in a group of %d beside others", target, mine.Among))
 			break

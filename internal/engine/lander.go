@@ -257,6 +257,9 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	if a.why == "" {
 		return true, nil // the branch moved or has to be verified first, or nothing was left to try
 	}
+	if grouped {
+		l.groups.record(false)
+	}
 	if grouped && l.groups.fresh && len(a.work) > 1 && len(a.before) == 0 && len(a.suspects) > 0 {
 		l.groups.divide(run.ID, a.work, a.suspects, names(a.failed))
 		return true, nil

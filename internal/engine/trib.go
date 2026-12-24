@@ -25,7 +25,8 @@ func (f *failure) Is(target error) bool { return target == ErrChecksFailed }
 // Trib ties a repository to a backend and somewhere to print.
 type Trib struct {
 	lookahead bool
-	together  int // how many batches of work Watch tries at once
+	together  int  // how many batches of work Watch tries at once
+	ahead     bool // whether it tries the next one on top of those
 	repo      Repo
 	backend   Backend
 	out       io.Writer
@@ -131,16 +132,17 @@ type plannedCheck struct {
 	typical float64 // median successful run time in seconds, if known
 	name    string
 	Check
-	all      bool   // whether it gets all files, whatever it declares
-	key      string // of its evidence
-	note     string // why it gets all files, if that isn't what trib.yaml says
-	evidence string // commit holding passing evidence, or empty
-	keep     bool   // whether it may start from what earlier runs left
-	once     bool   // whether to believe it if that fails
-	kind     string // the stage it is for
-	beside   bool   // whether it runs next to the landing, which goes first
-	outside  bool   // whether it is about an environment, which can change by itself
-	rank     int    // that stage's place
+	all      bool            // whether it gets all files, whatever it declares
+	key      string          // of its evidence
+	note     string          // why it gets all files, if that isn't what trib.yaml says
+	evidence string          // commit holding passing evidence, or empty
+	keep     bool            // whether it may start from what earlier runs left
+	once     bool            // whether to believe it if that fails
+	kind     string          // the stage it is for
+	beside   bool            // whether it runs next to the landing, which goes first
+	turn     <-chan struct{} // if it isn't nil, nobody waits for it until that is closed
+	outside  bool            // whether it is about an environment, which can change by itself
+	rank     int             // that stage's place
 }
 
 // plan looks at the newest commit that has reached a stage. The config on the
@@ -303,8 +305,8 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 	defer later.close()
 	queue.risk.done = make(bell, 1)
 	defer queue.risk.drop()
-	if land && t.together > 1 {
-		queue.groups = &groups{lander: queue, most: t.together, ctx: ctx, done: make(bell, 1)}
+	if land && (t.together > 1 || t.ahead) {
+		queue.groups = &groups{lander: queue, most: max(t.together, 1), ahead: t.ahead, ctx: ctx, done: make(bell, 1)}
 		defer queue.groups.drop()
 	}
 	// Without landing, whoever sets up workers still has to see whether they are there.

@@ -28,6 +28,7 @@ type simOptions struct {
 	crashEventKind       string
 	clients, works       int  // how many clients there are, and how much each of them does
 	groups               int  // batches of work tried at once
+	ahead                bool // the next batch is tried on top of the one that runs
 	risk                 bool // a hook says how risky work is
 	quarantines, reverts bool // what the watcher does about a broken main
 	declared             bool // checks say which files they need
@@ -700,7 +701,7 @@ func (w *world) watch() {
 				}
 			}()
 		}
-		t.together = w.groups
+		t.together, t.ahead = w.groups, w.ahead
 		t.quarantines, t.reverts, t.schedule.interval = w.quarantines, w.reverts, 20*time.Minute
 		w.say("watcher", "starts")
 		w.mu.Lock()

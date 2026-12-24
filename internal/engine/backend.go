@@ -46,6 +46,8 @@ type Job struct {
 	// Turn, if there is one, hears when a job that gives way to others or needs a worker gets
 	// its turn, and when it has to wait again.
 	Turn func(running bool)
+	// Hurry, if there is one, is closed when somebody starts to wait for a job that was aside.
+	Hurry <-chan struct{}
 	// Doubt, if there is one, hears what the job printed when it failed in a way that
 	// earlier runs could be the reason for, before it runs again from nothing.
 	Doubt func(output []byte, took time.Duration)

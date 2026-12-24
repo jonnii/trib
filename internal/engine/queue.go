@@ -48,7 +48,8 @@ type Request struct {
 	Checks []string `json:"checks,omitempty"`
 	// Among is how much work it is tried with, if that is beside what is landing.
 	Among int    `json:"among,omitempty"`
-	Risk  *Risk  `json:"risk,omitempty"` // what the project's own hook makes of it
+	Ahead int    `json:"ahead,omitempty"` // how much unlanded work it is tried on top of
+	Risk  *Risk  `json:"risk,omitempty"`  // what the project's own hook makes of it
 	Pull  *Pull  `json:"pull,omitempty"`
 	Run   string `json:"run,omitempty"` // the landing run it is in, while it is being checked
 	Makers
@@ -343,7 +344,7 @@ func (rep *QueueReport) applyVerdict(q *Request) {
 		}
 	} else if i := slices.IndexFunc(rep.Groups, func(t Trial) bool { return slices.Contains(t.Requests, id) }); i >= 0 {
 		q.State, q.Since, q.Among = QueueStateChecking, rep.Groups[i].Since, len(rep.Groups[i].Requests)
-		q.Run = rep.Groups[i].Run.ID
+		q.Run, q.Ahead = rep.Groups[i].Run.ID, rep.Groups[i].Ahead
 	}
 }
 
