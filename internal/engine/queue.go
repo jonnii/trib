@@ -1,0 +1,267 @@
+package engine
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Older clients hand work over with a trailer on the branch tip.
+const requestTrailer = "Trib-Land"
+
+// landedTrailer is in the merge that landed some work. It says which request that
+// was and how long it waited.
+const landedTrailer = "Trib-Landed"
+
+const (
+	// branchRefs is where trib keeps its copy of the remote's branches, so that
+	// it leaves the ones people see alone.
+	branchRefs = tribRefs + "branches/"
+	// queueRefs holds one QueueReport for each branch that work lands on.
+	queueRefs = tribRefs + "queue/"
+)
+
+var (
+	ErrReturned = errors.New("the work was handed back")
+	ErrWaiting  = errors.New("the work hasn't landed yet")
+)
+
+// Request is work that was handed over and hasn't landed.
+type Request struct {
+	OnSource  string    `json:"onSource,omitempty"`
+	Next      string    `json:"next,omitempty"`      // how to unblock this request
+	BlockedBy string    `json:"blockedBy,omitempty"` // parent preventing this request from landing
+	Restack   bool      `json:"restack,omitempty"`   // request still includes a superseded parent
+	SHA       string    `json:"sha"`
+	Branch    string    `json:"branch"`
+	Title     string    `json:"title"`
+	Author    string    `json:"author"`
+	Time      time.Time `json:"time"` // when it was handed over
+	// State is waiting, checking, held or returned. Held work waits for something it
+	// builds on: a branch, or commits that trib hasn't decided about. Returned work is no longer in line.
+	State string    `json:"state"`
+	Since time.Time `json:"since"`            // when that state began
+	On    string    `json:"on,omitempty"`     // the branch it is stacked on, if that hasn't landed either
+	Why   string    `json:"why,omitempty"`    // what has to change before it can land
+	Log   string    `json:"output,omitempty"` // the end of what the failing checks printed
+	// Checks are the ones that failed, if it was handed back for that.
+	Checks []string `json:"checks,omitempty"`
+	Pull   *Pull    `json:"pull,omitempty"`
+	Extent
+
+	marker, markerRef string // request ref object, separate from the work at SHA, and where it is
+	email             string
+	reverts           string // the commit that this takes out again, if trib made it to do that
+	// restores are the commits that this puts back, if trib made it to do that.
+	restores []string
+	// mends are the hotfixes that this brings to the branch in some form.
+	mends []string
+	// skipped and why are about the checks that this goes without, if it is a hotfix itself.
+	skipped []string
+	why     string
+}
+
+// Landing is work that landed.
+type Landing struct {
+	Commit  string    `json:"commit"`
+	Request string    `json:"request"`
+	Branch  string    `json:"branch"`
+	Title   string    `json:"title"`
+	Time    time.Time `json:"time"`
+	Waited  float64   `json:"waited"` // seconds since it was handed over, checks included
+	// Together is how many pieces of work landed on the same checks, this one included.
+	Together int `json:"together"`
+}
+
+// Queue is the work on its way to a branch.
+type Queue struct {
+	Worker     *Worker     `json:"worker,omitempty"`
+	Branches   []Branch    `json:"branches"`             // not handed over yet, newest first
+	Requests   []Request   `json:"requests"`             // in the order they land
+	Landed     []Landing   `json:"landed"`               // newest first
+	Error      string      `json:"error,omitempty"`      // why nothing can land
+	Stopped    *Stop       `json:"stopped,omitempty"`    // why nothing lands for now, if the environment is to blame
+	Quarantine *Quarantine `json:"quarantine,omitempty"` // the last one, while there is something to say about it
+	// Stacks is where trib learned what builds on what, if not from the commits.
+	Stacks *StackSource `json:"stacks,omitempty"`
+	Forge  *ForgeSource `json:"forge,omitempty"` // the same for pull requests
+	// Together is the most that lands on one run of the checks.
+	Together int `json:"together"`
+
+	unlanded *unlanded
+}
+
+// QueueReport is what the machine landing work last said about it. Work is known
+// by its request, so handing it over again starts afresh.
+type QueueReport struct {
+	RequestRefs     bool        `json:"request_refs,omitempty"`     // the worker understands request refs
+	RequestBranches bool        `json:"request_branches,omitempty"` // and the ones that are branches
+	Checking        *Verdict    `json:"checking,omitempty"`         // the first of the work being checked
+	With            []string    `json:"with,omitempty"`             // the requests being checked along with it
+	Returned        []Verdict   `json:"returned,omitempty"`
+	Held            []Verdict   `json:"held,omitempty"`
+	Behind          []Verdict   `json:"behind,omitempty"` // held for a branch below it, or for an approval
+	Pulls           *Pulls      `json:"pulls,omitempty"`
+	Stacks          *Stacks     `json:"stacks,omitempty"`
+	Stopped         *Stop       `json:"stopped,omitempty"`
+	Quarantine      *Quarantine `json:"quarantine,omitempty"`
+	Error           string      `json:"error,omitempty"`
+}
+
+type Verdict struct {
+	BlockedBy string    `json:"blockedBy,omitempty"`
+	Base      string    `json:"base,omitempty"` // observed parent commit included in this request
+	Restack   bool      `json:"restack,omitempty"`
+	Request   string    `json:"request"`
+	Time      time.Time `json:"time"`
+	Why       string    `json:"why,omitempty"`
+	Log       string    `json:"output,omitempty"`
+	Checks    []string  `json:"checks,omitempty"`
+	Refused   bool      `json:"refused,omitempty"` // someone asked for changes to it
+}
+
+// landings lists what recently landed on a branch, newest first. If request isn't
+// empty, it only looks for that.
+func (r Repo) landings(ref, request string, n int) ([]Landing, error) {
+	pattern := "^" + landedTrailer + ": "
+	if request != "" {
+		pattern += ".* request=" + request
+	}
+	out, err := r.git("log", "--first-parent", fmt.Sprint("--max-count=", n), "--grep="+pattern, "-z",
+		"--format=%H%n%cI%n%(trailers:key="+landedTrailer+",valueonly,separator=%x2C)%n%b", ref)
+	if err != nil || out == "" {
+		return nil, err
+	}
+	var found []Landing
+	for entry := range strings.SplitSeq(strings.TrimSuffix(out, "\x00"), "\x00") {
+		f := strings.SplitN(entry, "\n", 4)
+		if len(f) != 4 {
+			return nil, fmt.Errorf("unexpected output from git log: %q", entry)
+		}
+		l := Landing{Commit: f[0], Together: 1}
+		l.Time, _ = time.Parse(time.RFC3339, f[1])
+		l.Title, _, _ = strings.Cut(f[3], "\n")
+		l.read(f[2])
+		if l.Request != "" {
+			found = append(found, l)
+		}
+	}
+	return found, nil
+}
+
+// read takes in what a landed trailer says.
+func (l *Landing) read(trailer string) {
+	for i, field := range strings.Fields(trailer) {
+		name, value, _ := strings.Cut(field, "=")
+		switch {
+		case i == 0:
+			l.Branch = field
+		case name == "request":
+			l.Request = value
+		case name == "waited":
+			waited, _ := time.ParseDuration(value)
+			l.Waited = waited.Seconds()
+		case name == "together":
+			if n, err := strconv.Atoi(value); err == nil {
+				l.Together = n
+			}
+		}
+	}
+}
+
+// queue combines what the branches ask for with what the lander said about it.
+func (t *Trib) queue(branch, head string) (*Queue, error) {
+	return t.readQueue(branch, head, true)
+}
+
+// A waiting client needs the same order, verdicts and instructions as status,
+// but never displays past landings or a catalogue of unfinished branches.
+func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
+	requests, err := t.repo.requests(branch, head)
+	if err != nil {
+		return nil, err
+	}
+	u, err := t.repo.unlanded(branch, head, requests)
+	if err != nil {
+		return nil, err
+	}
+	requests = u.inOrder(requests)
+	var rep QueueReport
+	if err := t.repo.readReport(queueRefs+branch, &rep); err != nil {
+		return nil, err
+	}
+	for i := range requests {
+		q := &requests[i]
+		if v := verdict(rep.Returned, q.id()); v != nil {
+			q.State, q.Since, q.Why, q.Log, q.Checks = "returned", v.Time, v.Why, v.Log, v.Checks
+		} else if v := verdict(rep.Held, q.id()); v != nil {
+			q.State, q.Since, q.Why, q.Log = "held", v.Time, v.Why, v.Log
+		} else if v := verdict(rep.Behind, q.id()); v != nil {
+			q.State, q.Since, q.Why = "held", v.Time, v.Why
+			q.BlockedBy, q.Restack = v.BlockedBy, v.Restack
+			if v.Refused {
+				q.State = "returned"
+			}
+		} else if rep.Checking != nil && (rep.Checking.Request == q.id() || slices.Contains(rep.With, q.id())) {
+			q.State, q.Since = "checking", rep.Checking.Time
+		}
+	}
+	q := &Queue{Worker: t.repo.workerStatus(branch, rep.Checking), Stopped: rep.Stopped, Requests: requests, Error: rep.Error, Together: maxTogether, unlanded: u}
+	for i := range requests {
+		if details {
+			requests[i].On, requests[i].OnSource = u.on(requests[i].Branch, rep.Stacks)
+		} else if requests[i].State != "held" && requests[i].State != "returned" {
+			continue
+		}
+		if requests[i].Pull, err = t.repo.pull(rep.Pulls, requests[i].Branch, requests[i].SHA); err != nil {
+			return nil, err
+		}
+	}
+	q.nextSteps(branch)
+	if !details {
+		return q, nil
+	}
+	if q.Landed, err = t.repo.landings(head, "", keepTimings); err != nil {
+		return nil, err
+	}
+	asksForReview := func(branch string) bool {
+		if rep.Pulls == nil {
+			return false
+		}
+		pull, open := rep.Pulls.Open[branch]
+		return open && !pull.Draft
+	}
+	if q.Branches, err = t.repo.branches(u, head, asksForReview); err != nil {
+		return nil, err
+	}
+	for i := range q.Branches {
+		q.Branches[i].On, q.Branches[i].OnSource = u.on(q.Branches[i].Name, rep.Stacks)
+		if q.Branches[i].Pull, err = t.repo.pull(rep.Pulls, q.Branches[i].Name, q.Branches[i].SHA); err == nil && q.Branches[i].Pull == nil {
+			q.Branches[i].Pull, err = t.repo.closed(rep.Pulls, q.Branches[i])
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	if rep.Stacks != nil {
+		q.Stacks = &rep.Stacks.StackSource
+	}
+	if rep.Pulls != nil {
+		q.Forge = &rep.Pulls.ForgeSource
+	}
+	if f := rep.Quarantine; f.open() || f != nil && len(f.Out) > 0 && time.Since(*f.Ended) < showQuarantine {
+		q.Quarantine = f
+	}
+	return q, nil
+}
+
+func verdict(among []Verdict, request string) *Verdict {
+	i := slices.IndexFunc(among, func(v Verdict) bool { return v.Request == request })
+	if i < 0 {
+		return nil
+	}
+	return &among[i]
+}
