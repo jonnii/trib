@@ -12,6 +12,8 @@ func TestLooseTools(t *testing.T) {
 		{"mise.toml", "[tools]\nnode = '26'\ngo = '1.27.5'\npython = '3.13'", "", "node 26, python 3.13"},
 		{"mise.toml", "[tools]\nnode = '26'\npython = '3.13'", lock, "python 3.13"},
 		{"mise.toml", "[tools]\nnode = '26'", lock, ""},
+		{"mise.toml", "[tools]\nnode = '26'", lock + "specifiers = ['26']", ""},
+		{"mise.toml", "[tools]\nnode = '26'", lock + "specifiers = ['24']", "node 26"},
 		{"mise.toml", "[tools]\nnode = ['26.1.0', 'lts']", "", "node lts"},
 		{"mise.toml", "[tools.node]\nversion = 'prefix:26'\npostinstall = 'x'", "", "node prefix:26"},
 		{"mise.toml", "[[tools.node]]\nversion = '26'", "", "node 26"},

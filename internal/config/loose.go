@@ -24,20 +24,18 @@ var miseConfigs = []string{
 func LooseTools(files func(name string) string) string {
 	var loose []string
 	for _, name := range miseConfigs {
-		var config, lock struct {
+		var config struct {
 			Tools map[string]any `toml:"tools"`
 		}
+		var lock miseLock
 		// mise itself says what is wrong with a file that can't be read.
 		if _, err := toml.Decode(files(name), &config); err != nil {
 			continue
 		}
 		toml.Decode(files(path.Join(path.Dir(name), "mise.lock")), &lock)
 		for _, tool := range slices.Sorted(maps.Keys(config.Tools)) {
-			if _, locked := lock.Tools[tool]; locked {
-				continue
-			}
 			for _, version := range versions(config.Tools[tool]) {
-				if isLoose(tool, version) {
+				if isLoose(tool, version) && !lock.has(tool, version) {
 					loose = append(loose, fmt.Sprintf("%s %s", tool, version))
 				}
 			}
@@ -48,6 +46,24 @@ func LooseTools(files func(name string) string) string {
 	}
 	return fmt.Sprintf("mise can pick a different version of %s on each machine, or tomorrow, and evidence doesn't tell them apart; run mise lock and commit mise.lock",
 		strings.Join(slices.Compact(loose), ", "))
+}
+
+type miseLock struct {
+	Tools map[string][]struct {
+		Specifiers []string `toml:"specifiers"` // the versions asked for that it answers
+	} `toml:"tools"`
+}
+
+// has says whether mise takes that version of a tool from the lockfile. It ignores entries
+// for other requests, so a lockfile from before the request changed doesn't count. Old
+// lockfiles don't say which they are for.
+func (l miseLock) has(tool, version string) bool {
+	for _, entry := range l.Tools[tool] {
+		if len(entry.Specifiers) == 0 || slices.Contains(entry.Specifiers, version) {
+			return true
+		}
+	}
+	return false
 }
 
 // versions are those that an entry of [tools] asks for: a version, a table with one, or a
