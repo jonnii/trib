@@ -95,7 +95,7 @@ func (t *Trib) await(ctx context.Context, target, branch, request string, every 
 			if ctx.Err() == nil {
 				say("can't reach " + remoteName + ", trying again")
 			}
-		} else if done, err := t.answer(target, branch, request, say); done || err != nil {
+		} else if done, err := t.answer(ctx, target, branch, request, say, true); done || err != nil {
 			return err
 		} else if !hinted && time.Since(started) > time.Minute && said == nextInLine {
 			fmt.Fprintln(t.out, "still waiting, is trib watch -land running somewhere?")
@@ -119,7 +119,7 @@ const nextInLine = "next in line"
 
 // answer looks at how a request is doing. It is done once the work has landed or
 // was handed back.
-func (t *Trib) answer(target, branch, request string, say func(string)) (done bool, err error) {
+func (t *Trib) answer(ctx context.Context, target, branch, request string, say func(string), confirmMissing bool) (done bool, err error) {
 	head, err := t.repo.newest(target)
 	if err != nil {
 		return false, err
@@ -144,6 +144,13 @@ func (t *Trib) answer(target, branch, request string, say func(string)) (done bo
 		}
 	}
 	switch {
+	case mine == nil && confirmMissing:
+		// Git can advertise the old target and then omit a request
+		// deleted by the same landing. Confirm with one fresh view.
+		if err := t.repo.fetch(ctx, target); err != nil {
+			return false, nil // await retries transport failures
+		}
+		return t.answer(ctx, target, branch, request, say, false)
 	case mine == nil:
 		return false, fmt.Errorf("%s changed on %s after it was handed over, so it won't land; run trib land again", branch, remoteName)
 	case mine.State == "returned":
