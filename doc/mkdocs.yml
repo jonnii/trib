@@ -23,6 +23,7 @@ nav:
       - Stages and promotion: stages.md
       - Monitoring: monitoring.md
       - Recover from failures: recovery.md
+      - Hooks: hooks.md
   - Reference:
       - CLI commands: cli.md
       - Adapters: adapters.md
@@ -58,7 +59,7 @@ plugins:
       full_output: llms-full.txt
       sections:
         Get started: [quickstart.md, setup.md]
-        Guides: [checks.md, landing.md, agents.md, stages.md, monitoring.md, recovery.md]
+        Guides: [checks.md, landing.md, agents.md, stages.md, monitoring.md, recovery.md, hooks.md]
         Reference: [cli.md, adapters.md, development.md]
 hooks: [pages.py]
 watch: [../README.md, ../ADAPTERS.md, ../internal/cli]
