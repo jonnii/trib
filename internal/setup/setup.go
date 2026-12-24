@@ -131,6 +131,13 @@ Next:
 `, config.File)
 	if slices.ContainsFunc(d.Checks, func(c Check) bool { return len(c.Mise) > 0 }) {
 		fmt.Fprintln(out, "     Install mise locally and on workers. Each mise check trusts its own checkout.")
+		files := func(name string) string {
+			data, _ := top.ReadFile(name)
+			return string(data)
+		}
+		if warning := config.LooseTools(files); warning != "" {
+			fmt.Fprintln(out, "     "+warning)
+		}
 	}
 	if slices.ContainsFunc(d.Checks, func(c Check) bool { return len(c.Mise) == 0 && strings.Contains(c.Run, "mise ") }) {
 		fmt.Fprint(out, `     mise only runs in folders that it trusts, and trib's are in your cache. Allow them with

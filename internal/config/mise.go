@@ -37,3 +37,29 @@ func decodeMise(node *yaml.Node) ([]string, string, error) {
 	}
 	return tasks, misePrefix + strings.Join(tasks, " && mise run --force "), nil
 }
+
+// miseFiles are the files that decide which tools and tasks mise runs, in any folder,
+// since a task can work in one that has its own. Most projects have only a few of them.
+// https://mise.jdx.dev/configuration.html#mise-toml and
+// https://mise.jdx.dev/tasks/task-configuration.html
+var miseFiles = []string{
+	"**/mise.toml", "**/mise.*.toml", "**/.mise.toml", "**/.mise.*.toml",
+	"**/miserc.toml", "**/.miserc.toml", "**/.miserc.*.toml",
+	"**/mise.lock", "**/mise.*.lock",
+	"**/.mise/**", "**/.config/mise/**",
+	"**/mise/config.toml", "**/mise/config.*.toml", "**/mise/conf.d/**", "**/mise/locks/**", "**/mise/tasks/**",
+	"**/mise-tasks/**", "**/.mise-tasks/**",
+	// Version files of other tools, which mise reads if a project turns that on. Files
+	// that are mostly about something else, such as go.mod, have to be listed.
+	"**/.tool-versions", "**/.*-version", "**/.python-versions", "**/.nvmrc", "**/.yvmrc", "**/.sdkmanrc",
+	"**/.chezmoiversion", "**/rust-toolchain.toml",
+}
+
+// Always has patterns for the files that the check gets if they are there, whatever Files
+// says. Without them, a check could go on passing on evidence from another version of a tool.
+func (c Check) Always() []string {
+	if len(c.Mise) == 0 {
+		return nil
+	}
+	return miseFiles
+}

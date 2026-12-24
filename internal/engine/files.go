@@ -40,10 +40,10 @@ func (t *Trib) checkInput(c plannedCheck, commit string, checkout bool) (input, 
 	if time.Since(t.inputs.since) > inputTTL {
 		t.inputs.known, t.inputs.since = map[string]input{}, time.Now()
 	}
-	id := fmt.Sprintf("%s %q", tree, c.Files)
+	id := fmt.Sprintf("%s %q %q", tree, c.Files, c.Always())
 	in, ok := t.inputs.known[id]
 	if !ok {
-		subset, unmatched, err := t.repo.only(tree, c.Files)
+		subset, unmatched, err := t.repo.only(tree, c.Files, c.Always())
 		if err != nil {
 			return input{}, err
 		}
@@ -91,12 +91,13 @@ func pathspecs(patterns []string) (specs []string) {
 
 // only makes a tree with only those files of another one that match the patterns, or
 // says what is wrong with the patterns. What git needs to treat the files the same way
-// comes along: the .gitignore and .gitattributes in the directories that lead to them.
-func (r Repo) only(tree string, patterns []string) (subset, unmatched string, err error) {
-	return r.selectFiles(tree, patterns, literalPaths(patterns))
+// comes along: the .gitignore and .gitattributes in the directories that lead to them. So
+// do the files that match always, which may be none.
+func (r Repo) only(tree string, patterns, always []string) (subset, unmatched string, err error) {
+	return r.selectFiles(tree, patterns, always, len(always) == 0 && literalPaths(patterns))
 }
 
-func (r Repo) selectFiles(tree string, patterns []string, literal bool) (subset, unmatched string, err error) {
+func (r Repo) selectFiles(tree string, patterns, always []string, literal bool) (subset, unmatched string, err error) {
 	tmp, err := os.MkdirTemp("", "trib-index-")
 	if err != nil {
 		return "", "", err
@@ -132,6 +133,13 @@ func (r Repo) selectFiles(tree string, patterns []string, literal bool) (subset,
 		return "", "nothing is left", nil
 	} else if err != nil {
 		return "", "", err
+	}
+	if len(always) > 0 {
+		more, err := git("", append([]string{"ls-files", "-z", "--"}, pathspecs(always)...)...)
+		if err != nil {
+			return "", "", err
+		}
+		matched += more
 	}
 	files, dirs := map[string]bool{}, map[string]bool{}
 	for file := range strings.SplitSeq(strings.TrimSuffix(matched, "\x00"), "\x00") {
