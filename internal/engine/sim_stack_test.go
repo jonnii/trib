@@ -102,11 +102,11 @@ func TestCombinedSimulation(t *testing.T) {
 			// Simulate losing the finalizer after the merge. The replacement clone
 			// must never prepare or submit again, even if the utility branch vanished.
 			a.git("push", "-q", "origin", ":refs/heads/"+c.Branch)
-			if err := a.ResumeStack(ctx, "main", 3, time.Second, time.Millisecond); err == nil || !strings.Contains(err.Error(), "isn't finalized yet") {
+			if err := a.ResumeStack(ctx, "main", 3, WaitOptions{Timeout: time.Second, Interval: time.Millisecond}); err == nil || !strings.Contains(err.Error(), "isn't finalized yet") {
 				t.Fatalf("interruption: %v", err)
 			}
 			b.answers("finish", `{"done": true}`)
-			if err := b.ResumeStack(ctx, "main", 3, time.Second, time.Millisecond); err != nil {
+			if err := b.ResumeStack(ctx, "main", 3, WaitOptions{Timeout: time.Second, Interval: time.Millisecond}); err != nil {
 				t.Fatal(err)
 			}
 			if a.remoteMain() != head {
