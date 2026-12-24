@@ -1,7 +1,7 @@
 // Draws status.json. Everything in it came from someone's commit, so it only
 // ever goes on the page as text.
 import * as events from "./events.js";
-import { checksText, drawFlow, layout } from "./flow.js";
+import { checksText, drawFlow, inOrder, layout, reach } from "./flow.js";
 import { isWeb, listMatches, listStretch, matcher, more, overview } from "./lists.js";
 import { act, open as openPromotion, ready, shownCommit, underWay, view as viewPromotion } from "./promote.js";
 import { lanesOf } from "./lanes.js";
@@ -290,9 +290,12 @@ function drawWork(bad) {
   const spot = spotOf(log, pieces);
   plan = layout($("flow").clientWidth, upper);
   put($("bands"), plan.bands.map(band));
-  plan.lanes = lanesOf(data).filter(l => log.some(line => line.labels?.some(o => o.key === `next ${l.name}`)));
+  plan.lanes = inOrder(lanesOf(data).filter(l => log.some(line => line.labels?.some(o => o.key === `next ${l.name}`))));
   $("log").style.setProperty("--more", Math.max(0, plan.lanes.length - 1) + log.filter(l => l.side).length);
-  put($("log"), log.map(line => logLine(line, matches ? null : view.show, line === spot?.line)));
+  put($("log"), log.map(line => logLine(line, matches ? null : view.show, line === spot?.line, plan.lanes)));
+  // The labels of what is under way are left of the lines, so the longest says where those run.
+  plan.gutter = Math.max(0, ...[...$("log").querySelectorAll(".coming .label")].map(b => b.offsetWidth - reach(plan.lanes[b.dataset.lane])));
+  $("log").style.setProperty("--gutter", `${plan.gutter}px`);
   // How high a line is depends on its text.
   plan.log = log.map((line, i) => ({ ...line, y: $("log").offsetTop + $("log").children[i].offsetTop, height: $("log").children[i].offsetHeight }));
   const selected = pieces.find(p => p.name === about.work);

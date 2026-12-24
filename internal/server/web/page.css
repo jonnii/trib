@@ -64,8 +64,8 @@ h2 { font-size: 1.0625rem; line-height: 1.3; }
 /* The branch and its stages, like git log with its tags. */
 #bands:not(:empty) + #log { margin-top: 2.25rem; }
 #log { position: relative; }
-.commit { display: flex; flex-wrap: wrap; align-items: center; column-gap: .5rem; min-height: 26px; padding: 0 .5rem 0 calc(2.625rem + 14px * var(--more, 0)); border-radius: 10px; font-size: .875rem; cursor: pointer; }
-.commit.at { min-height: 44px; }
+.commit { position: relative; display: flex; flex-wrap: wrap; align-items: center; column-gap: .5rem; min-height: 26px; padding: 0 .5rem 0 calc(2.625rem + 14px * var(--more, 0) + var(--gutter, 0px)); border-radius: 10px; font-size: .875rem; cursor: pointer; }
+.commit.at { align-content: flex-start; min-height: 44px; }
 .commit.chosen { background: var(--picked); }
 .commit.spotted { box-shadow: 0 0 0 2px var(--water); }
 .commit .title { flex: 1 1 3.5rem; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -83,8 +83,12 @@ h2 { font-size: 1.0625rem; line-height: 1.3; }
 .labels { display: flex; flex-wrap: wrap; max-width: 100%; }
 .label { min-height: 44px; padding: 0 .25rem 0 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .label b { display: block; padding: .0625rem .4375rem; border-radius: 5px; color: #fff; background: color-mix(in oklab, var(--level) 62%, #04234a); overflow-wrap: anywhere; }
-/* A stage isn't there yet, so its label is only an outline. */
-.label.next b { padding: 0 .375rem; border: 1.5px dashed color-mix(in oklab, var(--level) 70%, var(--ink)); color: inherit; background: none; }
+/* A stage isn't there yet, so its label is only an outline, left of the line that leads there. */
+/* Its label takes no room in the line. */
+.coming { display: contents; }
+.coming .label { position: absolute; z-index: 2; top: calc(28px * var(--down)); left: calc(var(--gutter, 0px) + 6px + 14px * var(--out)); padding: 0; transform: translateX(-100%); white-space: nowrap; }
+.coming .label:not(:only-child) { top: calc(8px + 28px * var(--down)); min-height: 28px; }
+.label.next b { padding: 0 .375rem; border: 1.5px dashed color-mix(in oklab, var(--level) 70%, var(--ink)); color: inherit; background: var(--ground); }
 .label.next.bad b { border: 1.5px solid var(--bad); color: var(--bad); }
 .label.bad:not(.next) b { background: light-dark(#c32c2d, #b33a3b); }
 .label[aria-pressed=true] b { box-shadow: 0 0 0 2px var(--picked), 0 0 0 3.5px var(--ink); }
