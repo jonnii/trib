@@ -12,6 +12,8 @@ import (
 )
 
 func landCommand(ctx context.Context, flags *flag.FlagSet, args []string) error {
+	var resume int
+	flags.IntVar(&resume, "resume", 0, "")
 	var stack, preview, abort, noWait bool
 	var ref, title, hotfix string
 	var limit time.Duration
@@ -26,6 +28,15 @@ func landCommand(ctx context.Context, flags *flag.FlagSet, args []string) error 
 	if err := parse(flags, args); err != nil {
 		return err
 	}
+	resumeSet := false
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "resume" {
+			resumeSet = true
+		}
+	})
+	if resumeSet && (!stack || resume <= 0 || preview || abort || noWait || title != "") {
+		return errors.New("use land --stack --resume PR with a positive PR number and optionally -ref or -wait")
+	}
 	if stack && hotfix != "" {
 		return errors.New("choose either --stack or --hotfix")
 	}
@@ -38,6 +49,9 @@ func landCommand(ctx context.Context, flags *flag.FlagSet, args []string) error 
 	t, err := engine.Open(".", os.Stdout, engine.Options{Jobs: runtime.NumCPU()})
 	if err != nil {
 		return err
+	}
+	if resumeSet {
+		return t.ResumeStack(ctx, ref, resume, limit, 3*time.Second)
 	}
 	if stack {
 		return t.LandStack(ctx, ref, title, !noWait, preview, abort, limit, 3*time.Second)

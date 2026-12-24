@@ -13,10 +13,12 @@ import (
 
 func verifyCommand(ctx context.Context, flags *flag.FlagSet, args []string) error {
 	var ref, stage, checkUser, workers, page, scale, scaleWith string
-	var landing, reverting, quarantining, local, clean bool
-	var every, cleanEvery time.Duration
+	var lookahead, landing, reverting, quarantining, local, clean bool
+	var drain, every, cleanEvery time.Duration
 	jobs := runtime.NumCPU()
 	if flags.Name() == "watch" {
+		flags.BoolVar(&lookahead, "lookahead", false, "")
+		flags.DurationVar(&drain, "drain", 0, "")
 		flags.DurationVar(&every, "every", 10*time.Second, "")
 		flags.DurationVar(&cleanEvery, "clean-every", time.Hour, "")
 		flags.BoolVar(&landing, "land", false, "")
@@ -46,6 +48,12 @@ func verifyCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 		return errors.New("-land needs a remote, so it can't go with -local")
 	}
 
+	if lookahead && (!landing || workers == "") {
+		return errors.New("-lookahead needs -land and -workers")
+	}
+	if drain < 0 {
+		return errors.New("-drain needs a nonnegative duration")
+	}
 	if reverting && !landing {
 		return errors.New("-revert needs -land")
 	}
@@ -55,7 +63,7 @@ func verifyCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 
 	t, err := engine.Open(".", os.Stdout, engine.Options{
 		Jobs: jobs, CheckUser: checkUser, Local: local, Revert: reverting,
-		Quarantine: quarantining, Clean: clean, CleanEvery: cleanEvery,
+		Quarantine: quarantining, Clean: clean, CleanEvery: cleanEvery, Drain: drain, Lookahead: lookahead,
 	})
 	if err != nil {
 		return err

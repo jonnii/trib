@@ -114,12 +114,30 @@ func (l *lander) reportWorker(ctx context.Context) func() {
 	return func() { cancel(); <-done }
 }
 
-func (r Repo) workerStatus(branch string, checking *Verdict) *Worker {
+func (r Repo) workerStatus(branch string, checking *Verdict, requests ...Request) *Worker {
 	var w Worker
 	if err := r.readReport(workerRefs+branch, &w); err != nil || w.Updated.IsZero() {
 		return nil
 	}
 	w.State = "online"
+	// Older watchers cleared Checking when unrelated work overtook a batch.
+	// Only recover a live check for this exact attempt. Holds and returns win.
+	if checking == nil && w.Request != "" && time.Since(w.Updated) <= quietAfter {
+		for i := range requests {
+			q := &requests[i]
+			if q.id() != w.Request || q.State != "waiting" {
+				continue
+			}
+			for _, c := range w.Checks {
+				if c.State == "running" && c.Started != nil && !c.Started.After(w.Updated) {
+					if checking == nil || c.Started.Before(checking.Time) {
+						checking = &Verdict{Request: w.Request, Time: *c.Started}
+						q.State, q.Since = "checking", checking.Time
+					}
+				}
+			}
+		}
+	}
 	if checking == nil || checking.Request != w.Request {
 		w.Checks = nil
 		w.Request = ""
@@ -163,6 +181,9 @@ func (w *Worker) progressText() string {
 		}
 		parts = append(parts, c.Name+" "+state)
 	}
+	if remaining := w.remaining(time.Now()); remaining > 0 {
+		parts = append(parts, "about "+remaining.String()+" left on running checks")
+	}
 	return strings.Join(parts, ", ")
 }
 
@@ -181,4 +202,28 @@ func typicalDuration(name string, timings []Timing) float64 {
 	}
 	slices.Sort(runs)
 	return (runs[(len(runs)-1)/2] + runs[len(runs)/2]) / 2
+}
+
+// Parallel checks finish with the slowest one. Don't forecast time for
+// unscheduled work, missing history, or a run already beyond its median.
+func (w *Worker) remaining(now time.Time) time.Duration {
+	var longest time.Duration
+	for _, c := range w.Checks {
+		switch c.State {
+		case "passed":
+			continue
+		case "running":
+			if c.Started == nil || c.TypicalSeconds <= 0 || c.Started.After(now) {
+				return 0
+			}
+			left := time.Duration(c.TypicalSeconds*float64(time.Second)) - now.Sub(*c.Started)
+			if left <= 0 {
+				return 0
+			}
+			longest = max(longest, left)
+		default:
+			return 0
+		}
+	}
+	return longest.Round(time.Second)
 }

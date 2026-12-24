@@ -242,8 +242,11 @@ func (p *Pool) open(w *poolWorker) bool { return !w.closing && p.here(w) }
 func (t *task) first() bool { return t.job.Rank == 0 && !t.job.Aside && !t.job.Behind }
 
 // level says how long a job can wait: 0 for what has to pass to land and what looks at an
-// environment, 1 for the other checks of later stages, and 2 if nobody waits for the answer.
+// environment, 1 for the other checks of later stages, 2 for background work, and 3 for a disposable preview.
 func (t *task) level() int {
+	if t.job.speculative {
+		return 3
+	}
 	switch {
 	case t.job.Aside:
 		return 2
@@ -255,7 +258,9 @@ func (t *task) level() int {
 
 // yields says whether a job still gives way to those of a lower level. It stops doing that at
 // some point, or a busy queue would keep commits from ever passing its stage.
-func (p *Pool) yields(t *task) bool { return t.level() > 0 && time.Since(t.came) < p.patience }
+func (p *Pool) yields(t *task) bool {
+	return t.job.speculative || t.level() > 0 && time.Since(t.came) < p.patience
+}
 
 // on returns the jobs of a worker that are like that.
 func (p *Pool) on(w *poolWorker, like func(*task) bool) (found []*task) {
@@ -271,7 +276,7 @@ func (p *Pool) on(w *poolWorker, like func(*task) bool) (found []*task) {
 // same machine, so they don't share one, unless the slow one has waited for long enough.
 func (p *Pool) fits(t *task, w *poolWorker) bool {
 	switch {
-	case w.asks == nil || !w.room(t.job.Kind):
+	case w.asks == nil || !w.room(t.job.Kind), t.job.speculative && (w.busy > 0 || w.closing):
 		return false
 	case p.yields(t):
 		return len(p.on(w, (*task).first)) == 0
@@ -352,6 +357,11 @@ func (p *Pool) put(t *task) {
 		if best == nil || w.busy < best.busy || w.busy == best.busy && w.Name == p.warm[t.job.Check] {
 			best = w
 		}
+	}
+	if t.job.speculative && (best == nil || len(p.waiting) > 0 || !t.given.IsZero()) {
+		// Never queue, displace a real job, or restart a preempted preview.
+		t.ended <- outcome{err: context.Canceled}
+		return
 	}
 	if best == nil {
 		p.waiting = append(p.waiting, t)

@@ -90,6 +90,7 @@ var commands = []command{
                                          land goes on waiting for it
       --stack                            prepare a Stackit consolidation and land it
       --stack --dry-run                  show members without opening a PR
+      --stack --resume PR                resume a queued or landed PR from any clone
       --stack --abort                    withdraw and abandon the prepared PR
       -no-wait                           hand it over and leave, with status 0
       -hotfix production                 put it on top of what that stage runs, instead of
@@ -107,6 +108,8 @@ var commands = []command{
                                          -stage, it follows every stage
       -land                              also land the work handed over by trib
                                          land, together if they pass together
+      -lookahead                         try one check of the next merge on an idle worker
+      -drain 20s                         finish the active landing for up to 20s on shutdown
       -revert                            also take out commits that break a check;
                                          needs -land
       -quarantine                        also keep work landing when a check breaks,

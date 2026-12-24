@@ -95,7 +95,7 @@ func (r Repo) at(branch string) string {
 	if isHotfixBranch(branch) {
 		return branchRefs + branch // which not everybody's git fetches
 	}
-	return remoteName + "/" + branch
+	return remoteBranchRef(branch)
 }
 
 // newest returns the last commit of a branch. A hotfix branch that isn't there yet starts at
@@ -893,7 +893,7 @@ func (s *hotfixing) landNext(ctx context.Context, config *Config, ref, head stri
 // movedOn says whether the environment changed since a hotfix was put on top of what runs
 // there, or is about to.
 func (l *lander) movedOn(ctx context.Context, head string) (bool, error) {
-	if err := l.repo.fetch(ctx, l.main[len(remoteName)+1:]); err != nil {
+	if err := l.repo.fetch(ctx, strings.TrimPrefix(l.main, remoteBranchRef(""))); err != nil {
 		return false, err
 	}
 	now, err := l.repo.newest(l.branch)
@@ -945,7 +945,7 @@ func (q Request) byHand(branch string) string {
 
 // LandHotfix is Land for work that goes on top of what a stage's environment runs.
 func (t *Trib) LandHotfix(ctx context.Context, main, stage, title string, wait bool, limit, every time.Duration) error {
-	branch, err := t.repo.git("symbolic-ref", "--quiet", "--short", "HEAD")
+	branch, err := t.repo.currentBranch()
 	if err != nil || branch == main {
 		return fmt.Errorf("a hotfix needs a branch of its own; make one with trib hotfix %s fix/something", stage)
 	}

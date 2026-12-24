@@ -23,14 +23,17 @@ func TestCommandHelp(t *testing.T) {
 func TestCommandValidation(t *testing.T) {
 	t.Chdir(t.TempDir())
 	for args, want := range map[string]string{
-		"help unknown":   "unknown command",
-		"commit -jobs 0": "-jobs",
-		"land --abort":   "--stack",
-		"watch -revert":  "-land",
-		"events -n -1":   "-n",
-		"promote":        "stage",
-		"work -most -1":  "-most",
-		"drop extra":     "unexpected argument",
+		"land --resume 1":  "--stack",
+		"watch -lookahead": "-workers",
+		"watch -drain -1s": "-drain",
+		"help unknown":     "unknown command",
+		"commit -jobs 0":   "-jobs",
+		"land --abort":     "--stack",
+		"watch -revert":    "-land",
+		"events -n -1":     "-n",
+		"promote":          "stage",
+		"work -most -1":    "-most",
+		"drop extra":       "unexpected argument",
 	} {
 		var out strings.Builder
 		if err := run(t.Context(), strings.Fields(args), &out); err == nil || !strings.Contains(err.Error(), want) {

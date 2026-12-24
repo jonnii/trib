@@ -12,6 +12,7 @@ const overtakeEvery = 3 * time.Second
 
 // overtaking lands work that needs no check to run while others run for a batch.
 type overtaking struct {
+	preview *previewCheck
 	*lander
 	head  string          // where the branch is now
 	batch string          // the batch, merged with all that has overtaken it
@@ -67,6 +68,7 @@ func (l *lander) overtake(ctx context.Context, head, batch string, checks []plan
 		stopAsking()
 		close(o.quit)
 		<-o.done
+		o.collectPreview()
 		l.landed += o.count
 		return o.head
 	}
@@ -126,7 +128,7 @@ func (o *overtaking) stopped() bool {
 
 // look lands what can overtake the batch now.
 func (o *overtaking) look(ctx context.Context) error {
-	if now, err := o.repo.commit(remoteName + "/" + o.branch); err != nil || now != o.head {
+	if now, err := o.repo.commit(remoteBranchRef(o.branch)); err != nil || now != o.head {
 		return err // someone pushed to the branch, so the batch may have to start over
 	}
 	requests, err := o.repo.requests(o.branch, o.head)
@@ -172,6 +174,7 @@ func (o *overtaking) look(ctx context.Context) error {
 			}
 		}
 		if both == "" {
+			o.tryPreview(batch, q)
 			o.seen[q.SHA+o.head] = true
 			continue
 		}

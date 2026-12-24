@@ -56,6 +56,16 @@ esac
 					t.Fatal(err)
 				}
 			}
+			// Another clone has no local preparation. Only the exact pull ref
+			// and request together authorize waiting for this landing.
+			other := stackClient{b.Trib, client.executable}
+			a.git("push", "-q", "origin", c.SHA+":refs/pull/3/head", c.SHA+":refs/pull/4/head")
+			if err := other.resume(ctx, "main", 4, time.Second, time.Millisecond); err == nil || !strings.Contains(err.Error(), "different Stackit PR") {
+				t.Fatalf("wrong PR: %v", err)
+			}
+			if err := other.resume(ctx, "main", 3, 200*time.Millisecond, time.Millisecond); err != ErrWaiting {
+				t.Fatalf("resume: %v", err)
+			}
 			abort := action == "abort"
 			if !abort {
 				pulls[2].Reviews = approved(c.SHA)
@@ -69,7 +79,13 @@ esac
 			if err := run(false, abort); err == nil || !strings.Contains(err.Error(), "incomplete") {
 				t.Fatalf("cleanup failure: %v", err)
 			}
-			if err := run(false, abort); err != nil {
+			retry := func() error {
+				if abort {
+					return run(false, true)
+				}
+				return other.resume(ctx, "main", 3, 0, time.Millisecond)
+			}
+			if err := retry(); err != nil {
 				t.Fatal(err)
 			}
 			calls, err := os.ReadFile(filepath.Join(dir, "calls"))
@@ -77,6 +93,9 @@ esac
 				t.Fatalf("calls: %s %v", calls, err)
 			}
 			if abort {
+				if err := other.resume(ctx, "main", 3, time.Second, time.Millisecond); err == nil || !strings.Contains(err.Error(), "neither queued nor landed") {
+					t.Fatalf("withdrawn: %v", err)
+				}
 				b.stackReviews(pulls)
 				b.mustTick()
 				if a.remoteMain() != p.Base.SHA || a.git("ls-remote", "origin", requestPrefix("main")+c.Branch) != "" {

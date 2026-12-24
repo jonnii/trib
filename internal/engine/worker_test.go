@@ -65,3 +65,42 @@ func TestTypicalDuration(t *testing.T) {
 		t.Fatalf("median = %v", got)
 	}
 }
+
+func TestQueueRecoversActiveAttempt(t *testing.T) {
+	a, b := twoMachines(t)
+	a.work("active", "file", "content")
+	a.handOver()
+	q := a.queued().Requests[0]
+	now := time.Now()
+	for _, tc := range []struct {
+		id    string
+		age   time.Duration
+		state string
+	}{
+		{q.id(), 0, "checking"}, {"previous", 0, "waiting"}, {q.id(), quietAfter, "waiting"},
+	} {
+		data, _ := json.Marshal(Worker{Updated: now.Add(-tc.age), Request: tc.id, Checks: []CheckStatus{{Name: "test", State: "running", Started: &now}}})
+		if err := b.repo.publish(context.Background(), workerRefs+"main", string(data), true); err != nil {
+			t.Fatal(err)
+		}
+		got := a.queued()
+		if got.Requests[0].State != tc.state || (len(got.Worker.Checks) > 0) != (tc.state == "checking") {
+			t.Fatalf("%+v: %+v, %+v", tc, got.Requests, got.Worker)
+		}
+	}
+}
+
+func TestParallelCheckEstimate(t *testing.T) {
+	now := time.Now()
+	w := Worker{Checks: []CheckStatus{{State: "running", Started: &now, TypicalSeconds: 12}, {State: "running", Started: &now, TypicalSeconds: 20}}}
+	if got := w.remaining(now.Add(5 * time.Second)); got != 15*time.Second {
+		t.Fatal(got)
+	}
+	if w.remaining(now.Add(13*time.Second)) != 0 {
+		t.Fatal("estimated overdue check")
+	}
+	w.Checks[0].State = "waiting"
+	if w.remaining(now) != 0 {
+		t.Fatal("estimated unscheduled check")
+	}
+}

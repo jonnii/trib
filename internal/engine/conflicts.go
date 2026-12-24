@@ -35,7 +35,7 @@ func (t *Trib) Conflicts(ctx context.Context, branch string, asJSON bool) error 
 	if err != nil {
 		return err
 	}
-	current, err := t.repo.git("symbolic-ref", "--quiet", "--short", "HEAD")
+	current, err := t.repo.currentBranch()
 	if err != nil && exitCode(err) != 1 {
 		return err
 	}
