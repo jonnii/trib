@@ -80,8 +80,7 @@ type task struct {
 	worker *poolWorker
 	lane   string // what it counts as there
 	silent *time.Timer
-	stop   func()        // makes the worker give up on it, once that has said something about it
-	moved  chan struct{} // it got a worker, or lost it
+	stop   func() // makes the worker give up on it, once that has said something about it
 	errs   int
 	lost   map[string]time.Time // the workers that went away with it, and when
 }
@@ -170,7 +169,7 @@ const shortestWorkPassword = 20
 
 // Run waits until a worker has an answer. If a worker goes away, another one gets the job.
 func (p *Pool) Run(ctx context.Context, job Job, out io.Writer) (res Result, err error) {
-	t := &task{job: job, ctx: ctx, ended: make(chan outcome, 1), came: time.Now(), queued: time.Now(), moved: make(chan struct{}, 1)}
+	t := &task{job: job, ctx: ctx, ended: make(chan outcome, 1), came: time.Now(), queued: time.Now()}
 	p.mu.Lock()
 	if job.Forget {
 		p.since[job.Check] = time.Now().Format(time.RFC3339Nano)
@@ -181,7 +180,6 @@ func (p *Pool) Run(ctx context.Context, job Job, out io.Writer) (res Result, err
 	defer notice.Stop()
 	patience := time.NewTimer(p.patience)
 	defer patience.Stop()
-	runs := false
 	for {
 		select {
 		case o := <-t.ended:
@@ -190,14 +188,6 @@ func (p *Pool) Run(ctx context.Context, job Job, out io.Writer) (res Result, err
 				_, o.err = out.Write(o.output)
 			}
 			return o.res, o.err
-		case <-t.moved:
-			p.mu.Lock()
-			now := t.worker != nil
-			p.mu.Unlock()
-			if now != runs && job.Turn != nil {
-				job.Turn(now)
-			}
-			runs = now
 		case <-patience.C:
 			p.mu.Lock()
 			if job.Behind {
@@ -297,6 +287,9 @@ func (p *Pool) clear(t *task) {
 	}
 	for _, o := range least {
 		o.queued = time.Now()
+		if o.job.Turn != nil {
+			o.job.Turn(false)
+		}
 		p.put(o)
 	}
 }
@@ -361,8 +354,10 @@ func before(a, b Job) bool {
 
 func (p *Pool) give(t *task, w *poolWorker) {
 	t.id, t.worker, t.stop, t.given = rand.Text(), w, nil, time.Now()
-	t.move()
 	p.tell()
+	if t.job.Turn != nil {
+		t.job.Turn(true)
+	}
 	t.took += time.Since(t.queued)
 	t.lane, _ = w.lane(t.job.Kind)
 	w.busy++
@@ -374,13 +369,6 @@ func (p *Pool) give(t *task, w *poolWorker) {
 	// If the worker never got it, that isn't the job's fault.
 	id := t.id
 	t.silent = time.AfterFunc(p.quiet, func() { p.lose(t, id, false, "never started") })
-}
-
-func (t *task) move() {
-	select {
-	case t.moved <- struct{}{}:
-	default: // it will look anyway
-	}
 }
 
 // free takes a job away from the worker that has it.
@@ -395,7 +383,6 @@ func (p *Pool) free(t *task) {
 	w.busy--
 	w.running[t.lane]--
 	t.worker, t.id = nil, ""
-	t.move()
 	p.offer(w)
 }
 
@@ -428,6 +415,9 @@ func (p *Pool) lose(t *task, id string, blame bool, why string) {
 		return
 	}
 	t.queued = time.Now()
+	if t.job.Turn != nil {
+		t.job.Turn(false)
+	}
 	p.put(t)
 }
 
