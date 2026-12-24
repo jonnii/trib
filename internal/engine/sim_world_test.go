@@ -177,8 +177,12 @@ func (p *party) arrived(kind string, refs []pushed) {
 		if strings.HasPrefix(r.ref, queueRefs) {
 			p.moved("queue", r.ref, r.commit)
 			p.look(r.commit)
-		} else {
+		} else if r.ref == "refs/heads/main" {
 			p.moved(kind, r.ref, r.commit)
+		} else {
+			// Reports and events travel with a quarantine but have their own
+			// history. Only the main update removes work from the branch.
+			p.moved(r.ref, r.ref, r.commit)
 		}
 	}
 }
@@ -609,4 +613,18 @@ func (p *party) queue() (rep QueueReport) {
 		p.fail("reading the queue: %v", err)
 	}
 	return rep
+}
+
+func TestQuarantineOnlyMovesMainOutOfLine(t *testing.T) {
+	p := party{world: &world{seen: map[string]int{}}, name: "watcher"}
+	p.arrived("quarantine", []pushed{{"rollback", "refs/heads/main"}, {"event", eventRefs + "main"}, {"report", liveRefs + "fast"}})
+	var quarantined []string
+	for _, m := range p.moves {
+		if m.kind == "quarantine" {
+			quarantined = append(quarantined, m.commit)
+		}
+	}
+	if len(p.moves) != 3 || !slices.Equal(quarantined, []string{"rollback"}) || p.seen["quarantines while one was open"] != 0 {
+		t.Fatalf("wrong quarantine history: %+v", p.moves)
+	}
 }
