@@ -4,6 +4,7 @@ import * as events from "./events.js";
 import { checksText, drawFlow, inOrder, layout, reach } from "./flow.js";
 import { isWeb, listMatches, listStretch, matcher, more, overview } from "./lists.js";
 import { act, open as openPromotion, ready, shownCommit, underWay, view as viewPromotion } from "./promote.js";
+import { runsHotfix, strandedFixes } from "./hotfixes.js";
 import { lanesOf } from "./lanes.js";
 import { logLine, logOf, shows } from "./log.js";
 import { summary as workers, view as viewWorkers } from "./workers.js";
@@ -165,7 +166,7 @@ function stageButton(s, gate) {
   const ref = sha ? short(sha) : env ? "Unknown" : "Unverified";
   const b = el("button", tone, el("b", "", s.name),
     el("span", "status", status), el("span", "sha", ref, target && target !== sha ? ` → ${short(target)}` : ""),
-    el("span", "detail", sha && behind ? `${behind} behind` : env && sha ? "Running" : ""));
+    runsHotfix(s) ? el("span", "detail hotfix", "Hotfix") : el("span", "detail", sha && behind ? `${behind} behind` : env && sha ? "Running" : ""));
   b.type = "button";
   b.dataset.key = `summary ${s.name}`;
   b.dataset.show = gate ? "main" : `stage ${s.name}`;
@@ -280,7 +281,8 @@ function drawWork(bad) {
   put($("stages"), data.stages.map(s => s.name === gate?.name ? stageButton(gate, true) : stageButton(s, false)));
   put($("workers"), workers(data, view.show === "workers" && !matcher(view.find)));
   $("work").hidden = false;
-  put($("asks"), asks([...ready(data), ...needs(data, pieces)]));
+  const stranded = strandedFixes(data);
+  put($("asks"), asks([...stranded, ...ready(data), ...needs(data, pieces.filter(p => !stranded.some(f => f.branch === p.name)))]));
 
   const matches = upper.length ? matcher(view.find) : null, stretch = upper.find(s => s.key === view.show);
   const about = pickedOf(matches);
@@ -291,7 +293,7 @@ function drawWork(bad) {
   plan = layout($("flow").clientWidth, upper);
   put($("bands"), plan.bands.map(band));
   plan.lanes = inOrder(lanesOf(data).filter(l => log.some(line => line.labels?.some(o => o.key === `next ${l.name}`))));
-  $("log").style.setProperty("--more", Math.max(0, plan.lanes.length - 1) + log.filter(l => l.side).length);
+  $("log").style.setProperty("--more", Math.max(0, plan.lanes.length - 1) + (log.some(l => l.side) ? 1 : 0));
   put($("log"), log.map(line => logLine(line, matches ? null : view.show, line === spot?.line, plan.lanes)));
   // The labels of what is under way are left of the lines, so the longest says where those run.
   plan.gutter = Math.max(0, ...[...$("log").querySelectorAll(".coming .label")].map(b => b.offsetWidth - reach(plan.lanes[b.dataset.lane])));
