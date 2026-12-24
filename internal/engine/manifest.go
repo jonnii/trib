@@ -683,6 +683,9 @@ func (m *Manifest) say(out io.Writer) {
 	default:
 		fmt.Fprintf(out, "%s would go from %s to %s %s\n", m.Stage, short(m.From), short(m.To.SHA), m.To.Title)
 	}
+	if m.Refused != "" {
+		fmt.Fprintf(out, "  it can't be promoted: %s\n", m.Refused)
+	}
 	if len(m.Changes) > 0 {
 		fmt.Fprintf(out, "  %s, %s, +%d -%d\n", plural(len(m.Changes), "change"), plural(m.Files, "file"), m.Added, m.Cut)
 	}

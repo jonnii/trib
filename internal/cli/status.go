@@ -140,7 +140,9 @@ func writeEnvironment(out io.Writer, s engine.StageSnapshot) {
 	}
 	if e.Ready != "" && e.Running != "" {
 		fmt.Fprintf(out, "  %s passed %s and is %s newer\n", short(e.Ready), e.After, commits(e.Newer))
-		if e.Deploys {
+		if e.Refused != "" {
+			fmt.Fprintf(out, "  it can't be promoted: %s\n", e.Refused)
+		} else if e.Deploys {
 			fmt.Fprintf(out, "  see what that would change with trib promote %s\n", s.Name)
 		}
 	}
