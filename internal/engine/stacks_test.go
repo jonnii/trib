@@ -272,3 +272,34 @@ func TestExplicitStackNeedsSeparateSubmissions(t *testing.T) {
 		a.wantLanded(want)
 	}
 }
+
+func TestRewrittenParentRequiresRestackingWaitingChild(t *testing.T) {
+	a, b := twoMachines(t)
+	a.onTop("base", "origin/main", "broken")
+	a.onTop("top", "base", "child")
+	a.handOver()
+	a.handOverBranch("base")
+	b.mustTick()
+	a.wantLanded("")
+	old := a.git("rev-parse", "HEAD")
+	a.git("rm", "-q", "broken")
+	a.write("fixed", "")
+	a.git("commit", "-q", "--amend", "-m", "fix base")
+	a.git("push", "-q", "--force", "origin", "base")
+	b.mustTick()
+	a.wantLanded("")
+	a.handOver()
+	b.mustTick()
+	b.mustTick()
+	a.wantLanded("base")
+	if r := a.queued().Requests; len(r) != 1 || r[0].BlockedBy != "base" || !r[0].Restack || r[0].State != "held" {
+		t.Fatalf("waiting child = %+v", r)
+	}
+	a.git("rebase", "--onto", "base", strings.TrimSpace(old), "top")
+	a.git("push", "-q", "--force", "origin", "top")
+	b.mustTick()
+	a.wantLanded("base")
+	a.handOver()
+	b.mustTick()
+	a.wantLanded("base top")
+}
