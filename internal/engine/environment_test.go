@@ -143,6 +143,10 @@ func TestEnvironmentAheadOfTheStageBefore(t *testing.T) {
 	a, b, staging, production := withEnvironments(t)
 	first := a.git("rev-parse", "main")
 	staging.running.Store(first)
+	// Staging needs a recorded fast pass for the older deployment.
+	if err := b.run(); err != nil {
+		t.Fatal(err)
+	}
 	a.push("x")
 	second := a.git("rev-parse", "main")
 	production.running.Store(second)

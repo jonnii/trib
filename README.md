@@ -465,6 +465,11 @@ trib asks each environment what it runs and moves two tags:
 - `env/staging` is the commit staging runs, whether or not it works.
 - `confidence/staging` is the newest commit that passed its checks there.
 
+A confidence tag tells you about one commit. Suppose staging passed A, skipped
+B and then passed C. You can promote C or go back to A if trib recorded its
+pass. B stays ineligible even though C contains it. A fix in C might be what
+made the checks pass.
+
 If staging deploys whatever lands on main, promoting a commit goes like this:
 
 ```
@@ -492,6 +497,20 @@ starts with what is worth a look, such as work that was reverted on the way or h
 evidence. It changes nothing. Name a commit to see that one instead, and add `-json` for a
 tool.
 
+The preview and the page show what the previous stage knows about each
+candidate. In JSON, look at `verification` and `choices[].verification`.
+
+| Status | What the previous stage recorded | Can it be promoted? |
+|---|---|---|
+| `verified` | A pass for this commit | Yes, if the other requirements hold |
+| `superseded` | A pass for a newer commit and none for this one | No |
+| `unverified` | No pass for this commit or a newer one on the branch | No |
+
+A missing record can mean that the stage skipped this commit, failed on it,
+or ran before trib kept history. A stage can still reuse check evidence and
+carry a pass over changes to ignored files. The stage must record the resulting
+commit as verified. Both the client and the watcher check eligibility.
+
 With an adapter for where you deploy, trib also does it:
 
 ```yaml
@@ -514,8 +533,9 @@ production runs 5db743e8, and it passed there
 - Only a commit that main has been at, and that has passed the stage before, can go there, or
   a [hotfix](#hotfixes).
   What becomes ready while you look isn't included.
-- Going back is the same command with an older commit, and shows what it would take away. It
-  doesn't wait for checks or landings.
+- To go back, use the same command with an older verified commit. The preview
+  shows what it would take away. If production never verified that commit,
+  trib checks it when it runs there and keeps the newer confidence tag in place.
 - The machine that runs `trib watch` does the work, and the request reaches it through the
   repository. So you need no access to where things run, but you do need to be able to push refs
   other than branches. `trib status` says how it goes, and the last 50 promotions and who
@@ -588,6 +608,18 @@ on origin's branch and use origin's tags, so every machine sees the same state.
 `trib run` pushes the tag it moves. When two machines race, the newer verified
 commit wins. Pass `-local` to use only your own branch and tags. The next run
 without `-local` replaces them with origin's.
+
+When a confidence tag moves, trib saves its previous target in
+`refs/trib/passes/<stage>` in the same atomic push. A rollback that passes
+for the first time adds a record there too. Give the watcher permission to
+write those refs and use a remote that supports atomic pushes. Trust anyone
+who can write the history as you would someone who can move the tags.
+
+Upgrade the watcher first. Existing confidence tags count immediately.
+Earlier passes that left no record cannot be reconstructed from commit
+order or timings. Check your intended rollback target with
+`trib promote production <commit>` before deploying. If its pass is missing,
+choose a recorded release or submit a revert through the usual checks.
 
 git by itself won't update a tag it already has. To make a plain `git fetch`
 follow them too, run this once in your clone:
