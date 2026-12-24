@@ -35,7 +35,7 @@ func Open(dir string, out io.Writer, opts Options) (*Trib, error) {
 	}
 	t := newTrib(repo, backend, out)
 	t.local, t.reverts, t.quarantines = opts.Local, opts.Revert, opts.Quarantine
-	t.clean, t.cleanEvery = opts.Clean, opts.CleanEvery
+	t.clean, t.schedule.interval = opts.Clean, opts.CleanEvery
 	t.drain = opts.Drain
 	t.lookahead = opts.Lookahead
 	return t, nil

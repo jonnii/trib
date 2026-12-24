@@ -138,7 +138,7 @@ func (l *lander) quarantine(ctx context.Context, head string, waiting int) (busy
 	if err != nil || len(suspects) == 0 {
 		return false, err
 	}
-	if !l.sure && !l.searches.wasRetried(head) {
+	if !l.retry.confirmed && !l.searches.wasRetried(head) {
 		// Trying again is cheaper than taking anyone's work out.
 		failed, _, _, err := l.tryAll(ctx, head, l.stage, nil)
 		if err != nil {
@@ -150,7 +150,7 @@ func (l *lander) quarantine(ctx context.Context, head string, waiting int) (busy
 			l.searches.retry(head)
 			return true, nil
 		}
-		l.sure = true
+		l.retry.confirmed = true
 	}
 	why := fmt.Sprintf("%d waiting to land, and %s could have broken it", waiting, commits(len(suspects)))
 	message := fmt.Sprintf("Quarantine %s to keep %s working\n\n%s failed, with %s.\nThis brings back the files of %s, the last commit to pass. trib puts back what didn't break it.\n\n",

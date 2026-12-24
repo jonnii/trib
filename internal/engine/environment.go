@@ -253,7 +253,7 @@ func (fs *followers) tick(ctx context.Context, t *Trib, branch, ref string, shar
 			}
 			f = &follower{Trib: newTrib(t.repo, backend, t.out), stage: stage.Name, idle: make(chan struct{}, 1), wait: every}
 			f.reverts, f.events, f.page = t.reverts, t.events, t.page
-			f.clean, f.cleanEvery = t.clean, t.cleanEvery
+			f.clean, f.schedule.interval = t.clean, t.schedule.interval
 			f.stop = f.startReporting(ctx)
 			f.idle <- struct{}{}
 			fs.by[stage.Name] = f

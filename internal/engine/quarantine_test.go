@@ -131,7 +131,7 @@ func TestAFlukeQuarantinesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.failed = main // but only once
+	b.retry.commit = main // but only once
 	l := &lander{Trib: b.Trib, branch: "main"}
 	if busy, err := l.quarantine(ctx, main, 1); err != nil || !busy {
 		t.Fatal(busy, err)
@@ -172,7 +172,7 @@ func outlives(t *testing.T, reported bool) {
 	if _, _, err := b.sync(ctx, "main"); err != nil {
 		t.Fatal(err)
 	}
-	b.failed, b.sure = a.remoteMain(), true
+	b.retry.commit, b.retry.confirmed = a.remoteMain(), true
 	l := &lander{Trib: b.Trib, branch: "main"}
 	if _, err := l.quarantine(ctx, a.remoteMain(), 1); err != nil {
 		t.Fatal(err)
@@ -205,7 +205,7 @@ func breaksAgain(t *testing.T, waiting ...string) {
 	if _, _, err := b.sync(ctx, "main"); err != nil {
 		t.Fatal(err)
 	}
-	b.failed, b.sure = a.remoteMain(), true
+	b.retry.commit, b.retry.confirmed = a.remoteMain(), true
 	l := &lander{Trib: b.Trib, branch: "main"}
 	if _, err := l.quarantine(ctx, a.remoteMain(), 1); err != nil {
 		t.Fatal(err)

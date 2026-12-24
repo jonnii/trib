@@ -5,11 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	cfg "github.com/jonnii/trib/internal/config"
@@ -45,23 +43,15 @@ type Trib struct {
 	quarantines bool
 	// clean runs every check from nothing. Otherwise checks can start from what
 	// earlier runs left, and Watch checks without that once every cleanEvery.
-	clean      bool
-	cleanEvery time.Duration
-	cleanTried time.Time
-	cleaning   atomic.Bool
-	cleanStop  func()    // stops the one that is running, unless that was done
-	putOff     time.Time // when one first had to give way, since the last that didn't
+	clean    bool
+	schedule cleanSchedule
+	retry    verificationRetry
 
 	// skip has checks that trib commit leaves out, for a hotfix that can't wait for them.
 	skip    []string
 	skipWhy string
 
-	passed map[string]time.Duration // how long checks this process has seen pass took, by key
-	failed string                   // the last commit this process saw fail
-	since  time.Time                // when it did
-	tries  int                      // how often in a row
-	sure   bool                     // whether it failed twice
-
+	passed   map[string]time.Duration // how long checks this process has seen pass took, by key
 	searches searches
 	live     *reporter
 	events   *recorder // nil if nobody else would see them
@@ -403,8 +393,10 @@ func (t *Trib) step(ctx context.Context, branch, ref, stageName string, shared b
 		}
 		return p, nil
 	}
-	if p.target == t.failed && !t.searches.tryAgain(p.target) {
-		if time.Since(t.since) < t.recheckIn(p) {
+	if p.target == t.retry.commit && !t.searches.tryAgain(p.target) {
+		environment := p.stage.Environment != ""
+		explained := !environment && t.searches.explained(p.target)
+		if time.Since(t.retry.lastFailure) < t.retry.delay(environment, explained) {
 			return p, nil
 		}
 		if p.stage.Environment == "" {
@@ -412,19 +404,6 @@ func (t *Trib) step(ctx context.Context, branch, ref, stageName string, shared b
 		}
 	}
 	return p, t.verify(ctx, branch, p, shared)
-}
-
-// recheckIn returns how long after a commit failed it is verified again. The cause can be
-// outside the repository, and then no newer commit may come. Once a search has found what
-// broke it, only a newer commit helps.
-func (t *Trib) recheckIn(p *plan) time.Duration {
-	if p.stage.Environment != "" {
-		return recheckAfter
-	}
-	if t.searches.explained(p.target) {
-		return math.MaxInt64
-	}
-	return min(recheckAfter<<min(t.tries-1, 10), maxRecheck)
 }
 
 // outcome tells people how a step went, and returns how long to wait before the
@@ -506,11 +485,7 @@ func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) 
 	if err != nil {
 		var f *failure
 		if errors.As(err, &f) {
-			if t.failed != p.target {
-				t.tries = 0
-			}
-			t.failed, t.since, t.sure = p.target, time.Now(), f.twice
-			t.tries++
+			t.retry.record(p.target, time.Now(), f.twice)
 			t.live.state("failed")
 			t.live.broke(p.target, f.checks, f.output)
 			if p.stage.Environment != "" {
@@ -523,8 +498,8 @@ func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) 
 		}
 		return err
 	}
-	if t.failed == p.target {
-		t.failed = "" // even if nobody can be told yet, or the lander would still act on it
+	if t.retry.commit == p.target {
+		t.retry = verificationRetry{} // Clear before publishing so the lander stops acting on it.
 	}
 	if err := t.blame(ctx, branch, p, nil); err != nil {
 		return err

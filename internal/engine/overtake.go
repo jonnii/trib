@@ -40,7 +40,7 @@ func (l *lander) overtake(ctx context.Context, head, batch string, checks []plan
 		}
 	}
 	// While the branch is broken, or some of it is in quarantine, there is enough going on.
-	if !declared || len(o.runs) == 0 || head == l.failed || l.back != nil || l.report.Stopped != nil || l.report.Quarantine.open() {
+	if !declared || len(o.runs) == 0 || head == l.retry.commit || l.back != nil || l.report.Stopped != nil || l.report.Quarantine.open() {
 		return l.keepAsking(ask, stopAsking, head)
 	}
 	go func() {
