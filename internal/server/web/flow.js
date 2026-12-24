@@ -23,7 +23,7 @@ export function layout(width, bands) {
   const placed = bands.map(b => {
     const left = b.side ? middle + 26 : label + 10, per = Math.max(1, Math.floor((b.side ? label + room - left - 2 : room - 20) / step));
     const lines = b.blocks.reduce((n, block) => n + Math.ceil(block.length / per), 0);
-    const tall = lines * step + (b.blocks.length - 1) * gap, height = Math.max(56, tall + 26);
+    const tall = lines * step + (b.blocks.length - 1) * gap, height = Math.max(b.least ?? 56, tall + 26);
     let at = y + (height - tall) / 2 + step / 2, widest = 0;
     for (const block of b.blocks) {
       for (let i = 0; i < block.length; i += per) {

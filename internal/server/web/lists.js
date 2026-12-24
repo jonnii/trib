@@ -75,9 +75,9 @@ function line(p) {
   return d;
 }
 
-function lines(key, pieces) {
-  const rest = pieces.slice(atFirst);
-  return [...pieces.slice(0, atFirst).map(line), rest.length ? more(`rest ${key}`, `Show ${rest.length} more`, ...rest.map(line)) : null];
+function lines(key, pieces, first = atFirst) {
+  const rest = pieces.slice(first);
+  return [...pieces.slice(0, first).map(line), rest.length ? more(`rest ${key}`, `Show ${rest.length} more`, ...rest.map(line)) : null];
 }
 
 const heading = (text, note) => el("h3", "part", text, note ? el("span", "detail", ` ${note}`) : null);
@@ -127,22 +127,14 @@ export function matcher(text) {
   } : null;
 }
 
-// Keep the same inspector column when no filter is active.
-export function overview(data, upper, pieces) {
-  const landed = data.queue?.landed?.slice(0, 5) ?? [];
+// overview lists some of all work that is on its way, the closest to landing first. Asked is
+// the work that is listed under what needs a person.
+export function overview(upper, pieces, asked) {
+  const of = closedOf(pieces), rest = upper.map(s => ({ ...s, pieces: s.pieces.filter(p => !asked.has(p)) })).filter(s => s.pieces.length).reverse();
+  if (!of.length && !rest.length) return [];
   return [el("h2", "", "Work"),
-    ...upper.filter(s => s.pieces.length).reverse().flatMap(s => [
-      heading(s.name, s.note), ...lines(s.key, s.pieces)]),
-    landed.length ? heading("Recently landed") : null,
-    ...landed.map(l => {
-      const b = el("button", "recent", el("span", "sha", l.commit.slice(0, 8)), l.title);
-      b.type = "button";
-      b.dataset.key = `recent ${l.commit}`;
-      b.dataset.show = `commit ${l.commit}`;
-      return b;
-    }),
-    ...closed(pieces),
-    !landed.length && !upper.some(s => s.pieces.length) ? none("Select a stage to see its checks and history.") : null];
+    ...rest.flatMap(s => [heading(s.name, s.note), ...lines(s.key, s.pieces, 3)]),
+    of.length ? more("closed", plural(of.length, "closed pull request"), ...lines("closed", of)) : null];
 }
 
 export function listMatches(stretches, matches, by) {

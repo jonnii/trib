@@ -103,10 +103,10 @@ export function logLine(line, chosen, spotted, lanes) {
     coming.length ? el("span", "coming", ...coming.map(([, b]) => b)) : null,
     there.length ? el("span", "labels", ...there.map(([, b]) => b)) : null,
     line.title ? title(line) : null,
-    line.behind && !labels.some(([l]) => l.next) ? el("span", "detail", `${line.behind} behind`) : null,
+    line.behind && !offers.length && !labels.some(([l]) => l.next) ? el("span", "detail", `${line.behind} behind`) : null,
     ...offers.map(promote),
     notes.length ? el("span", `detail note${labels.some(([l]) => l.bad) ? " bad" : ""}`, notes.join(" · ")) : null,
-    ...offers.filter(o => o.note).map(o => el("span", "detail note", `${o.stage}: ${o.note}`)));
+    ...offers.filter(o => o.note).map(o => el("span", "detail note", o.note)));
   if (coming.length > 1) node.style.minHeight = `${16 + 28 * coming.length}px`;
   node.dataset.show = line.show ? line.show : line.sha ? `commit ${line.sha}` : labels.length ? labels[0][0].show ?? labels[0][0].key : "main";
   return node;

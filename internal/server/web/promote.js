@@ -11,13 +11,12 @@ const now = data => data.stages.find(s => s.name === looking.stage)?.environment
 const last = e => e?.promotions?.[0];
 const waiting = (data, stage) => data.asked?.find(a => a.stage === stage);
 
-// ready lists the stages that something could be promoted to, for what needs a person.
+// ready lists the stages that a hotfix could be promoted to, for what needs a person. What is
+// ready from the branch is said where the stage is.
 export function ready(data) {
   const fixes = data.stages.filter(s => waitingFixes(s).length && s.environment.deploys && !underWay(data, s)).map(s => ({
     key: `promote ${s.name}`, title: `Hotfix ready for ${s.name}`, note: waitingFixes(s)[0].title, promote: s.name, go: "Review hotfix" }));
-  return [...fixes, ...data.stages.filter(s => !fixes.some(f => f.promote === s.name) && s.environment?.ready && s.environment.running && s.environment.deploys && !underWay(data, s)).map(s => ({
-    key: `promote ${s.name}`, title: `Ready to promote to ${s.name}`, note: `Running ${short(s.environment.running)} · ${short(s.environment.ready)} passed ${s.environment.after}`,
-    promote: s.name, go: `Review ${plural(s.environment.newer, "change")}` }))];
+  return fixes;
 }
 
 const trouble = { failed: " (failed)", stuck: " (can’t be checked)", quiet: " (gone quiet)" };
@@ -42,7 +41,7 @@ export function offer(data, s) {
   const busy = underWay(data, s);
   return { stage: s.name, ready: Boolean(e.ready || waitingFixes(s).length) && !busy, note: busy ? `deploying ${short(busy.commit)}`
     : waitingFixes(s).length ? "hotfix ready"
-    : e.ready ? `${plural(e.newer)} ready` : held(data, s) || (e.same ? "nothing newer needs to go there" : "nothing newer to promote") };
+    : e.ready ? `${plural(e.newer)} ready to promote` : held(data, s) || (e.same ? "nothing newer needs to go there" : "nothing newer to promote") };
 }
 
 export const underWay = (data, s) => waiting(data, s.name) || last(s.environment)?.ended === undefined && last(s.environment);
