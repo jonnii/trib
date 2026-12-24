@@ -23,6 +23,7 @@ type groups struct {
 
 	running []*group
 	ready   []string            // tips that passed in a group, or can't be to blame for one that failed
+	from    map[string]string   // the run that failed and has each tip tried again
 	split   [][]string          // parts of groups that failed, to be tried next
 	alone   []string            // tips that failed by themselves while nothing says that the checks work
 	fresh   bool                // what is landing wasn't in a group before
@@ -52,6 +53,7 @@ type group struct {
 type Trial struct {
 	Requests []string  `json:"requests"`
 	Since    time.Time `json:"since"`
+	Run      Run       `json:"run"`
 }
 
 // useful says whether there is anything to gain now. While the branch needs attention,
@@ -75,8 +77,9 @@ func (g *groups) drop() {
 	}
 	for _, r := range g.running {
 		<-r.done
+		g.end(r, RunPostponed, "something else has to be dealt with first")
 	}
-	g.running, g.ready, g.split, g.alone, g.report.Groups = nil, nil, nil, nil, nil
+	g.running, g.ready, g.split, g.alone, g.from, g.report.Groups = nil, nil, nil, nil, nil, nil
 }
 
 // choose starts what there is room for, and returns what to land now. There may be nothing
@@ -139,7 +142,7 @@ func (g *groups) choose(head string, waiting []Request) (work []Request, err err
 			}
 		}
 		if len(m.work) > 0 {
-			if err := g.start(m, nil); err != nil {
+			if err := g.start(m); err != nil {
 				return nil, err
 			}
 			room--
@@ -162,7 +165,7 @@ func (g *groups) choose(head string, waiting []Request) (work []Request, err err
 			g.fresh = true
 			return m.work, nil
 		}
-		if err := g.start(m, nil); err != nil {
+		if err := g.start(m); err != nil {
 			return nil, err
 		}
 		room--
@@ -174,7 +177,7 @@ func (g *groups) choose(head string, waiting []Request) (work []Request, err err
 func (g *groups) tell() {
 	g.report.Groups = nil
 	for _, r := range g.running {
-		g.report.Groups = append(g.report.Groups, Trial{Requests: batchIDs(r.work), Since: r.began})
+		g.report.Groups = append(g.report.Groups, Trial{Requests: batchIDs(r.work), Since: r.began, Run: r.run})
 	}
 }
 
@@ -382,14 +385,54 @@ func likely(pattern string) *regexp.Regexp {
 	return regexp.MustCompile(`^` + e + `(?:/.*)?$`)
 }
 
-// start runs the checks of a group. If why is set, it is one piece of work that failed for
-// that, and the same checks run without it, to see whether they still work at all.
-func (g *groups) start(m merging, why *failure) error {
-	r := &group{attempt: &attempt{head: m.head, work: m.work, tree: m.tree()}, trees: m.trees, why: why, began: time.Now(), done: make(chan struct{})}
+// source returns the run that failed and has this work tried again now, if one did.
+func (g *groups) source(work []Request) string {
+	for _, q := range work {
+		if from := g.from[q.SHA]; from != "" {
+			return from
+		}
+	}
+	return ""
+}
+
+// cameFrom remembers that for work that is tried again. It is empty for work that passed.
+func (g *groups) cameFrom(run string, work []Request) {
+	if g.from == nil {
+		g.from = map[string]string{}
+	}
+	for _, q := range work {
+		if g.from[q.SHA] = run; run == "" {
+			delete(g.from, q.SHA)
+		}
+	}
+}
+
+// end writes down what came of a group.
+func (g *groups) end(r *group, state, why string) {
+	e := r.ending()
+	e.State, e.Why = state, why
+	g.events.record(e)
+	if state == RunPassed {
+		g.cameFrom("", r.work)
+	} else {
+		g.cameFrom(r.run.ID, r.work)
+	}
+}
+
+// start runs the checks of a group.
+func (g *groups) start(m merging) error {
+	return g.begin(m, nil, newRun(g.source(m.work), m.head))
+}
+
+// begin does that in a run. If why is set, it is one piece of work that failed for that, and
+// the same checks run without it, to see whether they still work at all.
+func (g *groups) begin(m merging, why *failure, run Run) error {
+	r := &group{attempt: &attempt{run: run, head: m.head, work: m.work, tree: m.tree()}, trees: m.trees, why: why, began: time.Now(), done: make(chan struct{})}
 	t := newTrib(g.repo, g.backend, g.out)
 	t.clean, t.live, t.inputs, t.failed = g.clean, g.live, g.inputs, maps.Clone(g.Trib.failed)
 	r.trib = t
 	commit := m.tip
+	var note func(int, func(*CheckStatus))
 	if why != nil {
 		commit, r.checks = m.head, slices.Clone(why.checks)
 		for i := range r.checks {
@@ -427,6 +470,7 @@ func (g *groups) start(m merging, why *failure) error {
 			r.checks[i].once = len(r.work) > 1
 		}
 		r.sound = slices.Clone(g.sound)
+		note = g.noteRun(r.run, r.work, p, func([]CheckStatus) {})
 		fmt.Fprintf(g.out, "trying %s\n", describe(r.work))
 	}
 	for i := range r.checks {
@@ -439,7 +483,7 @@ func (g *groups) start(m merging, why *failure) error {
 		defer g.done.ring()
 		defer close(r.done)
 		defer cancel()
-		_, r.err = t.runChecks(ctx, commit, r.checks, nil)
+		_, r.err = t.runChecks(ctx, commit, r.checks, note)
 	}()
 	g.running = append(g.running, r)
 	return nil
@@ -505,25 +549,32 @@ func (g *groups) take(r *group) error {
 	var f *failure
 	switch {
 	case errors.Is(r.err, context.Canceled):
+		g.end(r, RunInterrupted, "")
 		return nil
 	case r.why != nil:
 		if r.err == nil {
 			return g.blame(r)
 		} else if !errors.As(r.err, &f) {
+			g.end(r, RunInterrupted, r.err.Error())
 			return r.err
 		}
+		r.failed = r.why.checks
+		g.end(r, RunPostponed, names(f.checks)[0]+" "+brokenAnyway)
 		g.setAside(r) // it may not be the work at all
 		return nil
 	case r.err == nil:
 		for _, q := range r.work {
 			g.ready = append(g.ready, q.SHA)
 		}
+		g.end(r, RunPassed, "")
 		return nil
 	case !errors.As(r.err, &f):
+		g.end(r, RunInterrupted, r.err.Error())
 		return r.err
 	}
 	if slices.ContainsFunc(f.checks, func(c plannedCheck) bool { return !sounds(r.sound, c) && !g.passes(r.head, c) }) {
-		g.broken = r.head
+		g.broken, r.failed = r.head, f.checks
+		g.end(r, RunPostponed, fmt.Sprintf("%s failed, and isn't known to pass at %s", strings.Join(names(f.checks), ", "), short(r.head)))
 		return nil
 	}
 	r.failed, r.output = f.checks, tail(f.output)
@@ -535,7 +586,8 @@ func (g *groups) take(r *group) error {
 		if len(suspects) == 0 {
 			suspects = r.work
 		}
-		g.divide(r.work, suspects, names(f.checks))
+		g.end(r, RunSplit, explain(g.branch, r.head, f.checks, nil))
+		g.divide(r.run.ID, r.work, suspects, names(f.checks))
 		return nil
 	}
 	m := merging{lander: g.lander, head: r.head, work: r.work, trees: r.trees, tip: r.head}
@@ -544,20 +596,22 @@ func (g *groups) take(r *group) error {
 		if slices.ContainsFunc(f.checks, func(c plannedCheck) bool { return r.trib.failed[c.key].count < 2 }) {
 			fmt.Fprintf(g.out, "%s failed, making sure\n", short(r.work[0].SHA))
 			g.split = append(g.split, []string{r.work[0].SHA})
+			g.end(r, RunPostponed, strings.Join(names(f.checks), ", ")+" failed, and is tried again to make sure")
 			return nil
 		}
 	}
-	return g.start(m, f)
+	return g.begin(m, f, r.run)
 }
 
 // divide has the work that can be to blame for a failure tried in parts, as many as there
 // is room for. The rest can land.
-func (g *groups) divide(work, suspects []Request, checks []string) {
+func (g *groups) divide(run string, work, suspects []Request, checks []string) {
 	for _, q := range work {
 		if !contains(suspects, q.SHA) {
 			g.ready = append(g.ready, q.SHA)
 		}
 	}
+	g.cameFrom(run, work)
 	parts := min(len(suspects), max(2, g.most-len(g.running)-len(g.split)))
 	fmt.Fprintf(g.out, "%d together failed, trying %d of them in %d parts for %s\n", len(work), len(suspects), parts, strings.Join(checks, ", "))
 	for i := range parts {
@@ -572,8 +626,10 @@ func (g *groups) divide(work, suspects []Request, checks []string) {
 // blame hands back work whose checks failed twice with it, and pass without it.
 func (g *groups) blame(r *group) error {
 	g.count(0, 1)
+	r.failed = r.why.checks
+	g.end(r, RunFailed, explain(g.branch, r.head, r.why.checks, nil))
 	return g.refuse(Verdict{Request: r.work[0].id(), Time: time.Now(), Why: explain(g.branch, r.head, r.why.checks, nil),
-		Log: tail(r.why.output), Checks: names(r.why.checks)})
+		Log: tail(r.why.output), Checks: names(r.why.checks), Run: r.run.ID})
 }
 
 // news rings when there may be something new to land.

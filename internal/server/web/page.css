@@ -187,6 +187,18 @@ html:not(.raised) #happened .part { display: none; }
 .event.bad > * > .text, .event.bad > details > summary > .text, .event > .failure { color: var(--bad); }
 .event ol { margin: 0 0 .5rem; padding: 0; list-style: none; }
 .event ol .event > div { padding-block: .1875rem; font-size: var(--small); }
+/* A landing run, and what it did. */
+.event .names { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; padding-bottom: 0; border-bottom: .4375rem solid transparent; }
+.run[open] + .names { display: none; }
+.run .what { padding: .125rem .25rem .75rem 1.75rem; }
+.run section { margin-bottom: .75rem; }
+.run h4 { margin: 0; }
+.run section > ul:not(.checks) > li { padding: .125rem 0; }
+.run .fold { min-height: 0; text-align: left; font-size: inherit; }
+.run .failure { color: var(--bad); }
+.run .why { font-size: var(--small); margin: .125rem 0 .5rem; }
+.run .steps > summary { min-height: 32px; padding: 0; color: var(--link); }
+.run .steps ol { margin-left: -1.75rem; }
 @media (max-width: 899px) { html:not(.raised) .event .text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
 
 #pane { container-type: inline-size; }

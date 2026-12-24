@@ -31,11 +31,14 @@ type Commit struct {
 	Branch   string  `json:"branch,omitempty"`
 	Waited   float64 `json:"waited,omitempty"`   // seconds since it was handed over
 	Together int     `json:"together,omitempty"` // how much landed on the same checks, this included
+	Run      string  `json:"run,omitempty"`      // the landing run that they were in, unless an older trib landed it
 	// These name the commits that this one deals with, if trib made it to do that.
 	Quarantined []string `json:"quarantined,omitempty"` // it quarantined these
 	Back        []string `json:"back,omitempty"`        // it put these back
 	Reverts     string   `json:"reverts,omitempty"`     // it took this one out
 	Hotfixes    []string `json:"hotfixes,omitempty"`    // it has these in some form, which an environment got first
+
+	parent string // the one before it on the branch
 }
 
 // StageSnapshot is how far a stage has got and what is happening to the rest.
@@ -300,10 +303,11 @@ func (r Repo) history(ref string, skip, n int) ([]Commit, error) {
 		}
 		c := Commit{SHA: f[0], Author: f[2], Time: when, Title: f[9],
 			Quarantined: strings.Fields(f[5]), Back: strings.Fields(f[6]), Reverts: f[7], Hotfixes: words(f[8:9])}
+		c.parent, _, _ = strings.Cut(f[1], " ")
 		if f[4] != "" {
 			l := Landing{Together: 1}
 			l.read(f[4])
-			c.Branch, c.Waited, c.Together = l.Branch, l.Waited, l.Together
+			c.Branch, c.Waited, c.Together, c.Run = l.Branch, l.Waited, l.Together, l.Run
 		}
 		if strings.Contains(f[1], " ") {
 			// A merge's subject only names a branch. GitHub puts what the

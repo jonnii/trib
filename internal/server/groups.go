@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"fmt"
 
 	"github.com/jonnii/trib/internal/engine"
@@ -9,12 +10,15 @@ import (
 // grouped says for each event what it is a step of, so that the page can show that as one
 // thing. That is one of these:
 //
-//   - work on its way to land, from when it was handed over until it landed or came back
+//   - a landing run, with the work in it, its checks and what came of them. That work was
+//     handed over is a step of the first run that it was in.
+//   - work on its way to land that no run has tried yet
 //   - a stage that checks a commit
 //   - a promotion, with what its stage did about the commit
 //
-// The checks that work has to pass can be about several pieces of work at once, and are a
-// step of each. Events that stand alone have nothing.
+// Events from before trib wrote down the runs only say which work they are about. There,
+// work on its way is one thing until it landed or came back, and the checks for several
+// pieces of work are a step of each. Events that stand alone have nothing.
 func grouped(events []engine.Event) [][]string {
 	// The stage that work passes to land is the first one to say something about the commit
 	// it landed as, and does that shortly before.
@@ -36,8 +40,21 @@ func grouped(events []engine.Event) [][]string {
 		promoted  = map[string]string{}   // by stage and commit
 		stageLast = map[string]string{}   // what a stage did last
 		gate      = map[int]string{}      // the events that belong to where a commit landed
+		tried     = map[string]string{}   // the run that work on its way got into
 	)
 	for i, e := range events {
+		if e.Run != "" {
+			run := runOf(e)
+			all[i] = []string{run}
+			if before := way[e.Branch]; before != "" {
+				tried[before] = run
+				delete(way, e.Branch)
+			}
+			if e.Kind == engine.WorkLanded {
+				landedIn[e.Commit] = run
+			}
+			continue
+		}
 		switch e.Kind {
 		case engine.WorkHandedOver, engine.WorkHeld, engine.WorkReleased, engine.WorkChecking, engine.WorkLanded, engine.WorkReturned:
 			if way[e.Branch] == "" {
@@ -99,5 +116,34 @@ func grouped(events []engine.Event) [][]string {
 	for i, commit := range gate {
 		all[i] = []string{landedIn[commit]}
 	}
+	for _, of := range all {
+		for i := range of {
+			of[i] = cmp.Or(tried[of[i]], of[i])
+		}
+	}
 	return all
+}
+
+func runOf(e engine.Event) string { return "run " + e.Run }
+
+// around returns the run that somebody looks at, the one it was split from, and those that
+// what it left undone was tried in next.
+func around(events []engine.Event, run string) map[string]bool {
+	found, left := map[string]bool{"run " + run: true}, map[string]bool{}
+	for _, e := range events {
+		switch {
+		case e.Run == run && e.Branch != "":
+			left[e.Branch] = e.Kind != engine.WorkLanded && e.Kind != engine.WorkReturned
+		case e.Run != "" && left[e.Branch]:
+			found[runOf(e)] = true
+			left[e.Branch] = false
+		}
+		if e.Run == run && e.From != "" {
+			found["run "+e.From] = true
+		}
+		if e.From == run {
+			found[runOf(e)] = true
+		}
+	}
+	return found
 }

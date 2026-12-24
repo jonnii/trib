@@ -47,9 +47,10 @@ type Request struct {
 	// Checks are the ones that failed, if it was handed back for that.
 	Checks []string `json:"checks,omitempty"`
 	// Among is how much work it is tried with, if that is beside what is landing.
-	Among int   `json:"among,omitempty"`
-	Risk  *Risk `json:"risk,omitempty"` // what the project's own hook makes of it
-	Pull  *Pull `json:"pull,omitempty"`
+	Among int    `json:"among,omitempty"`
+	Risk  *Risk  `json:"risk,omitempty"` // what the project's own hook makes of it
+	Pull  *Pull  `json:"pull,omitempty"`
+	Run   string `json:"run,omitempty"` // the landing run it is in, while it is being checked
 	Extent
 
 	marker, markerRef string             // request ref object, separate from the work at SHA, and where it is
@@ -74,7 +75,8 @@ type Landing struct {
 	Time    time.Time `json:"time"`
 	Waited  float64   `json:"waited"` // seconds since it was handed over, checks included
 	// Together is how many pieces of work landed on the same checks, this one included.
-	Together int `json:"together"`
+	Together int    `json:"together"`
+	Run      string `json:"run,omitempty"` // the landing run that they were in
 }
 
 // Queue is the work on its way to a branch.
@@ -106,6 +108,7 @@ type QueueReport struct {
 	RequestBranches bool              `json:"request_branches,omitempty"` // and the ones that are branches
 	Checking        *Verdict          `json:"checking,omitempty"`         // the first of the work being checked
 	With            []string          `json:"with,omitempty"`             // the requests being checked along with it
+	Run             *Run              `json:"run,omitempty"`              // the run that those are in
 	Groups          []Trial           `json:"groups,omitempty"`           // what is tried beside that
 	Returned        []Verdict         `json:"returned,omitempty"`
 	// Places are when branches got in line that were handed back since.
@@ -131,6 +134,7 @@ type Verdict struct {
 	Log       string    `json:"output,omitempty"`
 	Checks    []string  `json:"checks,omitempty"`
 	Refused   bool      `json:"refused,omitempty"` // someone asked for changes to it
+	Run       string    `json:"run,omitempty"`     // the landing run that found this out, if one did
 }
 
 // landings lists what recently landed on a branch, newest first. If request isn't
@@ -175,6 +179,8 @@ func (l *Landing) read(trailer string) (timed bool) {
 			waited, err := time.ParseDuration(value)
 			timed = err == nil && waited >= 0
 			l.Waited = waited.Seconds()
+		case name == "run":
+			l.Run = value
 		case name == "together":
 			if n, err := strconv.Atoi(value); err == nil {
 				l.Together = n
@@ -254,8 +260,12 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 			}
 		} else if rep.Checking != nil && (rep.Checking.Request == q.id() || slices.Contains(rep.With, q.id())) {
 			q.State, q.Since = QueueStateChecking, rep.Checking.Time
+			if rep.Run != nil {
+				q.Run = rep.Run.ID
+			}
 		} else if i := slices.IndexFunc(rep.Groups, func(t Trial) bool { return slices.Contains(t.Requests, q.id()) }); i >= 0 {
 			q.State, q.Since, q.Among = QueueStateChecking, rep.Groups[i].Since, len(rep.Groups[i].Requests)
+			q.Run = rep.Groups[i].Run.ID
 		}
 	}
 	worker := t.repo.workerStatus(branch, rep.Checking, requests...)

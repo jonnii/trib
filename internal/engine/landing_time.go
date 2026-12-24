@@ -31,9 +31,9 @@ func (c landingClock) split(handed, now time.Time, gate time.Duration) (time.Dur
 	return total, LandingPhases{approval, before - approval, verification, total - before - verification}
 }
 
-func (l *lander) commitTimed(clock landingClock, tree, head string, q Request, together int, trailers []string) (string, error) {
+func (l *lander) commitTimed(clock landingClock, tree, head string, q Request, together int, run string, trailers []string) (string, error) {
 	waited, p := clock.split(q.Time, time.Now(), l.report.GateWait[q.id()])
-	fields := fmt.Sprintf(" approval=%s queue=%s verification=%s merge=%s", p.Approval, p.Queue, p.Verification, p.Merge)
+	fields := fmt.Sprintf(" approval=%s queue=%s verification=%s merge=%s run=%s", p.Approval, p.Queue, p.Verification, p.Merge, run)
 	return l.repo.makeLanding(tree, head, q, together, trailers, waited, fields)
 }
 

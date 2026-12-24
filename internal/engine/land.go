@@ -83,14 +83,10 @@ func (t *Trib) checkLanding(head, ref, target string) error {
 
 // await waits until a request lands or is handed back.
 func (t *Trib) await(ctx context.Context, target, branch, request string, every time.Duration) error {
-	started, said, hinted := time.Now(), "", false
+	started, hinted := time.Now(), false
 	delay := min(time.Second, every)
-	say := func(line string) {
-		if line != said {
-			fmt.Fprintln(t.out, line)
-			said = line
-		}
-	}
+	progress := pollProgress{out: t.out}
+	say := progress.say
 	for {
 		if err := t.repo.fetch(ctx, target); err != nil {
 			if ctx.Err() == nil {
@@ -98,12 +94,12 @@ func (t *Trib) await(ctx context.Context, target, branch, request string, every 
 			}
 		} else if done, err := t.answer(ctx, target, branch, request, say, true); done || err != nil {
 			return err
-		} else if !hinted && time.Since(started) > time.Minute && said == nextInLine {
+		} else if !hinted && time.Since(started) > time.Minute && progress.last == nextInLine {
 			fmt.Fprintln(t.out, "still waiting, is trib watch -land running somewhere?")
 			hinted = true
 		}
-		select {
-		case <-ctx.Done():
+		pause(ctx, delay)
+		if ctx.Err() != nil {
 			again := "trib land"
 			if markers, err := t.repo.markers(target); err != nil {
 				return errors.Join(ErrWaiting, err)
@@ -112,9 +108,8 @@ func (t *Trib) await(ctx context.Context, target, branch, request string, every 
 			}
 			fmt.Fprintf(t.out, "stopped waiting, but the work is still in line; to go on waiting, run %s again\n", again)
 			return ErrWaiting
-		case <-time.After(delay):
-			delay = min(every, delay*2)
 		}
+		delay = min(every, delay*2)
 	}
 }
 

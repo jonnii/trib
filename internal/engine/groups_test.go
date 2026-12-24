@@ -132,6 +132,10 @@ func TestGroupsLandAllButWhatIsBroken(t *testing.T) {
 			if strings.Contains(a.remote("ls-tree", "-r", "--name-only", "main"), "broken-") {
 				t.Error("landed broken work")
 			}
+			patiently(t, "every run is over", func() bool { return a.openRuns() == "" })
+			if open := a.openRuns(); open != "" {
+				t.Error(open)
+			}
 			if t.Failed() {
 				t.Log(b.out)
 			}
@@ -233,7 +237,7 @@ func TestAFailureCountsAfterOtherWorkLanded(t *testing.T) {
 		}
 	}
 	g.passed = nil // as if trib had been restarted since
-	if err := g.start(m, nil); err != nil {
+	if err := g.start(m); err != nil {
 		t.Fatal(err)
 	}
 	r := g.running[0]

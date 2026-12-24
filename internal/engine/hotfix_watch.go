@@ -174,7 +174,7 @@ func (h *hotfixer) tend(ctx context.Context, config *Config, ref string, stage S
 		head = running
 	}
 	busy, err = s.landNext(ctx, config, ref, head)
-	s.report.Checking, s.report.With, s.report.Error = nil, nil, ""
+	s.report.Checking, s.report.With, s.report.Run, s.report.Error = nil, nil, nil, ""
 	if ctx.Err() != nil {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -314,11 +314,11 @@ func (s *stageHotfixes) landNext(ctx context.Context, config *Config, ref, head 
 		case err != nil:
 			return false, err
 		case a.landed:
-			s.events.record(Event{Kind: HotfixLanded, Stage: s.hotfix, Commit: a.commits[0], Branch: q.Branch, Title: q.Title, By: q.Author, Checks: q.skipped, Why: q.why})
+			s.events.record(Event{Kind: HotfixLanded, Stage: s.hotfix, Commit: a.commits[0], Branch: q.Branch, Title: q.Title, By: q.Author, Checks: q.skipped, Why: q.why, Run: a.run.ID, Base: a.run.Base})
 		case len(a.conflicts) > 0:
 			s.handBack(a.conflicts[0])
 		case a.why != "":
-			s.handBack(Verdict{Request: q.id(), Time: time.Now(), Why: a.why, Log: a.output, Checks: names(a.failed)})
+			s.handBack(Verdict{Request: q.id(), Time: time.Now(), Why: a.why, Log: a.output, Checks: names(a.failed), Run: a.run.ID})
 		}
 		return true, nil // or the environment changed, and it goes on top of something else
 	}

@@ -868,6 +868,13 @@ and keep at least the last 5,000. A watcher that starts again finds out what oth
 the meantime, but not what happened to checks while it wasn't there. The page shows the same
 beside the river.
 
+One go at landing some work is a run: the work goes on top of the branch, is checked once,
+and then it lands or it doesn't. Every event of a run has its id in `run`, and `base` has the
+commit it started on. If a run fails with several pieces of work, the ones it is split into
+name it in `from`. A run that lands nothing ends with `run-ended`, whose `state` says why.
+The merges that a run lands have its id in their `Trib-Landed` trailer. The page shows a run
+as one event, which opens to its work, its checks and what became of them.
+
 The events are where trib's state comes from. Each one also has what it changed about the
 queue, a stage or its promotions, so all of them together say how things are now. What is
 under `refs/trib/live/` and `refs/trib/queue/` is the sum of that, kept up to date in the same
