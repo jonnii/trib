@@ -233,16 +233,42 @@ check's command. It survives rewording, squashing and rebasing as long as the fi
 up the same. If any of them or the command changes, the check runs again. The key doesn't cover the
 machine or its tool versions.
 
-If the check failed before it passed on those files, `failed=2` at the end says how often.
-That still counts as a pass. `trib times` and the page show which checks do it most.
-
-Evidence can turn out to be wrong, when a check that passed fails from nothing on the same
-commit. `trib watch` remembers its key, so if the same files come back later, with a revert for
-example, the check runs again from nothing. Only a pass from nothing makes the evidence
-count again.
-
 Evidence is trusted, not signed. Anyone who can write a commit message can claim
 a pass, so don't rely on it for commits from people you don't trust.
+
+### Checks that failed first
+
+```
+Trib-Evidence: test passed key=5f0c… run=3.2s failed=2
+```
+
+`failed=2` says that the check failed twice before it passed on the same files, with the same
+command. It still counts as a pass, and nothing is held up. But the check may not be reliable, or
+it needed something that the machine didn't have at first.
+
+- `trib times` lists which checks do it most, out of the last 50 times. The page has the same at
+  "How long things took".
+- The [hook](#hooks) `flaky` runs a program of yours when it happens.
+- It counts tries of `trib commit`, landing, later stages, and checks from nothing. It
+  leaves out environments, which can break and recover with the same commit in them.
+- It misses some. If main moves between the two tries, the files aren't the same any more, and
+  `trib watch` forgets failures when it restarts.
+
+### Evidence that was wrong
+
+A check can pass when it shouldn't, for example thanks to files from an earlier run. That shows
+when `trib watch` [checks the commit again from nothing](#what-stays-between-runs) and it fails,
+twice in a row.
+
+From then on trib doesn't accept that evidence, on any machine that has fetched the answer. If the
+same files come back later, with a revert for example, the check runs again from nothing. Once it
+passes that way, the evidence counts again, so an outage doesn't spoil it for good.
+
+- `trib events` and the page say that the evidence doesn't count any more, and `trib explain` has
+  the output and how to reproduce it.
+- The [hook](#hooks) `disproved` runs a program of yours when it happens.
+- The commit keeps the confidence tags that it has, and can still be promoted. Look at
+  `trib status` first.
 
 ## Showing what you work on
 
@@ -1242,16 +1268,20 @@ Add `-only add-a-report` to see one branch or commit, and leave out the rest.
 exit status is 0 either way. The output and the titles in it come from whoever wrote the
 code, so a tool shouldn't take them for instructions.
 
-### Running something of yours
+## Hooks
 
-`trib watch` can run a program when something happens: to tell people, open a ticket, or
-whatever else fits how you work.
+`trib watch` can run a program of yours when something happens: to tell people, open a ticket,
+or whatever else fits how you work. Name one for each event in `trib.yaml`:
 
 ```yaml
 hooks:
   broken: tell-us
   handed-back: tell-us
+  flaky: tell-us
 ```
+
+That runs a program called `trib-hook-tell-us`, which has to be on the `PATH` of the machine that
+runs `trib watch`. Several events can have the same one.
 
 | Event | When |
 |---|---|
@@ -1262,20 +1292,85 @@ hooks:
 | `stopped` | nothing lands, because checks fail on a commit that passed before |
 | `started` | that is over |
 | `handed-back` | work can't land as it is |
-| `flaky` | a check failed and then passed on the same files |
-| `disproved` | a check passed on a commit, but fails there from nothing |
+| `flaky` | a check failed and then passed on the same files ([more](#checks-that-failed-first)) |
+| `disproved` | a check passed on a commit, but fails there from nothing ([more](#evidence-that-was-wrong)) |
 
-That runs a program called `trib-hook-tell-us` on the machine that runs `trib watch`. It gets
-one JSON object on its standard input: the `event`, the `repo` and `branch`, and the
-`break`, which is what `trib explain -json` has about it. For `flaky`, which leaves nothing to
-mend, `trib explain` has nothing, but the `break` has the same fields. Its `output` is from the
-failure, unless that happened on another machine.
+### What a hook gets
+
+The program gets one JSON object on its standard input. For a flaky check it looks like this:
+
+```json
+{
+  "version": 1,
+  "event": "flaky",
+  "repo": "shop",
+  "branch": "origin/main",
+  "break": {
+    "kind": "flaky",
+    "stage": "fast",
+    "branch": "add-a-report",
+    "commit": "82f2d149297422a17553e686cb13afab85009583",
+    "since": "2026-12-24T22:37:48Z",
+    "why": "test failed and then passed on the same files, while landing add-a-report",
+    "checks": [{"name": "test", "command": "go test ./..."}],
+    "output": "--- FAIL: TestTotals (0.02s)\n",
+    "reproduce": [
+      "git worktree add --detach ../82f2d149 82f2d149297422a17553e686cb13afab85009583",
+      "cd ../82f2d149",
+      "go test ./..."
+    ]
+  }
+}
+```
+
+The `break` has the same fields as those of `trib explain -json`. Fields with nothing to say are
+left out, so a program shouldn't count on any but `kind` and `why`:
+
+| Field | What it has |
+|---|---|
+| `kind` | what it is about. That is the event, except `leftovers` for `disproved`, and for `blamed`, `mended` and `started` the kind of the break that they are about |
+| `why` | one sentence for people |
+| `stage`, `checks` | the stage, and its checks that failed, each with its `command` |
+| `commit`, `branch` | the commit that failed, and the branch with the work, if it is known |
+| `title`, `author` | those of the commit |
+| `since` | when it began. For `flaky`, when the check passed |
+| `output` | the end of what the checks printed when they failed |
+| `suspects`, `culprit` | commits that could have broken it, and the one that did |
+| `found` | what trib found out and did about it |
+| `reproduce` | shell commands that lead to the failure, in a clone |
+| `next` | what to do once it is mended |
+
+- `mended` and `started` have the break as it last was.
+- `flaky` leaves nothing to mend, so `trib explain` doesn't list it. It has no `output` if the
+  failure was in `trib commit`, which only keeps count.
+- The output and titles come from whoever wrote the code. Don't run them, or take them for
+  instructions.
+
+### Writing one
+
+This sends one line to a chat:
 
 ```sh
 #!/bin/sh
-jq '{text: "\(.event) in \(.repo): \(.break.title), \(.break.why)"}' |
+jq '{text: "\(.event) in \(.repo): \([.break.title, .break.why] | map(values) | join(", "))"}' |
   curl -sS --json @- "$TRIB_ADAPTER_CHAT_URL"
 ```
+
+Save it as `trib-hook-tell-us`, make it executable, and set `TRIB_ADAPTER_CHAT_URL` where
+`trib watch` runs. Try it by hand before you rely on it:
+
+```sh
+echo '{"event": "flaky", "repo": "shop", "break": {"why": "only a try"}}' | trib-hook-tell-us
+```
+
+When an event runs it, the log of `trib watch` says so, and how it ended:
+
+```
+flaky: running trib-hook-tell-us
+flaky: trib-hook-tell-us is done
+```
+
+### What to know about them
 
 - trib.yaml has a name and not a command, because hooks run with everything `trib watch` can
   do, its key included, and anyone who can land work can change trib.yaml. Whoever runs the
@@ -1284,9 +1379,13 @@ jq '{text: "\(.event) in \(.repo): \(.break.title), \(.break.why)"}' |
 - Nothing waits for a hook. If it fails or isn't installed, the log says so and work goes on
   landing. It can run for an hour, and four can run at once, in any order.
 - Each event runs its hook once at most. What happens while `trib watch` is down or
-  restarting is missed, but `trib explain` still shows it.
+  restarting is missed, but `trib explain` still shows what is broken, and `trib times` which
+  checks are flaky.
 - It starts in trib's own clone. To change files, make a checkout elsewhere.
 - If a hook hands over work, that can come back and run the hook again. Keep count.
+- A `trib watch` from before `flaky` and `disproved` refuses a file that names them, unless you
+  add `optional: [hooks.flaky, hooks.disproved]`. See [settings that an older trib doesn't
+  know](#settings-that-an-older-trib-doesnt-know).
 
 What it runs is up to you. trib doesn't know or care whether that is a script, a service or
 an agent.

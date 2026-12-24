@@ -501,64 +501,6 @@ func (ready *preparedLanding) apply(ctx context.Context) ([]string, error) {
 	return commits, nil
 }
 
-// push moves the branch on from head to a commit that follows it, unless someone else
-// moved it first. The report that this ends the checking goes along with it.
-func (l *lander) push(ctx context.Context, head, commit string, work ...Request) (moved bool, err error) {
-	if ok, err := l.recheck(ctx, head, work); !ok || err != nil {
-		return !ok, err
-	}
-	if l.hotfix != "" {
-		if moved, err := l.movedOn(ctx, head); moved || err != nil {
-			return moved, err
-		}
-	}
-	done := l.report
-	// An overtaking push lands unrelated work while this batch still runs.
-	if done.Checking == nil || slices.ContainsFunc(work, func(q Request) bool { return q.id() == done.Checking.Request }) {
-		done.Checking, done.With = nil, nil
-	}
-	done.Error = ""
-	data, err := json.Marshal(done)
-	if err != nil {
-		return false, err
-	}
-	deletes, changed, err := l.guardRequests(ctx, work)
-	if changed || err != nil {
-		return changed, err
-	}
-	// The work can have commits that someone pushed to the branch meanwhile. Git would take
-	// that for a fast-forward, but then the branch's first parents would pass those by.
-	old := head
-	if l.hotfix != "" {
-		if old, err = l.repo.ref(l.repo.at(l.branch)); err != nil {
-			return false, err
-		}
-	}
-	tx := git.Transaction{{Ref: git.Branch(l.branch), Old: old, New: commit}}
-	pushErr := l.share(ctx, string(data), append(tx, deletes...))
-	if pushErr != nil {
-		if err := l.repo.fetch(ctx, l.branch); err != nil {
-			return false, errors.Join(pushErr, err)
-		}
-		now, err := l.repo.newest(l.branch)
-		if err != nil {
-			return false, err
-		}
-		if now == head {
-			return false, pushErr // the branch didn't move, so that isn't the reason
-		}
-		if on, err := l.repo.contains(now, commit); err != nil {
-			return false, err
-		} else if on {
-			l.published = string(data)
-			return false, nil // it got there, and only the answer was lost
-		}
-		fmt.Fprintf(l.out, "%s moved in the meantime, trying again\n", l.branch)
-		return true, nil
-	}
-	return false, nil
-}
-
 func describe(work []Request) string {
 	if len(work) == 1 {
 		return fmt.Sprintf("%s from %s: %s", short(work[0].SHA), work[0].Branch, work[0].Title)
