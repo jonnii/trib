@@ -17,7 +17,7 @@ func (f *fixture) inSteps(message string, limit time.Duration) (string, error) {
 	f.t.Helper()
 	f.out.Reset()
 	t := newTrib(f.repo, f.backend, f.out)
-	err := t.CommitInSteps(context.Background(), "", []string{"-m", message}, limit, func() *exec.Cmd {
+	err := t.CommitInSteps(context.Background(), CommitOptions{}, []string{"-m", message}, limit, func() *exec.Cmd {
 		self, err := os.Executable()
 		if err != nil {
 			f.t.Fatal(err)
@@ -112,7 +112,7 @@ func TestACheckGetsOnlyTheVariablesItDeclares(t *testing.T) {
 	f := newFixture(t)
 	yaml := "checks:\n  good:\n    run: test \"$TRIB_TEST_ONE$TRIB_TEST_TWO\" = WANT && git --version\n    env: [TRIB_TEST_ONE]\nstages:\n  - name: fast\n    checks: [good]\n"
 	f.write("trib.yaml", strings.ReplaceAll(yaml, "WANT", "1"))
-	if err := f.Commit(context.Background(), "", []string{"-m", "one"}); err != nil {
+	if err := f.Commit(context.Background(), CommitOptions{}, []string{"-m", "one"}); err != nil {
 		t.Fatalf("%v\n%s", err, f.out)
 	}
 	with, without := Check{Run: "x", Env: []string{}}, Check{Run: "x"}
@@ -131,7 +131,7 @@ func TestStagedChecksLeaveWatcherStateAlone(t *testing.T) {
 	f.live = live
 	f.passed = map[string]time.Duration{"watcher": time.Second}
 	out := f.Trib.out
-	if err := f.CheckStaged(t.Context(), ""); err != nil {
+	if err := f.CheckStaged(t.Context(), CommitOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if f.live != live || f.Trib.out != out || len(f.passed) != 1 || f.passed["watcher"] != time.Second {

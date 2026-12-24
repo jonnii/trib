@@ -58,7 +58,7 @@ func TestAChangeRunsOnlyTheChecksThatSeeIt(t *testing.T) {
 		{"elsewhere", ""},
 	} {
 		f.write(step.file, "")
-		if err := f.Commit(context.Background(), "", []string{"-m", step.file}); err != nil {
+		if err := f.Commit(context.Background(), CommitOptions{}, []string{"-m", step.file}); err != nil {
 			t.Fatal(step.file, err)
 		}
 		if got := f.ran(); got != step.ran {
@@ -98,7 +98,7 @@ func TestAPatternThatMatchesNothingIsNotTrusted(t *testing.T) {
 	f := newFixture(t)
 	f.withParts(strings.Replace(parts, "files: [web]", "files: [web, wbe]", 1))
 	f.write("api/docs/broken", "")
-	if err := f.Commit(context.Background(), "", []string{"-m", "break"}); err == nil {
+	if err := f.Commit(context.Background(), CommitOptions{}, []string{"-m", "break"}); err == nil {
 		t.Error("the web check didn't get all files")
 	}
 	if !strings.Contains(f.out.String(), `nothing matches "wbe" in its files, so it got all of them`) {
@@ -152,7 +152,7 @@ func TestWorkInDifferentPartsLandsOnItsOwnEvidence(t *testing.T) {
 	for _, part := range []string{"web", "api"} {
 		a.git("switch", "-q", "-c", "work-"+part, "main")
 		a.write(part+"/new", part)
-		if err := a.Commit(context.Background(), "", []string{"-m", "change " + part}); err != nil {
+		if err := a.Commit(context.Background(), CommitOptions{}, []string{"-m", "change " + part}); err != nil {
 			t.Fatal(err)
 		}
 		a.handOver()
@@ -250,7 +250,7 @@ func TestProvenWorkOvertakesWhatIsBeingChecked(t *testing.T) {
 			hand := func(file string) {
 				a.git("switch", "-q", "-c", "work-"+strings.ReplaceAll(file, "/", "-"), "main")
 				a.write(file, file)
-				if err := a.Commit(context.Background(), "", []string{"-m", file}); err != nil {
+				if err := a.Commit(context.Background(), CommitOptions{}, []string{"-m", file}); err != nil {
 					t.Error(err)
 				}
 				a.handOver()
@@ -351,7 +351,7 @@ stages: [{name: fast, checks: [web]}]
 	// From here on the check gets everything, on other machines too. Work that waits
 	// is no reason to go back to a commit that is broken as well.
 	a.write("other", "")
-	if err := a.Commit(context.Background(), "", []string{"-m", "other"}); err == nil {
+	if err := a.Commit(context.Background(), CommitOptions{}, []string{"-m", "other"}); err == nil {
 		t.Error("it still got only what it declares")
 	}
 	a.git("reset", "-q", "--hard", "main")

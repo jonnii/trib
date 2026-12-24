@@ -21,17 +21,17 @@ func (m *messages) Set(s string) error { *m = append(*m, s); return nil }
 
 func commitCommand(ctx context.Context, flags *flag.FlagSet, args []string) error {
 	var msgs messages
-	var stage, skip, why string
+	var opts engine.CommitOptions
 	var clean, worker bool
 	var limit time.Duration
 	jobs := runtime.GOMAXPROCS(0) // which knows of a container's limit
-	flags.StringVar(&stage, "stage", "", "")
+	flags.StringVar(&opts.Stage, "stage", "", "")
 	flags.BoolVar(&clean, "clean", false, "")
 	flags.IntVar(&jobs, "jobs", jobs, "")
 	flags.Var(&msgs, "m", "")
 	flags.DurationVar(&limit, "wait", 0, "")
-	flags.StringVar(&skip, "skip", "", "")
-	flags.StringVar(&why, "why", "", "")
+	flags.StringVar(&opts.Skip, "skip", "", "")
+	flags.StringVar(&opts.Why, "why", "", "")
 	flags.BoolVar(&worker, "worker", false, "") // for trib itself, see steps.go
 	if err := parse(flags, args); err != nil {
 		return err
@@ -46,11 +46,8 @@ func commitCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 	if err != nil {
 		return err
 	}
-	if err := t.Skip(skip, why); err != nil {
-		return err
-	}
 	if worker {
-		return t.CheckStaged(ctx, stage)
+		return t.CheckStaged(ctx, opts)
 	}
 	if len(msgs) == 0 {
 		return errors.New("commit needs a message, with -m")
@@ -59,11 +56,11 @@ func commitCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 	for _, m := range msgs {
 		gitArgs = append(gitArgs, "-m", m)
 	}
-	return t.CommitInSteps(ctx, stage, gitArgs, limit, func() *exec.Cmd {
+	return t.CommitInSteps(ctx, opts, gitArgs, limit, func() *exec.Cmd {
 		self, err := os.Executable()
 		if err != nil {
 			self = os.Args[0]
 		}
-		return exec.Command(self, "commit", "-worker", "-stage", stage, "-jobs", strconv.Itoa(jobs), fmt.Sprintf("-clean=%t", clean), "-skip", skip, "-why", why)
+		return exec.Command(self, "commit", "-worker", "-stage", opts.Stage, "-jobs", strconv.Itoa(jobs), fmt.Sprintf("-clean=%t", clean), "-skip", opts.Skip, "-why", opts.Why)
 	})
 }

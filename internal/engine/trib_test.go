@@ -29,7 +29,7 @@ func TestMain(m *testing.M) {
 		// Run the commit worker in the repository prepared by the parent.
 		worker, err := Open(".", os.Stdout, Options{Jobs: 2})
 		if err == nil {
-			err = worker.CheckStaged(context.Background(), "")
+			err = worker.CheckStaged(context.Background(), CommitOptions{})
 		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -704,7 +704,7 @@ func TestLocalIgnoresTheRemote(t *testing.T) {
 func TestCommitEvidenceIsReused(t *testing.T) {
 	f := newFixture(t)
 	f.write("a", "1")
-	if err := f.Commit(context.Background(), "", []string{"-m", "add a"}); err != nil {
+	if err := f.Commit(context.Background(), CommitOptions{}, []string{"-m", "add a"}); err != nil {
 		t.Fatal(err)
 	}
 	if f.runs() != 1 {
@@ -750,7 +750,7 @@ func TestCommitChecksOnlyStagedFiles(t *testing.T) {
 	f.write("broken", "")
 	// Removing it from disk without staging that must not hide it.
 	os.Remove(filepath.Join(f.repo.Dir, "broken"))
-	if err := f.Commit(context.Background(), "", []string{"-m", "bad"}); !errors.Is(err, ErrChecksFailed) {
+	if err := f.Commit(context.Background(), CommitOptions{}, []string{"-m", "bad"}); !errors.Is(err, ErrChecksFailed) {
 		t.Fatalf("err = %v, want ErrChecksFailed", err)
 	}
 	if f.git("rev-parse", "HEAD") != head {
@@ -1035,7 +1035,7 @@ func TestTimingsAreSharedAndOutliveTheProcess(t *testing.T) {
 	a.push("broken")
 	run()
 	a.git("rm", "-q", "broken")
-	if err := a.Commit(context.Background(), "", []string{"-m", "fix"}); err != nil {
+	if err := a.Commit(context.Background(), CommitOptions{}, []string{"-m", "fix"}); err != nil {
 		t.Fatal(err)
 	}
 	a.git("push", "-q", "origin", "main")
@@ -1139,7 +1139,7 @@ func TestCommitGoesOnWhereItStopped(t *testing.T) {
 	head := f.git("rev-parse", "HEAD")
 	f.write("trib.yaml", "checks:\n  good: echo ran >>"+f.log+"\n  held: test -e "+f.log+".ok\n"+
 		"stages:\n  - {name: fast, checks: [good, held]}\n")
-	if err := f.Commit(context.Background(), "", []string{"-m", "first"}); !errors.Is(err, ErrChecksFailed) {
+	if err := f.Commit(context.Background(), CommitOptions{}, []string{"-m", "first"}); !errors.Is(err, ErrChecksFailed) {
 		t.Fatalf("err = %v, want ErrChecksFailed", err)
 	}
 	if f.git("rev-parse", "HEAD") != head || f.runs() != 1 {
@@ -1148,7 +1148,7 @@ func TestCommitGoesOnWhereItStopped(t *testing.T) {
 	os.WriteFile(f.log+".ok", nil, 0o644)
 	// Another process knows only what the repository says.
 	again := newTrib(f.repo, f.backend, f.out)
-	if err := again.Commit(context.Background(), "", []string{"-m", "second"}); err != nil {
+	if err := again.Commit(context.Background(), CommitOptions{}, []string{"-m", "second"}); err != nil {
 		t.Fatal(err)
 	}
 	if f.runs() != 1 {
