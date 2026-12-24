@@ -268,6 +268,9 @@ function draw() {
   $("fresh").textContent = !reached ? "Loading"
     : since(reached) > 40 ? `Lost touch with trib serve ${age(since(reached))} ago` : "Live";
   if (!data) return;
+  // The view is in the address, so a reload keeps it. People choose when, because they may
+  // be in the middle of something.
+  $("outdated").hidden = !data.page || data.page === document.documentElement.dataset.version;
   $("problem").hidden = !data.problem;
   $("problem").textContent = data.problem ?? "";
   if (!data.stages) return;
@@ -413,6 +416,7 @@ $("list").addEventListener("change", e => {
   openPromotion(view.stage, view.commit, drawPromotion);
 });
 
+$("reload").addEventListener("click", () => location.reload());
 $("close").addEventListener("click", () => show("events"));
 $("raise").addEventListener("click", () => {
   if (!view.open.delete("events")) view.open.add("events");
