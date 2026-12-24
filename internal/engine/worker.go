@@ -71,6 +71,11 @@ func (w *workerReporter) progress(request string, checks []CheckStatus) {
 	}
 }
 
+type poolReporter interface {
+	changes() <-chan struct{}
+	status() *PoolStatus
+}
+
 func (l *lander) reportWorker(ctx context.Context, lands bool) func() {
 	ctx, cancel := context.WithCancel(ctx)
 	w := &workerReporter{wake: make(chan struct{}, 1)}
@@ -82,8 +87,9 @@ func (l *lander) reportWorker(ctx context.Context, lands bool) func() {
 		defer timer.Stop()
 		var sent time.Time
 		var jobs <-chan struct{}
-		if p, ok := l.backend.(*Pool); ok {
-			jobs = p.news
+		pool, _ := l.backend.(poolReporter)
+		if pool != nil {
+			jobs = pool.changes()
 		}
 		for {
 			select {
@@ -104,8 +110,8 @@ func (l *lander) reportWorker(ctx context.Context, lands bool) func() {
 				// Requests wait until somebody turns landing on, but nobody does the rest.
 				report.Capabilities, report.OnlyChecks = report.Capabilities[:2], true
 			}
-			if p, ok := l.backend.(*Pool); ok {
-				report.Pool = p.status()
+			if pool != nil {
+				report.Pool = pool.status()
 			}
 			data, err := json.Marshal(report)
 			if err == nil {

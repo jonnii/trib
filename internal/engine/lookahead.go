@@ -14,13 +14,18 @@ type previewCheck struct {
 	result Result
 }
 
+type previewBackend interface {
+	Backend
+	spare() bool
+}
+
 // tryPreview runs after the normal approval and dependency filters. Never
 // speculate about a conflict, a hotfix, or a change to check configuration.
 func (o *overtaking) tryPreview(batch string, q Request) {
 	if !o.lookahead || o.preview != nil || o.clean || o.ask.Err() != nil || o.report.Checking == nil || q.id() == o.report.Checking.Request || slices.Contains(o.report.With, q.id()) || len(q.mends) > 0 || q.reverts != "" || len(q.restores) > 0 {
 		return
 	}
-	pool, ok := o.backend.(*Pool)
+	pool, ok := o.backend.(previewBackend)
 	if !ok || !pool.spare() {
 		return
 	}
