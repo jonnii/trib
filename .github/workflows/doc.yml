@@ -1,10 +1,14 @@
 name: Publish documentation
 
-on: workflow_dispatch
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# A run that has started finishes. Of those that wait, only the newest is kept.
 concurrency: pages
 
 jobs:

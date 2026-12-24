@@ -23,8 +23,8 @@ and the sections for `llms.txt` together in `mkdocs.yml`.
 
 The site assumes the GitHub Pages path `https://jonnii.github.io/trib/`.
 For another host, change `site_url` before building. To publish on GitHub,
-select GitHub Actions as the Pages source and run **Publish documentation**
-on `main`. The workflow only runs on manual dispatch.
+select GitHub Actions as the Pages source. The **Publish documentation**
+workflow then runs on every push to `main`, and you can also run it by hand.
 
 ## Refresh the examples
 
