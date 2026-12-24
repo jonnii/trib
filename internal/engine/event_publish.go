@@ -101,8 +101,7 @@ func (l *eventLog) pushPublication(ctx context.Context, tx git.Transaction, lock
 		// recovery, since fetching the log takes the same lock.
 		defer l.repo.lockRefs()()
 	}
-	_, err := l.repo.commands().Remote(ctx, tx.PushArgs(remoteName)...)
-	return err
+	return l.repo.commands().Push(ctx, remoteName, tx)
 }
 
 func (l *eventLog) recoverPublication(ctx context.Context, tip string, try int, pushErr error) (retry bool, err error) {

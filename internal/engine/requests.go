@@ -226,7 +226,7 @@ func (t *Trib) submit(ctx context.Context, s submission, trailers ...string) (st
 			{Mode: git.FastForward, Ref: s.Branch.Ref(), New: head},
 			{Ref: place.remote, Old: old, New: id},
 		}
-		_, pushErr := t.repo.commands().Remote(ctx, tx.PushArgs(remoteName)...)
+		pushErr := t.repo.commands().Push(ctx, remoteName, tx)
 		if pushErr == nil {
 			err = nil
 			break
@@ -253,8 +253,7 @@ func (t *Trib) submit(ctx context.Context, s submission, trailers ...string) (st
 
 func (r Repo) pushTip(ctx context.Context, branch git.BranchName, head git.CommitID) error {
 	tx := git.Transaction{{Mode: git.FastForward, Ref: branch.Ref(), New: string(head)}}
-	_, err := r.commands().Remote(ctx, tx.PushArgs(remoteName)...)
-	return err
+	return r.commands().Push(ctx, remoteName, tx)
 }
 
 // submitCommit hands work over with an empty commit on its branch.
