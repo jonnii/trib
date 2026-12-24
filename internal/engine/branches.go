@@ -27,6 +27,7 @@ type Branch struct {
 	OnSource string `json:"onSource,omitempty"` // git or the adapter that supplied On
 	On       string `json:"on,omitempty"`       // the branch it is stacked on, if that hasn't landed either
 	Pull     *Pull  `json:"pull,omitempty"`
+	Makers
 	Extent
 }
 

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -32,6 +33,12 @@ func (c landingClock) split(handed, now time.Time, gate time.Duration) (time.Dur
 }
 
 func (l *lander) commitTimed(clock landingClock, tree, head string, q Request, together int, trailers []string) (string, error) {
+	// Main's history says who made each piece of work, without a look at its branch.
+	work, err := l.repo.work(head, q.SHA)
+	if err != nil {
+		return "", err
+	}
+	trailers = append(slices.Clone(trailers), madeBy(work, q.handedBy).trailers()...)
 	waited, p := clock.split(q.Time, time.Now(), l.report.GateWait[q.id()])
 	fields := fmt.Sprintf(" approval=%s queue=%s verification=%s merge=%s", p.Approval, p.Queue, p.Verification, p.Merge)
 	return l.repo.makeLanding(tree, head, q, together, trailers, waited, fields)

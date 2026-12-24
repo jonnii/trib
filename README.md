@@ -383,6 +383,32 @@ An agent has to be able to write to `.git` and reach your git server. Some sandb
 neither at first. Codex keeps `.git` read-only and the network off, for example. trib
 doesn't need a home directory it can write to, though checks start from nothing without one.
 
+### Who made each change
+
+When a coding agent runs `trib commit`, `trib start` or `trib land`, trib notes which agent it
+is and in which session, so that the work of many can be told apart even if they all commit
+under one name:
+
+```
+Trib-Agent: codex session=0199a213-81c0-7800-8aa1-bbab2a035a53
+```
+
+trib knows Claude Code, Codex, Cursor, GitHub Copilot, Gemini CLI and others by the variables
+they set, and any that sets `AI_AGENT`. Not all of them give their session. Without an agent,
+nothing is added, and the work lands just the same. These variables say more, or correct it:
+
+| Variable | Meaning |
+|---|---|
+| `TRIB_AGENT` | the name of the agent, or `none` to leave agents out |
+| `TRIB_SESSION` | what tells it apart from others like it |
+| `TRIB_PERSON` | whom it works for, if it commits under a name of its own |
+
+In `trib status -json`, commits, branches and requests have them as `agents`, the latest
+first, and `person`, which is the author unless `TRIB_PERSON` said otherwise. Commits made with
+`git commit` don't name an agent, so work with only those gets the one that announced it or
+handed it over. The merge that lands work repeats them. Like all of a commit, they are there
+for anyone who can read the repository. Nothing checks that they are true.
+
 ### In the queue
 
 `trib status` and the page show what is in the queue. `trib times` shows how long

@@ -32,6 +32,8 @@ type workCommit struct {
 	drops   string    // the branch it gives up
 	asks    string    // the branch it asks to land on
 	empty   bool      // it changes no files
+	by      Makers    // what it says about who made it
+	at      int       // its place among the others; a commit comes before its parents
 }
 
 // says reports whether a commit is only there to tell trib something.
@@ -51,15 +53,16 @@ func (r Repo) log(head string, tips []string, args ...string) (string, error) {
 // comes before its parents.
 func (r Repo) work(head string, tips ...string) ([]workCommit, error) {
 	out, err := r.log(head, tips, "--topo-order", "--boundary", "--format=%m%x00%H%x00%P%x00%T%x00%aI%x00"+
-		trailers(startTrailer)+"%x00"+trailers(dropTrailer)+"%x00"+trailers(requestTrailer)+"%x00%s")
+		trailers(startTrailer)+"%x00"+trailers(dropTrailer)+"%x00"+trailers(requestTrailer)+"%x00"+
+		eachTrailer(agentTrailer)+"%x00"+eachTrailer(personTrailer)+"%x00%s")
 	if err != nil {
 		return nil, err
 	}
 	var found []workCommit
 	trees := map[string]string{}
 	for line := range strings.Lines(out) {
-		f := strings.SplitN(strings.TrimSuffix(line, "\n"), "\x00", 9)
-		if len(f) != 9 {
+		f := strings.SplitN(strings.TrimSuffix(line, "\n"), "\x00", 11)
+		if len(f) != 11 {
 			return nil, fmt.Errorf("unexpected output from git log: %q", line)
 		}
 		trees[f[1]] = f[3]
@@ -71,7 +74,8 @@ func (r Repo) work(head string, tips ...string) ([]workCommit, error) {
 			return nil, err
 		}
 		found = append(found, workCommit{sha: f[1], parents: strings.Fields(f[2]), time: when,
-			starts: f[5], drops: f[6], asks: f[7], title: f[8]})
+			starts: f[5], drops: f[6], asks: f[7], title: f[10], at: len(found),
+			by: readMakers(strings.Split(f[8], "\x01"), strings.Split(f[9], "\x01"))})
 	}
 	for i := range found {
 		c := &found[i]
@@ -204,7 +208,7 @@ func (r Repo) shown(branch string) (commit string, when time.Time, err error) {
 
 // tell puts an empty commit about a branch on top of it, here and on the remote.
 func (t *Trib) tell(ctx context.Context, branch, head, title, trailer string) error {
-	commit, err := t.repo.commands().Input(ctx, fmt.Sprintf("%s\n\n%s: %s\n", title, trailer, branch),
+	commit, err := t.repo.commands().Input(ctx, t.by.message(fmt.Sprintf("%s\n\n%s: %s\n", title, trailer, branch)),
 		"-c", "commit.gpgSign=false", "commit-tree", head+"^{tree}", "-p", head)
 	if err != nil {
 		return err

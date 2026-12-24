@@ -138,7 +138,7 @@ func (t *Trib) commitStaged(s *staged, trailers, gitArgs []string) error {
 	if len(s.skip) > 0 {
 		args = append(args, "--trailer", skipTrailer+": "+strings.Join(s.skip, ", "), "--trailer", reasonTrailer+": "+s.why)
 	}
-	for _, tr := range trailers {
+	for _, tr := range append(slices.Clone(trailers), t.by.trailers()...) {
 		if tr != "" {
 			args = append(args, "--trailer", tr)
 		}
