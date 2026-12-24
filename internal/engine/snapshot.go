@@ -83,6 +83,8 @@ type EnvironmentSnapshot struct {
 	Deploys bool `json:"deploys,omitempty"`
 	// Promotions are the ones that trib carried out or refused, newest first.
 	Promotions []Promotion `json:"promotions,omitempty"`
+	// Strays are the services that run something that nobody promoted.
+	Strays []Stray `json:"strays,omitempty"`
 }
 
 func (t *Trib) Snapshot(ctx context.Context, branch string) (*Snapshot, error) {
@@ -144,7 +146,7 @@ func (t *Trib) environmentSnapshot(head string, config *Config, stage Stage) (*E
 	if err != nil {
 		return nil, err
 	}
-	e.Promotions = rep.Past
+	e.Promotions, e.Strays = rep.Past, rep.Strays
 	if _, e.Running, err = t.repo.tag(stage.EnvironmentTag()); err != nil {
 		return nil, err
 	}
@@ -412,6 +414,9 @@ func (e *EnvironmentSnapshot) say(out io.Writer, s StageSnapshot) {
 		if p := e.Promotions[0]; p.Ended == nil || p.State != "done" && time.Since(*p.Ended) < 24*time.Hour {
 			fmt.Fprintf(out, "  %s\n", p)
 		}
+	}
+	for _, stray := range e.Strays {
+		fmt.Fprintf(out, "  %s\n", stray)
 	}
 }
 
