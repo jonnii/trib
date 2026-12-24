@@ -13,7 +13,8 @@ const waiting = (data, stage) => data.asked?.find(a => a.stage === stage);
 // ready lists the stages that something could be promoted to, for what needs a person.
 export function ready(data) {
   return data.stages.filter(s => s.environment?.ready && s.environment.running && s.environment.deploys && !underWay(data, s)).map(s => ({
-    key: `promote ${s.name}`, title: `${plural(s.environment.newer, "change")} ready for ${s.name}`, note: `passed ${s.environment.after}`, promote: s.name, go: "Look" }));
+    key: `promote ${s.name}`, title: `Ready for ${s.name}`, note: `Running ${short(s.environment.running)} · ${short(s.environment.ready)} passed ${s.environment.after}`,
+    promote: s.name, go: `Review ${plural(s.environment.newer, "change")}` }));
 }
 
 export const underWay = (data, s) => waiting(data, s.name) || last(s.environment)?.ended === undefined && last(s.environment);
@@ -133,7 +134,7 @@ function decide(data, m) {
 
 // view draws it all.
 export function view(data) {
-  const m = looking.manifest, title = el("h2", "", `What would change in ${looking.stage}`);
+  const m = looking.manifest, title = el("h2", "", `Review ${looking.stage}`);
   const error = looking.error ? el("p", "why", looking.error) : null;
   if (!m) return [title, error ?? el("p", "none", "Loading")];
   const stage = data.stages.find(s => s.name === m.stage), choice = el("select", "", ...m.choices.map(c => {
@@ -155,12 +156,16 @@ export function view(data) {
     follow = el("a", "", "Follow the deployment");
     follow.href = p.url;
   }
-  return [title, choice,
-    el("p", "", m.from === m.to.sha ? "" : m.from ? `${m.back ? "Goes back from" : "Replaces"} ${short(m.from)}.` : ""),
+  const previous = stage?.environment?.promotions?.find(p => p.state === "done" && p.ended);
+  return [title,
+    el("p", "release", el("span", "sha", m.from ? short(m.from) : "Unknown"),
+      m.from === m.to.sha ? " · Current selection" : ` → ${short(m.to.sha)}${m.back ? " · Rollback" : ""}`),
+    previous ? el("p", "detail", `Last deployed ${short(previous.commit)} · ${age(since(previous.ended))} ago`) : null,
+    choice,
     m.changes.length ? el("p", "detail", `${sums}.`) : null,
     el("p", "detail", `This commit: ${proven(m.proof)}.`),
     ...(m.look.length ? [el("h3", "part", "Worth a look"), el("ul", "look", ...m.look.map(l => el("li", "", l)))] : []),
     busy ? el("p", "why", busy, " ", follow) : null, error, decide(data, m),
     ...(m.changes.length ? [el("h3", "part", m.back ? "It would take away" : "It would bring"), ...m.changes.map(change),
-      looking.diff == null ? press("Show every line", "diff", "fold") : el("div", "", el("h3", "part", "Every line"), ...byFile(looking.diff))] : [])];
+      looking.diff == null ? press("View diff", "diff", "fold") : el("div", "", el("h3", "part", "Diff"), ...byFile(looking.diff))] : [])];
 }

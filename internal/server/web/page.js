@@ -3,10 +3,10 @@
 import * as events from "./events.js";
 import { drawFlow, layout } from "./flow.js";
 import { isWeb, listMatches, listStretch, matcher, more } from "./lists.js";
-import { act, open as openPromotion, ready, shownCommit, view as viewPromotion } from "./promote.js";
+import { act, open as openPromotion, ready, shownCommit, underWay, view as viewPromotion } from "./promote.js";
 import { logLine, logOf, shows } from "./log.js";
 import { colorLevels, drawRiver } from "./river.js";
-import { headline, rows, troubled } from "./rows.js";
+import { gateOf, headline, rows, troubled } from "./rows.js";
 import { go, read, save, start, view } from "./view.js";
 import { needs, piecesOf, stretches } from "./work.js";
 import { age, el, length, plural, short, since } from "./words.js";
@@ -32,7 +32,8 @@ function button(label, key) {
 }
 
 function promoteButton(stage) {
-  const b = el("button", "fold", "What would change");
+  const env = data.stages.find(s => s.name === stage).environment;
+  const b = el("button", "fold", env.ready ? `Review ${plural(env.newer, "change")}` : "Review releases");
   b.type = "button";
   b.dataset.promote = stage;
   b.dataset.key = `look ${stage}`;
@@ -141,13 +142,33 @@ function ask(n) {
   return el("li", "", el("div", "", el("h3", "", n.title), el("p", "detail", n.note)), go);
 }
 
-function asks(all, bad) {
-  if (!all.length) return bad ? [] : [el("h2", "", "Nothing needs you")];
+function asks(all) {
+  if (!all.length) return [];
   const rest = all.slice(asksAtFirst());
-  return [el("h2", "", `${plural(all.length, "thing")} ${all.length > 1 ? "need" : "needs"} you`,
+  return [el("h2", "", `Needs attention · ${all.length}`,
     all.length > 1 && all.some(n => n.piece?.above.length) ? el("span", "detail", " biggest blocker first") : null),
   el("ul", "", ...all.slice(0, asksAtFirst()).map(ask)),
   rest.length ? more("asks", `Show ${rest.length} more`, el("ul", "", ...rest.map(ask))) : null];
+}
+
+// A running deployment can be ahead of the last verified commit.
+function stageButton(s, gate) {
+  const env = s.environment, active = env && underWay(data, s);
+  const sha = env ? env.running : s.tagged, behind = env ? env.behind : s.behind;
+  const failed = troubled(s), passed = s.state === "passed" && sha && sha === s.tagged;
+  const tone = failed ? "failure" : active || s.state === "checking" ? "moving" : passed ? "verified" : "waiting";
+  const status = failed ? ({ stuck: "Blocked", quiet: "Quiet" }[s.state] ?? "Failed")
+    : active ? "Deploying" : s.state === "checking" ? "Checking" : passed ? "Passed" : "Waiting";
+  const target = active?.commit || (s.state === "checking" && s.target);
+  const ref = sha ? short(sha) : env ? "Unknown" : "Unverified";
+  const b = el("button", tone, el("b", "", s.name),
+    el("span", "status", status), el("span", "sha", ref, target && target !== sha ? ` → ${short(target)}` : ""),
+    el("span", "detail", sha && behind ? `${behind} behind` : env && sha ? "Running" : ""));
+  b.type = "button";
+  b.dataset.key = `summary ${s.name}`;
+  b.dataset.show = gate ? "main" : `stage ${s.name}`;
+  b.setAttribute("aria-pressed", String(!view.find && view.show === b.dataset.show));
+  return b;
 }
 
 function band(b) {
@@ -200,8 +221,12 @@ function drawWork(bad) {
   if (!view.show) start(bad ? "main" : "events");
   if (!arrived) follow(upper);
   if (!["promote", "events"].includes(view.show) && !upper.some(b => b.key === view.show) && !shows(log, view.show)) view.show = "main";
+  const counts = upper.filter(b => b.pieces.length).map(b => `${b.pieces.length} ${b.name.toLowerCase()}`);
+  $("counts").textContent = counts.join(" · ");
+  const gate = gateOf(data);
+  put($("stages"), data.stages.map(s => s.name === gate?.name ? stageButton(gate, true) : stageButton(s, false)));
   $("work").hidden = false;
-  put($("asks"), asks([...needs(data, pieces), ...ready(data)], bad));
+  put($("asks"), asks([...needs(data, pieces), ...ready(data)]));
 
   const matches = upper.length ? matcher(view.find) : null, stretch = upper.find(s => s.key === view.show);
   const about = pickedOf(matches);
@@ -329,6 +354,12 @@ function drawPromotion() {
   draw();
 }
 
+$("stages").addEventListener("click", e => {
+  const key = e.target.closest("button")?.dataset.show;
+  if (!key) return;
+  show(key === view.show && !view.find ? "events" : key);
+  revealRow();
+});
 $("work").addEventListener("click", e => {
   const promote = e.target.closest("[data-promote]")?.dataset.promote, what = e.target.closest("[data-act]")?.dataset.act;
   if (what) return void act(what);
