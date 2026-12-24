@@ -291,7 +291,7 @@ function drawWork(bad) {
   // How high a line is depends on its text.
   plan.log = log.map((line, i) => ({ ...line, y: $("log").offsetTop + $("log").children[i].offsetTop, height: $("log").children[i].offsetHeight }));
   const selected = pieces.find(p => p.name === about.work);
-  drawFlow($("dots"), $("names"), plan, spot?.piece ? p => p === spot.piece : selected ? stackOf(selected) : matches, p => view.open.has(`piece ${p.name}`), view.track);
+  drawFlow($("dots"), plan, spot?.piece ? p => p === spot.piece : selected ? stackOf(selected) : matches, view.track);
   if (cursor) tip(plan.dots.find(d => d.piece.name === cursor && d.band === document.activeElement.dataset.show));
   else if (!$("tip").hidden && !$("flow").matches(":hover")) tip();
 
