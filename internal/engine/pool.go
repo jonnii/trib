@@ -362,7 +362,7 @@ func (p *Pool) offer(w *poolWorker) {
 	}
 	at := -1
 	for i, t := range p.waiting {
-		if p.fits(t, w) && (at < 0 || t.job.Priority.Before(p.waiting[at].job.Priority)) {
+		if p.fits(t, w) && (at < 0 || t.job.Before(p.waiting[at].job.Priority)) {
 			at = i
 		}
 	}

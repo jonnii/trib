@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"reflect"
 	"testing"
-
-	"github.com/jonnii/trib/internal/engine/scheduler"
 )
 
 func TestWorkerJobCompatibility(t *testing.T) {
@@ -15,7 +13,7 @@ func TestWorkerJobCompatibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	j := sent.execution()
-	want := Job{Check: "unit", Command: "test", Commit: "abc", Files: []string{"src"}, Keep: true, Once: true, Forget: true, Env: []string{}, Kind: "fast", Priority: scheduler.Priority{Rank: 2, Aside: true}, Since: "reset"}
+	want := Job{Check: "unit", Command: "test", Commit: "abc", Files: []string{"src"}, Keep: true, Once: true, Forget: true, Env: []string{}, Kind: "fast", Rank: 2, Aside: true, Since: "reset"}
 	if !reflect.DeepEqual(j, want) {
 		t.Fatalf("decoded job: %+v", j)
 	}

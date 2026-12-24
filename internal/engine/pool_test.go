@@ -16,8 +16,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/jonnii/trib/internal/engine/scheduler"
 )
 
 const testPassword = "a password for the tests"
@@ -189,7 +187,7 @@ func TestWorkersKeepToTheirLimits(t *testing.T) {
 func TestWhatSomebodyWaitsForGoesFirst(t *testing.T) {
 	p := newPool(Repo{}, testPassword, &bytes.Buffer{})
 	w := &poolWorker{Offer: Offer{Name: "w", Take: map[string]int{Other: 1}, Most: 1}, running: map[string]int{}}
-	for _, job := range []Job{{Check: "search", Priority: scheduler.Priority{Aside: true}}, {Check: "soak", Priority: scheduler.Priority{Rank: 1}}, {Check: "land"}, {Check: "land too"}} {
+	for _, job := range []Job{{Check: "search", Aside: true}, {Check: "soak", Rank: 1}, {Check: "land"}, {Check: "land too"}} {
 		p.put(&task{job: job, ctx: context.Background()})
 	}
 	for _, want := range []string{"land", "land too", "soak", "search"} {
@@ -561,9 +559,9 @@ func TestASlowCheckDoesntGiveWayForever(t *testing.T) {
 }
 
 func TestWhatHasToMakeRoom(t *testing.T) {
-	soak := Job{Check: "soak", Kind: "soak", Priority: scheduler.Priority{Rank: 1, Behind: true}}
-	background := Job{Check: "background", Kind: "soak", Priority: scheduler.Priority{Rank: 1, Behind: true, Aside: true}}
-	page := Job{Check: "page", Kind: "staging", Priority: scheduler.Priority{Rank: 2}}
+	soak := Job{Check: "soak", Kind: "soak", Rank: 1, Behind: true}
+	background := Job{Check: "background", Kind: "soak", Rank: 1, Behind: true, Aside: true}
+	page := Job{Check: "page", Kind: "staging", Rank: 2}
 	test := Job{Check: "test", Kind: "fast"}
 	for _, c := range []struct {
 		name    string
@@ -576,7 +574,7 @@ func TestWhatHasToMakeRoom(t *testing.T) {
 		{"an environment before a slow check", []Job{soak}, page, 0, "page"},
 		{"a slow check before the background", []Job{background}, soak, 0, "soak"},
 		{"the background waits", []Job{soak}, background, 0, "soak"},
-		{"one slow check waits for another", []Job{soak}, Job{Check: "next", Kind: "soak", Priority: scheduler.Priority{Rank: 1, Behind: true}}, 0, "soak"},
+		{"one slow check waits for another", []Job{soak}, Job{Check: "next", Kind: "soak", Rank: 1, Behind: true}, 0, "soak"},
 		{"landing goes on", []Job{test}, page, 0, "page test"},
 		{"stopping landing's neighbour is enough", []Job{background, page}, test, 0, "page test"},
 		{"it has waited for long enough", []Job{background}, page, maxBehind, "background"},
