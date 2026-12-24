@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -71,6 +72,45 @@ func TestFoldersThatWorkTouches(t *testing.T) {
 	}
 	if q := s.Queue; len(q.Branches) != 1 || !slices.Equal(q.Branches[0].Folders, []string{"api"}) {
 		t.Errorf("branches = %+v", q.Branches)
+	}
+}
+
+func TestExtentOfWork(t *testing.T) {
+	a, _ := twoMachines(t)
+	a.work("bottom", "web/page", "1\n2\n3\n")
+	config, err := a.repo.config("HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := config.Stages[0].Checks[0]
+	prove := func() {
+		in, err := a.input(plannedCheck{name: check, Check: config.Checks[check]}, "HEAD")
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.git("commit", "-q", "--amend", "-m", "proven\n\n"+trailer(check, in.key(plannedCheck{Check: config.Checks[check]}), time.Second))
+	}
+	prove()
+	a.git("push", "-q", "-f", "origin", "bottom")
+	a.git("switch", "-q", "-c", "top")
+	a.git("mv", "web/page", "web/pages")
+	a.write("web/pages", "1\n2\n3\n4\n")
+	a.git("commit", "-q", "-am", "rename it")
+	a.git("push", "-q", "origin", "top")
+	a.git("switch", "-q", "-c", "nothing", "bottom")
+	a.git("commit", "-q", "--allow-empty", "-m", "nothing yet")
+	a.git("push", "-q", "origin", "nothing")
+	s, err := a.Snapshot(context.Background(), "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, b := range s.Queue.Branches {
+		got[b.Name] = fmt.Sprint(b.Lines, b.Folders, b.Passed)
+	}
+	want := map[string]string{"bottom": fmt.Sprint(3, []string{"web"}, []string{check}), "top": "1 [web] []", "nothing": "0 [] []"}
+	if !maps.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }
 
