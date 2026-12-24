@@ -1,0 +1,106 @@
+package engine
+
+import (
+	"context"
+	"io"
+	"testing"
+	"time"
+)
+
+// web finishes before the worker is replaced, api is interrupted.
+type interruptedBackend struct {
+	Backend
+	webDone chan struct{}
+	stop    context.CancelFunc
+}
+
+func (b interruptedBackend) Run(ctx context.Context, job Job, out io.Writer) (Result, error) {
+	if job.Check == "web" {
+		defer close(b.webDone)
+		return b.Backend.Run(ctx, job, out)
+	}
+	select {
+	case <-b.webDone:
+	case <-ctx.Done():
+		return Result{}, ctx.Err()
+	}
+	b.stop()
+	<-ctx.Done()
+	return Result{}, ctx.Err()
+}
+
+func TestInterruptedLanding(t *testing.T) {
+	a, b := twoMachines(t)
+	a.withParts(parts)
+	a.git("push", "-q", "origin", "main")
+	a.work("feature", "web/x", "ok")
+	a.handOver()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ref, _, err := b.sync(ctx, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := lander{Trib: newTrib(b.repo, interruptedBackend{b.backend, make(chan struct{}), cancel}, b.out), branch: "main"}
+	l.drain = 60 * time.Millisecond
+	if _, err = l.turn(ctx, ref); err == nil {
+		t.Fatal("expected interruption")
+	}
+	if ran := a.ran(); ran != "web" {
+		t.Fatalf("first pass: %q", ran)
+	}
+	a.wantState("waiting", "")
+	// A new lander reloads the shared report without the process cache.
+	b.mustTick()
+	if ran := a.ran(); ran != "api" {
+		t.Fatalf("after restart: %q, %s", ran, b.out)
+	}
+	a.wantLanded("feature")
+}
+
+func TestInterruptedEvidenceScope(t *testing.T) {
+	a, _ := twoMachines(t)
+	checks := []plannedCheck{{name: "test", key: "expected"}}
+	for _, bad := range []string{"request", "tree", "command", "old", "clean"} {
+		l := lander{Trib: newTrib(a.repo, a.backend, a.out)}
+		saved := &interruptedBatch{At: time.Now(), Tree: "tree", Requests: []string{"request"}, Passed: map[string]time.Duration{"expected": time.Second}}
+		switch bad {
+		case "request":
+			saved.Requests[0] = "other"
+		case "tree":
+			saved.Tree = "other"
+		case "command":
+			saved.Passed = map[string]time.Duration{"old": time.Second}
+		case "old":
+			saved.At = time.Now().Add(-time.Hour)
+		case "clean":
+			l.clean = true
+		}
+		l.report.Interrupted = saved
+		l.recoverChecks(&attempt{tree: "tree", work: []Request{{marker: "request"}}}, checks)
+		if len(l.passed) > 0 {
+			t.Errorf("reused %s", bad)
+		}
+	}
+}
+
+func TestDrainFinishesActiveLanding(t *testing.T) {
+	a, b := twoMachines(t)
+	a.work("feature", "file", "ok")
+	a.handOver()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ref, _, err := b.sync(ctx, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := lander{Trib: newTrib(b.repo, raceBackend{b.backend, cancel}, b.out), branch: "main"}
+	l.drain = 5 * time.Second
+	if _, err = l.turn(ctx, ref); err != nil {
+		t.Fatal(err)
+	}
+	a.wantLanded("feature")
+	if _, err = l.turn(ctx, ref); err != context.Canceled {
+		t.Fatalf("started new work during drain: %v", err)
+	}
+}

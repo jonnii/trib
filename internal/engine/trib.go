@@ -30,12 +30,14 @@ func (f *failure) Is(target error) bool { return target == ErrChecksFailed }
 
 // Trib ties a repository to a backend and somewhere to print.
 type Trib struct {
-	repo    Repo
-	backend Backend
-	out     io.Writer
+	lookahead bool
+	repo      Repo
+	backend   Backend
+	out       io.Writer
 	// local keeps to this repository. Otherwise, a repository with an origin
 	// verifies origin's branch, and its tags are the ones that count.
 	local bool
+	drain time.Duration // grace period for an active landing during shutdown
 	// reverts takes commits that break a check out of the branch again. Only
 	// Watch does that, and only if it lands work.
 	reverts bool
@@ -336,7 +338,11 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 		}
 		if err == nil && land {
 			// Trouble with landing is no reason to stop verifying.
-			more, landErr = queue.next(ctx, ref)
+			more, landErr = queue.turn(ctx, ref)
+			if ctx.Err() != nil {
+				idle()
+				return nil
+			}
 		}
 		if err == nil {
 			p, err = t.step(ctx, branch, ref, stageName, shared)

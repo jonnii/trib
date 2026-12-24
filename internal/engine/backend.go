@@ -19,9 +19,10 @@ import (
 
 // Job is one check to run against one commit.
 type Job struct {
-	Check   string
-	Command string
-	Commit  string
+	speculative bool // expendable work, only on an idle worker
+	Check       string
+	Command     string
+	Commit      string
 	// Files are the patterns that chose what is in the commit, if it isn't everything.
 	Files []string
 	// Keep lets the job start from what earlier runs of the check left behind, if

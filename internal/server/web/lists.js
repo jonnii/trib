@@ -29,6 +29,7 @@ function brief(p) {
   if (p.restack) return "needs restacking";
   if (p.blockedBy) return `waits for ${p.blockedBy}`;
   if (p.why) return p.state === "held" && p.below ? `waits for ${p.below.pull ? `#${p.below.pull.number}` : `“${p.below.title}”`}` : p.why;
+  if (p.stack) return `#${p.pull.number} · ${p.stack.members.length} PRs · ${approvalOf(p.stack)}`;
   if (p.pull) return `#${p.pull.number}${p.state === "closed" ? ` ${p.pull.state}` : ""}`;
   if (p.state === "draft") return `${p.commits ? plural(p.commits) : "no commits yet"}${p.on ? ", stacked" : ""}`;
   return "";
@@ -43,6 +44,10 @@ function progress(p) {
 }
 
 const folderName = f => f === "." ? "top of the repository" : `${f}/`;
+
+const approvalOf = stack => ({
+  pending: "awaiting approval", consolidated: "approved together", individual: "approved individually",
+})[stack.approval];
 
 function line(p) {
   const note = brief(p), dot = el("i", `dot ${p.state}${p.dormant ? " dormant" : ""}${p.trouble ? " trouble" : ""}`);
@@ -59,7 +64,9 @@ function line(p) {
     p.unproven?.length ? el("p", "detail", `No matching evidence · ${p.unproven.join(", ")}`) : null,
     p.on ? el("p", "detail", `Builds on ${p.on}${p.onSource ? ` (${p.onSource})` : ""}`) : null,
     p.above.length ? el("p", "detail", `${p.above.length} more ${p.above.length > 1 ? "build" : "builds"} on it`) : null,
-    linked(linkOf(p.pull)), p.state === "closed" ? null : track,
+    p.stack ? linked({ ...linkOf(p.pull), note: approvalOf(p.stack) }) : linked(linkOf(p.pull)), p.state === "closed" ? null : track,
+    ...(p.stack?.members ?? []).map(m => linked({ text: `#${m.pr}`, url: m.url,
+      note: [m.title || m.branch, short(m.sha), m.approved ? "approved" : p.stack.approval === "pending" ? "awaiting review" : "covered by stack approval"].join(" · ") })),
     p.why ? el("p", "why", p.why) : null,
     p.next ? el("p", "detail", p.next) : null,
     p.output ? more(`output ${p.name}`, "Output", el("pre", "", p.output)) : null);
@@ -115,7 +122,7 @@ export function matcher(text) {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   return words.length ? p => {
     const all = [p.title, p.name, p.author, p.on, p.blockedBy, p.next,
-      ...Object.values(p.evidence ?? {}), ...(p.passed ?? []), ...(p.unproven ?? []), p.pull ? `#${p.pull.number}` : "", ...(p.folders ?? []).map(folderName)].join(" ").toLowerCase();
+      ...((p.stack?.members ?? []).flatMap(m => [m.branch, m.title, m.sha, `#${m.pr}`])), ...Object.values(p.evidence ?? {}), ...(p.passed ?? []), ...(p.unproven ?? []), p.pull ? `#${p.pull.number}` : "", ...(p.folders ?? []).map(folderName)].join(" ").toLowerCase();
     return words.every(w => all.includes(w));
   } : null;
 }
