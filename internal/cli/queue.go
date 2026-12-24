@@ -54,7 +54,11 @@ func writeQueue(out io.Writer, q *engine.Queue) {
 	}
 	position := 0
 	for _, r := range q.Requests {
-		fmt.Fprintf(out, "  %-8s %s (%s)\n", r.State, r.Title, r.Branch)
+		state := r.State
+		if state == engine.QueueStateWaiting {
+			state = "queued"
+		}
+		fmt.Fprintf(out, "  %-8s %s (%s)\n", state, r.Title, r.Branch)
 		if r.State != engine.QueueStateReturned {
 			position++
 			fmt.Fprintf(out, "           %d of %d, submitted %s ago", position, total, engine.DurationText(max(0, time.Since(r.Time))))

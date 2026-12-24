@@ -94,7 +94,7 @@ func (t *Trib) await(ctx context.Context, target, branch, request string, every 
 			}
 		} else if done, err := t.answer(ctx, target, branch, request, say, true); done || err != nil {
 			return err
-		} else if !hinted && time.Since(started) > time.Minute && progress.last == nextInLine {
+		} else if !hinted && time.Since(started) > time.Minute && progress.last == nextInQueue {
 			fmt.Fprintln(t.out, "still waiting, is trib watch -land running somewhere?")
 			hinted = true
 		}
@@ -106,14 +106,14 @@ func (t *Trib) await(ctx context.Context, target, branch, request string, every 
 			} else if m, ok := requestFor(markers, branch, request); ok && m.stack != nil {
 				again += " --stack"
 			}
-			fmt.Fprintf(t.out, "stopped waiting, but the work is still in line; to go on waiting, run %s again\n", again)
+			fmt.Fprintf(t.out, "stopped waiting, but the work is still queued; to go on waiting, run %s again\n", again)
 			return ErrWaiting
 		}
 		delay = min(every, delay*2)
 	}
 }
 
-const nextInLine = "next in line"
+const nextInQueue = "next in the queue"
 
 // answer looks at how a request is doing. It is done once the work has landed or
 // was handed back.
@@ -171,7 +171,7 @@ func (t *Trib) answer(ctx context.Context, target, branch, request string, say f
 	case mine.State == "held" && mine.Pull != nil && (mine.Pull.State == "review" || mine.Pull.State == "changed"):
 		say("waiting: " + mine.Why + "\nonce it is approved, it lands by itself, so nobody has to wait here")
 	case q.Stopped != nil && mine.State != "checking":
-		say("your work stays in line, but " + q.Stopped.String())
+		say("your work stays queued, but " + q.Stopped.String())
 	case mine.State == "held":
 		say("waiting: " + mine.Why)
 	case mine.State == "checking":
@@ -191,11 +191,11 @@ func (t *Trib) answer(ctx context.Context, target, branch, request string, say f
 		}
 		say(line)
 	case q.Worker != nil && q.Worker.State == "quiet":
-		say("next in line, worker reports stopped")
+		say("next in the queue, worker reports stopped")
 	case q.Worker != nil && q.Worker.OnlyChecks:
-		say("in line, but landing is off: trib watch only checks " + target + " until it runs with -land")
+		say("queued, but landing is off: trib watch only checks " + target + " until it runs with -land")
 	default:
-		say(nextInLine)
+		say(nextInQueue)
 	}
 	return false, nil
 }

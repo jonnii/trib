@@ -45,7 +45,7 @@ def on_files(files, config):
         "monitoring": """# Monitoring
 
 Run `trib serve` and open [the dashboard](http://127.0.0.1:7337/).
-In this sample repository, select **In line** to see the four branches
+In this sample repository, select **Queued** to see the four branches
 that will share the next run of the checks.
 
 [![Four branches in the merge queue](assets/demos/queue.png)](assets/demos/queue.png)

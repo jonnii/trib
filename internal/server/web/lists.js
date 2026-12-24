@@ -2,7 +2,7 @@
 import { checksText } from "./flow.js";
 import { view } from "./view.js";
 import { closedOf, holder, linkOf, others, runsOf, sizeOf, standing } from "./work.js";
-import { age, el, length, plural, short, since } from "./words.js";
+import { age, el, length, personOf, plural, short, since } from "./words.js";
 
 // A list shows this many at first.
 const atFirst = 12;
@@ -74,7 +74,7 @@ function line(p, here) {
     p.why ? el("p", "why", p.why) : null,
     p.next ? el("p", "detail", p.next) : null,
     p.output ? more(`output ${p.name}`, "Output", el("pre", "", p.output)) : null);
-  d.className = `piece${p.trouble ? " bad" : ""}${here && !here(p) ? " elsewhere" : ""}`;
+  d.className = `piece${p.trouble ? " bad" : ""}${here && !here(p) ? " elsewhere" : ""}${view.me && personOf(p) === view.me ? " mine" : ""}`;
   d.firstElementChild.append(dot, el("span", "title", p.title), el("span", "detail by", [p.author, note].filter(Boolean).join(" · ")), el("span", "time", age(since(p.at)).replace("under ", "<")));
   return d;
 }
@@ -117,7 +117,7 @@ const none = text => el("p", "none", text);
 // grouped lists who or what has the most first. Work in two folders is in both.
 function grouped(pieces, by) {
   const groups = new Map();
-  for (const p of pieces) for (const name of by === "folder" ? p.folders?.length ? p.folders : [""] : [p.author]) groups.set(name, [...groups.get(name) ?? [], p]);
+  for (const p of pieces) for (const name of by === "folder" ? p.folders?.length ? p.folders : [""] : [personOf(p)]) groups.set(name, [...groups.get(name) ?? [], p]);
   return [...groups].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
     .map(([name, of]) => more(`${by} ${name}`, `${by === "folder" ? name ? folderName(name) : "no files yet" : name} · ${plural(of.length, "piece")}`, ...of.map(p => line(p))));
 }
@@ -155,7 +155,7 @@ export function listStretch(data, stretch, pieces, by) {
 export function matcher(text) {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   return words.length ? p => {
-    const all = [p.title, p.name, p.author, p.on, p.blockedBy, p.next,
+    const all = [p.title, p.name, p.author, p.person, p.on, p.blockedBy, p.next,
       ...((p.stack?.members ?? []).flatMap(m => [m.branch, m.title, m.sha, `#${m.pr}`])), ...Object.values(p.evidence ?? {}), ...(p.passed ?? []), ...(p.unproven ?? []), p.pull ? `#${p.pull.number}` : "", ...(p.folders ?? []).map(folderName)].join(" ").toLowerCase();
     return words.every(w => all.includes(w));
   } : null;

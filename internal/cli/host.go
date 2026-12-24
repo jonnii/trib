@@ -49,7 +49,7 @@ func hostCommand(ctx context.Context, flags *flag.FlagSet, args []string) error 
 	for _, p := range h.Projects() {
 		known[p.Name] = true
 	}
-	for _, word := range strings.Fields(os.Getenv(projectsVariable)) {
+	for word := range strings.FieldsSeq(os.Getenv(projectsVariable)) {
 		name, url, ok := strings.Cut(word, "=")
 		if !ok {
 			return fmt.Errorf("%s needs name=address for each project, not %q", projectsVariable, word)

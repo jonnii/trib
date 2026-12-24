@@ -7,6 +7,9 @@ export function el(tag, className, ...children) {
   return node;
 }
 
+// personOf is whom work belongs to: the person that an agent works for, or else its author.
+export const personOf = o => o.person || o.author;
+
 export const short = sha => sha.slice(0, 8);
 export const plural = (n, what = "commit") => n === 1 ? `1 ${what}` : `${n} ${what}s`;
 export const since = time => (Date.now() - new Date(time)) / 1000;

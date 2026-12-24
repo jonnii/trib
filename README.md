@@ -296,7 +296,7 @@ it. That is only possible if checks declare their files, and only happens if the
 being checked will still need no other check on top of what went ahead. So nothing lands
 on a pass that no longer holds, and nobody has to start over.
 
-Work that is in line at the same time lands together, up to 32 branches on one run of
+Work that is queued at the same time lands together, up to 32 branches on one run of
 the checks. Each still gets a merge of its own. If the checks fail, trib tries half of
 them, and so on until it has found the one to hand back. If the check that failed declares
 its files, only work that changes some of those can be to blame, or work that changes
@@ -371,9 +371,9 @@ them run `trib land -wait 90s`. The exit status is the answer:
 | 0 | it landed | nothing |
 | 1 | it was handed back, or a check failed | fix what the output says, and run it again |
 | 2 | trib couldn't get an answer | the output says why |
-| 3 | it is still in line | run the same command again |
+| 3 | it is still queued | run the same command again |
 
-If the agent's sandbox stops the command anyway, nothing is lost: the work stays in line.
+If the agent's sandbox stops the command anyway, nothing is lost: the work stays queued.
 `trib commit -wait 90s` works the same way, with the same statuses: 3 means that the checks
 are still running. If the sandbox also ends whatever the command started, checks that passed
 still count, but one that takes longer than a command may run never passes. Have the agent
@@ -743,7 +743,7 @@ landed there, without holding it up, and `trib status` and `trib promote` say ho
 
 Main needs every hotfix too, or the next promotion would undo it:
 
-- trib merges each one into main as soon as it lands, first in line and with all of main's
+- trib merges each one into main as soon as it lands, first in the queue and with all of main's
   checks.
 - If it conflicts or fails there, `trib status` says so. Merge it into a branch off main by
   hand, or write a better fix there, with the trailer `Trib-Hotfix: 7c21b0aa` in its commit
@@ -808,7 +808,7 @@ up the most other work comes first.
 
 The river shows all work, with a dot for each piece, so that it still fits on a phone with
 hundreds of them. The river is as wide as the work in it: first what nobody has handed over
-yet, then what is in line, in groups that land on the
+yet, then what is queued, in groups that land on the
 same run of the checks, and then what is being checked. Work that was handed back or that
 waits for an approval sits at the side.
 
@@ -850,8 +850,12 @@ On a phone, details open full screen with matching events below them.
 
 The river ends in the branch, drawn like `git log` with its tags: each stage is a label on
 the commit it is at, so stages at the same commit share a line, and the commits between them
-are what the later stage doesn't have yet. More than four of those fold up. Pick a label to
-see how the branch got there, newest at the top.
+are what the later stage doesn't have yet. Beside the label is how far that is ahead of the next
+environment. More than four commits between stages fold up. Pick a label to see how the branch
+got there, newest at the top. **How to read this** below the river explains it in short.
+
+Choose a name at the top, and the work of that person stands out in the river and in the lists.
+The browser remembers it, and it is in the address, so a link can show it too.
 
 While a stage is on its way to a newer commit, a line of its own runs left of the branch,
 from the commit it has passed to the one it will be at if all goes well, where its label
@@ -1450,7 +1454,7 @@ queue: 3 waiting to land
 ```
 
 While it is stopped, nothing lands, and nothing is quarantined, reverted or handed back.
-Work stays in line. trib tries the same commit again after 10 seconds, or as often as
+Work stays queued. trib tries the same commit again after 10 seconds, or as often as
 `-every` says, and waits twice as long each time, up to 5 minutes. Once it passes, trib
 verifies main again and carries on.
 
@@ -1490,7 +1494,7 @@ Nothing reaches the repository it copied, or that one's remote.
 everything end up right, whatever happens on the way? Each simulation has a handful of
 made-up clients that share a repository for half an hour or so, with a real `trib watch`
 and `trib land`. What happens is random: they make conflicting changes, break things,
-stack branches, change work that is in line, push straight to main, or never come back. The
+stack branches, change work that is queued, push straight to main, or never come back. The
 network fails, checks are flaky, the environment breaks, and the watcher gets killed in the
 middle of a push. In half of the simulations, workers run the checks, and
 those stop, crash, get slow, or can't be reached for a while. Some runs let the watcher
@@ -1516,7 +1520,7 @@ It has to settle within a few hours, on its own clock, and then:
 - main has every line of all work, once, and nothing that was taken out
 - main was never rewritten, and trib never pushed something broken to a good main
 - the tags were only ever on commits that are good
-- nothing is in line, held or in quarantine any more, and nothing landed twice
+- nothing is queued, held or in quarantine any more, and nothing landed twice
 - production runs the end of main, only ever got what passed its checks or is a hotfix that
   says what it skips, and never lost a hotfix to something newer from main without it
 - no work was handed back, reverted or left in quarantine without something wrong with it,

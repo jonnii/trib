@@ -40,3 +40,21 @@ test("nothing can be promoted during a deployment, or if nothing is ready, and i
   assert.deepEqual(none.from, []);
   assert.match(none.rest, /^Nothing to promote yet: /);
 });
+
+test("the branch isn't offered while it lacks a hotfix that is live, and it says what to wait for", () => {
+  const live = { running: "f".repeat(40), hotfix: { base: at(3), fixes: [fix({ live: true, in: at(0) })] } };
+  const [lacks] = offers(report(live));
+  assert.deepEqual(lacks.from, []);
+  assert.match(lacks.rest, /^Nothing to promote yet: b{8} passed staging, but it doesn’t have the hotfix “Stop login from looping” that production runs\. .* Wait for a{8}, which has it and still has to pass staging\.$/);
+  live.hotfix.fixes[0].in = undefined;
+  assert.match(offers(report(live))[0].rest, /Wait until the hotfix is in main and has passed staging/);
+  for (const place of [1, 2]) {
+    live.hotfix.fixes[0].in = at(place);
+    assert.deepEqual(offers(report(live))[0].from.map(f => f.name), ["main"]);
+  }
+  const [refused] = offers(report({ refused: "it isn’t proven" }));
+  assert.deepEqual(refused.from, []);
+  assert.match(refused.rest, /^Nothing to promote yet: b{8} passed staging, but it isn’t proven\.$/);
+  live.hotfix.fixes[0].in = "9".repeat(40); // too long ago to be in the report
+  assert.deepEqual(offers(report(live))[0].from.map(f => f.name), ["main"]);
+});
