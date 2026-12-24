@@ -1,15 +1,15 @@
 // Turns a snapshot into the rows of the branch, newest first. It runs down through the
 // stages it has passed. Work that hasn't landed is in work.js.
 //
-// A row is a group's heading, a stage's tag, or something that happened. These say how
-// it is drawn:
-//   lane   0 for the branch, 1 for what was quarantined
+// A row is a group's heading or something that happened, most often a commit. Its stages are
+// those that are there, its meta is news about it, and what is only said about a commit once
+// somebody picks it is left to page.js. These say how it is drawn:
+//   lane   0 for the branch, 1 for what was quarantined, or none if it isn't on the page
 //   level  the last stage the water below it has passed, or -1
-//   below  the same for a tag, whose level is that of its own stage
 //   water  "bad" or "maybe" where the branch was or may be broken, "moving" where it is
 //          being checked
 //   mark   what its dot shows, count included
-import { age, clock, length, list, plural, short, since } from "./words.js";
+import { age, day, length, list, plural, short, since } from "./words.js";
 import { baseOf, runsHotfix } from "./hotfixes.js";
 import { going } from "./promote.js";
 import { asks, landing } from "./work.js";
@@ -17,9 +17,11 @@ import { asks, landing } from "./work.js";
 // Something is news for an hour. After that, it folds up.
 const news = 3600;
 // This many rows of the branch stay as they are, however old.
-const unfolded = 8;
+const unfolded = 12;
 // Fewer commits than this aren't worth folding.
 const worthFolding = 4;
+// More than this that landed together share a row.
+const fewTogether = 3;
 
 export const troubled = s => ["failed", "stuck", "quiet"].includes(s.state) || s.clean?.failed?.length > 0;
 export const failing = s => s.checks.filter(c => c.state === "failed").map(c => c.name);
@@ -111,7 +113,7 @@ export function rows(data, opened = new Set()) {
   const { commits, stages } = data, gate = gateOf(data);
   const at = new Map(commits.map((c, i) => [c.sha, i]));
   const level = i => stages.findLastIndex(s => s.tagged && i >= s.behind);
-  const facts = commits.map((c, i) => ({ i, commit: c, lane: 0, level: level(i), meta: [`${short(c.sha)} · ${c.author}`] }));
+  const facts = commits.map((c, i) => ({ i, commit: c, lane: 0, level: level(i), meta: [] }));
   const incidents = [];
   if (gate) {
     quarantines(data, at, facts, incidents);
@@ -122,16 +124,19 @@ export function rows(data, opened = new Set()) {
   rows = foldIncidents(rows, incidents, stages, opened);
   rows = foldQuiet(rows, stages);
 
-  // The tags go in from the bottom, so that the rows above keep their places.
-  const tags = stages.flatMap((s, n) => tagsOf(s, n, data, at));
-  const above = i => { const n = rows.findIndex(r => r.to >= i); return n < 0 ? rows.length : n; };
-  for (const t of tags.sort((a, b) => b.i - a.i || b.level - a.level)) rows.splice(above(t.i), 0, t);
+  // Like the tags in git log, the last stage comes first.
+  const beyond = [];
+  for (const t of stages.map((s, n) => tagOf(s, n, data)).reverse()) {
+    const row = rows.find(r => r.to >= t.i);
+    if (row) row.stages = [...row.stages ?? [], t]; else beyond.push(t);
+  }
+  if (beyond.length) rows.push({ key: "beyond", title: "", meta: beyond.map(t => `${t.name} ${t.text}`), stages: beyond });
 
   const top = [{ key: "branch", group: data.branch, note: "" }];
   if (gate && gate.behind > 0 && gate.state !== "passed") top.push(now(gate, commits));
   const quarantine = openQuarantine(data);
   if (quarantine) {
-    const first = rows.findIndex(r => !r.stage || r.i > 0), checks = data.stages.flatMap(s => s.outages ?? []).find(o => o.quarantine === quarantine.commit)?.checks;
+    const first = rows.findIndex(r => r.lane != null), checks = data.stages.flatMap(s => s.outages ?? []).find(o => o.quarantine === quarantine.commit)?.checks;
     rows.splice(Math.max(0, first), 0, { key: "sorting", lane: 1, busy: true, mark: "", water: "maybe",
       title: checks ? `Finding what broke ${list(checks)}` : "Finding out what to put back", meta: ["on the side, while work lands"], time: "now" });
   }
@@ -147,32 +152,33 @@ function now(s, commits) {
   }[s.state] ?? `${plural(s.behind)} to be checked`;
   const water = o || s.state === "failed" ? (s.state === "failed" ? "bad" : "maybe") : s.state === "checking" ? "moving" : null;
   return { key: "now", lane: 0, level: -1, mark: "", busy: true, title, water, bad: s.state === "failed",
-    meta: [o ? `broken for ${length(lasted(o))}` : ""], time: "now", checks: s.checks, output: s.state === "failed" ? o?.output : "", open: true };
+    meta: [o ? `broken for ${length(lasted(o))}` : ""], time: "now", checks: s.state === "failed" && s.checks.length === 1 ? [] : s.checks, output: s.state === "failed" ? o?.output : "", open: true };
 }
 
-// tagsOf says where a stage has got to. An environment can run something else than
-// the last commit that passed there.
-function tagsOf(s, n, data, at) {
-  const rows = [], e = s.environment, last = data.commits.length;
-  const row = (i, text, more) => rows.push({ key: `tag ${s.name} ${rows.length}`, stage: s.name, level: n, i: Math.min(i, last), text,
-    below: data.stages.findLastIndex(t => t.tagged && i >= t.behind), ...more });
+// Several stages can be at one commit, so what is said about one of them names it.
+const named = s => why(s)?.startsWith(`${s.name}: `) ? why(s) : why(s) && `${s.name}: ${why(s)}`;
+
+// tagOf says where a stage has got to. An environment can run something else than the last
+// commit that passed there. Notes are news, and the rest is for people who pick it.
+function tagOf(s, n, data) {
+  const e = s.environment, gate = s.name === gateOf(data).name;
   const clean = s.clean && !s.clean.failed?.length ? `${short(s.clean.commit)} also passed from nothing, ${age(since(s.clean.time))} ago.` : "";
-  const far = i => i >= last ? `, ${plural(i)} back` : "";
+  const tag = (i, text, more) => ({ name: s.name, level: n, i, bad: troubled(s) && !gate, checks: s.checks, clean, ...more,
+    text: text + (i >= data.commits.length && (e ? e.running : s.tagged) ? `, ${plural(i)} back` : "") });
   if (!e) {
-    if (!s.tagged) return row(last, "nothing has passed yet", { checks: s.checks }), rows;
-    const gate = s.name === gateOf(data).name;
+    if (!s.tagged) return tag(Infinity, "nothing has passed yet");
     const rest = !gate && s.state !== "passed" ? { checking: ", checking what came after", failed: ", what came after fails" }[s.state] ?? "" : "";
-    row(s.behind, `${data.branch.replace(/^origin\//, "")} newest verified commit${far(s.behind)}${rest}`,
-      { bad: troubled(s) && !gate, checks: s.behind && gate ? null : s.checks, clean, notes: [gate ? "" : why(s), ...(s.clean?.failed?.length ? [] : (s.short ?? []).map(lacks))] });
-    return rows;
+    // How the first stage goes on is said above all commits.
+    return tag(s.behind, `the newest that passed${rest}`, { checks: s.behind && gate ? null : s.checks,
+      notes: [gate ? "" : named(s), ...(s.clean?.failed?.length ? [] : (s.short ?? []).map(lacks))] });
   }
   const ready = e.ready ? `${short(e.ready)} passed ${e.after} and is ${plural(e.newer)} newer.` : "";
   const same = e.same ? `${short(e.same)} needn’t go there, since it only changes files that never need a build.` : "";
-  if (!e.running) return row(last, "isn’t known to be running anything", { notes: [ready] }), rows;
+  if (!e.running) return tag(Infinity, "isn’t known to be running anything", { more: [ready] });
   const how = { passed: "which passed", checking: "checking it now", failed: `where ${list(failing(s))} fails`, stuck: "but can’t be checked", quiet: "but the check has gone quiet" }[s.state] ?? "not checked yet";
-  row(baseOf(data, s), `runs ${runsHotfix(s) ? `hotfix ${short(e.running)} on top of this` : "this"}, ${how}${far(e.behind)}`, { bad: troubled(s), checks: s.checks, notes: [going(data, s), same, ready, why(s)], promote: e.deploys || e.ready ? s.name : null });
-  if (s.tagged && s.tagged !== e.running) row(s.behind, `newest verified commit${far(s.behind)}`);
-  return rows;
+  const hotfix = runsHotfix(s) ? `runs hotfix ${short(e.running)}` : "";
+  return tag(baseOf(data, s), `${hotfix || `runs ${e.behind >= data.commits.length ? short(e.running) : "this"}`}, ${how}`, { notes: [hotfix && `${s.name} ${hotfix} on top of this.`, going(data, s), named(s)],
+    more: [s.tagged && s.tagged !== e.running ? `${short(s.tagged)} is the newest that passed.` : "", same, ready], promote: e.deploys || e.ready ? s.name : null });
 }
 
 // quarantines moves what was quarantined to its own lane.
@@ -198,7 +204,7 @@ function quarantines(data, at, facts, incidents) {
       } else s.meta.push("in quarantine");
     }
     Object.assign(f, { special: true, title: "trib went back to the last good point", why: o?.why ? `Why: ${o.why}.` : null,
-      meta: [`${short(f.commit.sha)} · ${plural(f.commit.quarantined.length)} quarantined`] });
+      meta: [`${plural(f.commit.quarantined.length)} quarantined`] });
     if (home) Object.assign(home, { special: true, home: f.commit.sha, count: home.commit.back.length });
     if (open) continue;
     const from = home?.i ?? f.i, to = Math.max(f.i, ...suspects.map(s => s.i));
@@ -257,7 +263,7 @@ function trouble(gate, at, facts) {
       f.meta.push(`broke ${culprits.get(f.commit.sha)}`);
     } else if (!found.length) {
       f.mark = "?";
-      f.meta.push(`may have broken ${list(failed ? failing(gate) : o.checks)}`);
+      f.said = `may have broken ${list(failed ? failing(gate) : o.checks)}`;
     }
   }
   // Newer commits are on top of the broken ones, but nothing is known about them.
@@ -276,16 +282,17 @@ function together(facts, stages) {
         i++;
       }
     }
-    const row = { ...f, key: f.commit.sha, from: f.i, to: facts[i].i, n: batch.length, title: f.title ?? f.commit.title, time: clock(f.commit.time), commits: batch.map(b => b.commit) };
-    if (batch.length > 1) {
-      Object.assign(row, { title: `${batch.length} landed together`, meta: ["on one run of the checks"], count: batch.length, items: itemsOf(row.commits) });
-    } else if (f.commit.waited != null && !f.special) row.meta = [`${f.meta[0]} · waited ${length(f.commit.waited)}`, ...f.meta.slice(1)];
+    const row = { ...f, key: f.commit.sha, from: f.i, to: facts[i].i, n: batch.length, title: f.title ?? f.commit.title, time: day(f.commit.time), commits: batch.map(b => b.commit) };
+    if (batch.length > fewTogether) Object.assign(row, { title: `${batch.length} landed together`, count: batch.length, n: batch.length });
+    else if (batch.length > 1) {
+      rows.push(...batch.map(b => ({ ...b, key: b.commit.sha, from: b.i, to: b.i, n: 1, title: b.commit.title, time: day(b.commit.time), commits: [b.commit] })));
+      continue;
+    }
     rows.push(row);
   }
   return rows;
 }
 
-const itemsOf = commits => commits.map(c => [c.title, `${short(c.sha)} · ${c.author}`]);
 const tagBetween = (stages, from, to) => stages.some(s => [s.behind, s.environment?.behind].some(i => i > from && i <= to));
 
 // foldIncidents makes one row of something that is over.
@@ -307,8 +314,7 @@ function foldQuiet(rows, stages) {
   const flush = () => {
     const commits = run.flatMap(r => r.commits);
     if (commits.length < worthFolding || run.length < 2) folded.push(...run);
-    else folded.push({ ...run[0], key: `quiet ${commits.at(-1).sha}`, to: run.at(-1).to, n: commits.length, count: commits.length, title: `${commits.length} commits`,
-      meta: [`since ${clock(commits.at(-1).time)}, nothing broke`], items: itemsOf(commits), commits });
+    else folded.push({ ...run[0], key: `quiet ${commits.at(-1).sha}`, to: run.at(-1).to, n: commits.length, count: commits.length, title: `${commits.length} more commits`, time: `since ${day(commits.at(-1).time)}`, commits });
     run = [];
   };
   for (const r of rows.slice(unfolded)) {

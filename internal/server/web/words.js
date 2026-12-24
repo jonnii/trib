@@ -30,6 +30,12 @@ export function age(seconds) {
   return `${Math.floor(seconds / 86400)}d`;
 }
 
+// day is short enough for a line of many: the time for today, or the date.
+export function day(time) {
+  const t = new Date(time);
+  return t.toDateString() === new Date().toDateString() ? clock(time) : t.toLocaleDateString([], { day: "numeric", month: "short" });
+}
+
 // clock is short for today and says which day it was otherwise.
 export function clock(time) {
   const t = new Date(time), at = t.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
