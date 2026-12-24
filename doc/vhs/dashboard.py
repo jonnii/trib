@@ -101,7 +101,7 @@ stages:
         run("git", "add", branch)
         run("git", "commit", "-qm", title)
         if i < 4:
-            run("trib", "land", "-no-wait")
+            run("trib", "land")
         else:
             run("git", "push", "-q", "origin", branch)
     run("git", "switch", "-q", "main")

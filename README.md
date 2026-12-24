@@ -308,6 +308,16 @@ with finished work:
 ```
 $ trib land
 handed over add-a-thing, to land on main
+next in the queue
+```
+
+Landing goes on by itself, so you don't have to wait. Go on with what comes next, on a branch
+on top of this one if it needs this work. If the work comes back, the next `trib commit`,
+`trib start` or `trib land` in that clone says so, with the reason and where to mend it. To
+wait for the answer, for up to that long, add `-wait`:
+
+```
+$ trib land -wait 90s
 add-a-thing queued, 2 ahead, checking fix-login (3/5 passed), queued for 2s
 checking add-a-thing merged with main, test running, checking for 1s
 landed on main as 3f2a9c1e, 14s after it was handed over
@@ -338,7 +348,9 @@ last merge carries the evidence.
 
 If the work conflicts or a check fails, it is handed back: `trib land` prints why
 and exits with status 1, and the rest goes ahead. Fix the branch and run
-`trib land` again: the branch keeps the place in line that it had. A check has to fail twice before trib hands work back for it, so
+`trib land` again: the branch keeps the place in line that it had. To have another go with
+the same commits, for example because main was broken, run `trib land -again`. A check has
+to fail twice before trib hands work back for it, so
 that a flaky one rarely does.
 
 A [merge tool](ADAPTERS.md#merging) can settle some of the conflicts that git can't, before
@@ -352,8 +364,9 @@ parent is the exact tip you submitted. Only that tip becomes the second parent o
 merge. Pushing another commit takes the work out of line. The worker removes the request
 when it lands or sees that the branch has changed or gone away.
 
-You can stop waiting at any time, or skip the wait with `-no-wait`. Running `trib land`
-again picks up where it left off. If the work was handed back, it starts a new attempt.
+You can stop waiting at any time. Running `trib land` again says how the work is doing.
+With `--stack` or `-hotfix` it waits unless you add `-no-wait`, because there is more to do
+once those have landed.
 
 The worker still accepts older clients' `Trib-Land` trailers. If an existing queue
 report comes from an older worker, clients print a notice and use the old empty commit
@@ -418,11 +431,12 @@ Codex, Gemini CLI and GitHub Copilot look there. Claude Code looks in
 that the commands don't do.
 
 Most agents stop a command that runs for too long, often after a few minutes. So have
-them run `trib land -wait 90s`. The exit status is the answer:
+them run `trib land`, which returns once the work is handed over, or `trib land -wait 90s` to
+get an answer too. The exit status says how it went:
 
 | Status | Meaning | Next |
 |---|---|---|
-| 0 | it landed | nothing |
+| 0 | it was handed over, or with `-wait`, it landed | go on with other work |
 | 1 | it was handed back, or a check failed | fix what the output says, and run it again |
 | 2 | trib couldn't get an answer | the output says why |
 | 3 | it is still queued | run the same command again |
@@ -593,7 +607,7 @@ Check `trib status` if a worker was already finishing the landing.
 
 ### Landing each branch separately
 
-Submit each branch of a stack with `trib land -no-wait`. When the queue can see
+Submit each branch of a stack with `trib land`. When the queue can see
 both requests, it tests them in the same run, so a stack that passes lands in one go, each
 branch with a merge of its own and the parent first. If the checks fail, trib works its
 way up from the bottom: a child never lands without its parent, and waits while that is
