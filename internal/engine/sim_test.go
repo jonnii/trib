@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -62,10 +63,12 @@ func simulation(seed uint64) simOptions {
 // simulate runs one, and returns what happened and what went wrong.
 func simulate(t *testing.T, o simOptions) (w *world) {
 	dir := t.TempDir()
+	var minutes atomic.Int64 // that the clock in there has moved on
+	defer notice(o.seed, &minutes)()
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		w = &world{simOptions: o, t: t, ctx: ctx, dir: dir, start: time.Now(),
+		w = &world{simOptions: o, t: t, minutes: &minutes, ctx: ctx, dir: dir, start: time.Now(),
 			seen: map[string]int{}, nth: map[string]int{}, codes: map[string]code{}, returned: map[string]Verdict{}, out: map[string]stays{}, racing: o.pushes}
 		for i := range o.outages {
 			from := time.Minute + time.Duration(pick(o.seed, "outage", i)%uint64(12*time.Minute))
@@ -117,12 +120,38 @@ func simulate(t *testing.T, o simOptions) (w *world) {
 	return w
 }
 
+// notice ends the tests if a simulation gets stuck, until the function it returns is called.
+// The clock in there stands still while something goes on without waiting for anything. How
+// long all of it takes says little, since a busy machine can be many times slower.
+func notice(seed uint64, minutes *atomic.Int64) (stop func()) {
+	const limit = 5 * time.Minute
+	done := make(chan struct{})
+	go func() {
+		for last := int64(-1); ; {
+			select {
+			case <-done:
+				return
+			case <-time.After(limit):
+			}
+			now := minutes.Load()
+			if now == last {
+				// Include blocked goroutines, not just this one.
+				debug.SetTraceback("all")
+				panic(fmt.Sprintf("seed %d is stuck after %d simulated minutes, and this shows it:\n\tgo test ./internal/engine -run TestSimulation -sim.seed %d", seed, now, seed))
+			}
+			last = now
+		}
+	}()
+	return sync.OnceFunc(func() { close(done) })
+}
+
 // settle waits until all of the work is done with and nothing moves any more. It
 // returns what is still open if that takes too long.
 func (w *world) settle(clients []*client) (why string) {
 	calm := 0
 	for limit := time.Now().Add(6 * time.Hour); time.Now().Before(limit) && len(w.wrong) == 0; {
 		w.sleep(time.Minute, "judge")
+		w.minutes.Add(1)
 		if w.busy.Load() > 0 {
 			why = "clients are still working"
 			continue
@@ -446,14 +475,7 @@ func TestSimulation(t *testing.T) {
 			t.Parallel()
 			for seed, ok := next(); ok; seed, ok = next() {
 				began := time.Now()
-				// The clock stands still while something goes on without waiting for anything.
-				hangs := time.AfterFunc(5*time.Minute, func() {
-					// Include blocked goroutines, not just this timer.
-					debug.SetTraceback("all")
-					panic(fmt.Sprintf("seed %d doesn't come to an end, and this shows it:\n\tgo test ./internal/engine -run TestSimulation -sim.seed %d", seed, seed))
-				})
 				w := simulate(t, simulation(seed))
-				hangs.Stop()
 				t.Logf("seed %d took %s: %v", seed, time.Since(began).Round(time.Second/10), w.seen)
 				mu.Lock()
 				record(w)

@@ -12,9 +12,11 @@ checks:
   # above has vetted everything.
   test:
     run: go test -vet=off -parallel 4 ./...
-  # A minute of simulations, other ones each day. It gives way to checks of new work.
+  # A minute of simulations, other ones each hour. It gives way to checks of new work, and
+  # can take many times as long while there are some. So it does one at a time, and has a
+  # limit of its own for simulations that are stuck rather than slow.
   soak:
-    run: nice go test ./internal/engine -count=1 -run '^TestSimulation$' -parallel 2 -v -sim.for 1m -sim.from "$(date -u +%Y%m%d)000"
+    run: nice go test ./internal/engine -count=1 -run '^TestSimulation$' -parallel 1 -timeout 1h -v -sim.for 1m -sim.from "$(date -u +%Y%m%d%H)00"
   # The page is up, can read the repository, and keeps strangers out.
   staging-page: |
     url=https://staging-page-staging.up.railway.app

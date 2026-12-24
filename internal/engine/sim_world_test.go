@@ -43,11 +43,12 @@ type simOptions struct {
 // the same seed leads to the same events.
 type world struct {
 	simOptions
-	t     *testing.T
-	ctx   context.Context
-	dir   string
-	start time.Time
-	judge *party
+	t       *testing.T
+	ctx     context.Context
+	dir     string
+	start   time.Time
+	judge   *party
+	minutes *atomic.Int64 // the clock has moved on by this much
 
 	mu           sync.Mutex
 	log          []string
