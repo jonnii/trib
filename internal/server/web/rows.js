@@ -4,13 +4,14 @@
 // A row is a group's heading or something that happened, most often a commit. Its stages are
 // those that are there, its meta is news about it, and what is only said about a commit once
 // somebody picks it is left to page.js. These say how it is drawn:
-//   lane   0 for the branch, 1 for what was quarantined, or none if it isn't on the page
+//   lane   0 for the branch, 1 for what was quarantined, 2 for hotfixes, or none if it isn't
+//          on the page
 //   level  the last stage the water below it has passed, or -1
 //   water  "bad" or "maybe" where the branch was or may be broken, "moving" where it is
 //          being checked
 //   mark   what its dot shows, count included
 import { age, day, length, list, plural, short, since } from "./words.js";
-import { baseOf, runsHotfix } from "./hotfixes.js";
+import { baseOf, hotfixesOf, runsHotfix } from "./hotfixes.js";
 import { going } from "./promote.js";
 import { asks, landing } from "./work.js";
 
@@ -125,10 +126,22 @@ export function rows(data, opened = new Set()) {
   rows = foldQuiet(rows, stages);
 
   // Like the tags in git log, the last stage comes first.
-  const beyond = [];
+  const beyond = [], hotfixes = new Map();
   for (const t of stages.map((s, n) => tagOf(s, n, data)).reverse()) {
     const row = rows.find(r => r.to >= t.i);
-    if (row) row.stages = [...row.stages ?? [], t]; else beyond.push(t);
+    if (t.hotfix) hotfixes.set(t.name, t);
+    else if (row) row.stages = [...row.stages ?? [], t]; else beyond.push(t);
+  }
+  // Hotfixes are above the commit that they are on top of.
+  for (const h of hotfixesOf(data)) {
+    const base = rows.findIndex(r => r.to >= h.base), to = rows.find(r => h.to != null && r.to >= h.to);
+    if (base < 0) continue;
+    for (const f of h.fixes) {
+      const has = f.in && rows.find(r => r.commits?.some(c => c.sha === f.in));
+      if (has) has.meta = [...has.meta, "has the hotfix"];
+    }
+    rows.splice(base, 0, ...h.fixes.map(f => ({ key: `hotfix ${f.sha}`, lane: 2, hotfix: { base: rows[base].key, to: to?.key }, waits: f.pending, title: f.title, bad: f.bad, time: "hotfix",
+      meta: [f.note], stages: f.runs && hotfixes.has(h.stage) ? [hotfixes.get(h.stage)] : undefined })));
   }
   if (beyond.length) rows.push({ key: "beyond", title: "", meta: beyond.map(t => `${t.name} ${t.text}`), stages: beyond });
 
@@ -177,7 +190,7 @@ function tagOf(s, n, data) {
   if (!e.running) return tag(Infinity, "isn’t known to be running anything", { more: [ready] });
   const how = { passed: "which passed", checking: "checking it now", failed: `where ${list(failing(s))} fails`, stuck: "but can’t be checked", quiet: "but the check has gone quiet" }[s.state] ?? "not checked yet";
   const hotfix = runsHotfix(s) ? `runs hotfix ${short(e.running)}` : "";
-  return tag(baseOf(data, s), `${hotfix || `runs ${e.behind >= data.commits.length ? short(e.running) : "this"}`}, ${how}`, { notes: [hotfix && `${s.name} ${hotfix} on top of this.`, going(data, s), named(s)],
+  return tag(baseOf(data, s), `${hotfix || `runs ${e.behind >= data.commits.length ? short(e.running) : "this"}`}, ${how}`, { hotfix: Boolean(hotfix), notes: [going(data, s), named(s)],
     more: [s.tagged && s.tagged !== e.running ? `${short(s.tagged)} is the newest that passed.` : "", same, ready], promote: e.deploys || e.ready ? s.name : null });
 }
 

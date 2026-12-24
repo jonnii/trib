@@ -20,16 +20,17 @@ export function hotfixesOf(data) {
   return data.stages.flatMap((s, level) => {
     const e = s.environment, h = e?.hotfix;
     if (!h) return [];
-    const p = underWay(data, s), merge = h.merge;
+    const p = underWay(data, s), merge = h.merge, shown = f => data.commits.some(c => c.sha === f.in);
     const fixes = h.fixes.map(f => {
       const failed = (f.checks ?? []).filter(c => c.state === "failed").map(c => c.name), notes = [];
       if (p?.commit === f.sha) notes.push(p.started ? `deploying for ${length(since(p.accepted ?? p.time))}` : "waiting to be deployed");
       else if (!f.live) notes.push(`not in ${s.name} yet`);
       const stuck = !f.in && merge?.state === "returned";
-      notes.push(f.in ? `${f.how} into ${main} as ${short(f.in)}`.replace("matched into", "matched in") : stuck ? `couldn’t get into ${main}: ${merge.why.split(". ")[0]}` : merge ? `on its way to ${main}` : `not in ${main} yet`);
+      // The line of the commit that brought it says so, if that is on the page.
+      if (!f.in || !shown(f)) notes.push(f.in ? `${f.how} into ${main} as ${short(f.in)}`.replace("matched into", "matched in") : stuck ? `couldn’t get into ${main}: ${merge.why.split(". ")[0]}` : merge ? `on its way to ${main}` : `not in ${main} yet`);
       if (failed.length) notes.push(`${list(failed)} failed afterwards`);
       else if (f.skipped?.length) notes.push(skipped([f]));
-      return { sha: f.sha, title: f.title, runs: f.sha === e.running, bad: stuck || failed.length > 0, note: notes.join(" · ") };
+      return { sha: f.sha, title: f.title, author: f.author, person: f.person, live: f.live, in: f.in, runs: f.sha === e.running, bad: stuck || failed.length > 0, note: notes.join(" · ") };
     });
     const pending = h.requests.map(r => ({ sha: r.sha, title: r.title, pending: true, bad: r.state === "returned",
       note: { checking: "hotfix being checked", returned: `handed back: ${r.why}`, held: `held${r.why ? `: ${r.why}` : ""}` }[r.state] ?? "hotfix waiting to be checked" }));

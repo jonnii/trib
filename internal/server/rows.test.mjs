@@ -31,3 +31,12 @@ test("a stage splits work that landed together and commits that fold up", () => 
   assert.deepEqual(all.filter(r => r.count).map(r => r.title), ["13 more commits", "15 more commits"]);
   assert.deepEqual(at(all, "c25").stages.map(s => s.name), ["soak"]);
 });
+
+test("a hotfix has a line of its own above what it is on top of, with the stage that runs it", () => {
+  const hotfix = { base: "c2", requests: [], fixes: [{ sha: "f1", title: "Fix", live: true, in: "c1", how: "merged" }] };
+  const all = rows({ branch: "origin/main", commits: history(4), stages: [stage("fast", 0), stage("live", 2, { running: "f1", behind: 2, hotfix })] });
+  assert.deepEqual(all.slice(1).map(r => r.title), ["Change 0", "Change 1", "Fix", "Change 2", "Change 3"]);
+  assert.deepEqual(all[3].stages.map(s => s.name), ["live"]);
+  assert.deepEqual(at(all, "c1").meta, ["has the hotfix"]);
+  assert.equal(at(all, "c2").stages, undefined);
+});

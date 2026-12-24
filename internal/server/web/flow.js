@@ -1,3 +1,5 @@
+import { personOf } from "./words.js";
+
 // Draws the river of all work: a dot for each piece, on water that is as wide as the work
 // in it. It narrows into the branch, which runs down beside the lines of log.js.
 //
@@ -113,10 +115,10 @@ const still = matchMedia("(prefers-reduced-motion: reduce)");
 
 // drawFlow draws a layout. Dots move to where they are now, and those that are gone run
 // into the branch. Lit says which ones stand out, if not all do, and track is the one that
-// people follow.
-export function drawFlow(svg, plan, lit, track) {
+// people follow. The work of me has a rim.
+export function drawFlow(svg, plan, lit, track, me) {
   const { bands, dots, ties, middle, log } = plan, branchAt = branchOf(plan), sideAt = branchAt + 16, water = [], commits = log.filter(l => !l.nowhere && !l.side);
-  const spot = l => l.y + (l.labels ? 22 : l.height / 2), head = spot(commits[0]);
+  const spot = l => l.y + (l.labels ? 22 : 13), head = spot(commits[0]);
   const flow = (d, stroke, width, more) => water.push(svgNode("path", { d, fill: "none", stroke, "stroke-width": width, ...more }));
   if (bands.length) {
     water.push(svgNode("path", { d: banks(plan), fill: "var(--shoal)" }));
@@ -188,6 +190,7 @@ export function drawFlow(svg, plan, lit, track) {
     mark.style.setProperty("--pool", `var(${pool})`);
     mark.classList.toggle("dim", piece.name !== track && lit != null && !lit(piece));
     mark.classList.toggle("tracked", name === track);
+    mark.classList.toggle("mine", Boolean(me) && personOf(piece) === me);
   }
   for (const [name, mark] of gone) {
     known.delete(name);

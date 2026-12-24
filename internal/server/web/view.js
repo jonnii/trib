@@ -3,14 +3,15 @@
 
 // show is what someone picked in the river, "promote" for what a promotion would change, or
 // "events" if it is nothing. A promotion is about a stage and a commit. Open has the keys of
-// what someone opened, and unfold those of the history that they unfolded.
-export const view = { show: "", track: "", stage: "", commit: "", find: "", by: "", open: new Set(), unfold: new Set() };
-const single = ["show", "track", "stage", "commit", "find", "by"], several = ["open", "unfold"];
+// what someone opened, me is whose work stands out, and unfold those of the history that they unfolded.
+export const view = { show: "", track: "", stage: "", commit: "", find: "", by: "", me: "", open: new Set(), unfold: new Set() };
+const single = ["show", "track", "stage", "commit", "find", "by", "me"], several = ["open", "unfold"];
 
 export function read() {
   const from = new URLSearchParams(location.search);
   for (const name of single) view[name] = from.get(name) ?? "";
   for (const name of several) view[name] = new Set(from.getAll(name));
+  view.me ||= localStorage.getItem("me") ?? "";
   view.show ||= history.state?.show ?? "";
 }
 
@@ -34,7 +35,7 @@ export function start(show) {
 export function go(show, stage = "", commit = "") {
   const list = key => key === "main" || key === "quarantine" || /^(stage|commit) /.test(key) ? "main" : key;
   if (list(show) !== list(view.show)) {
-    view.open = new Set(["asks", "times", "events"].filter(key => view.open.has(key)));
+    view.open = new Set(["asks", "times", "events", "key"].filter(key => view.open.has(key)));
     view.unfold.clear();
   }
   const step = show !== view.show || stage !== view.stage || view.find !== "";
