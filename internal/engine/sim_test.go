@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"maps"
@@ -219,6 +220,7 @@ func (w *world) verdict(clients []*client, settled bool) {
 		}
 	}
 
+	w.checkPublications()
 	w.toldAll(line, settled)
 
 	// Each piece of work landed once.
@@ -493,7 +495,80 @@ func (w *world) toldAll(line []string, settled bool) {
 	if len(told) > len(want) || !slices.Equal(told, want[:len(told)]) || settled && len(told) != len(want) {
 		w.fail("the events have %d commits, and main has %d since the first of those", len(told), len(want))
 	}
-	if head := line[len(line)-1]; settled && known.passed["fast"] != head {
-		w.fail("the events say that %.8s passed, and that was %.8s", known.passed["fast"], head)
+	if settled {
+		head := line[len(line)-1]
+		for stage := range w.stages() {
+			if got := known.passed[stage]; got != head {
+				w.fail("events say %.8s passed %s, want %.8s", got, stage, head)
+			}
+		}
+	}
+}
+
+// Check each push separately so a later correction cannot hide a stale report.
+// The remote's object store still has the intermediate report commits.
+func (w *world) checkPublications() {
+	repo := w.judge.repo
+	replay, published := state{}, state{}
+	var last int64
+	var recent []string
+	for _, refs := range w.publications {
+		touched := map[string]bool{}
+		for _, r := range refs {
+			switch {
+			case r.ref == eventRefs+"main":
+				data, err := repo.git("cat-file", "blob", r.commit+":"+reportFile)
+				if err != nil {
+					w.fail("reading batch %s: %v", r.commit, err)
+					return
+				}
+				batch, err := parseEvents([]string{data})
+				if err != nil {
+					w.fail("batch %s: %v", r.commit, err)
+					return
+				}
+				for _, e := range batch {
+					recent = append(recent, fmt.Sprintf("%d %s", e.N, e.Kind))
+					if len(recent) > 5 {
+						recent = recent[1:]
+					}
+					if e.N != last+1 {
+						w.fail("after event %d, got %v", last, recent)
+						return
+					}
+					last = e.N
+					if err := replay.take(e); err != nil {
+						w.fail("%v after %v", err, recent)
+						return
+					}
+					for name := range e.Changes {
+						touched[name] = true
+					}
+				}
+			case strings.HasPrefix(r.ref, queueRefs), strings.HasPrefix(r.ref, liveRefs), strings.HasPrefix(r.ref, doneRefs):
+				name := strings.TrimPrefix(r.ref, tribRefs)
+				data, err := repo.git("cat-file", "blob", r.commit+":"+reportFile)
+				if err != nil {
+					w.fail("reading %s: %v", name, err)
+					return
+				}
+				var report any
+				if err := json.Unmarshal([]byte(data), &report); err != nil {
+					w.fail("reading %s: %v", name, err)
+					return
+				}
+				published[name] = report
+				touched[name] = true
+			}
+		}
+		for _, name := range slices.Sorted(maps.Keys(touched)) {
+			got, exists := published[name]
+			want, known := replay[name]
+			if exists != known || !reflect.DeepEqual(got, want) {
+				w.fail("%s after %v: published %v, replayed %v", name, recent, got, want)
+				return
+			}
+			w.count("report comparisons")
+		}
 	}
 }
