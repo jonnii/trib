@@ -2,10 +2,7 @@ package engine
 
 import (
 	"bytes"
-	"compress/zlib"
 	"errors"
-	"fmt"
-	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -13,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/jonnii/trib/internal/git"
 )
 
 // Starting git is most of what trib costs, and mostly to hear again what it already
@@ -243,39 +242,20 @@ func (r Repo) read(args []string) (string, bool) {
 	if _, content, ok = r.object(tree); !ok {
 		return "", false
 	}
-	// Each entry is a mode, a space, a name, a zero and an id that isn't in hex.
-	for size := len(tree) / 2; ; {
-		entry, after, ok := bytes.Cut(content, []byte{0})
-		if !ok || len(after) < size {
-			return "", false
-		}
-		if _, name, _ := strings.Cut(string(entry), " "); name == path {
-			kind, content, ok := r.object(fmt.Sprintf("%x", after[:size]))
-			return strings.TrimRight(string(content), "\n"), ok && kind == "blob"
-		}
-		content = after[size:]
+	id, ok := git.TreeEntry(content, len(tree), path)
+	if !ok {
+		return "", false
 	}
+	kind, content, ok = r.object(id)
+	return strings.TrimRight(string(content), "\n"), ok && kind == "blob"
 }
 
-// object reads an object that has a file of its own. See git help gitrepository-layout.
 func (r Repo) object(id string) (kind string, content []byte, ok bool) {
 	dirs, ok := r.gitDirs()
-	if !ok || !isID(id) {
+	if !ok {
 		return "", nil, false
 	}
-	file, err := os.Open(filepath.Join(dirs[1], "objects", id[:2], id[2:]))
-	if err != nil {
-		return "", nil, false
-	}
-	defer file.Close()
-	z, err := zlib.NewReader(file)
-	if err != nil {
-		return "", nil, false
-	}
-	data, err := io.ReadAll(z)
-	header, content, ok := bytes.Cut(data, []byte{0})
-	kind, _, _ = strings.Cut(string(header), " ")
-	return kind, content, ok && err == nil
+	return git.LooseObject(dirs[1], id)
 }
 
 // shared returns what is in a file of the git directory, or nothing if there is none.
@@ -501,5 +481,5 @@ func (r Repo) ref(name string) (string, error) {
 // isID says whether a revision is the full id of an object, rather than a name that can
 // come to mean another one.
 func isID(rev string) bool {
-	return (len(rev) == 40 || len(rev) == 64) && strings.Trim(rev, "0123456789abcdef") == ""
+	return git.IsID(rev)
 }
