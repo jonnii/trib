@@ -64,10 +64,11 @@ type Local struct {
 	slots chan struct{}
 	trees *sync.Mutex // git can't add a checkout while it removes the last one
 	as    *account    // who checks run as, or nil for the current user
+	first *demand     // counts the jobs here, for those that give way to them
 }
 
 func newLocal(repo Repo, parallel int) *Local {
-	return &Local{repo: repo, slots: make(chan struct{}, parallel), trees: new(sync.Mutex)}
+	return &Local{repo: repo, slots: make(chan struct{}, parallel), trees: new(sync.Mutex), first: &demand{changed: make(chan struct{})}}
 }
 
 // apart returns a backend that runs as many jobs as this one does, without
@@ -78,7 +79,7 @@ func apart(b Backend) Backend {
 		return b
 	}
 	other := *l
-	other.slots = make(chan struct{}, cap(l.slots))
+	other.slots, other.first = make(chan struct{}, cap(l.slots)), nil
 	return &other
 }
 
@@ -122,6 +123,9 @@ func (a *account) give(dir string) error {
 }
 
 func (l *Local) Run(ctx context.Context, job Job, out io.Writer) (res Result, err error) {
+	if l.first != nil {
+		defer l.first.add()()
+	}
 	start := time.Now()
 	select {
 	case l.slots <- struct{}{}:
