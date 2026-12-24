@@ -1728,6 +1728,7 @@ Run `script/lint` to check Go changes since the branch split from
 `origin/main`. Pass a different base to check just one part of a stack,
 or `--all` to check the full tree without Git history. The script uses
 mise when available and falls back to building the same linter with Go.
+The fast stage runs `script/lint --all` on every candidate tree.
 
 For the documentation site, see [Building the docs](doc/README.md).
 

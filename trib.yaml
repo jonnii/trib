@@ -8,6 +8,8 @@ checks:
     run: files=$(gofmt -l .); echo "$files"; test -z "$files"
   vet:
     run: go vet ./...
+  lint:
+    run: script/lint --all
   # Engine tests use the server in external tests and exercise the Stackit
   # adapter when installed. Keep all four pieces on the same set of inputs.
   test:
@@ -43,7 +45,7 @@ checks:
 
 stages:
   - name: fast
-    checks: [format, vet, test, test-2, test-3, test-4, test-packages]
+    checks: [format, vet, lint, test, test-2, test-3, test-4, test-packages]
   - name: soak
     checks: [soak]
   - name: staging
