@@ -78,7 +78,7 @@ func (l *lander) next(ctx context.Context, ref string) (busy bool, err error) {
 		l.loaded = true
 	}
 	busy, err = l.step(ctx, ref)
-	l.report.Checking, l.report.With, l.report.Error = nil, nil, ""
+	l.report.Checking, l.report.With, l.report.Run, l.report.Error = nil, nil, nil, ""
 	if ctx.Err() != nil {
 		// Interrupted, so take back the claim that something is being checked.
 		var cancel context.CancelFunc
@@ -174,7 +174,8 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	if err := l.refuseConflicts(head, waiting, work); err != nil {
 		return false, err
 	}
-	a, err := l.land(ctx, head, work)
+	run := newRun(l.batch.source(head, work), head)
+	a, err := l.landIn(ctx, run, head, work)
 	for err == nil && a.overtaken {
 		// Its checks passed, and still count on top of what landed meanwhile.
 		var left []Request
@@ -188,7 +189,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 			}
 		}
 		conflicts := a.conflicts
-		if a, err = l.land(ctx, a.head, left); err == nil {
+		if a, err = l.landIn(ctx, run, a.head, left); err == nil {
 			a.conflicts = append(conflicts, a.conflicts...)
 		}
 	}
@@ -225,7 +226,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		}
 		return true, nil
 	}
-	if err := l.refuse(Verdict{Request: a.work[0].id(), Time: time.Now(), Why: a.why, Log: a.output, Checks: names(a.failed)}); err != nil {
+	if err := l.refuse(Verdict{Request: a.work[0].id(), Time: time.Now(), Why: a.why, Log: a.output, Checks: names(a.failed), Run: run.ID}); err != nil {
 		return false, err
 	}
 	l.batch.reject(len(a.before) == 0)
@@ -289,6 +290,7 @@ func contains(work []Request, request string) bool {
 
 // attempt is what came of trying to land some work.
 type attempt struct {
+	run       Run
 	work      []Request // what was merged, in order
 	tree      string    // the last of those
 	landed    bool
@@ -303,7 +305,8 @@ type attempt struct {
 	before []string // the failed checks that fail without the work too
 	// suspects are those that can be to blame, if there was more than one.
 	suspects []Request
-	stopped  *Stop // set if it isn't about the work at all
+	stopped  *Stop  // set if it isn't about the work at all
+	later    string // why it has to be tried again, if it wasn't about the work either
 }
 
 // A landingPlan pins the base and the tree after each merge. The temporary
@@ -320,6 +323,7 @@ type landingPlan struct {
 type preparedLanding struct {
 	clock    landingClock
 	owner    *lander
+	run      Run
 	head     string
 	work     []Request
 	trees    []string
@@ -327,22 +331,36 @@ type preparedLanding struct {
 }
 
 func (l *lander) land(ctx context.Context, head string, work []Request) (*attempt, error) {
-	started := time.Now()
-	a := &attempt{head: head}
+	return l.landIn(ctx, newRun("", head), head, work)
+}
+
+// landIn is one more go at landing something in a run.
+func (l *lander) landIn(ctx context.Context, run Run, head string, work []Request) (*attempt, error) {
+	a := &attempt{head: head, run: run}
+	err := l.tryLanding(ctx, a, work)
+	l.endRun(ctx, a, err)
+	return a, err
+}
+
+func (l *lander) tryLanding(ctx context.Context, a *attempt, work []Request) error {
+	started, head := time.Now(), a.head
 	batch, err := l.planLanding(head, work, a)
 	if err != nil || batch == nil {
-		return a, err
+		return err
 	}
 	defer l.worker.progress("", nil)
 	checking := time.Now()
 	ready, err := l.prepareLanding(ctx, batch)
 	if err != nil || ready == nil {
-		return a, err
+		return err
 	}
 	ready.clock = landingClock{start: started, verification: time.Since(checking)}
 	a.commits, err = ready.apply(ctx)
 	a.landed = len(a.commits) > 0
-	return a, err
+	if !a.landed && err == nil {
+		a.later = l.branch + " or some of the work changed in the meantime"
+	}
+	return err
 }
 
 // planLanding creates Git objects without moving refs. Conflicts and invalid
@@ -362,7 +380,7 @@ func (l *lander) planLanding(head string, work []Request, a *attempt) (*landingP
 			return nil, err
 		}
 		if why != "" {
-			a.conflicts = append(a.conflicts, Verdict{Request: q.id(), Time: time.Now(), Why: why + l.restack(q)})
+			a.conflicts = append(a.conflicts, Verdict{Request: q.id(), Time: time.Now(), Why: why + l.restack(q), Run: a.run.ID})
 			continue
 		}
 		if tip, err = l.repo.commitLanding(tree, tip, q, 0, nil); err != nil {
@@ -408,11 +426,12 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 		for _, q := range a.work[1:] {
 			l.report.With = append(l.report.With, q.id())
 		}
+		l.report.Run = &a.run
 		if err := l.publish(ctx); err != nil {
 			return nil, err
 		}
 	}
-	note := l.noteChecks(a.work, p)
+	note := l.noteChecks(a.run, a.work, p)
 	stop := func() string { return head }
 	if a.work[0].reverts == "" && l.hotfix == "" {
 		stop = l.overtake(ctx, head, tip, p.checks)
@@ -430,6 +449,7 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 			// It may be the branch that is broken. Verifying it comes next, and if it
 			// fails, the work can land without what broke it.
 			fmt.Fprintf(l.out, "%s failed, so %s has to be verified first\n", describe(a.work), short(head))
+			a.failed, a.later = f.checks, fmt.Sprintf("%s failed, and %s has to be verified first", strings.Join(names(f.checks), ", "), short(head))
 			return nil, nil
 		}
 		if a.before, err = l.failBefore(ctx, head, f.checks); err != nil {
@@ -467,7 +487,7 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 		return nil, nil
 	}
 	return &preparedLanding{
-		owner: l, head: head, work: slices.Clone(a.work),
+		owner: l, run: a.run, head: head, work: slices.Clone(a.work),
 		trees: batch.trees, trailers: trailers,
 	}, nil
 }
@@ -489,7 +509,7 @@ func (ready *preparedLanding) apply(ctx context.Context) ([]string, error) {
 		if i == len(work)-1 {
 			evidence = ready.trailers // it is only about what came of all of them
 		}
-		if landing, err = l.commitTimed(ready.clock, ready.trees[i], landing, q, len(work), evidence); err != nil {
+		if landing, err = l.commitTimed(ready.clock, ready.trees[i], landing, q, len(work), ready.run.ID, evidence); err != nil {
 			return nil, err
 		}
 		commits = append(commits, landing)
@@ -515,7 +535,7 @@ func (l *lander) push(ctx context.Context, head, commit string, work ...Request)
 	done := l.report
 	// An overtaking push lands unrelated work while this batch still runs.
 	if done.Checking == nil || slices.ContainsFunc(work, func(q Request) bool { return q.id() == done.Checking.Request }) {
-		done.Checking, done.With = nil, nil
+		done.Checking, done.With, done.Run = nil, nil, nil
 	}
 	done.Error = ""
 	data, err := json.Marshal(done)
@@ -672,10 +692,22 @@ func (l *lander) share(ctx context.Context, report string, with git.Transaction)
 }
 
 // noteChecks writes down how the checks of some work are getting on.
-func (l *lander) noteChecks(work []Request, p *plan) func(int, func(*CheckStatus)) {
+func (l *lander) noteChecks(run Run, work []Request, p *plan) func(int, func(*CheckStatus)) {
 	checks := checkStatuses(p.checks)
+	record := func(was, now CheckStatus) {
+		if e, ok := checkEvent(was, now); ok {
+			q := work[0]
+			e.Stage, e.Commit, e.Branch, e.Title, e.Among, e.Run = p.stage.Name, q.SHA, q.Branch, q.Title, len(work), run.ID
+			l.events.record(e)
+		}
+	}
+	// If none has to run, the stage says the same about the commit that lands.
+	some := slices.ContainsFunc(p.checks, func(c plannedCheck) bool { return c.evidence == "" })
 	for i := range checks {
 		checks[i].TypicalSeconds = typicalDuration(checks[i].Name, p.timings)
+		if some {
+			record(CheckStatus{}, checks[i])
+		}
 	}
 	var mu sync.Mutex
 	return func(i int, change func(*CheckStatus)) {
@@ -684,11 +716,7 @@ func (l *lander) noteChecks(work []Request, p *plan) func(int, func(*CheckStatus
 		was := checks[i]
 		change(&checks[i])
 		l.worker.progress(work[0].id(), checks)
-		if e, ok := checkEvent(was, checks[i]); ok {
-			q := work[0]
-			e.Stage, e.Commit, e.Branch, e.Title, e.Among = p.stage.Name, q.SHA, q.Branch, q.Title, len(work)
-			l.events.record(e)
-		}
+		record(was, checks[i])
 	}
 }
 

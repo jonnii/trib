@@ -54,6 +54,9 @@ type Event struct {
 	ID       string   `json:"id,omitempty"`      // of a promotion, pull request or landing request
 	State    string   `json:"state,omitempty"`
 	URL      string   `json:"url,omitempty"`
+	Run      string   `json:"run,omitempty"`  // the landing run that it was a step of, see Run
+	From     string   `json:"from,omitempty"` // the run that failed and was split into this one
+	Base     string   `json:"base,omitempty"` // the commit that a run put its work on
 	// Changes has what else is different from then on in each report, by its ref without
 	// "refs/trib/".
 	Changes map[string][]edit `json:"changes,omitempty"`
@@ -77,6 +80,7 @@ const (
 	WorkHeld       = "work-held"
 	WorkReleased   = "work-released" // it no longer has to wait
 	WorkReturned   = "work-returned"
+	RunEnded       = "run-ended" // without landing anything; State has how, and Checks what failed
 	PullOpened     = "pull-opened"
 	PullReviewed   = "pull-reviewed"
 	PullClosed     = "pull-closed"
@@ -602,6 +606,14 @@ func (e Event) String() string {
 		said = "trying to land: " + work
 		if e.Among > 1 {
 			said += fmt.Sprintf(", %d together", e.Among)
+		}
+	case RunEnded:
+		if e.Among > 1 {
+			work = fmt.Sprintf("%d together", e.Among)
+		}
+		said = "didn't land: " + work
+		if e.State == RunSplit {
+			said += ", split to find out why"
 		}
 	case WorkHeld:
 		said = "held: " + work

@@ -47,6 +47,7 @@ type Request struct {
 	// Checks are the ones that failed, if it was handed back for that.
 	Checks []string `json:"checks,omitempty"`
 	Pull   *Pull    `json:"pull,omitempty"`
+	Run    string   `json:"run,omitempty"` // the landing run it is in, while it is being checked
 	Extent
 
 	marker, markerRef string             // request ref object, separate from the work at SHA, and where it is
@@ -71,7 +72,8 @@ type Landing struct {
 	Time    time.Time `json:"time"`
 	Waited  float64   `json:"waited"` // seconds since it was handed over, checks included
 	// Together is how many pieces of work landed on the same checks, this one included.
-	Together int `json:"together"`
+	Together int    `json:"together"`
+	Run      string `json:"run,omitempty"` // the landing run that they were in
 }
 
 // Queue is the work on its way to a branch.
@@ -103,6 +105,7 @@ type QueueReport struct {
 	RequestBranches bool              `json:"request_branches,omitempty"` // and the ones that are branches
 	Checking        *Verdict          `json:"checking,omitempty"`         // the first of the work being checked
 	With            []string          `json:"with,omitempty"`             // the requests being checked along with it
+	Run             *Run              `json:"run,omitempty"`              // the run that those are in
 	Returned        []Verdict         `json:"returned,omitempty"`
 	Held            []Verdict         `json:"held,omitempty"`
 	Behind          []Verdict         `json:"behind,omitempty"` // held for a branch below it, or for an approval
@@ -123,6 +126,7 @@ type Verdict struct {
 	Log       string    `json:"output,omitempty"`
 	Checks    []string  `json:"checks,omitempty"`
 	Refused   bool      `json:"refused,omitempty"` // someone asked for changes to it
+	Run       string    `json:"run,omitempty"`     // the landing run that found this out, if one did
 }
 
 // landings lists what recently landed on a branch, newest first. If request isn't
@@ -167,6 +171,8 @@ func (l *Landing) read(trailer string) (timed bool) {
 			waited, err := time.ParseDuration(value)
 			timed = err == nil && waited >= 0
 			l.Waited = waited.Seconds()
+		case name == "run":
+			l.Run = value
 		case name == "together":
 			if n, err := strconv.Atoi(value); err == nil {
 				l.Together = n
@@ -243,6 +249,9 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 			}
 		} else if rep.Checking != nil && (rep.Checking.Request == q.id() || slices.Contains(rep.With, q.id())) {
 			q.State, q.Since = QueueStateChecking, rep.Checking.Time
+			if rep.Run != nil {
+				q.Run = rep.Run.ID
+			}
 		}
 	}
 	worker := t.repo.workerStatus(branch, rep.Checking, requests...)

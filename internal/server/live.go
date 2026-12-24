@@ -278,13 +278,10 @@ func after(events []engine.Event, n int64) []engine.Event {
 // earlier events that turned out to be steps of something else since.
 func news(events []engine.Event, last int64, n int) []pageEvent {
 	found, of := []pageEvent{}, grouped(events)
-	landed := map[string]bool{}
+	was := grouped(events[:len(events)-len(after(events, last))])
 	for i := len(events) - 1; i >= 0 && len(found) < n; i-- {
 		e := events[i]
-		if e.N > last && e.Kind == engine.WorkLanded {
-			landed[e.Commit] = true
-		}
-		if e.N > last || e.Stage != "" && landed[e.Commit] {
+		if e.N > last || !slices.Equal(was[i], of[i]) {
 			found = append(found, pageEvent{e, e.String(), of[i]})
 		}
 	}
@@ -300,11 +297,14 @@ type eventsReply struct {
 type wanted struct {
 	words               []string // in lower case
 	work, commit, stage string
+	run                 string          // its id
+	things              map[string]bool // see about
 }
 
 // pageOfEvents returns the newest events that are wanted, before a number if that isn't zero.
 func pageOfEvents(events []engine.Event, before int64, want wanted) eventsReply {
 	reply, of := eventsReply{Events: []pageEvent{}}, grouped(events)
+	want.things = want.about(events, of)
 	for i := len(events) - 1; i >= 0; i-- {
 		e := pageEvent{events[i], events[i].String(), of[i]}
 		if before != 0 && e.N >= before || !want.has(e) {
@@ -319,12 +319,39 @@ func pageOfEvents(events []engine.Event, before int64, want wanted) eventsReply 
 	return reply
 }
 
+// about finds what the work, commit or run that someone looks at was a step of, because all
+// that happened there matters, such as the checks of work that landed together.
+func (w wanted) about(events []engine.Event, of [][]string) map[string]bool {
+	if w.run != "" {
+		return around(events, w.run)
+	}
+	things := map[string]bool{}
+	if w.work == "" && w.commit == "" {
+		return things
+	}
+	for i, e := range events {
+		if (w.work == "" || e.Branch == w.work) && (w.commit == "" || e.Commit == w.commit && e.Kind == engine.WorkLanded) {
+			for _, thing := range of[i] {
+				things[thing] = true
+			}
+		}
+	}
+	return things
+}
+
 // has says the same as matches in web/events.js.
 func (w wanted) has(e pageEvent) bool {
-	if w.work != "" && e.Branch != w.work || w.stage != "" && e.Stage != w.stage ||
+	if slices.ContainsFunc(e.Of, func(thing string) bool { return w.things[thing] }) {
+		return w.finds(e)
+	}
+	if w.run != "" || w.work != "" && e.Branch != w.work || w.stage != "" && e.Stage != w.stage ||
 		w.commit != "" && e.Commit != w.commit && !slices.Contains(e.Commits, w.commit) {
 		return false
 	}
+	return w.finds(e)
+}
+
+func (w wanted) finds(e pageEvent) bool {
 	in := strings.ToLower(e.Text + " " + e.By + " " + e.Commit)
 	for _, word := range w.words {
 		if !strings.Contains(in, word) {
