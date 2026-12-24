@@ -20,10 +20,11 @@ type Branch struct {
 	// Started is when it was announced, if it was.
 	Started *time.Time `json:"started,omitempty"`
 	// State is active, quiet or dormant, depending on how long ago its newest commit is.
-	State   string `json:"state"`
-	Commits int    `json:"commits"`      // how many it would land, if it isn't squashed
-	On      string `json:"on,omitempty"` // the branch it is stacked on, if that hasn't landed either
-	Pull    *Pull  `json:"pull,omitempty"`
+	State    string `json:"state"`
+	Commits  int    `json:"commits"`            // how many it would land, if it isn't squashed
+	OnSource string `json:"onSource,omitempty"` // git or the adapter that supplied On
+	On       string `json:"on,omitempty"`       // the branch it is stacked on, if that hasn't landed either
+	Pull     *Pull  `json:"pull,omitempty"`
 	Extent
 }
 
@@ -37,6 +38,10 @@ type Extent struct {
 	// Passed has the checks it needs to land that passed for its newest files. That counts
 	// what is below it, but not what landed since it was begun.
 	Passed []string `json:"passed,omitempty"`
+	// Evidence maps each matching check to the commit that recorded it.
+	// Unproven lists the remaining first-stage checks when we examined the tip.
+	Evidence map[string]string `json:"evidence,omitempty"`
+	Unproven []string          `json:"unproven,omitempty"`
 }
 
 const (
@@ -192,6 +197,12 @@ func (t *Trib) extents(head string, config *Config, q *Queue) error {
 	if err != nil {
 		return err
 	}
+	// A cherry-pick can repeat evidence. Prefer the nearest recording in
+	// topological order regardless of the order of the reachability map.
+	rank := make(map[string]int, len(u.work))
+	for i, c := range u.work {
+		rank[c.sha] = i
+	}
 	of := func(tip, on string) (e Extent, err error) {
 		var below map[string]bool
 		if on != "" {
@@ -201,7 +212,9 @@ func (t *Trib) extents(head string, config *Config, q *Queue) error {
 		for commit := range u.reach(tip) {
 			c := changes[commit]
 			for _, p := range c.proves {
-				found[p.key] = commit
+				if old := found[p.key]; old == "" || rank[commit] < rank[old] {
+					found[p.key] = commit
+				}
 			}
 			if !below[commit] {
 				e.Folders = append(e.Folders, c.folders...)
@@ -210,14 +223,28 @@ func (t *Trib) extents(head string, config *Config, q *Queue) error {
 		}
 		slices.Sort(e.Folders)
 		e.Folders = slices.Compact(e.Folders)
-		if len(found) == 0 || len(e.Folders) == 0 {
-			return e, nil // looking at the files of every branch would cost a lot
+		if len(e.Folders) == 0 {
+			return e, nil
 		}
-		maps.Copy(found, landed)
+		if len(found) == 0 && len(landed) == 0 {
+			e.Unproven = config.Stages[0].Checks
+			return e, nil
+		}
+		for key, sha := range landed {
+			if found[key] == "" {
+				found[key] = sha
+			}
+		}
 		checks, err := t.planChecks(config, config.Stages[0], tip, found)
 		for _, c := range checks {
 			if c.evidence != "" {
 				e.Passed = append(e.Passed, c.name)
+				if e.Evidence == nil {
+					e.Evidence = map[string]string{}
+				}
+				e.Evidence[c.name] = c.evidence
+			} else {
+				e.Unproven = append(e.Unproven, c.name)
 			}
 		}
 		return e, err
@@ -239,16 +266,19 @@ func (t *Trib) extents(head string, config *Config, q *Queue) error {
 
 // on returns the unlanded branch that another builds on. What a project's own tool
 // says about a branch counts for more than its commits.
-func (u *unlanded) on(branch string, s *Stacks) string {
+func (u *unlanded) on(branch string, s *Stacks) (string, string) {
 	if s != nil {
 		if on, ok := s.On[branch]; ok {
 			if _, ok := u.tips[on]; !ok {
-				return ""
+				return "", ""
 			}
-			return on
+			return on, s.From
 		}
 	}
-	return u.nearest(branch, false)
+	if on := u.nearest(branch, false); on != "" {
+		return on, "git"
+	}
+	return "", ""
 }
 
 // nearest finds the closest branch by ancestry, optionally only among submissions.
