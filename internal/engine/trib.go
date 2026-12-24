@@ -592,9 +592,7 @@ func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedChe
 			}
 			note(i, func(s *CheckStatus) { s.State, s.Started, s.Evidence = state, started, "" })
 		}
-		// One that gives way to others says itself when it runs.
-		_, waits := t.backend.(*behind)
-		turn(!waits)
+		turn(!saysTurns(t.backend))
 		wg.Go(func() {
 			var output bytes.Buffer
 			job, err := t.job(c, commit)

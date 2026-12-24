@@ -41,6 +41,8 @@ type Job struct {
 	Kind  string
 	Rank  int
 	Aside bool
+	// Behind says that it gives way to what has to pass to land. Workers don't get to know.
+	Behind bool `json:"-"`
 	// Since changes when what earlier runs left can't be trusted any more, on any machine.
 	Since string `json:"-"`
 	// Turn, if there is one, hears when a job that gives way to others gets its turn, and when
