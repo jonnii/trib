@@ -73,9 +73,9 @@ function banks({ bands, middle: x, height }) {
 const drawn = new WeakMap(); // the dots of each river and their names, by piece
 
 // drawFlow draws a layout. Dots move to where they are now, and those that are gone run
-// into the branch. Lit says which ones stand out, if not all do. Names is where those go, and
-// picked says whether a piece is what people look at.
-export function drawFlow(svg, names, plan, lit, picked) {
+// into the branch. Lit says which ones stand out, if not all do, and track is the one that
+// people follow. Names is where those go, and picked says whether a piece is what they look at.
+export function drawFlow(svg, names, plan, lit, picked, track) {
   const { bands, dots, ties, middle, log } = plan, water = [], commits = log.filter(l => !l.nowhere && !l.side);
   const spot = l => l.y + (l.labels || l.side ? 22 : l.height / 2), head = spot(log[0]);
   const flow = (d, stroke, width, more) => water.push(svgNode("path", { d, fill: "none", stroke, "stroke-width": width, ...more }));
@@ -114,7 +114,8 @@ export function drawFlow(svg, names, plan, lit, picked) {
 
   const known = drawn.get(svg) ?? new Map(), first = !drawn.has(svg), gone = new Map(known);
   drawn.set(svg, known);
-  for (const { piece, x, y, named, band, pool } of dots) {
+  for (const point of dots) {
+    const { piece, x, y, named, band, pool } = point;
     let shown = known.get(piece.name);
     gone.delete(piece.name);
     if (!shown) {
@@ -125,11 +126,13 @@ export function drawFlow(svg, names, plan, lit, picked) {
         shown.mark.getBoundingClientRect();
       }
     }
-    const dim = lit != null && !lit(piece);
+    point.node = shown.mark;
+    const dim = piece.name !== track && lit != null && !lit(piece);
     drawMark(shown.mark, piece, named ? roomy : tight);
     shown.mark.style.transform = `translate(${x}px, ${y}px)`;
     shown.mark.style.setProperty("--pool", `var(${pool})`);
     shown.mark.classList.toggle("dim", dim);
+    shown.mark.classList.toggle("tracked", piece.name === track);
     if (!named) {
       shown.name?.remove();
       shown.name = null;

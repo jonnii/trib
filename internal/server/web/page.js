@@ -2,7 +2,7 @@
 // ever goes on the page as text.
 import * as events from "./events.js";
 import { checksText, drawFlow, layout } from "./flow.js";
-import { isWeb, listMatches, listStretch, matcher, more } from "./lists.js";
+import { isWeb, listMatches, listStretch, matcher, more, overview } from "./lists.js";
 import { act, open as openPromotion, ready, shownCommit, underWay, view as viewPromotion } from "./promote.js";
 import { logLine, logOf, shows } from "./log.js";
 import { colorLevels, drawRiver } from "./river.js";
@@ -155,8 +155,8 @@ function asks(all) {
 function stageButton(s, gate) {
   const env = s.environment, active = env && underWay(data, s);
   const sha = env ? env.running : s.tagged, behind = env ? env.behind : s.behind;
-  const failed = troubled(s), passed = s.state === "passed" && sha && sha === s.tagged;
-  const tone = failed ? "failure" : active || s.state === "checking" ? "moving" : passed ? "verified" : "waiting";
+  const failed = troubled(s), passed = s.state === "passed" && sha;
+  const tone = failed ? "failure" : active || s.state === "checking" ? "checking" : passed ? "verified" : "waiting";
   const status = failed ? ({ stuck: "Blocked", quiet: "Quiet" }[s.state] ?? "Failed")
     : active ? "Deploying" : s.state === "checking" ? "Checking" : passed ? "Passed" : "Waiting";
   const target = active?.commit || (s.state === "checking" && s.target);
@@ -172,9 +172,10 @@ function stageButton(s, gate) {
 }
 
 function band(b) {
-  const node = el("button", b.bad ? "band bad" : "band", el("b", "", b.name, ` ${b.pieces.length}`), b.note ? el("span", "detail", b.note) : null);
+  const node = el("button", b.bad ? "band bad" : "band", el("b", "", b.name, ` ${b.pieces.length}`, b.elapsed ? ` · ${b.elapsed}` : ""), b.note ? el("span", "detail", b.note) : null);
   node.type = "button";
   node.dataset.key = node.dataset.show = b.key;
+  if (b.pieces.length) node.setAttribute("aria-label", `${node.textContent}. Use left and right arrows to choose a branch.`);
   node.style.height = `${b.height}px`;
   node.setAttribute("aria-pressed", String(b.key === view.show && !matcher(view.find)));
   return node;
@@ -212,6 +213,55 @@ function follow(upper) {
   if (here && !view.find && !has(here)) view.show = upper.find(has)?.key ?? view.show;
 }
 
+const wide = matchMedia("(min-width: 1180px)"), mobile = matchMedia("(max-width: 899px)");
+let opener, cursor = "";
+
+// On phones only the sheet takes input. Search results stay beside the search field.
+function sheet(open) {
+  const pane = $("pane");
+  if (open === pane.classList.contains("sheet")) return;
+  pane.classList.toggle("sheet", open);
+  (open ? pane : $("work")).append($("events"));
+  for (const n of document.querySelectorAll("header, main > :not(#work), #work > :not(#pane)")) n.inert = open;
+  if (open) {
+    opener = document.activeElement;
+    pane.setAttribute("role", "dialog");
+    pane.setAttribute("aria-modal", "true");
+    $("close").focus({ preventScroll: true });
+  } else {
+    pane.removeAttribute("role");
+    pane.removeAttribute("aria-modal");
+    opener?.focus({ preventScroll: true });
+  }
+}
+
+// Keep a followed branch visible as it moves, even when another selection is open.
+function tracking(upper) {
+  if (!view.track) return [];
+  const band = upper.find(b => b.pieces.some(p => p.name === view.track));
+  const landed = data.queue?.landed?.find(l => l.branch === view.track);
+  const note = band?.name ?? (landed ? `Landed · ${short(landed.commit)}` : "No recent activity");
+  const link = el("button", "fold", `Following ${view.track} · ${note}`);
+  link.type = "button";
+  link.dataset.key = "following";
+  if (band) {
+    link.dataset.show = band.key;
+    link.dataset.piece = view.track;
+  } else if (landed) link.dataset.show = `commit ${landed.commit}`;
+  else link.disabled = true;
+  const stop = el("button", "fold", "Stop following");
+  stop.type = "button";
+  stop.dataset.key = "stop";
+  stop.dataset.track = view.track;
+  return [link, stop];
+}
+
+function stackOf(piece) {
+  const stack = new Set(piece.above);
+  for (let p = piece; p && !stack.has(p); p = p.below) stack.add(p);
+  return p => stack.has(p);
+}
+
 // drawWork draws the river of all work and the list beside it.
 function drawWork(bad) {
   const pieces = piecesOf(data);
@@ -219,8 +269,9 @@ function drawWork(bad) {
   const upper = data.queue ? stretches(data, pieces).filter(s => !s.side || s.pieces.length || s.key === view.show) : [], log = logOf(data);
   // What people look at stays, whatever happens in it.
   if (!view.show) start(bad ? "main" : "events");
-  if (!arrived) follow(upper);
-  if (!["promote", "events"].includes(view.show) && !upper.some(b => b.key === view.show) && !shows(log, view.show)) view.show = "main";
+  follow(upper);
+  if (!["promote", "events"].includes(view.show) && !upper.some(b => b.key === view.show) && !shows(log, view.show) && !data.commits.some(c => view.show === `commit ${c.sha}`)) view.show = "main";
+  put($("tracking"), tracking(upper));
   const counts = upper.filter(b => b.pieces.length).map(b => `${b.pieces.length} ${b.name.toLowerCase()}`);
   $("counts").textContent = counts.join(" · ");
   const gate = gateOf(data);
@@ -239,17 +290,24 @@ function drawWork(bad) {
   put($("log"), log.map(line => logLine(line, matches ? null : view.show, line === spot?.line)));
   // How high a line is depends on its text.
   plan.log = log.map((line, i) => ({ ...line, y: $("log").offsetTop + $("log").children[i].offsetTop, height: $("log").children[i].offsetHeight }));
-  drawFlow($("dots"), $("names"), plan, spot?.piece ? p => p === spot.piece : matches, p => view.open.has(`piece ${p.name}`));
+  const selected = pieces.find(p => p.name === about.work);
+  drawFlow($("dots"), $("names"), plan, spot?.piece ? p => p === spot.piece : selected ? stackOf(selected) : matches, p => view.open.has(`piece ${p.name}`), view.track);
+  if (cursor) tip(plan.dots.find(d => d.piece.name === cursor && d.band === document.activeElement.dataset.show));
+  else if (!$("tip").hidden && !$("flow").matches(":hover")) tip();
 
   const promoting = !matches && view.show === "promote";
   const nothing = !matches && view.show === "events";
   $("work").classList.toggle("picked", !nothing);
-  $("pane").hidden = nothing;
+  $("pane").hidden = nothing && !wide.matches;
+  $("tools").hidden = nothing;
+  sheet(mobile.matches && !nothing && !matches);
   $("by").hidden = !matches && !stretch;
   put($("happened"), events.draw(spot));
   $("raise").textContent = view.open.has("events") ? "Show less" : "Show more";
   document.documentElement.classList.toggle("raised", view.open.has("events"));
-  put($("list"), nothing ? [] : promoting ? viewPromotion(data) : matches ? listMatches(upper, matches, view.by) : stretch ? listStretch(data, stretch, pieces, view.by) : []);
+  const content = promoting ? viewPromotion(data) : matches ? listMatches(upper, matches, view.by)
+    : stretch ? listStretch(data, stretch, pieces, view.by) : nothing && wide.matches ? overview(data, upper) : [];
+  put($("list"), content);
   const history = !matches && !stretch && !promoting && !nothing;
   $("river").hidden = !history;
   drawn = history ? rows(data, view.unfold) : [];
@@ -333,10 +391,8 @@ function show(key, name, stage) {
   go(key, stage);
   fill();
   draw();
-  if (name && reveal(name)) {
-    save();
-    draw(); // the events are about that one now
-  }
+  $("pane").scrollTop = 0;
+  if (name && reveal(name)) { save(); draw(); }
   // On a narrow screen the list is below the river.
   else if (key !== "events" && $("pane").offsetTop > $("flow").offsetTop + $("flow").offsetHeight / 2) $("pane").scrollIntoView({ block: "start" });
 }
@@ -363,6 +419,17 @@ $("stages").addEventListener("click", e => {
   show(key === view.show && !view.find ? "events" : key);
   revealRow();
 });
+$("tracking").addEventListener("click", e => {
+  const to = e.target.closest("[data-show]")?.dataset;
+  if (to) { show(to.show, to.piece); revealRow(); }
+});
+document.addEventListener("click", e => {
+  const track = e.target.closest("[data-track]")?.dataset.track;
+  if (!track) return;
+  view.track = view.track === track ? "" : track;
+  save();
+  draw();
+});
 $("work").addEventListener("click", e => {
   const promote = e.target.closest("[data-promote]")?.dataset.promote, what = e.target.closest("[data-act]")?.dataset.act;
   if (what) return void act(what);
@@ -373,22 +440,66 @@ $("work").addEventListener("click", e => {
   const to = e.target.closest("[data-show]")?.dataset;
   if (!to) return;
   const name = to.piece ?? under(e)?.piece.name;
+  tip();
   // Picking the same again lets go of it.
   const again = to.show === view.show && !view.find && $("flow").contains(e.target) && (!name || view.open.has(`piece ${name}`));
   if (again) show("events");
   else show(to.show, name);
   revealRow();
 });
-$("flow").addEventListener("pointermove", e => {
-  const dot = under(e), tip = $("tip");
+function tip(dot) {
+  const tip = $("tip");
   tip.hidden = !dot;
-  if (!dot) return;
-  const p = dot.piece;
-  tip.replaceChildren(el("b", "", p.title), el("span", "", [`${p.author}, ${age(since(p.at))} ago`, p.trouble, checksText(p), p.lines ? `${plural(p.lines, "line")} changed` : ""].filter(Boolean).join(" · ")));
+  for (const n of $("dots").querySelectorAll(".pointed")) n.classList.remove("pointed");
+  if (!dot) { cursor = ""; return; }
+  dot.node?.classList.add("pointed");
+  const p = dot.piece, band = plan.bands.find(b => b.key === dot.band);
+  tip.replaceChildren(el("b", "", p.title), el("span", "", [`${p.author}, ${age(since(p.at))} ago`, p.trouble, checksText(p), p.lines ? `${plural(p.lines, "line")} changed` : "", band.name, band.note].filter(Boolean).join(" · ")));
   tip.style.left = `${Math.max(0, Math.min(dot.x + 10, $("flow").clientWidth - tip.offsetWidth))}px`;
   tip.style.top = `${dot.y + 12}px`;
+}
+$("flow").addEventListener("pointermove", e => { cursor = ""; tip(under(e)); });
+$("flow").addEventListener("pointerleave", () => { if (!cursor) tip(); });
+$("bands").addEventListener("focusout", () => tip());
+$("bands").addEventListener("keydown", e => {
+  const key = e.target.dataset.show;
+  const dots = plan.dots.filter(d => d.band === key);
+  if (!dots.length) return;
+  if (cursor && ["Enter", " "].includes(e.key)) {
+    e.preventDefault();
+    const name = cursor;
+    tip();
+    show(key, name);
+  } else if (["ArrowLeft", "ArrowRight"].includes(e.key)) {
+    e.preventDefault();
+    const i = dots.findIndex(d => d.piece.name === cursor);
+    const dot = e.key === "ArrowLeft" ? dots.at(i <= 0 ? -1 : i - 1) : dots[(i + 1) % dots.length];
+    cursor = dot.piece.name;
+    tip(dot);
+  }
 });
-$("flow").addEventListener("pointerleave", () => { $("tip").hidden = true; });
+document.addEventListener("keydown", e => {
+  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.target.matches("select, textarea")) return;
+  if (e.key === "Escape") {
+    if (cursor) tip();
+    else if (view.find || view.show !== "events") show("events");
+    else if ($("list").querySelector(".piece[open]")) {
+      for (const d of $("list").querySelectorAll(".piece[open]")) d.open = false;
+    } else if (view.open.has("events")) $("raise").click();
+    else return;
+    e.preventDefault();
+  } else if (e.key === "/" && !e.target.matches("input")) {
+    e.preventDefault();
+    if ($("pane").classList.contains("sheet")) show("events");
+    $("find").focus();
+    $("find").select();
+  } else if (["ArrowUp", "ArrowDown"].includes(e.key) && e.target.matches(".piece > summary, .band")) {
+    const items = [...document.querySelectorAll(e.target.matches(".band") ? ".band" : ".piece > summary")].filter(n => n.getClientRects().length);
+    const next = items[items.indexOf(e.target) + (e.key === "ArrowUp" ? -1 : 1)];
+    if (next) { e.preventDefault(); next.focus(); }
+  }
+});
+for (const media of [wide, mobile]) media.addEventListener("change", draw);
 $("find").addEventListener("input", () => {
   // The back button undoes a search, not each letter of it.
   const step = !view.find;

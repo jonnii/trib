@@ -11,6 +11,42 @@ here = Path(__file__).resolve().parent
 assets = here.parent / "src/assets/demos"
 
 
+def check_navigation(browser, url):
+    """Exercise the river and inspector against the same example as the screenshots."""
+    page = browser.new_page(viewport={"width": 1360, "height": 800})
+    errors = []
+    page.on("pageerror", lambda error: errors.append(error))
+    page.set_default_timeout(5000)
+    page.goto(url)
+    page.locator("#pane .piece").first.wait_for()
+    before = page.locator("#find").bounding_box()
+    page.locator("#stages button").last.click()
+    page.locator("#rows .tag").first.wait_for()
+    assert page.locator("#find").bounding_box()["width"] == before["width"]
+    page.keyboard.press("Escape")
+    page.keyboard.press("/")
+    assert page.locator("#find").evaluate("n => n === document.activeElement")
+    page.keyboard.type("pickup")
+    page.locator("#list .piece").first.wait_for()
+    page.keyboard.press("Escape")
+    page.set_viewport_size({"width": 360, "height": 720})
+    band = page.locator('.band[data-show="line"]')
+    band.focus()
+    page.keyboard.press("ArrowRight")
+    page.locator("#tip").wait_for()
+    page.keyboard.press("Enter")
+    page.locator("#pane.sheet .piece[open] [data-track]").click()
+    page.keyboard.press("Escape")
+    page.locator("#tracking [data-show]").wait_for()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.reload()
+    page.locator("#tracking [data-show]").click()
+    page.locator("#pane.sheet .piece[open]").wait_for()
+    page.locator("#close").click()
+    assert not errors, errors
+    page.close()
+
+
 def capture(root):
     subprocess.run(["go", "build", "-o", root / "trib", "./apps/trib"],
                    cwd=here.parents[1], check=True)
@@ -71,8 +107,9 @@ stages:
             url = server.stdout.readline().split()[-1]
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch()
+                check_navigation(browser, url)
                 for name, show, scheme in [("queue", "line", "light"), ("stages", "main", "dark")]:
-                    page = browser.new_page(viewport={"width": 1200, "height": 580},
+                    page = browser.new_page(viewport={"width": 1392, "height": 860},
                                             device_scale_factor=1, color_scheme=scheme)
                     page.goto(f"{url}/?show={show}")
                     page.locator("#log .commit").first.wait_for(timeout=5000)

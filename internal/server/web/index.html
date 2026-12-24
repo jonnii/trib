@@ -14,6 +14,7 @@
 <main>
   <section id="state" aria-live="polite"></section>
   <nav id="stages" aria-label="Stages"></nav>
+  <div id="tracking" aria-live="polite"></div>
   <div id="work" hidden>
     <section id="asks"></section>
     <div id="flow">
@@ -21,10 +22,10 @@
       <div id="bands" role="group" aria-label="Show the work in"></div>
       <div id="log" role="group" aria-label="Show what happened on"></div>
       <div id="names"></div>
-      <p id="tip" hidden></p>
+      <p id="tip" role="status" hidden></p>
     </div>
-    <input id="find" type="search" placeholder="Find work and events" aria-label="Find work, events, a name or a folder" autocomplete="off">
-    <section id="pane" hidden>
+    <input id="find" type="search" placeholder="Find work and events  /" aria-keyshortcuts="/" aria-label="Find work, events, a name or a folder" autocomplete="off">
+    <section id="pane" aria-label="Details" hidden>
       <div id="tools">
         <select id="by" aria-label="Group by" autocomplete="off">
           <option value="">In order</option>
