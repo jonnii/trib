@@ -527,12 +527,22 @@ quarantine, and work that was handed back and that nobody touched for three hour
 up the most other work comes first.
 
 Below that is a river of all work, with a dot for each piece, so that it still fits on a
-phone with hundreds of them. The river is as wide as the work in it: first what nobody has
-handed over yet, with stacked branches tied together, then what is in line, in groups that
-land on the same run of the checks, and then what is being checked. Work that was handed back
-or that waits for an approval sits at the side. Pick a stretch to list what is in it, or
-search for a title, an author or a folder to see where it is. The time until work lands is
-an estimate from recent runs, and assumes that nothing fails.
+phone with hundreds of them. While there are only a few, their titles are beside them. The
+river is as wide as the work in it: first what nobody has handed over yet, with stacked
+branches tied together, then what is in line, in groups that land on the same run of the
+checks, and then what is being checked. Work that was handed back or that waits for an
+approval sits at the side.
+
+A dot is hollow until its work is handed over, and comes in three sizes: up to 50 changed
+lines, up to 400, and more. The ring around it shows how many of the checks that it needs to
+land have passed: on its branch at first, and for real once it is being checked. There is no
+ring if trib knows of none. Red with a cross means that a check failed or that it conflicts
+with what has landed. Joined dots build on each other, and dashed ones had nothing new for a
+day.
+
+Pick a dot or its title to see more about it, or a stretch to list what is in it, or search
+for a title, an author or a folder to see where it is. The time until work lands is an
+estimate from recent runs, and assumes that nothing fails.
 
 The river ends in the branch, drawn like `git log` with its tags: each stage is a label on the
 commit it is at, so stages at the same commit share a line, and the commits between them are

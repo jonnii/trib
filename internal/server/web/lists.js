@@ -1,4 +1,5 @@
 // Lists the work in a stretch of the river, or what a search finds.
+import { checksText } from "./flow.js";
 import { linkOf, runsOf } from "./work.js";
 import { age, el, length, plural, since } from "./words.js";
 
@@ -40,17 +41,18 @@ function progress(p) {
 const folderName = f => f === "." ? "top of the repository" : `${f}/`;
 
 function line(p) {
-  const note = brief(p), dot = el("i", `dot ${p.state}${p.dormant ? " dormant" : ""}`);
+  const note = brief(p), dot = el("i", `dot ${p.state}${p.dormant ? " dormant" : ""}${p.trouble ? " trouble" : ""}`);
   dot.setAttribute("aria-hidden", "true");
   const d = more(`piece ${p.name}`, "",
     el("p", "detail", `${p.name} · ${p.author} · ${progress(p)}`),
-    p.folders?.length ? el("p", "detail", `changes ${p.folders.map(folderName).join(", ")}`) : null,
+    p.folders?.length ? el("p", "detail", `changes ${p.lines ? `${plural(p.lines, "line")} in ` : ""}${p.folders.map(folderName).join(", ")}`) : null,
+    p.ring ? el("p", "detail", checksText(p)) : null,
     p.on ? el("p", "detail", `builds on ${p.on}`) : null,
     p.above.length ? el("p", "detail", `${p.above.length} more ${p.above.length > 1 ? "build" : "builds"} on it`) : null,
     linked(linkOf(p.pull)),
     p.why ? el("p", "why", p.why) : null,
     p.output ? more(`output ${p.name}`, "Output", el("pre", "", p.output)) : null);
-  d.className = `piece${p.state === "back" ? " bad" : ""}`;
+  d.className = `piece${p.trouble ? " bad" : ""}`;
   d.firstElementChild.append(dot, el("span", "title", p.title), el("span", "detail by", [p.author, note].filter(Boolean).join(" · ")), el("span", "time", age(since(p.at)).replace("under ", "<")));
   return d;
 }

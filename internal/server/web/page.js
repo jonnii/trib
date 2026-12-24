@@ -1,7 +1,7 @@
 // Draws status.json. Everything in it came from someone's commit, so it only
 // ever goes on the page as text.
 import * as events from "./events.js";
-import { drawFlow, layout } from "./flow.js";
+import { checksText, drawFlow, layout } from "./flow.js";
 import { isWeb, listMatches, listStretch, matcher, more } from "./lists.js";
 import { act, open as openPromotion, ready, shownCommit, view as viewPromotion } from "./promote.js";
 import { logLine, logOf, shows } from "./log.js";
@@ -214,7 +214,7 @@ function drawWork(bad) {
   put($("log"), log.map(line => logLine(line, matches ? null : view.show, line === spot?.line)));
   // How high a line is depends on its text.
   plan.log = log.map((line, i) => ({ ...line, y: $("log").offsetTop + $("log").children[i].offsetTop, height: $("log").children[i].offsetHeight }));
-  drawFlow($("dots"), plan, spot?.piece ? p => p === spot.piece : matches);
+  drawFlow($("dots"), $("names"), plan, spot?.piece ? p => p === spot.piece : matches, p => view.open.has(`piece ${p.name}`));
 
   const promoting = !matches && view.show === "promote";
   const nothing = !matches && view.show === "events";
@@ -308,7 +308,10 @@ function show(key, name, stage) {
   go(key, stage);
   fill();
   draw();
-  if (name && reveal(name)) save();
+  if (name && reveal(name)) {
+    save();
+    draw(); // the events are about that one now
+  }
   // On a narrow screen the list is below the river.
   else if (key !== "events" && $("pane").offsetTop > $("flow").offsetTop + $("flow").offsetHeight / 2) $("pane").scrollIntoView({ block: "start" });
 }
@@ -317,7 +320,7 @@ function show(key, name, stage) {
 function under(e) {
   if (!plan || e.pointerType !== "mouse") return null;
   const box = $("flow").getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top;
-  return plan.dots.find(d => Math.hypot(d.x - x, d.y - y) < 7);
+  return plan.dots.find(d => Math.hypot(d.x - x, d.y - y) < 9);
 }
 
 // drawPromotion also puts the commit in the address, so that a link stays about that one.
@@ -340,15 +343,17 @@ $("work").addEventListener("click", e => {
   if (!to) return;
   const name = to.piece ?? under(e)?.piece.name;
   // Picking the same again lets go of it.
-  const again = !name && to.show === view.show && !view.find && $("flow").contains(e.target);
-  show(again ? "events" : to.show, name);
+  const again = to.show === view.show && !view.find && $("flow").contains(e.target) && (!name || view.open.has(`piece ${name}`));
+  if (again) show("events");
+  else show(to.show, name);
   revealRow();
 });
 $("flow").addEventListener("pointermove", e => {
   const dot = under(e), tip = $("tip");
   tip.hidden = !dot;
   if (!dot) return;
-  tip.textContent = `${dot.piece.title}, ${dot.piece.author}`;
+  const p = dot.piece;
+  tip.replaceChildren(el("b", "", p.title), el("span", "", [`${p.author}, ${age(since(p.at))} ago`, p.trouble, checksText(p), p.lines ? `${plural(p.lines, "line")} changed` : ""].filter(Boolean).join(" · ")));
   tip.style.left = `${Math.max(0, Math.min(dot.x + 10, $("flow").clientWidth - tip.offsetWidth))}px`;
   tip.style.top = `${dot.y + 12}px`;
 });
@@ -396,7 +401,7 @@ $("happened").addEventListener("click", e => {
   const entry = e.target.closest("details");
   spotted = entry ? entry.open ? 0 : n : spotted === n ? 0 : n;
   draw();
-  const at = $("log").querySelector(".spotted") ?? $("dots").querySelector("circle:not(.dim)");
+  const at = $("log").querySelector(".spotted") ?? $("dots").querySelector(".pip:not(.dim)");
   if (spotted) at?.scrollIntoView({ block: "nearest" });
 });
 addEventListener("resize", pin);

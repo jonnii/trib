@@ -50,8 +50,7 @@ type Request struct {
 	// Checks are the ones that failed, if it was handed back for that.
 	Checks []string `json:"checks,omitempty"`
 	Pull   *Pull    `json:"pull,omitempty"`
-	// Folders are the same as a Branch has.
-	Folders []string `json:"folders,omitempty"`
+	Extent
 
 	marker, markerRef string // request ref object, separate from the work at SHA, and where it is
 	email             string
