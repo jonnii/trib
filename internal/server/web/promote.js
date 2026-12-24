@@ -62,7 +62,7 @@ export async function act(what) {
     get("diff.txt", { from: m.from, to: m.to.sha }).then(r => r.text()).catch(err => String(err.message))
       .then(text => { if (looking.manifest === m) { looking.diff = text; redraw(); } });
   }
-  if (what === "yes" && m && !looking.sending) {
+  if (what === "yes" && m && !m.refused && !looking.sending) {
     looking.sending = true;
     looking.error = "";
     redraw();
@@ -136,8 +136,12 @@ export function view(data) {
   const m = looking.manifest, title = el("h2", "", `What would change in ${looking.stage}`);
   const error = looking.error ? el("p", "why", looking.error) : null;
   if (!m) return [title, error ?? el("p", "none", "Loading")];
-  const stage = data.stages.find(s => s.name === m.stage), choice = el("select", "", ...m.choices.map(c => {
-    const o = el("option", "", `${short(c.sha)} ${c.title}`);
+  // A preview can name a commit outside the most recent choices.
+  const candidates = m.choices ?? [];
+  const options = candidates.some(c => c.sha === m.to.sha) ? candidates : [{ ...m.to, verification: m.verification }, ...candidates];
+  const stage = data.stages.find(s => s.name === m.stage), choice = el("select", "", ...options.map(c => {
+    const status = c.verification ? ` · ${c.verification} ·` : "";
+    const o = el("option", "", `${short(c.sha)}${status} ${c.title}`);
     o.value = c.sha;
     if (c.sha === m.to.sha) o.setAttribute("selected", "");
     return o;
