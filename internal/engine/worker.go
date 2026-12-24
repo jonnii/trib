@@ -75,11 +75,18 @@ func (l *lander) reportWorker(ctx context.Context) func() {
 		timer := time.NewTimer(0)
 		defer timer.Stop()
 		var sent time.Time
+		var jobs <-chan struct{}
+		if p, ok := l.backend.(*Pool); ok {
+			jobs = p.news
+		}
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-w.wake:
+				timer.Reset(max(settle, between-time.Since(sent)))
+				continue
+			case <-jobs:
 				timer.Reset(max(settle, between-time.Since(sent)))
 				continue
 			case <-timer.C:
