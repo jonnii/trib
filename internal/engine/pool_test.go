@@ -405,7 +405,7 @@ func TestAWorkerStartsWithAnEmptyRepository(t *testing.T) {
 		}
 		w := &workshop{Trib: newTrib(dir, newLocal(dir, 1), io.Discard), base: address, password: testPassword}
 		job := b.unpushed("version "+version, "fast")
-		if err := w.get(context.Background(), &SentJob{Job: job}); err != nil {
+		if err := w.get(context.Background(), &SentJob{Job: job.wire()}); err != nil {
 			t.Fatalf("with version %s: %v", version, err)
 		}
 		if _, err := dir.commit("confidence/fast"); err != nil {

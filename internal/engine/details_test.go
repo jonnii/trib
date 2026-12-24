@@ -39,13 +39,7 @@ func TestStatusTracesHoldToUnsubmittedThenFailedParent(t *testing.T) {
 			t.Errorf("next for %s = %q", r.Branch, r.Next)
 		}
 	}
-	a.out.Reset()
-	a.writeQueue()
-	for _, want := range []string{"built on base (test)", "built on middle (git)", "trib explain -only base"} {
-		if !strings.Contains(a.out.String(), want) {
-			t.Errorf("missing %q in %s", want, a.out)
-		}
-	}
+
 }
 
 func TestNextStepFollowsCurrentHold(t *testing.T) {
@@ -79,11 +73,6 @@ func TestStatusEvidenceFollowsInputs(t *testing.T) {
 	b := a.queued().Branches[0]
 	if b.Evidence["good"] != proof || len(b.Unproven) > 0 {
 		t.Fatalf("before = %+v", b)
-	}
-	a.out.Reset()
-	a.writeQueue()
-	if !strings.Contains(a.out.String(), "good @ "+short(proof)) {
-		t.Fatal(a.out)
 	}
 	a.write("one", "changed")
 	a.git("commit", "-qm", "change input")

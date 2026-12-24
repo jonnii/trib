@@ -70,7 +70,7 @@ export function logOf(data, me) {
     for (const h of fixes.filter(h => h.base === i)) h.fixes.forEach(f => {
       const s = stages[h.level], show = `stage ${h.stage}`, lacks = f.runs && !underWay(data, s) && lacking(data, s);
       lines.push({ key: `hotfix ${f.sha}`, side: true, fix: f, line: h, title: f.title, show, say: f.runs ? "runs this" : f.pending || !s.environment.running ? "" : f.live ? `also on ${h.stage}` : "", labels: [
-        ...f.runs ? [{ key: show, name: h.stage, level: h.level, bad: troubled(s), note: s.state === "failed" ? failed(s) : doing[s.state] ? `${s.name}: ${doing[s.state]}` : lacks ? `${s.environment.after}’s version doesn’t have this hotfix, so it can’t go to ${s.name} yet` : "" }] : [],
+        ...f.runs ? [{ key: show, name: h.stage, level: h.level, bad: troubled(s), note: s.state === "failed" ? failed(s) : doing[s.state] ? `${s.name}: ${doing[s.state]}` : lacks?.wait ? `${s.environment.after}’s version doesn’t have this hotfix, so it can’t go to ${s.name} yet` : "" }] : [],
         { key: `fix ${f.sha}`, show, name: "hotfix", hotfix: true, bad: f.bad, note: [f.runs ? `on top of ${data.branch.replace(/^origin\//, "")} from ${clock(commits[h.base]?.time ?? 0)}` : "", f.note].filter(Boolean).join(" · ") }] });
     });
     lines.push({ key: `at ${i}`, brought: fixes.some(h => h.fixes.some(f => f.in && place(f.in) === i)), fixes: commits[i]?.hotfixes, labels: at.get(i).length ? at.get(i) : undefined, sha: commits[i]?.sha, title: commits[i]?.title ?? "", from: i, to: i, say: say(i, at.get(i)), level: level(i), water: water(i) });

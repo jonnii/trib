@@ -27,7 +27,7 @@ func TestWorkerHeartbeat(t *testing.T) {
 	defer stop()
 	eventually(t, "idle heartbeat", func() bool {
 		w := a.queued().Worker
-		return w != nil && w.State == "online" && strings.Contains(w.summary(), "request-refs, request-branches")
+		return w != nil && w.State == "online" && strings.Contains(w.Summary(), "request-refs, request-branches")
 	})
 	now := time.Now()
 	checks := []CheckStatus{{Name: "test", State: "running", Started: &now, TypicalSeconds: 12}}
@@ -38,7 +38,7 @@ func TestWorkerHeartbeat(t *testing.T) {
 			return false
 		}
 		w := a.repo.workerStatus("main", &Verdict{Request: "first"})
-		return w != nil && strings.Contains(w.progressText(), "test running") && strings.Contains(w.progressText(), "typically 12s")
+		return w != nil && strings.Contains(w.ProgressText(), "test running") && strings.Contains(w.ProgressText(), "typically 12s")
 	})
 	if w := a.repo.workerStatus("main", &Verdict{Request: "retry"}); len(w.Checks) > 0 {
 		t.Fatal("retry inherited previous checks")
@@ -52,7 +52,7 @@ func TestQuietWorker(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := a.queued().Worker
-	if w == nil || w.State != "quiet" || len(w.Checks) > 0 || !strings.Contains(w.summary(), "12345678") {
+	if w == nil || w.State != "quiet" || len(w.Checks) > 0 || !strings.Contains(w.Summary(), "12345678") {
 		t.Fatalf("worker = %+v", w)
 	}
 }
@@ -113,7 +113,7 @@ func TestLandSaysThatLandingIsOff(t *testing.T) {
 	defer l.reportWorker(context.Background(), false)()
 	eventually(t, "a report", func() bool { w := a.queued().Worker; return w != nil && w.OnlyChecks })
 	a.work("work", "work.txt", "work")
-	err := a.Land(context.Background(), "main", "", true, 2*time.Second, 50*time.Millisecond)
+	err := a.Land(context.Background(), "main", "", WaitOptions{Timeout: 2 * time.Second, Interval: 50 * time.Millisecond})
 	if !strings.Contains(a.out.String(), "landing is off") {
 		t.Errorf("%v\n%s", err, a.out)
 	}

@@ -131,12 +131,12 @@ func TestStagedChecksLeaveWatcherStateAlone(t *testing.T) {
 	f.write("new", "file")
 	live := &reporter{}
 	f.live = live
-	f.passed = map[string]time.Duration{"watcher": time.Second}
+	f.history.recordPass("watcher", time.Second)
 	out := f.Trib.out
 	if err := f.CheckStaged(t.Context(), CommitOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if f.live != live || f.Trib.out != out || len(f.passed) != 1 || f.passed["watcher"] != time.Second {
+	if f.live != live || f.Trib.out != out || len(f.history.passed) != 1 || f.history.passed["watcher"] != time.Second {
 		t.Fatal("commit worker changed watcher state")
 	}
 }

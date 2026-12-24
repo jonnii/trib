@@ -93,14 +93,25 @@ func (t *Trib) ask(ctx context.Context, stage string, a Ask) (string, error) {
 		return "", err
 	}
 	if err := t.repo.publish(ctx, protocol.Asked+stage, string(data), true); err != nil {
-		return "", err
+		return "", fmt.Errorf("couldn't ask for it, so nothing was promoted. If only branches can be pushed from here, promote it on trib's page: %w", err)
 	}
 	return t.repo.ref(protocol.Asked + stage)
 }
 
+type PromoteOptions struct {
+	Branch string
+	Stage  string
+	Commit string
+	From   string
+	JSON   bool
+	Wait   WaitOptions
+}
+
 // Promote shows what a promotion would change. If from is given, it also asks for it,
 // as long as that is still what runs there, and waits until it is there and was checked.
-func (t *Trib) Promote(ctx context.Context, branch, stage, commit, from string, asJSON, wait bool, limit, every time.Duration) error {
+func (t *Trib) Promote(ctx context.Context, opts PromoteOptions) error {
+	branch, stage, commit, from := opts.Branch, opts.Stage, opts.Commit, opts.From
+	wait := opts.Wait
 	ref, shared, err := t.sync(ctx, branch)
 	if err != nil {
 		return err
@@ -110,7 +121,7 @@ func (t *Trib) Promote(ctx context.Context, branch, stage, commit, from string, 
 		return err
 	}
 	if from == "" {
-		if asJSON {
+		if opts.JSON {
 			enc := json.NewEncoder(t.out)
 			enc.SetIndent("", "  ")
 			return enc.Encode(m)
@@ -124,8 +135,7 @@ func (t *Trib) Promote(ctx context.Context, branch, stage, commit, from string, 
 			fmt.Fprintf(t.out, "\nlast time: %s\n", rep.Past[0])
 		}
 		switch {
-		case m.Refused != "":
-			fmt.Fprintf(t.out, "\nit can't be promoted: %s\n", m.Refused)
+		case m.Refused != "": // which it said first
 		case m.From != m.To.SHA && t.deploys(ref, stage) != nil:
 			fmt.Fprintf(t.out, "\ndeploy %s your usual way, and trib checks it there\n", short(m.To.SHA))
 		case m.From != m.To.SHA && shared:
@@ -177,16 +187,13 @@ func (t *Trib) Promote(ctx context.Context, branch, stage, commit, from string, 
 	} else {
 		fmt.Fprintf(t.out, "asked for %s on %s\n", short(m.To.SHA), stage)
 	}
-	if !wait {
+	if wait.NoWait {
 		fmt.Fprintf(t.out, "not waiting; trib status says how it goes\n")
 		return nil
 	}
-	if limit > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, limit)
-		defer cancel()
-	}
-	return t.awaitPromotion(ctx, branch, stage, m.To.SHA, id, every)
+	ctx, cancel := wait.context(ctx)
+	defer cancel()
+	return t.awaitPromotion(ctx, branch, stage, m.To.SHA, id, wait.Interval)
 }
 
 // ErrRefused and ErrPromoting end trib promote if its answer isn't yes.
@@ -228,13 +235,7 @@ func (t *Trib) deploys(ref, name string) error {
 }
 
 func (t *Trib) awaitPromotion(ctx context.Context, branch, stage, commit, id string, every time.Duration) error {
-	said := ""
-	say := func(format string, args ...any) {
-		if s := fmt.Sprintf(format, args...); s != said {
-			fmt.Fprintln(t.out, s)
-			said = s
-		}
-	}
+	progress := pollProgress{out: t.out}
 	for {
 		ref, shared, err := t.sync(ctx, branch)
 		if err == nil {
@@ -243,9 +244,9 @@ func (t *Trib) awaitPromotion(ctx context.Context, branch, stage, commit, id str
 				p := rep.answer(id)
 				switch p.State {
 				case "":
-					say("waiting for trib watch to pick it up")
+					progress.say("waiting for trib watch to pick it up")
 				case "deploying":
-					say("%s", p)
+					progress.say(fmt.Sprint(p))
 				case "done":
 					s, err := t.stageNow(ref, stage, shared)
 					switch {
@@ -261,7 +262,7 @@ func (t *Trib) awaitPromotion(ctx context.Context, branch, stage, commit, id str
 						fmt.Fprintf(t.out, "%s runs %s, and it passed there\n", stage, short(commit))
 						return nil
 					}
-					say("%s runs %s, and trib is checking it", stage, short(commit))
+					progress.say(fmt.Sprintf("%s runs %s, and trib is checking it", stage, short(commit)))
 				default:
 					fmt.Fprintln(t.out, p)
 					return ErrRefused
@@ -269,15 +270,15 @@ func (t *Trib) awaitPromotion(ctx context.Context, branch, stage, commit, id str
 			}
 		}
 		if err != nil && ctx.Err() == nil {
-			say("can't tell how it goes: %v", err)
+			progress.say(fmt.Sprintf("can't tell how it goes: %v", err))
 		}
-		select {
-		case <-ctx.Done():
+		pause(ctx, every)
+		if ctx.Err() != nil {
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 				return ErrPromoting
 			}
 			return ctx.Err()
-		case <-time.After(every):
+
 		}
 	}
 }

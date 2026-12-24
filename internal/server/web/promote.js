@@ -34,7 +34,8 @@ export function lacking(data, s) {
   // A commit that isn't in the report is older than all that are.
   const older = (a, b) => b < 0 || a >= 0 && a < b;
   const fix = e?.ready && e.hotfix?.fixes.find(f => f.live && !(f.in && (f.in === e.ready || older(ready, place(f.in)))));
-  if (!fix) return null;
+  // Trib says so too, for reasons that this doesn't know.
+  if (!fix) return e?.ready && e.refused ? { why: `${short(e.ready)} passed ${e.after}, but ${e.refused}.`, wait: "" } : null;
   const why = `${short(e.ready)} passed ${e.after}, but it doesn’t have the hotfix “${fix.title}” that ${s.name} runs. Promoting it would take that out again.`;
   if (!fix.in) return { why, wait: e.hotfix.merge?.state === "returned" ? `The hotfix has to get into ${main} first, and trib couldn’t merge it.` : `Wait until the hotfix is in ${main} and has passed ${e.after}.` };
   const at = place(fix.in), next = data.stages.find(o => o.behind > at), lane = next && lanesOf(data).find(l => l.name === next.name && l.to <= at);
@@ -57,7 +58,7 @@ export function offers(data) {
     }
     const waits = held(data, s), news = going(data, s);
     return { stage: s.name, runs: e.running, from, news, bad: last(e)?.state === "failed" || last(e)?.state === "refused",
-      rest: busy ? "" : lacks ? `${from.length ? `Nothing from ${main} yet` : "Nothing to promote yet"}: ${lacks.why} ${lacks.wait}` : waits ? `${from.length ? "Newer: " : "Nothing to promote yet: "}${waits}.` : from.length ? "" : e.same ? "Nothing newer needs to go there." : "Nothing newer to promote." };
+      rest: busy ? "" : lacks ? `${from.length ? `Nothing from ${main} yet` : "Nothing to promote yet"}: ${lacks.why} ${lacks.wait}`.trim() : waits ? `${from.length ? "Newer: " : "Nothing to promote yet: "}${waits}.` : from.length ? "" : e.same ? "Nothing newer needs to go there." : "Nothing newer to promote." };
   });
 }
 
@@ -165,7 +166,7 @@ function decide(data, m) {
   const verb = m.back ? "Go back to" : "Promote";
   if (looking.sent === m.to.sha && e?.running === m.to.sha && last(e)?.state === "done") return el("p", "", `${m.stage} runs ${to} now${{ passed: ", and it passed there", failed: ", but its checks fail there" }[stage.state] ?? ", and trib is checking it"}.`);
   const lacks = m.refused && m.to.sha === e?.ready && lacking(data, stage);
-  if (m.refused) return el("p", "why", lacks ? `It can’t be promoted yet. ${lacks.why} ${lacks.wait}` : `It can’t be promoted: ${m.refused}.`);
+  if (m.refused) return el("p", "why", lacks ? `It can’t be promoted yet. ${lacks.why} ${lacks.wait}`.trim() : `It can’t be promoted: ${m.refused}.`);
   if (!e) return null;
   if (m.from !== (e.running ?? "")) return el("div", "decide", el("p", "why", `${m.stage} runs something else since you opened this.`), press("Look again", "again"));
   if (underWay(data, stage) || looking.sent && !going(data, stage)) return going(data, stage) ? null : el("p", "detail", "Asked trib watch to do it.");

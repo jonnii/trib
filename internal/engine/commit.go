@@ -115,7 +115,7 @@ func (engine *Trib) checkStaged(ctx context.Context, s *staged, out io.Writer, o
 	}
 	// An earlier try may have got some of the way with the same files.
 	if !t.clean {
-		if t.passed, t.failed, err = t.repo.remembered(); err != nil {
+		if t.history, err = t.repo.remembered(); err != nil {
 			return nil, err
 		}
 	}

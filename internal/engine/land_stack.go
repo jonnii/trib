@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jonnii/trib/adapter"
+	"github.com/jonnii/trib/internal/git"
 	"github.com/jonnii/trib/internal/protocol"
 )
 
@@ -46,10 +47,22 @@ func (t *Trib) stackProgram(ref, target string) (string, error) {
 	return "trib-stacks-" + name, nil
 }
 
+type StackAction uint8
+
+const (
+	StackSubmit StackAction = iota
+	StackPreview
+	StackAbort
+)
+
 // LandStack hands over all of the current branch's stack, to land at once. The adapter for
 // stacks says what is in it and gets it ready, on this machine and with the access of whoever
 // runs this. What it says is only believed as far as the commits show it.
-func (t *Trib) LandStack(ctx context.Context, target, title string, wait, preview, abort bool, limit, every time.Duration) error {
+func (t *Trib) LandStack(ctx context.Context, target, title string, action StackAction, wait WaitOptions) error {
+	if action != StackSubmit && action != StackPreview && action != StackAbort {
+		return fmt.Errorf("unknown stack action %d", action)
+	}
+	preview, abort := action == StackPreview, action == StackAbort
 	branch, err := t.repo.commands().CurrentBranch(ctx)
 	if err != nil || branch == target {
 		return errors.New("run trib land --stack from the submitted stack tip")
@@ -153,11 +166,11 @@ func (t *Trib) LandStack(ctx context.Context, target, title string, wait, previe
 	if err != nil {
 		return err
 	}
-	if !wait {
+	if wait.NoWait {
 		t.sayResume(target, s)
 		return nil
 	}
-	return t.awaitStack(ctx, target, local, s, limit, every)
+	return t.awaitStack(ctx, target, local, s, wait)
 }
 
 // stackTime is how long an adapter gets to change things. Nothing else waits for it.
@@ -255,7 +268,7 @@ func (t *Trib) stackMayLand(ref, target string, plan adapter.StackPlan) error {
 		}
 		if pull == nil {
 			missing = append(missing, fmt.Sprintf("trib watch -land hasn't seen pull request #%d yet: %s", m.Number, m.URL))
-		} else if why := pull.why(); why != "" {
+		} else if why := pull.ApprovalReason(); why != "" {
 			missing = append(missing, why)
 		}
 	}
@@ -288,7 +301,10 @@ func (t *Trib) handOverMembers(ctx context.Context, ref, target, title string, m
 	if err != nil {
 		return err
 	}
-	if _, err := t.submit(ctx, top.Commit, ref, top.Branch, target, title, trailer); err != nil {
+	if _, err := t.submit(ctx, submission{
+		Head: git.CommitID(top.Commit), Base: git.Revision(ref),
+		Branch: git.BranchName(top.Branch), Target: git.BranchName(target), Title: title,
+	}, trailer); err != nil {
 		return err
 	}
 	fmt.Fprintf(t.out, "handed over %d pull requests to land on %s\n", len(members), target)
@@ -378,15 +394,11 @@ func (t *Trib) handOverCombined(ctx context.Context, ref, target, title string, 
 	return nil
 }
 
-func (t *Trib) awaitStack(ctx context.Context, target, local string, s localStack, limit, every time.Duration) error {
-	waiting := ctx
-	if limit > 0 {
-		var cancel context.CancelFunc
-		waiting, cancel = context.WithTimeout(ctx, limit)
-		defer cancel()
-	}
+func (t *Trib) awaitStack(ctx context.Context, target, local string, s localStack, wait WaitOptions) error {
+	waiting, cancel := wait.context(ctx)
+	defer cancel()
 	lands := s.lands()
-	err := t.await(waiting, target, lands.Branch, lands.Commit, every)
+	err := t.await(waiting, target, lands.Branch, lands.Commit, wait.Interval)
 	switch {
 	case err == nil:
 		return t.finishStack(ctx, target, local, s, true)
@@ -455,7 +467,7 @@ func (t *Trib) finishStack(ctx context.Context, target, local string, s localSta
 
 // ResumeStack follows an existing request for a combined pull request, or tidies up after it
 // landed. It never prepares, submits or withdraws work, so any clone can do it.
-func (t *Trib) ResumeStack(ctx context.Context, target string, number int, limit, every time.Duration) error {
+func (t *Trib) ResumeStack(ctx context.Context, target string, number int, wait WaitOptions) error {
 	if number <= 0 {
 		return errors.New("expected the number of the combined pull request")
 	}
@@ -499,5 +511,5 @@ func (t *Trib) ResumeStack(ctx context.Context, target string, number int, limit
 	if m.stack == nil || m.stack.Combined == nil || *m.stack.Combined != *c || !slices.Equal(m.stack.Members, s.Plan.Members) {
 		return fmt.Errorf("the request in the queue isn't for #%d as it is now", number)
 	}
-	return t.awaitStack(ctx, target, "", s, limit, every)
+	return t.awaitStack(ctx, target, "", s, wait)
 }

@@ -1,12 +1,9 @@
 package engine
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"slices"
 	"strings"
 	"time"
 
@@ -215,93 +212,4 @@ func (t *Trib) tell(ctx context.Context, branch, head, title, trailer string) er
 	// It has the same files, so the checkout and staged files still fit.
 	_, err = t.repo.git("update-ref", "-m", "trib", "refs/heads/"+branch, commit, head)
 	return err
-}
-
-// sayBranches prints the work that nobody has handed over.
-const sayAtMost = 20
-
-func sayBranches(out io.Writer, branches []Branch) {
-	if len(branches) == 0 {
-		return
-	}
-	var over []Branch
-	branches = slices.DeleteFunc(slices.Clone(branches), func(b Branch) bool {
-		if b.Pull.over() {
-			over = append(over, b)
-		}
-		return b.Pull.over()
-	})
-	defer sayClosed(out, over)
-	if len(branches) == 0 {
-		return
-	}
-	fmt.Fprint(out, "\nbeing worked on:\n")
-	var dormant []string
-	said := 0
-	for _, b := range branches {
-		if b.State == "dormant" {
-			dormant = append(dormant, b.Name)
-			continue
-		}
-		if said++; said > sayAtMost {
-			continue
-		}
-		fmt.Fprintf(out, "  %s (%s)\n           %s\n", b.Title, b.Name, b.progress())
-		b.Extent.say(out, b.On, b.OnSource)
-		if p := b.Pull; p != nil {
-			fmt.Fprintf(out, "           %s\n", cmp.Or(p.why(), fmt.Sprintf("%s is approved: %s", p, p.URL)))
-		}
-	}
-	if said > sayAtMost {
-		fmt.Fprintf(out, "  and %d more\n", said-sayAtMost)
-	}
-	if len(dormant) > 0 {
-		fmt.Fprintf(out, "  nothing for over a day on %s\n", strings.Join(dormant, ", "))
-	}
-}
-
-// sayClosed prints the branches that are only left over from a closed pull request.
-func sayClosed(out io.Writer, branches []Branch) {
-	if len(branches) == 0 {
-		return
-	}
-	fmt.Fprint(out, "\npull request closed, branch still there:\n")
-	for _, b := range branches[:min(len(branches), sayAtMost)] {
-		fmt.Fprintf(out, "  %s (%s)\n           %s was %s %s ago: %s\n", b.Pull.Title, b.Name, b.Pull, b.Pull.State, ago(*b.Pull.Ended), b.Pull.URL)
-	}
-	if len(branches) > sayAtMost {
-		fmt.Fprintf(out, "  and %d more\n", len(branches)-sayAtMost)
-	}
-}
-
-// progress says how far work has got.
-func (b Branch) progress() string {
-	done := commits(b.Commits)
-	if b.Commits == 0 {
-		done = "no commits yet"
-	}
-	if b.Started != nil {
-		done = "started " + ago(*b.Started) + " ago, " + done
-	}
-	if b.State == "quiet" {
-		return done + ", no activity for " + ago(b.Time)
-	}
-	if b.Started != nil && b.Commits == 0 {
-		return done
-	}
-	return done + ", last active " + ago(b.Time) + " ago"
-}
-
-// ago is how long something has been, as people say it.
-func ago(when time.Time) string {
-	switch d := time.Since(when); {
-	case d < time.Minute:
-		return "under 1m"
-	case d < time.Hour:
-		return fmt.Sprintf("%dm", int(d.Minutes()))
-	case d < 24*time.Hour:
-		return fmt.Sprintf("%dh", int(d.Hours()))
-	default:
-		return fmt.Sprintf("%dd", int(d.Hours()/24))
-	}
 }

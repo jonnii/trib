@@ -36,15 +36,3 @@ func TestLongChecksGetTheFirstFreeWorker(t *testing.T) {
 		}
 	}
 }
-
-func TestDurationDoesNotOverridePriority(t *testing.T) {
-	short := Job{typical: 1}
-	for _, later := range []Job{{Aside: true, typical: 20}, {Rank: 1, typical: 20}} {
-		if !before(short, later) || before(later, short) {
-			t.Fatal(later)
-		}
-	}
-	if !before(Job{typical: 5}, short) || before(short, short) {
-		t.Fatal("duration tie break")
-	}
-}

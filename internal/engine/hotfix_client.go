@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
+	"github.com/jonnii/trib/internal/git"
 	"github.com/jonnii/trib/internal/protocol"
 )
 
 // LandHotfix is Land for work that goes on top of what a stage's environment runs.
-func (t *Trib) LandHotfix(ctx context.Context, main, stage, title string, wait bool, limit, every time.Duration) error {
+func (t *Trib) LandHotfix(ctx context.Context, main, stage, title string, wait WaitOptions) error {
 	branch, err := t.repo.commands().CurrentBranch(ctx)
 	if err != nil || branch == main {
 		return fmt.Errorf("a hotfix needs a branch of its own; make one with trib hotfix %s fix/something", stage)
@@ -45,20 +45,20 @@ func (t *Trib) LandHotfix(ctx context.Context, main, stage, title string, wait b
 		return fmt.Errorf("this skips %s and doesn't say why; add a trailer %s: with the reason", strings.Join(skipped, ", "), reasonTrailer)
 	}
 	target := hotfixBranch(stage)
-	request, err := t.submit(ctx, head, base, branch, target, title)
+	request, err := t.submit(ctx, submission{
+		Head: git.CommitID(head), Base: git.Revision(base),
+		Branch: git.BranchName(branch), Target: git.BranchName(target), Title: title,
+	})
 	if err != nil {
 		return err
 	}
-	if !wait {
+	if wait.NoWait {
 		fmt.Fprintf(t.out, "not waiting; to see whether it landed, run trib hotfix %s\n", stage)
 		return nil
 	}
-	if limit > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, limit)
-		defer cancel()
-	}
-	if err := t.await(ctx, target, branch, request, every); err != nil {
+	ctx, cancel := wait.context(ctx)
+	defer cancel()
+	if err := t.await(ctx, target, branch, request, wait.Interval); err != nil {
 		return err
 	}
 	fmt.Fprintf(t.out, "it isn't on %s yet; to see what would change and put it there, run\n  trib promote %s\n", stage, stage)
@@ -92,51 +92,37 @@ func (t *Trib) hotfixBase(ctx context.Context, main, name string) (ref, base str
 	return ref, base, err
 }
 
-// Hotfix starts a branch for a hotfix, or says how things are if it gets no name for one.
-func (t *Trib) Hotfix(ctx context.Context, main, name, branch string) error {
+// StartHotfix creates a branch at the stage's hotfix tip. Pending means the
+// new branch includes fixes that have not reached the environment yet.
+func (t *Trib) StartHotfix(ctx context.Context, main, name, branch string) (base string, pending bool, err error) {
+	_, base, err = t.hotfixBase(ctx, main, name)
+	if err != nil {
+		return "", false, err
+	}
+	_, running, err := t.repo.tag(Stage{Name: name}.EnvironmentTag())
+	if err != nil {
+		return "", false, err
+	}
+	if _, err := t.repo.git("switch", "--no-track", "-c", branch, base); err != nil {
+		return "", false, err
+	}
+	return base, running != base, nil
+}
+
+// HotfixStatus returns the commit to build on and the stage's hotfixes, if any.
+func (t *Trib) HotfixStatus(ctx context.Context, main, name string) (base string, line *HotfixLine, err error) {
 	ref, base, err := t.hotfixBase(ctx, main, name)
 	if err != nil {
-		return err
-	}
-	if branch != "" {
-		if _, err := t.repo.git("switch", "--no-track", "-c", branch, base); err != nil {
-			return err
-		}
-		fmt.Fprintf(t.out, "made %s off %s, which is what %s runs", branch, short(base), name)
-		if _, running, err := t.repo.tag(Stage{Name: name}.EnvironmentTag()); err != nil {
-			return err
-		} else if running != base {
-			fmt.Fprint(t.out, " with the hotfixes that wait to go there")
-		}
-		fmt.Fprintf(t.out, "\nmend it there, then run\n  trib commit -m \"what it does\"\n  trib land -hotfix %s\n"+
-			"if there is no time for a check, skip it for now with trib commit -skip name -why \"the reason\"\n", name)
-		return nil
-	}
-	config, err := t.repo.config(ref)
-	if err != nil {
-		return err
-	}
-	stage, err := config.Stage(name)
-	if err != nil {
-		return err
+		return "", nil, err
 	}
 	head, err := t.repo.commit(ref)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	q, err := t.queue(main, head)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
-	line, err := t.hotfixLine(ref, stage, q)
-	if err != nil {
-		return err
-	}
-	if line == nil {
-		fmt.Fprintf(t.out, "%s runs %s, which has no hotfixes\nto start one:\n  trib hotfix %s fix/something\n", name, short(base), name)
-		return nil
-	}
-	fmt.Fprintf(t.out, "hotfixes for %s, on top of %s\n", name, short(line.Base))
-	line.WriteStatus(t.out, name)
-	return nil
+	line, err = t.hotfixLine(ref, name, q)
+	return base, line, err
 }

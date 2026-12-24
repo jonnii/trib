@@ -284,8 +284,8 @@ func (r Repo) sameWork(commit string) ([]string, error) {
 
 func (p *Pull) String() string { return fmt.Sprintf("pull request #%d", p.Number) }
 
-// why says what keeps a pull request from landing, or nothing if a person approved it.
-func (p *Pull) why() string {
+// ApprovalReason says what keeps a pull request from landing, or nothing if a person approved it.
+func (p *Pull) ApprovalReason() string {
 	who := strings.Join(p.By, " and ")
 	switch p.State {
 	case "approved":
@@ -330,7 +330,7 @@ func (l *lander) approval(u *unlanded, config *Config, head string, q Request) (
 			return nil, err
 		}
 		if pull != nil {
-			if why := pull.why(); why != "" {
+			if why := pull.ApprovalReason(); why != "" {
 				return &Verdict{Why: about + why, Refused: pull.State == "refused"}, nil
 			}
 		}

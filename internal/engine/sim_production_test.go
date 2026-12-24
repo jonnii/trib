@@ -173,7 +173,10 @@ func (c *client) operate() {
 		if from == "" {
 			from = "unknown"
 		}
-		if err := t.Promote(c.ctx, "main", "production", to, from, false, true, 10*time.Minute, 20*time.Second); err != nil {
+		if err := t.Promote(c.ctx, PromoteOptions{
+			Branch: "main", Stage: "production", Commit: to, From: from,
+			Wait: WaitOptions{Timeout: 10 * time.Minute, Interval: 20 * time.Second},
+		}); err != nil {
 			c.say(c.name, "promoting "+short(to)+": "+err.Error())
 			continue
 		}
@@ -211,7 +214,10 @@ func (w *work) title(s string) string {
 }
 
 func (c *client) hotfix(id string) {
-	for c.trib().Hotfix(c.ctx, "main", "production", id) != nil {
+	for {
+		if _, _, err := c.trib().StartHotfix(c.ctx, "main", "production", id); err == nil {
+			break
+		}
 		if !c.sleep(30*time.Second, c.name) {
 			return
 		}
@@ -229,7 +235,7 @@ func (c *client) hotfix(id string) {
 			c.fail("%s still isn't a hotfix after %d tries", id, n)
 			return
 		}
-		err := c.trib().LandHotfix(c.ctx, "main", "production", "", true, time.Duration(c.IntN(2))*90*time.Second, 20*time.Second)
+		err := c.trib().LandHotfix(c.ctx, "main", "production", "", WaitOptions{Timeout: time.Duration(c.IntN(2)) * 90 * time.Second, Interval: 20 * time.Second})
 		if err == nil {
 			break
 		}
@@ -340,10 +346,11 @@ func (c *client) bring(w *work) {
 		return
 	}
 	if live {
-		if c.trib().Hotfix(c.ctx, "main", "production", "") != nil {
+		_, line, err := c.trib().HotfixStatus(c.ctx, "main", "production")
+		if err != nil {
 			return
 		}
-		if !strings.Contains(c.out.all.String(), "needs it before the next promotion") {
+		if line == nil || line.Merge == nil || !strings.Contains(line.Merge.Why, "needs it before the next promotion") {
 			if w.pending > 80 {
 				c.fail("trib doesn't bring %s to main, and doesn't say why", w.id)
 			}

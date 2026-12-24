@@ -181,7 +181,7 @@ func (c *client) land(w *work, wait bool, limit time.Duration) (said string, err
 	w.handed = true
 	c.out.all.Reset()
 	t := newTrib(c.repo, simBackend{party: c.party}, c.out)
-	err = t.Land(c.ctx, "main", "", wait, limit, 20*time.Second)
+	err = t.Land(c.ctx, "main", "", WaitOptions{NoWait: !wait, Timeout: limit, Interval: 20 * time.Second})
 	if err != nil {
 		c.say(c.name, err.Error())
 		return err.Error(), err

@@ -52,6 +52,9 @@ test("the branch isn't offered while it lacks a hotfix that is live, and it says
     live.hotfix.fixes[0].in = at(place);
     assert.deepEqual(offers(report(live))[0].from.map(f => f.name), ["main"]);
   }
+  const [refused] = offers(report({ refused: "it isn’t proven" }));
+  assert.deepEqual(refused.from, []);
+  assert.match(refused.rest, /^Nothing to promote yet: b{8} passed staging, but it isn’t proven\.$/);
   live.hotfix.fixes[0].in = "9".repeat(40); // too long ago to be in the report
   assert.deepEqual(offers(report(live))[0].from.map(f => f.name), ["main"]);
 });

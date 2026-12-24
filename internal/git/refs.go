@@ -2,6 +2,14 @@ package git
 
 import "strings"
 
+// CommitID identifies a resolved commit, distinct from a revision expression.
+type CommitID string
+
+// BranchName is an unqualified name, such as main or fix/queue.
+type BranchName string
+
+func (b BranchName) Ref() Ref { return Branch(string(b)) }
+
 // Ref names a fully qualified ref, suitable as an update destination.
 // Constructors qualify names. Git validates them when applying the update.
 type Ref string

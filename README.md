@@ -1471,6 +1471,12 @@ see [AGENTS.md](AGENTS.md).
 Use `script/trib` in place of `trib`. It builds the version at
 `confidence/fast`, the last one to pass, so a broken change can't approve itself.
 
+The launcher needs Python 3. It shares the CLI and adapters across worktrees in
+`$XDG_CACHE_HOME/trib/bin/<commit>` (by default `~/.cache/trib/bin/<commit>`).
+Each run removes versions unused for seven days. Older checkouts may still
+use their own ignored `.bin` directory. Go manages its module and build caches
+separately.
+
 Work on trib goes through its own queue. Commit with `script/trib commit`, then run
 `script/trib land` on your branch. Run `git fetch origin tag confidence/fast --force`
 first if your clone doesn't have the newest version.

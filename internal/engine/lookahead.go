@@ -3,7 +3,6 @@ package engine
 import (
 	"io"
 	"slices"
-	"time"
 )
 
 // A preview belongs to one active batch. Only its owner reads the result,
@@ -72,7 +71,7 @@ func (o *overtaking) tryPreview(batch string, q Request) {
 	if err != nil {
 		return
 	}
-	job.Aside, job.Once, job.speculative = true, true, true
+	job.Aside, job.Once, job.Speculative = true, true, true
 	preview := &previewCheck{key: pick.key, done: make(chan struct{})}
 	o.preview = preview
 	go func() {
@@ -91,10 +90,7 @@ func (o *overtaking) collectPreview() {
 	if !o.preview.result.Passed {
 		return
 	}
-	if o.passed == nil {
-		o.passed = map[string]time.Duration{}
-	}
-	o.passed[o.preview.key] = o.preview.result.Run
+	o.history.recordPass(o.preview.key, o.preview.result.Run)
 }
 
 // Avoid planning when all machines are occupied. Admission is checked

@@ -169,18 +169,6 @@ func TestWorkGoesQuietAndThenOutOfTheWay(t *testing.T) {
 	if len(states) != 3 || states["now"] != "active" || states["quiet"] != "quiet" || states["asleep"] != "dormant" {
 		t.Errorf("states = %v", states)
 	}
-	b.writeQueue()
-	want := `
-being worked on:
-  Work on now (now)
-           started 1m ago, no commits yet
-  Work on quiet (quiet)
-           started 3h ago, no commits yet, no activity for 3h
-  nothing for over a day on asleep
-`
-	if out := b.out.String(); !strings.Contains(out, want) {
-		t.Errorf("status:\n%s", out)
-	}
 	// Announcing it again says that somebody is still on it.
 	a.git("switch", "-q", "quiet")
 	a.start("Work on quiet")
@@ -216,11 +204,8 @@ func TestAPullRequestKeepsOldWorkInSight(t *testing.T) {
 	}
 	b.pulls(adapter.Pull{Branch: "asks", Title: "Look at this"}, adapter.Pull{Branch: "draft", Title: "Not yet", Draft: true})
 	b.mustTick()
-	if q := a.queued().Branches; len(q) != 1 || q[0].Name != "asks" || q[0].State != "active" {
+	if q := a.queued().Branches; len(q) != 1 || q[0].Name != "asks" || q[0].State != "active" || q[0].Pull == nil || q[0].Pull.URL != "https://forge.example/asks" {
 		t.Errorf("branches = %+v", q)
 	}
-	a.writeQueue()
-	if out := a.out.String(); strings.Count(out, "(asks)") != 1 || !strings.Contains(out, "https://forge.example/asks") {
-		t.Errorf("status:\n%s", out)
-	}
+
 }

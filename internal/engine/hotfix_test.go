@@ -35,7 +35,7 @@ func inAHurry(t *testing.T) (a, b *fixture, staging, production *host, first, se
 
 func (f *fixture) hotfix(branch, file, content string, trailers ...string) {
 	f.t.Helper()
-	if err := f.Hotfix(context.Background(), "main", "production", branch); err != nil {
+	if _, _, err := f.StartHotfix(context.Background(), "main", "production", branch); err != nil {
 		f.t.Fatal(err)
 	}
 	f.write(file, content)
@@ -52,7 +52,10 @@ func (f *fixture) ship(production *host, from, to string) {
 	c := &fixture{newTrib(f.repo, f.backend, new(bytes.Buffer)), f.t, new(bytes.Buffer), f.log}
 	done := make(chan error, 1)
 	go func() {
-		done <- c.Promote(context.Background(), "main", "production", to, from, false, true, 20*time.Second, 20*time.Millisecond)
+		done <- c.Promote(context.Background(), PromoteOptions{
+			Branch: "main", Stage: "production", Commit: to, From: from,
+			Wait: WaitOptions{Timeout: 20 * time.Second, Interval: 20 * time.Millisecond},
+		})
 	}()
 	eventually(f.t, "it is under way", func() bool {
 		p := f.promoted()
@@ -65,7 +68,7 @@ func (f *fixture) ship(production *host, from, to string) {
 }
 
 func (f *fixture) landHotfix() error {
-	return f.LandHotfix(context.Background(), "main", "production", "", true, 20*time.Second, 20*time.Millisecond)
+	return f.LandHotfix(context.Background(), "main", "production", "", WaitOptions{Timeout: 20 * time.Second, Interval: 20 * time.Millisecond})
 }
 
 func (f *fixture) hotfixTip() string { return f.atRemote("refs/heads/" + hotfixBranch("production")) }
@@ -111,8 +114,27 @@ func TestHotfixGoesFromProductionToMain(t *testing.T) {
 	if err := a.promote(fix, second); err == nil || !strings.Contains(err.Error(), "it lacks the hotfix "+short(fix)) {
 		t.Errorf("err = %v", err)
 	}
+	// Whoever looks hears of it before what the promotion would bring.
+	if e := a.stage("production").Environment; e.Ready != second || !strings.Contains(e.Refused, "it lacks the hotfix "+short(fix)) {
+		t.Errorf("status has %+v", e)
+	}
+	a.out.Reset()
+	if err := a.promote("", second); err != nil {
+		t.Fatal(err)
+	}
+	if why, brings := strings.Index(a.out.String(), "it can't be promoted: it lacks the hotfix"), strings.Index(a.out.String(), "it would bring:"); why < 0 || brings < why {
+		t.Errorf("it doesn't start with why not:\n%s", a.out)
+	}
 	staging.running.Store(merged)
 	eventually(t, "staging passes with it", func() bool { return a.shared("confidence/staging") == merged })
+	if e := a.stage("production").Environment; e.Ready != merged || e.Refused != "" {
+		t.Errorf("status has %+v", e)
+	}
+	a.refuse("refs/trib/promote/asked/*")
+	if err := a.promote(fix, merged); err == nil || !strings.Contains(err.Error(), "promote it on trib's page") {
+		t.Errorf("err = %v", err)
+	}
+	a.refuse("nothing")
 	a.ship(production, fix, merged)
 	eventually(t, "the hotfix branch is gone", func() bool { return a.hotfixTip() == "" })
 	if l := a.lineOf(); l != nil {

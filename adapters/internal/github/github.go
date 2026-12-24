@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -142,16 +143,38 @@ func (r Repo) ClosedPulls(ctx context.Context) (last []Pull, err error) {
 }
 
 // List returns everything on all pages of a list. Its path is within the repository.
-func List[T any](ctx context.Context, r Repo, path string) (all []T, err error) {
-	and := "?"
-	if strings.Contains(path, "?") {
-		and = "&"
+func List[T any](ctx context.Context, r Repo, path string) ([]T, error) {
+	return listPages(ctx, r, path, func(items []T) []T { return items })
+}
+
+// InstallationRepository is the part of an installed repository used by connect.
+type InstallationRepository struct {
+	FullName string `json:"full_name"`
+	CloneURL string `json:"clone_url"`
+	Archived bool
+}
+
+func (r Repo) InstallationRepositories(ctx context.Context) ([]InstallationRepository, error) {
+	type page struct{ Repositories []InstallationRepository }
+	return listPages(ctx, r, "/installation/repositories", func(p page) []InstallationRepository { return p.Repositories })
+}
+
+// GitHub returns either a bare array or a page with a named collection.
+func listPages[P, T any](ctx context.Context, r Repo, path string, items func(P) []T) (all []T, err error) {
+	u, err := url.Parse(path)
+	if err != nil {
+		return nil, err
 	}
+	query := u.Query()
+	query.Set("per_page", strconv.Itoa(perPage))
 	for page := 1; ; page++ {
-		var some []T
-		if err := r.Get(ctx, fmt.Sprintf("%s%sper_page=%d&page=%d", path, and, perPage, page), &some); err != nil {
+		query.Set("page", strconv.Itoa(page))
+		u.RawQuery = query.Encode()
+		var response P
+		if err := r.Get(ctx, u.String(), &response); err != nil {
 			return nil, err
 		}
+		some := items(response)
 		all = append(all, some...)
 		if len(some) < perPage {
 			return all, nil
