@@ -109,6 +109,7 @@ const words = { commit: "before committing", land: "before landing", run: "", la
 function proven(proofs) {
   const by = Map.groupBy(proofs, p => p.by);
   return [...by].map(([how, of]) => how === "none" ? `${list(of.map(p => p.name))}: nothing says that it passed`
+    : how === "skipped" ? `${list(of.map(p => p.name))} skipped`
     : `${list(of.map(p => p.name))} passed${words[how] ? ` ${words[how]}` : ""}`).join(", ");
 }
 

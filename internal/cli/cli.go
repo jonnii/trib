@@ -35,6 +35,8 @@ To get work onto main, make a branch and stage your changes, then run
       -wait 90s                          stop waiting after this long, with exit
                                          status 3; the checks go on, and the same
                                          command waits for them and commits
+      -skip test,soak -why "reason"      leave these checks out, for a hotfix that can't
+                                         wait for them; they run after it has landed
   trib land [-ref main] [-m title]       hand over the current branch to be merged
                                          into main, and wait until it has landed
                                          or been handed back
@@ -42,6 +44,11 @@ To get work onto main, make a branch and stage your changes, then run
                                          status 3; the work stays in line, and trib
                                          land goes on waiting for it
       -no-wait                           hand it over and leave, with status 0
+      -hotfix production                 put it on top of what that stage runs, instead of
+                                         on main; trib then merges it into main too
+  trib hotfix [-ref main] stage [branch] make a branch for a hotfix, off what the stage's
+                                         environment runs; without a branch, show the
+                                         hotfixes there and whether main has them
   trib run [-ref main] [-stage name]     check the newest commit, skipping what
                                          has evidence, and move the stage's tag
   trib watch [-every 10s]                keep doing that as new commits arrive;
@@ -146,7 +153,7 @@ func run(ctx context.Context, args []string) error {
 	var workers, watcher, taking, scale, scaleWith string
 	var most int
 	var addr string
-	var title, only, from, page string
+	var title, only, from, page, hotfix, skip, why string
 	var follow bool
 	var last int
 	var local, asJSON, landing, reverting, quarantining, noWait, clean, worker bool
@@ -160,11 +167,16 @@ func run(ctx context.Context, args []string) error {
 		flags.IntVar(&jobs, "jobs", jobs, "")
 		flags.Var(&msgs, "m", "")
 		flags.DurationVar(&limit, "wait", 0, "")
+		flags.StringVar(&skip, "skip", "", "")
+		flags.StringVar(&why, "why", "", "")
 		flags.BoolVar(&worker, "worker", false, "") // for trib itself, see steps.go
 	case "start", "drop":
 		flags.StringVar(&ref, "ref", "main", "")
+	case "hotfix":
+		flags.StringVar(&ref, "ref", "main", "")
 	case "land":
 		flags.StringVar(&ref, "ref", "main", "")
+		flags.StringVar(&hotfix, "hotfix", "", "")
 		flags.StringVar(&title, "m", "", "")
 		flags.BoolVar(&noWait, "no-wait", false, "")
 		flags.DurationVar(&limit, "wait", 0, "")
@@ -229,6 +241,10 @@ func run(ctx context.Context, args []string) error {
 	} else if args[0] == "promote" {
 		if flags.NArg() < 1 || flags.NArg() > 2 {
 			return errors.New("promote needs the name of a stage, and then maybe a commit, such as trib promote production; flags go first")
+		}
+	} else if args[0] == "hotfix" {
+		if flags.NArg() < 1 || flags.NArg() > 2 {
+			return errors.New("hotfix needs the name of a stage, and then maybe one for a new branch, such as trib hotfix production fix/login; flags go first")
 		}
 	} else if flags.NArg() > 0 {
 		return fmt.Errorf("unexpected argument %q", flags.Arg(0))
@@ -317,6 +333,9 @@ func run(ctx context.Context, args []string) error {
 	}
 	switch args[0] {
 	case "commit":
+		if err := t.Skip(skip, why); err != nil {
+			return err
+		}
 		if worker {
 			return t.CheckStaged(ctx, stage)
 		}
@@ -332,13 +351,18 @@ func run(ctx context.Context, args []string) error {
 			if err != nil {
 				self = os.Args[0]
 			}
-			return exec.Command(self, "commit", "-worker", "-stage", stage, "-jobs", strconv.Itoa(jobs), fmt.Sprintf("-clean=%t", clean))
+			return exec.Command(self, "commit", "-worker", "-stage", stage, "-jobs", strconv.Itoa(jobs), fmt.Sprintf("-clean=%t", clean), "-skip", skip, "-why", why)
 		})
 	case "start":
 		return t.Start(ctx, ref, title)
 	case "drop":
 		return t.Drop(ctx, ref)
+	case "hotfix":
+		return t.Hotfix(ctx, ref, flags.Arg(0), flags.Arg(1))
 	case "land":
+		if hotfix != "" {
+			return t.LandHotfix(ctx, ref, hotfix, title, !noWait, limit, 3*time.Second)
+		}
 		return t.Land(ctx, ref, title, !noWait, limit, 3*time.Second)
 	case "promote":
 		return t.Promote(ctx, ref, flags.Arg(0), flags.Arg(1), from, asJSON, !noWait, limit, 3*time.Second)

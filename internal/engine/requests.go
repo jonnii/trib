@@ -264,7 +264,23 @@ func (r Repo) scan(target, head string) (found []Request, stale []marker, err er
 		return nil, nil, err
 	}
 	used := map[string]bool{}
+	var hotfixes []Request
 	for _, tip := range tips {
+		if isHotfixBranch(tip.branch) {
+			// Every hotfix has to get to the main branch too, before anything else does.
+			if isHotfixBranch(target) {
+				continue
+			}
+			fixes, err := r.missing(tip.sha, head)
+			if err != nil {
+				return nil, nil, err
+			}
+			if len(fixes) > 0 {
+				hotfixes = append(hotfixes, Request{SHA: tip.sha, Branch: tip.branch, Author: tip.author, email: tip.email, Time: tip.time,
+					Since: tip.time, State: "waiting", mends: fixes, Title: r.hotfixTitle(tip.sha, fixes)})
+			}
+			continue
+		}
 		m, ok := requestFor(markers, tip.branch, tip.sha)
 		q := Request{SHA: tip.sha, Branch: tip.branch, Author: tip.author, email: tip.email, Time: tip.time, Title: tip.title, State: "waiting"}
 		if ok {
@@ -279,7 +295,7 @@ func (r Repo) scan(target, head string) (found []Request, stale []marker, err er
 		}
 	}
 	slices.SortStableFunc(found, func(a, b Request) int { return a.Time.Compare(b.Time) })
-	return found, slices.DeleteFunc(markers, func(m marker) bool { return used[m.ref] }), nil
+	return append(hotfixes, found...), slices.DeleteFunc(markers, func(m marker) bool { return used[m.ref] }), nil
 }
 
 func (r Repo) requests(target, head string) ([]Request, error) {

@@ -499,7 +499,8 @@ production runs 5db743e8, and it passed there
 
 - `-from` is the commit that you saw running there. If something else runs there by the time
   trib gets to it, trib refuses, because that isn't what you looked at.
-- Only a commit that main has been at, and that has passed the stage before, can go there.
+- Only a commit that main has been at, and that has passed the stage before, can go there, or
+  a [hotfix](#hotfixes).
   What becomes ready while you look isn't included.
 - Going back is the same command with an older commit, and shows what it would take away. It
   doesn't wait for checks or landings.
@@ -518,6 +519,55 @@ still can't write to the repository: `trib watch` asks it what people decided.
 
 What was promoted before trib could do this can't promote anything itself. So don't put trib
 back to such a version with trib.
+
+### Hotfixes
+
+When production needs a fix now, main may have a lot more that isn't ready. A hotfix goes on
+top of what production runs, and brings nothing else:
+
+```
+$ trib hotfix production fix/login
+made fix/login off d5f8ce69, which is what production runs
+$ trib commit -m "Let people log in again"
+$ trib land -hotfix production
+landed on trib/hotfix/production as 7c21b0aa, 1m12s after it was handed over
+$ trib promote production
+```
+
+`trib watch -land` lands it on `trib/hotfix/production`, a branch that it makes when the first
+hotfix comes. More hotfixes go on top of each other there. They need the checks of all
+stages before production, except for those of stages with an environment, such as staging,
+which never run a hotfix. An open pull request holds a hotfix like any other work.
+`trib promote production` then proposes the newest hotfix, and a person still decides.
+
+If there is no time for a check, a hotfix can skip it, with the reason:
+
+```
+trib commit -skip test,soak -why "nobody can log in" -m "Let people log in again"
+```
+
+That puts `Trib-Skip` and `Trib-Skip-Reason` trailers in the commit, which you can also write
+by hand. They only count on the hotfix branch. trib runs the skipped checks once the hotfix has
+landed there, without holding it up, and `trib status` and `trib promote` say how they did.
+
+Main needs every hotfix too, or the next promotion would undo it:
+
+- trib merges each one into main as soon as it lands, first in line and with all of main's
+  checks.
+- If it conflicts or fails there, `trib status` says so. Merge it into a branch off main by
+  hand, or write a better fix there, with the trailer `Trib-Hotfix: 7c21b0aa` in its commit
+  message. Land that as usual.
+- Until main has a hotfix in one of these ways, and that wasn't reverted or quarantined since,
+  trib refuses to promote a commit from main that lacks it. It takes your word that a commit
+  with the trailer does the same. A test that comes with the hotfix, and goes to main as
+  well, is better proof.
+
+Once production runs a commit from main again, the hotfix branch is gone. Going back to what
+production ran before takes a hotfix away, and `trib promote` warns about that. `trib hotfix
+production` shows the hotfixes there are and whether main has them.
+
+Hotfixes go through `trib watch`, so they need it to work. If that is what broke, deploy in your
+usual way.
 
 ## Sharing tags
 
