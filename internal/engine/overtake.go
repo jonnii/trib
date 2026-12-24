@@ -152,6 +152,7 @@ func (o *overtaking) look(ctx context.Context) error {
 	if err := o.publish(ctx); err != nil {
 		return err
 	}
+	clock := landingClock{start: time.Now()}
 	tip, batch := o.head, o.batch
 	var work []Request
 	var trees []string
@@ -186,7 +187,7 @@ func (o *overtaking) look(ctx context.Context) error {
 	}
 	landing := o.head
 	for i, q := range work {
-		if landing, err = o.repo.commitLanding(trees[i], landing, q, len(work), nil); err != nil {
+		if landing, err = o.commitTimed(clock, trees[i], landing, q, len(work), nil); err != nil {
 			return err
 		}
 	}

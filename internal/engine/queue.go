@@ -102,6 +102,9 @@ type Queue struct {
 // QueueReport is what the machine landing work last said about it. Work is known
 // by its request, so handing it over again starts afresh.
 type QueueReport struct {
+	// Completed approval gate intervals, keyed by handover and pruned on each scan.
+	GateWait map[string]time.Duration `json:"gateWait,omitempty"`
+
 	Interrupted     *interruptedBatch `json:"interrupted,omitempty"`
 	RequestRefs     bool              `json:"request_refs,omitempty"`     // the worker understands request refs
 	RequestBranches bool              `json:"request_branches,omitempty"` // and the ones that are branches
@@ -183,7 +186,7 @@ func (l *Landing) read(trailer string) (timed bool) {
 // LandingTimes reads recorded handover-to-land durations in seconds. A previous
 // head still in this snapshot's first-parent history lets the caller append to
 // its totals. Otherwise rebuild them, including after a rewrite or long gap.
-func (t *Trib) LandingTimes(commits []Commit, previous string) (seconds []float64, rebuild bool, err error) {
+func (t *Trib) LandingTimes(commits []Commit, previous string) (times []LandingTiming, rebuild bool, err error) {
 	if len(commits) == 0 {
 		return nil, true, nil
 	}
@@ -206,10 +209,10 @@ func (t *Trib) LandingTimes(commits []Commit, previous string) (seconds []float6
 	for entry := range strings.SplitSeq(out, "\x00") {
 		var l Landing
 		if l.read(entry) && l.Request != "" {
-			seconds = append(seconds, l.Waited)
+			times = append(times, LandingTiming{Seconds: l.Waited, Phases: readPhases(entry, l.Waited)})
 		}
 	}
-	return seconds, rebuild, nil
+	return times, rebuild, nil
 }
 
 // queue combines what the branches ask for with what the lander said about it.

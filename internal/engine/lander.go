@@ -325,6 +325,7 @@ type landingPlan struct {
 // A preparedLanding keeps the checked requests and trees separate from
 // the report of the attempt. Only the last merge gets the batch evidence.
 type preparedLanding struct {
+	clock    landingClock
 	owner    *lander
 	head     string
 	work     []Request
@@ -333,16 +334,19 @@ type preparedLanding struct {
 }
 
 func (l *lander) land(ctx context.Context, head string, work []Request) (*attempt, error) {
+	started := time.Now()
 	a := &attempt{head: head}
 	batch, err := l.planLanding(head, work, a)
 	if err != nil || batch == nil {
 		return a, err
 	}
 	defer l.worker.progress("", nil)
+	checking := time.Now()
 	ready, err := l.prepareLanding(ctx, batch)
 	if err != nil || ready == nil {
 		return a, err
 	}
+	ready.clock = landingClock{start: started, verification: time.Since(checking)}
 	a.commits, err = ready.apply(ctx)
 	a.landed = len(a.commits) > 0
 	return a, err
@@ -485,7 +489,7 @@ func (ready *preparedLanding) apply(ctx context.Context) ([]string, error) {
 		if i == len(work)-1 {
 			evidence = ready.trailers // it is only about what came of all of them
 		}
-		if landing, err = l.repo.commitLanding(ready.trees[i], landing, q, len(work), evidence); err != nil {
+		if landing, err = l.commitTimed(ready.clock, ready.trees[i], landing, q, len(work), evidence); err != nil {
 			return nil, err
 		}
 		commits = append(commits, landing)
