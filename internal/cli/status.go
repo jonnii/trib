@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-
 	"time"
 
 	"github.com/jonnii/trib/internal/engine"
@@ -48,7 +47,7 @@ func writeStage(out io.Writer, st engine.StageSnapshot) {
 		writeEnvironment(out, st)
 	}
 	switch {
-	case e != nil && st.State == "passed":
+	case e != nil && st.State == engine.StageStatePassed:
 		return
 	case e != nil:
 	case st.Behind == 0:
@@ -66,23 +65,23 @@ func writeStage(out io.Writer, st engine.StageSnapshot) {
 		fmt.Fprintf(out, "\n%s: tag at %s, %s behind\n", st.Name, short(st.Tagged), commits(st.Behind))
 	}
 	writeClean(out, st)
-	if st.State == "passed" {
-		return // everything that got this far
-	}
-	if st.Waiting != "" {
+	if st.Waiting != "" && st.State != engine.StageStatePassed {
 		fmt.Fprintf(out, "  waiting, because %s\n", st.Waiting)
 	}
 	switch st.State {
-	case "checking":
+	case engine.StageStatePassed:
+		return
+	case engine.StageStateWaiting: // The reason, if known, was printed above.
+	case engine.StageStateChecking:
 		fmt.Fprintf(out, "  checking %s now\n", short(st.Target))
-	case "failed":
+	case engine.StageStateFailed:
 		fmt.Fprintf(out, "  %s failed; trib explain has the output and how to reproduce it\n", short(st.Target))
 		if len(st.Outages) > 0 && st.Outages[0].Ended == nil {
 			fmt.Fprintf(out, "  broken for %s\n", st.Outages[0].DurationText())
 		}
-	case "stuck":
+	case engine.StageStateStuck:
 		fmt.Fprintf(out, "  can't check %s: %s\n", cmp.Or(short(st.Target), "it"), st.Error)
-	case "quiet":
+	case engine.StageStateQuiet:
 		fmt.Fprintf(out, "  %s was being checked, but nothing has been heard since %s\n",
 			short(st.Target), st.Updated.Local().Format(time.DateTime))
 	}
@@ -90,7 +89,7 @@ func writeStage(out io.Writer, st engine.StageSnapshot) {
 		switch {
 		case c.Evidence != "":
 			fmt.Fprintf(out, "  proven   %-12s evidence in %s\n", c.Name, short(c.Evidence))
-		case c.State == "waiting":
+		case c.State == engine.CheckStateWaiting:
 			fmt.Fprintf(out, "  missing  %s\n", c.Name)
 		default:
 			fmt.Fprintf(out, "  %-8s %s\n", c.State, c.Name)
@@ -126,7 +125,7 @@ func writeEnvironment(out io.Writer, s engine.StageSnapshot) {
 	switch {
 	case e.Running == "":
 		fmt.Fprint(out, "not known to be running anything")
-	case s.State == "passed":
+	case s.State == engine.StageStatePassed:
 		fmt.Fprintf(out, "running %s, which passed", short(e.Running))
 	default:
 		fmt.Fprintf(out, "running %s", short(e.Running))
