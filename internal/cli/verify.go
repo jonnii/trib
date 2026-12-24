@@ -15,7 +15,7 @@ func verifyCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 	var ref, stage, checkUser, workers, page, scale, scaleWith string
 	var lookahead, landing, reverting, quarantining, local, clean bool
 	var drain, every, cleanEvery time.Duration
-	jobs := runtime.NumCPU()
+	jobs := runtime.GOMAXPROCS(0) // which knows of a container's limit
 	if flags.Name() == "watch" {
 		flags.BoolVar(&lookahead, "lookahead", false, "")
 		flags.DurationVar(&drain, "drain", 0, "")

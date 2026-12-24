@@ -24,7 +24,7 @@ func commitCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 	var stage, skip, why string
 	var clean, worker bool
 	var limit time.Duration
-	jobs := runtime.NumCPU()
+	jobs := runtime.GOMAXPROCS(0) // which knows of a container's limit
 	flags.StringVar(&stage, "stage", "", "")
 	flags.BoolVar(&clean, "clean", false, "")
 	flags.IntVar(&jobs, "jobs", jobs, "")
