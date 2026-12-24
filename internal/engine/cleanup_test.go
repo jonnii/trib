@@ -1,7 +1,9 @@
 package engine
 
 import (
+	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -137,7 +139,7 @@ func TestAPushWinsOverCleanup(t *testing.T) {
 	a.write("more", "")
 	a.git("commit", "-q", "-m", "more")
 	a.git("push", "-q", "origin", "one")
-	if err := l.deleteBranches(context.Background(), []landedBranch{{"one", was}, {"two", a.git("rev-parse", "two")}}); err != nil {
+	if err := l.deleteBranches(context.Background(), []LandedBranch{{Branch: "one", Commit: was}, {Branch: "two", Commit: a.git("rev-parse", "two")}}); err != nil {
 		t.Fatal(err)
 	}
 	b.wantLeft(b.branchesThere(), "one")
@@ -270,5 +272,47 @@ func TestCleanupSetting(t *testing.T) {
 		if after, on := c.CleanupAfter(); after != want || on != (want > 0) {
 			t.Errorf("%s: %v, %v", text, after, on)
 		}
+	}
+}
+
+func TestPreviewCleanup(t *testing.T) {
+	a, b := withForge(t, "cleanup: 2h\n")
+	a.onTop("work", "origin/main", "one")
+	a.handOver()
+	a.onTop("reviewed", "origin/main", "two")
+	a.handOver()
+	b.mustTick()
+	b.mustTick()
+	a.git("fetch", "-q", "origin")
+	a.git("push", "-q", "origin", "origin/main:refs/heads/fresh", "work:refs/heads/copy")
+	b.pulls(adapter.Pull{Branch: "reviewed", Into: "release"})
+	look := func() (*CleanupPreview, map[string]string) {
+		t.Helper()
+		p, err := b.PreviewCleanup(context.Background(), "main")
+		if err != nil {
+			t.Fatal(err)
+		}
+		kept := map[string]string{}
+		for _, branch := range p.Branches {
+			if kept[branch.Branch] = branch.Kept; (branch.Kept == "") != (branch.Due != nil) {
+				t.Errorf("%+v is due and stays", branch)
+			}
+		}
+		return p, kept
+	}
+	p, kept := look()
+	if want := map[string]string{"work": "", "reviewed": keptPull, "fresh": keptNew, "copy": keptOthers}; !maps.Equal(kept, want) || p.Off || p.Problem != "" {
+		t.Errorf("preview = %+v", p)
+	}
+	for _, branch := range p.Branches {
+		if left := time.Until(*cmp.Or(branch.Due, new(time.Time))); branch.Branch == "work" && (left < 110*time.Minute || left > 2*time.Hour) {
+			t.Errorf("work is due in %s", left)
+		}
+	}
+	b.wantLeft(b.branchesThere(), "copy fresh reviewed work")
+
+	b.answers("pulls", "{}")
+	if p, kept := look(); p.Problem == "" || kept["work"] != "" {
+		t.Errorf("without an answer about pull requests: %+v", p)
 	}
 }

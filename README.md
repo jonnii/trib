@@ -389,6 +389,25 @@ again. Your own clone keeps its copy. `trib events` says which branches were del
 git push origin <commit>:refs/heads/<branch>
 ```
 
+To see what would go before it does, run this. It deletes nothing, and also says which
+branches stay although main has all of them, and why:
+
+```
+$ trib cleanup -dry-run
+trib watch -land deletes a branch 1h after its work landed on main. This only shows which.
+
+Due now (1)
+  add-a-thing     3f2a9c1e
+
+Due later (1)
+  fix-the-thing   91c7d0b2  in 40m
+
+Stay, though main has all of them (1)
+  next-thing      5be01f7a  it may be new, without commits of its own yet
+```
+
+It works with any version that runs `trib watch`, so you can look before you update that.
+
 trib looks every 5 minutes and deletes at most 50 at a time, so the first time can take a while.
 
 ### Previewing conflicts

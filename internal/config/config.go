@@ -200,8 +200,8 @@ func (c *Config) validate() error {
 	return nil
 }
 
-// defaultCleanup is how long branches stay after they landed if trib.yaml doesn't say.
-const defaultCleanup = time.Hour
+// DefaultCleanup is how long branches stay after they landed if trib.yaml doesn't say.
+const DefaultCleanup = time.Hour
 
 // CleanupAfter says how long after work landed its branch goes, and whether it does at all.
 func (c *Config) CleanupAfter() (after time.Duration, on bool) {
@@ -212,7 +212,7 @@ func (c *Config) CleanupAfter() (after time.Duration, on bool) {
 func parseCleanup(text string) (after time.Duration, on bool, err error) {
 	switch text {
 	case "":
-		return defaultCleanup, true, nil
+		return DefaultCleanup, true, nil
 	case "never", "off", "false", "no":
 		return 0, false, nil
 	}
