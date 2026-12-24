@@ -224,7 +224,7 @@ func (l *lander) landedBranches(head string, after time.Duration) (all []LandedB
 				return nil, err
 			}
 			var first arrival // the first commit on the line that has it
-			for _, commit := range strings.Fields(way) {
+			for commit := range strings.FieldsSeq(way) {
 				if a, on := line[commit]; on {
 					first = a
 				}
