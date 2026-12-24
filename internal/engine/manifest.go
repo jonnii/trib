@@ -33,14 +33,21 @@ type Manifest struct {
 	Files int      `json:"files"` // how many differ in the end, whatever happened between
 	Added int      `json:"added"` // lines
 	Cut   int      `json:"cut"`
-	// Choices are the commits that could go there instead, newest first.
-	Choices []Commit `json:"choices"`
+	// Verification is the preceding stage's verdict for To and each preview candidate.
+	Verification string `json:"verification"`
+	// Choices include skipped commits so they can be inspected.
+	Choices []Choice `json:"choices"`
 	// Refused says why To can't go there, if it can't.
 	Refused string `json:"refused,omitempty"`
 	// Hotfix is set if To is a hotfix, on top of what runs there and not on the branch.
 	Hotfix bool `json:"hotfix,omitempty"`
 	// Hotfixes are the ones that run there or are about to, and how To has them, newest first.
 	Hotfixes []Hotfix `json:"hotfixes,omitempty"`
+}
+
+type Choice struct {
+	Commit
+	Verification string `json:"verification"`
 }
 
 // Change is one piece of work that reaches an environment.
@@ -114,10 +121,11 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, passed, err := t.repo.tag(before.Tag())
+	passes, err := t.repo.stagePasses(before)
 	if err != nil {
 		return nil, err
 	}
+	passed := passes.latest
 	_, from, err := t.repo.tag(stage.EnvironmentTag())
 	if err != nil {
 		return nil, err
@@ -158,8 +166,12 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 		return nil, fmt.Errorf("%s was never the newest commit on %s, so it can't be promoted", short(to), ref)
 	}
 	m := &Manifest{Version: 1, Stage: stage.Name, After: before.Name, From: from, Changes: []Change{}, Look: []string{}}
+	m.Verification = passes.verdict(line, to)
+	if fix {
+		m.Verification = "hotfix"
+	}
 	if m.Hotfix, m.Refused = fix, why; !fix && why == "" {
-		m.Refused = refusal(line, before, passed, to, ref)
+		m.Refused = passes.refusal(line, before, to, ref)
 	}
 	if fixes != nil {
 		m.Hotfixes = fixes.Fixes
@@ -175,14 +187,18 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 		}
 	}
 	if start := slices.Index(line, passed); start >= 0 {
-		if m.Choices, err = t.repo.history(passed, 0, 50); err != nil {
+		choices, err := t.repo.history(passed, 0, 50)
+		if err != nil {
 			return nil, err
+		}
+		for _, c := range choices {
+			m.Choices = append(m.Choices, Choice{c, passes.verdict(line, c.SHA)})
 		}
 	}
 	if fixes != nil {
-		var also []Commit
+		var also []Choice
 		for _, f := range fixes.Fixes {
-			also = append(also, f.Commit)
+			also = append(also, Choice{f.Commit, "hotfix"})
 		}
 		m.Choices = append(also, m.Choices...)
 	}
@@ -191,6 +207,7 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 	} else {
 		m.To = it[0]
 	}
+	history := map[string]stagePasses{before.Name: passes}
 	runs := map[string]Timing{} // what trib ran on a commit, by stage and commit
 	for _, s := range config.Stages {
 		rep, err := t.repo.report(s.Name)
@@ -218,7 +235,7 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 			return nil, err
 		}
 	}
-	if m.Proof, err = t.proofs(mine, stage, on, to, found, runs); err != nil {
+	if m.Proof, err = t.proofs(mine, stage, on, to, found, runs, history); err != nil {
 		return nil, err
 	}
 
@@ -248,7 +265,7 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 	if from == to {
 		return m, nil
 	}
-	if err := t.changes(m, config, on, low, high, runs); err != nil {
+	if err := t.changes(m, config, on, low, high, runs, history); err != nil {
 		return nil, err
 	}
 	out, err := t.repo.git("diff", "--no-ext-diff", "--no-renames", "--numstat", from, to)
@@ -267,9 +284,20 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 	return m, nil
 }
 
+func (v stagePasses) verdict(line []string, commit string) string {
+	if v.verified(commit) {
+		return "verified"
+	}
+	if good := slices.Index(line, v.latest); good >= 0 && slices.Index(line, commit) > good {
+		return "superseded"
+	}
+	return "unverified"
+}
+
 // refusal says why a commit can't go to a stage, if it can't. The line is where the branch
 // has been, newest first.
-func refusal(line []string, before Stage, passed, commit, ref string) string {
+func (v stagePasses) refusal(line []string, before Stage, commit, ref string) string {
+	passed := v.latest
 	at, good := slices.Index(line, commit), slices.Index(line, passed)
 	switch {
 	case at < 0:
@@ -278,12 +306,14 @@ func refusal(line []string, before Stage, passed, commit, ref string) string {
 		return "nothing has passed " + before.Name + " yet"
 	case at < good:
 		return fmt.Sprintf("%s hasn't passed %s", short(commit), before.Name)
+	case !v.verified(commit):
+		return fmt.Sprintf("%s has no recorded pass for %s. Only a later commit (%s) is known to have passed", short(commit), before.Name, short(passed))
 	}
 	return ""
 }
 
 // proofs says how a commit got through the stages before one.
-func (t *Trib) proofs(config *Config, until Stage, line []string, commit string, found map[string]string, runs map[string]Timing) ([]Proof, error) {
+func (t *Trib) proofs(config *Config, until Stage, line []string, commit string, found map[string]string, runs map[string]Timing, history map[string]stagePasses) ([]Proof, error) {
 	proofs := []Proof{}
 	skipped, _, err := t.repo.skips(commit)
 	if err != nil {
@@ -299,20 +329,26 @@ func (t *Trib) proofs(config *Config, until Stage, line []string, commit string,
 		if s.Name == until.Name {
 			break
 		}
-		_, tagged, err := t.repo.tag(s.Tag())
-		if err != nil {
-			return nil, err
+		passes, ok := history[s.Name]
+		if !ok {
+			var err error
+			passes, err = t.repo.stagePasses(s)
+			if err != nil {
+				return nil, err
+			}
+			history[s.Name] = passes
 		}
-		reached := tagged != "" && slices.Index(line, tagged) >= 0 && slices.Index(line, tagged) <= slices.Index(line, commit)
+		tagged := passes.latest
+		verdict := passes.verdict(line, commit)
 		ran, here := runs[s.Name+" "+commit]
 		if s.Environment != "" {
 			p := Proof{Name: s.Name, By: "none"}
-			if here || tagged == commit {
+			if verdict == "verified" {
 				p.By, p.Commit = "run", commit
 				if here {
 					p.Time = &ran.Time
 				}
-			} else if reached {
+			} else if verdict == "superseded" {
 				p.By, p.Commit = "later", tagged
 			}
 			proofs = append(proofs, p)
@@ -335,9 +371,9 @@ func (t *Trib) proofs(config *Config, until Stage, line []string, commit string,
 				}
 			case i >= 0:
 				p.By, p.Commit, p.Time = "run", commit, &ran.Time
-			case tagged == commit:
+			case verdict == "verified":
 				p.By, p.Commit = "run", commit
-			case reached:
+			case verdict == "superseded":
 				p.By, p.Commit = "later", tagged
 			}
 			if p.By == "none" && slices.Contains(skipped, c.name) {
@@ -359,7 +395,7 @@ func (r Repo) landed(commit string) (bool, error) {
 }
 
 // changes lists what is on the branch after one commit, up to another.
-func (t *Trib) changes(m *Manifest, config *Config, line []string, low, high string, runs map[string]Timing) error {
+func (t *Trib) changes(m *Manifest, config *Config, line []string, low, high string, runs map[string]Timing, history map[string]stagePasses) error {
 	n := slices.Index(line, low) - slices.Index(line, high)
 	list, err := t.repo.history(high, 0, min(n, mostChanges))
 	if err != nil {
@@ -397,7 +433,7 @@ func (t *Trib) changes(m *Manifest, config *Config, line []string, low, high str
 		if len(then.Stages) > 1 {
 			first = then.Stages[1]
 		}
-		if change.Proof, err = t.proofs(then, first, line, c.SHA, found, runs); err != nil {
+		if change.Proof, err = t.proofs(then, first, line, c.SHA, found, runs, history); err != nil {
 			return err
 		}
 		m.Changes = append(m.Changes, change)
@@ -556,7 +592,7 @@ func (t *Trib) lookFor(m *Manifest, config *Config, stage Stage, from, to string
 	}
 	for _, p := range m.Proof {
 		if p.By == "later" {
-			say("%s didn't run on this commit. It passed on %s, which has more in it.", p.Name, short(p.Commit))
+			say("%s has no recorded pass on this commit. It passed on %s, which has more in it.", p.Name, short(p.Commit))
 		}
 	}
 	for _, s := range config.Stages {
@@ -649,6 +685,7 @@ func (m *Manifest) say(out io.Writer) {
 	if len(m.Changes) > 0 {
 		fmt.Fprintf(out, "  %s, %s, +%d -%d\n", plural(len(m.Changes), "change"), plural(m.Files, "file"), m.Added, m.Cut)
 	}
+	fmt.Fprintf(out, "  %s on %s: %s\n", short(m.To.SHA), m.After, m.Verification)
 	if len(m.Proof) > 0 {
 		fmt.Fprintf(out, "  %s\n", brief(m.Proof, m.To.SHA))
 	}
