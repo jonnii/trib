@@ -86,7 +86,7 @@ func (f *fixture) unpushed(command, kind string) Job {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	return Job{Check: "c", Command: command, Commit: commit, Kind: kind}
+	return Job{Check: "c", Command: command, Commit: commit, Kind: StageName(kind)}
 }
 
 func TestWorkersLandWork(t *testing.T) {
@@ -204,7 +204,7 @@ func TestWhatSomebodyWaitsForGoesFirst(t *testing.T) {
 	for _, job := range []Job{{Check: "search", Aside: true}, {Check: "soak", Rank: 1}, {Check: "land"}, {Check: "land too"}} {
 		p.put(&task{job: job, ctx: context.Background()})
 	}
-	for _, want := range []string{"land", "land too", "soak", "search"} {
+	for _, want := range []CheckName{"land", "land too", "soak", "search"} {
 		asks := make(chan attemptID, 1)
 		w.asks = asks
 		p.offer(w)
@@ -489,7 +489,7 @@ func TestLandingAndSlowChecksDontShareAWorker(t *testing.T) {
 	run := func(name, kind string, rank int, backend Backend) chan bool {
 		done := make(chan bool, 1)
 		job := b.unpushed("echo x >> "+at(name)+"; until test -e "+at(name+"-ends")+"; do sleep 0.02; done", kind)
-		job.Check, job.Rank = name, rank
+		job.Check, job.Rank = CheckName(name), rank
 		if name == "soak" {
 			job.Turn = func(running bool) { turns <- running }
 		}
@@ -612,7 +612,7 @@ func TestWhatHasToMakeRoom(t *testing.T) {
 		var got []string
 		for _, r := range p.running {
 			r.silent.Stop()
-			got = append(got, r.job.Check)
+			got = append(got, string(r.job.Check))
 		}
 		slices.Sort(got)
 		if strings.Join(got, " ") != c.want || len(p.waiting)+len(got) != len(c.running)+1 {

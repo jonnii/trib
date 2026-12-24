@@ -529,7 +529,7 @@ type simBackend struct {
 func (b simBackend) Run(ctx context.Context, job Job, out io.Writer) (res Result, err error) {
 	for try := 0; ; try++ {
 		b.mu.Lock()
-		key := job.Check + " " + job.Commit
+		key := string(job.Check) + " " + job.Commit
 		if b.workerFaults && b.connected != nil && try == 0 {
 			b.nth["worker run"]++
 			if pick(b.seed, "worker run", b.nth["worker run"])%10 == 0 {
@@ -552,7 +552,7 @@ func (b simBackend) Run(ctx context.Context, job Job, out io.Writer) (res Result
 		}
 		b.count("check runs")
 		res.Run += took
-		why := b.read(job.Commit).fails(job.Check)
+		why := b.read(job.Commit).fails(string(job.Check))
 		if why == "" && b.down() {
 			b.count("failures in an outage")
 			why = "the service it needs is down"
