@@ -199,12 +199,12 @@ func (l *live) handler(ctx context.Context, look func(time.Duration) ([]byte, er
 					fmt.Fprintf(&parts, "id: %d\nevent: ping\ndata:\n\n", last)
 				}
 				first = false
-				if news := after(events, last); len(news) > 0 {
-					last = news[len(news)-1].N
-					data, err := json.Marshal(newest(news, eventsAtOnce))
+				if len(after(events, last)) > 0 {
+					data, err := json.Marshal(news(events, last, eventsAtOnce))
 					if err != nil {
 						return
 					}
+					last = events[len(events)-1].N
 					fmt.Fprintf(&parts, "id: %d\nevent: happened\ndata: %s\n\n", last, data)
 				}
 			}
@@ -262,7 +262,8 @@ func (l *live) watcher(w http.ResponseWriter, r *http.Request) {
 // pageEvent is an event the way the page shows it.
 type pageEvent struct {
 	engine.Event
-	Text string `json:"text"`
+	Text string   `json:"text"`
+	Of   []string `json:"of,omitempty"` // what it is a step of, see grouped
 }
 
 func after(events []engine.Event, n int64) []engine.Event {
@@ -273,11 +274,19 @@ func after(events []engine.Event, n int64) []engine.Event {
 	return events[i:]
 }
 
-// newest returns the last n events, newest first.
-func newest(events []engine.Event, n int) []pageEvent {
-	found := []pageEvent{}
+// news returns what happened after the event with number last, newest first. It also has
+// earlier events that turned out to be steps of something else since.
+func news(events []engine.Event, last int64, n int) []pageEvent {
+	found, of := []pageEvent{}, grouped(events)
+	landed := map[string]bool{}
 	for i := len(events) - 1; i >= 0 && len(found) < n; i-- {
-		found = append(found, pageEvent{events[i], events[i].String()})
+		e := events[i]
+		if e.N > last && e.Kind == engine.WorkLanded {
+			landed[e.Commit] = true
+		}
+		if e.N > last || e.Stage != "" && landed[e.Commit] {
+			found = append(found, pageEvent{e, e.String(), of[i]})
+		}
 	}
 	return found
 }
@@ -295,9 +304,9 @@ type wanted struct {
 
 // pageOfEvents returns the newest events that are wanted, before a number if that isn't zero.
 func pageOfEvents(events []engine.Event, before int64, want wanted) eventsReply {
-	reply := eventsReply{Events: []pageEvent{}}
+	reply, of := eventsReply{Events: []pageEvent{}}, grouped(events)
 	for i := len(events) - 1; i >= 0; i-- {
-		e := pageEvent{events[i], events[i].String()}
+		e := pageEvent{events[i], events[i].String(), of[i]}
 		if before != 0 && e.N >= before || !want.has(e) {
 			continue
 		}

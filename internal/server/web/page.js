@@ -391,8 +391,10 @@ $("raise").addEventListener("click", () => {
 $("happened").addEventListener("click", e => {
   const act = e.target.closest("[data-events]")?.dataset.events, n = Number(e.target.closest("[data-event]")?.dataset.event);
   if (act) return void events[act](draw);
-  if (!n) return;
-  spotted = spotted === n ? 0 : n;
+  if (!n || e.target.closest("ol")) return;
+  // Something with steps opens and closes with it.
+  const entry = e.target.closest("details");
+  spotted = entry ? entry.open ? 0 : n : spotted === n ? 0 : n;
   draw();
   const at = $("log").querySelector(".spotted") ?? $("dots").querySelector("circle:not(.dim)");
   if (spotted) at?.scrollIntoView({ block: "nearest" });
