@@ -255,6 +255,7 @@ func (l *lander) holdBack(u *unlanded, head string, requests []Request) error {
 		config = &Config{} // whoever needs it says so, and what mends it can land
 	}
 	var behind []Verdict
+	gateWait := map[string]time.Duration{}
 	for _, q := range requests {
 		if verdict(l.report.Returned, q.id()) != nil {
 			continue
@@ -263,18 +264,30 @@ func (l *lander) holdBack(u *unlanded, head string, requests []Request) error {
 		if err != nil {
 			return err
 		}
+		now := time.Now()
+		was := verdict(l.report.Behind, q.id())
+		same := was != nil && v != nil && was.Why == v.Why && was.BlockedBy == v.BlockedBy
+		total := l.report.GateWait[q.id()]
+		// waitsFor distinguishes dependencies by BlockedBy. An unchanged
+		// gate keeps its original start without publishing on every poll.
+		if was != nil && was.BlockedBy == "" && !same && !was.Time.IsZero() {
+			total += max(0, now.Sub(was.Time))
+		}
+		if total > 0 {
+			gateWait[q.id()] = total
+		}
 		if v == nil {
 			continue
 		}
-		v.Request, v.Time = q.id(), time.Now()
-		if was := verdict(l.report.Behind, q.id()); was != nil && was.Why == v.Why {
+		v.Request, v.Time = q.id(), now
+		if same {
 			v.Time = was.Time
 		} else {
 			fmt.Fprintf(l.out, "%s from %s waits: %s\n", short(q.SHA), q.Branch, v.Why)
 		}
 		behind = append(behind, *v)
 	}
-	l.report.Behind = behind
+	l.report.Behind, l.report.GateWait = behind, gateWait
 	return nil
 }
 

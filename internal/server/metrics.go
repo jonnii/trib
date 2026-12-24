@@ -9,34 +9,66 @@ import (
 	"github.com/jonnii/trib/internal/engine"
 )
 
-var bounds = [...]int{5, 15, 30, 60, 90, 120, 180, 240, 300, 450, 600, 900, 1800, 3600, 7200, 21600, 86400}
+var bounds = [...]float64{0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 15, 30, 60, 90, 120, 180, 240, 300, 450, 600, 900, 1800, 3600, 7200, 21600, 86400}
 
 // Only retain totals and the head they cover. The event log and the page's
 // recent landings both age out, so neither can back a cumulative histogram.
 type landingHistogram struct {
-	mu      sync.Mutex
-	head    string
+	mu sync.Mutex
+	landingTotals
+}
+
+type landingTotals struct {
+	head string
+	histogram
+	approval, queue, verification, merge histogram
+}
+
+type histogram struct {
 	buckets [len(bounds)]int64
 	count   int64
 	sum     float64
 }
 
+func (h *histogram) observe(seconds float64) {
+	for i, b := range bounds {
+		if seconds <= b {
+			h.buckets[i]++
+		}
+	}
+	h.count++
+	h.sum += seconds
+}
+
+func (h *histogram) write(w io.Writer, name, phase string) {
+	label, prefix := "", ""
+	if phase != "" {
+		label = "{phase=\"" + phase + "\"}"
+		prefix = "phase=\"" + phase + "\","
+	}
+	for i, b := range bounds {
+		fmt.Fprintf(w, "trib_%s_bucket{%sle=\"%g\"} %d\n", name, prefix, b, h.buckets[i])
+	}
+	fmt.Fprintf(w, "trib_%s_bucket{%sle=\"+Inf\"} %d\n", name, prefix, h.count)
+	fmt.Fprintf(w, "trib_%s_sum%s %g\ntrib_%s_count%s %d\n", name, label, h.sum, name, label, h.count)
+}
+
 func (h *landingHistogram) update(t *engine.Trib, commits []engine.Commit) error {
-	seconds, rebuild, err := t.LandingTimes(commits, h.head)
+	times, rebuild, err := t.LandingTimes(commits, h.head)
 	if err != nil {
 		return err
 	}
 	if rebuild {
-		h.head, h.buckets, h.count, h.sum = "", [len(bounds)]int64{}, 0, 0
+		h.landingTotals = landingTotals{}
 	}
-	for _, s := range seconds {
-		for i, b := range bounds {
-			if s <= float64(b) {
-				h.buckets[i]++
-			}
+	for _, timing := range times {
+		h.observe(timing.Seconds)
+		if p := timing.Phases; p != nil {
+			h.approval.observe(p.Approval.Seconds())
+			h.queue.observe(p.Queue.Seconds())
+			h.verification.observe(p.Verification.Seconds())
+			h.merge.observe(p.Merge.Seconds())
 		}
-		h.count++
-		h.sum += s
 	}
 	if len(commits) > 0 {
 		h.head = commits[0].SHA
@@ -62,10 +94,13 @@ func writeMetrics(w io.Writer, s *engine.Snapshot, h *landingHistogram) {
 	}
 	gauge("snapshot_timestamp_seconds", "Unix time of the latest successful snapshot.", s.Taken.Unix())
 	family("time_to_land_seconds", "Seconds from handover to landing for each timed request on the first-parent history.", "histogram")
-	for i, b := range bounds {
-		fmt.Fprintf(w, "trib_time_to_land_seconds_bucket{le=\"%d\"} %d\n", b, h.buckets[i])
-	}
-	fmt.Fprintf(w, "trib_time_to_land_seconds_bucket{le=\"+Inf\"} %d\ntrib_time_to_land_seconds_sum %g\ntrib_time_to_land_seconds_count %d\n", h.count, h.sum, h.count)
+	h.write(w, "time_to_land_seconds", "")
+	const phase = "landing_phase_seconds"
+	family(phase, "Wall time by phase of a landing with complete phase data.", "histogram")
+	h.approval.write(w, phase, "approval")
+	h.queue.write(w, phase, "queue")
+	h.verification.write(w, phase, "verification")
+	h.merge.write(w, phase, "merge")
 	family("stage_commits_behind", "Commits past the verified tag.", "gauge")
 	for _, stage := range s.Stages {
 		fmt.Fprintf(w, "trib_stage_commits_behind{stage=\"%s\"} %d\n", escapeLabel.Replace(stage.Name), stage.Behind)

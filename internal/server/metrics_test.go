@@ -82,11 +82,17 @@ func TestMetrics(t *testing.T) {
 		}
 	}
 	check([]engine.Commit{first}, 1, 15)
-	second := land("0s")
-	check([]engine.Commit{second, first}, 2, 15)
-	check([]engine.Commit{second, first}, 2, 15)
+	second := land("10s approval=3s queue=2s verification=4s merge=1s")
+	check([]engine.Commit{second, first}, 2, 25)
+	check([]engine.Commit{second, first}, 2, 25)
+	if h.approval.count != 1 || h.approval.sum != 3 || h.queue.sum != 2 || h.verification.sum != 4 || h.merge.sum != 1 {
+		t.Fatal("incorrect phase totals")
+	}
 	check([]engine.Commit{first}, 1, 15)
-	if body := get(Handler(t.Context(), tr, "main", "password"), "/metrics", "basic", 200); !strings.Contains(body, "trib_time_to_land_seconds_count 2\n") {
+	if h.merge.count != 0 {
+		t.Fatal("retained phases after history rewrite")
+	}
+	if body := get(Handler(t.Context(), tr, "main", "password"), "/metrics", "basic", 200); !strings.Contains(body, "trib_time_to_land_seconds_count 2\n") || !strings.Contains(body, `trib_landing_phase_seconds_bucket{phase="verification",le="5"} 1`) {
 		t.Fatal(body)
 	}
 }

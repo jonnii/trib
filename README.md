@@ -929,6 +929,30 @@ histogram_quantile(0.90, rate(trib_time_to_land_seconds_bucket[1d]))
 increase(trib_time_to_land_seconds_count[1d])
 ```
 
+New watchers also record `trib_landing_phase_seconds`. Each timed request
+contributes one observation per phase, including zeroes. Older landings with
+only a total stay out of all four phase histograms.
+
+| Phase | What the watcher measures |
+| --- | --- |
+| `approval` | Observed holds at the approval gate, including drafts, forge delays and stack validation |
+| `queue` | Remaining time before the successful attempt, including dependencies and earlier attempts |
+| `verification` | Wall time in verification on that attempt, including worker waits and retries |
+| `merge` | Preparing the batch and building the final merges, up to the timestamp on this merge |
+
+The four times add up to the recorded wait. The remote push happens afterwards.
+Requests that overtake a batch using existing evidence have zero verification
+time. A batch shares elapsed time across its requests, so these observations
+measure user latency and should not be summed to estimate worker usage.
+
+To see which phase contributed most to average latency over a day, graph
+the following by `phase`. Each phase has its own distribution, so adding
+phase percentiles won't give the end-to-end percentile.
+
+```promql
+rate(trib_landing_phase_seconds_sum[1d]) / rate(trib_landing_phase_seconds_count[1d])
+```
+
 Compare `trib_queue_requests` and `trib_queue_oldest_request_age_seconds` by
 state to see where work is waiting. Age starts at handover. Returned work is
 out of line. Compare `trib_pool_running_jobs` with `trib_pool_slots` while

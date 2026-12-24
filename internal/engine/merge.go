@@ -36,9 +36,12 @@ func exitCode(err error) int {
 
 // commitLanding makes the merge that lands some work. It has the work's author.
 func (r Repo) commitLanding(tree, head string, q Request, together int, trailers []string) (string, error) {
-	waited := max(0, time.Since(q.Time))
-	message := fmt.Sprintf("Land %s\n\n%s\n\n%s: %s request=%s waited=%s together=%d\n", q.Branch, q.Title,
-		landedTrailer, q.Branch, q.SHA, waited.Round(time.Second), together)
+	return r.makeLanding(tree, head, q, together, trailers, max(0, time.Since(q.Time)).Round(time.Second), "")
+}
+
+func (r Repo) makeLanding(tree, head string, q Request, together int, trailers []string, waited time.Duration, phases string) (string, error) {
+	message := fmt.Sprintf("Land %s\n\n%s\n\n%s: %s request=%s waited=%s together=%d%s\n", q.Branch, q.Title,
+		landedTrailer, q.Branch, q.SHA, waited, together, phases)
 	if q.reverts != "" {
 		message += revertTrailer + ": " + q.reverts + "\n"
 	}
