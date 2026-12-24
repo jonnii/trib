@@ -48,10 +48,13 @@ type Request struct {
 	// Checks are the ones that failed, if it was handed back for that.
 	Checks []string `json:"checks,omitempty"`
 	Pull   *Pull    `json:"pull,omitempty"`
+	First  *First   `json:"first,omitempty"` // set if it goes before all other work
+	Way    *Way     `json:"way,omitempty"`   // what goes first that it conflicts with
 	Makers
 	Extent
 
 	handedBy          Makers             // who handed it over
+	asksFirst         *First             // what the request says about its priority
 	marker, markerRef string             // request ref object, separate from the work at SHA, and where it is
 	plan              *adapter.StackPlan // the stack that it was handed over with
 	email             string
@@ -114,6 +117,8 @@ type QueueReport struct {
 	Stopped         *Stop             `json:"stopped,omitempty"`
 	Quarantine      *Quarantine       `json:"quarantine,omitempty"`
 	Error           string            `json:"error,omitempty"`
+	First           map[string]First  `json:"first,omitempty"`   // the branches that were put first
+	MadeWay         []Verdict         `json:"madeWay,omitempty"` // work that was held for those; Why has their title
 }
 
 type Verdict struct {
@@ -227,13 +232,17 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 	if err != nil {
 		return nil, err
 	}
-	requests = u.inOrder(requests)
 	var rep QueueReport
 	if err := t.repo.readReport(protocol.Queue+branch, &rep); err != nil {
 		return nil, err
 	}
+	requests, first := rep.inLine(u, requests)
 	for i := range requests {
 		rep.applyVerdict(&requests[i])
+		if f, ok := first[requests[i].Branch]; ok {
+			f.Away = nil
+			requests[i].First = &f
+		}
 	}
 	worker := t.repo.workerStatus(branch, rep.Checking, requests...)
 	q := &Queue{Worker: worker, Stopped: rep.Stopped, Requests: requests, Error: rep.Error, Together: maxTogether, unlanded: u}
@@ -310,6 +319,9 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 // Returns and holds take precedence over checks still listed in a batch.
 func (rep *QueueReport) applyVerdict(q *Request) {
 	id := q.id()
+	if v := verdict(rep.MadeWay, id); v != nil && rep.blocked(*q) {
+		q.Way = &Way{Branch: v.BlockedBy, Title: v.Why}
+	}
 	if v := verdict(rep.Returned, id); v != nil {
 		q.State, q.Since, q.Why, q.Log, q.Checks = QueueStateReturned, v.Time, v.Why, v.Log, v.Checks
 	} else if v := verdict(rep.Held, id); v != nil {

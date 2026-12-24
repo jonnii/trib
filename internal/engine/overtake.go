@@ -139,6 +139,7 @@ func (o *overtaking) look(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	requests = o.line(u, requests)
 	// These may have to wait for a branch below them, or for an approval.
 	if err := o.learn(o.ask, o.head, u, requests); err != nil {
 		return err
@@ -156,7 +157,7 @@ func (o *overtaking) look(ctx context.Context) error {
 	tip, batch := o.head, o.batch
 	var work []Request
 	var trees []string
-	for _, q := range u.inOrder(requests) {
+	for _, q := range requests {
 		if o.stopped() {
 			break // the batch shouldn't have to wait for this
 		}
