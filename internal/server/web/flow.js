@@ -23,7 +23,7 @@ export function layout(width, bands) {
         const line = block.slice(i, i + per), start = b.side ? left + step / 2 : middle - (line.length - 1) * step / 2;
         widest = Math.max(widest, line.length * step);
         line.forEach((piece, j) => {
-          dots.push({ piece, x: start + j * step, y: at });
+          dots.push({ piece, band: b.key, x: start + j * step, y: at });
           if (j && piece.below === line[j - 1]) ties.push(`M${start + (j - 1) * step} ${at}h${step}`);
         });
         at += step;
@@ -54,7 +54,7 @@ const drawn = new WeakMap(); // the dots of each river, by piece
 
 // drawFlow draws a layout. Dots move to where they are now, and those that are gone run
 // into the branch. Lit says which ones stand out, if not all do.
-export function drawFlow(svg, plan, lit) {
+export function drawFlow(svg, plan, lit, track) {
   const { bands, dots, ties, middle, log } = plan, water = [], commits = log.filter(l => !l.nowhere && !l.side);
   const spot = l => l.y + (l.labels || l.side ? 22 : l.height / 2), head = spot(log[0]);
   const flow = (d, stroke, width, more) => water.push(svgNode("path", { d, fill: "none", stroke, "stroke-width": width, ...more }));
@@ -93,7 +93,8 @@ export function drawFlow(svg, plan, lit) {
 
   const known = drawn.get(svg) ?? new Map(), first = !drawn.has(svg), gone = new Map(known);
   drawn.set(svg, known);
-  for (const { piece, x, y } of dots) {
+  for (const point of dots) {
+    const { piece, x, y } = point;
     let dot = known.get(piece.name);
     gone.delete(piece.name);
     if (!dot) {
@@ -107,10 +108,12 @@ export function drawFlow(svg, plan, lit) {
     const [ink, full] = inks[piece.state];
     dot.setAttribute("r", full ? radius : radius - .75);
     dot.style.fill = full ? `var(${ink})` : "var(--ground)";
-    dot.style.stroke = full ? "none" : `var(${ink})`;
+    point.node = dot;
+    dot.style.stroke = piece.name === track ? "var(--ink)" : full ? "none" : `var(${ink})`;
     dot.style.strokeDasharray = piece.dormant ? "1.5 2" : "";
     dot.style.transform = `translate(${x}px, ${y}px)`;
-    dot.classList.toggle("dim", lit != null && !lit(piece));
+    dot.classList.toggle("tracked", piece.name === track);
+    dot.classList.toggle("dim", piece.name !== track && lit != null && !lit(piece));
   }
   for (const [name, dot] of gone) {
     known.delete(name);

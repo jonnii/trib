@@ -528,17 +528,30 @@ network or a push fails, it keeps retrying without repeating checks that passed.
 far each stage has got, what is being checked now, and what broke, and `trib status
 -json` has all that the page shows, for programs and agents.
 
-The page starts with what needs a person: pull requests to approve, commits left in
+The top of the page shows the queue counts and the state of each stage. Pick a stage to see
+its checks and history. An environment shows the commit it runs, even while that commit
+is waiting for verification.
+
+Below that, the page lists what needs a person: pull requests to approve, commits left in
 quarantine, and work that was handed back and that nobody touched for three hours. What holds
 up the most other work comes first.
 
-Below that is a river of all work, with a dot for each piece, so that it still fits on a
+The river shows all work, with a dot for each piece, so that it still fits on a
 phone with hundreds of them. The river is as wide as the work in it: first what nobody has
 handed over yet, with stacked branches tied together, then what is in line, in groups that
 land on the same run of the checks, and then what is being checked. Work that was handed back
 or that waits for an approval sits at the side. Pick a stretch to list what is in it, or
 search for a title, an author or a folder to see where it is. The time until work lands is
 an estimate from recent runs, and assumes that nothing fails.
+
+Press `/` to search and `Esc` to dismiss a selection. With the river in focus, use up and
+down to move between stretches, then left and right to pick a dot and Enter to open it.
+Opening a branch highlights its dependencies and the work that builds on it. Pick
+**Follow branch** to keep its position above the river while you look at other work.
+The link remembers the branch and shows where it landed while it is in the recent history.
+
+On wide screens the right column shows work and recent landings until you select something.
+On a phone, details open full screen with matching events below them.
 
 The river ends in the branch, drawn like `git log` with its tags: each stage is a label on the
 commit it is at, so stages at the same commit share a line, and the commits between them are
