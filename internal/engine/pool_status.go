@@ -1,0 +1,126 @@
+package engine
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+)
+
+// tell lets whoever reports the status know that it changed.
+func (p *Pool) tell() {
+	select {
+	case p.news <- struct{}{}:
+	default:
+	}
+}
+
+// PoolStatus is what workers there are, and what waits for one.
+type PoolStatus struct {
+	Workers []WorkerStatus `json:"workers"`
+	Wanted  *int           `json:"wanted,omitempty"`   // how many there should be, if that changes
+	Waiting map[string]int `json:"waiting,omitempty"`  // jobs, by kind
+	NoTaker []string       `json:"no_taker,omitempty"` // kinds that wait and that no worker takes
+	Next    []PoolJob      `json:"next,omitempty"`     // the jobs that wait, in the order they came, but not all of many
+}
+
+// PoolJob is a job that runs on a worker or waits for one.
+type PoolJob struct {
+	Check  string    `json:"check"`
+	Kind   string    `json:"kind"`
+	Commit string    `json:"commit,omitempty"` // unless the check only gets some of its files
+	Aside  bool      `json:"aside,omitempty"`  // nobody waits for the answer
+	Since  time.Time `json:"since"`            // when it started, or began to wait
+}
+
+// mostNext is how many of the jobs that wait the status names.
+const mostNext = 20
+
+func (t *task) status(since time.Time) PoolJob {
+	j := PoolJob{Check: t.job.Check, Kind: t.job.Kind, Commit: t.job.Commit, Aside: t.job.Aside, Since: since}
+	if t.job.Files != nil {
+		j.Commit = ""
+	}
+	return j
+}
+
+// WorkerStatus is one of them.
+type WorkerStatus struct {
+	Offer
+	Running map[string]int `json:"running,omitempty"`
+	Jobs    []PoolJob      `json:"jobs,omitempty"` // the same ones, longest first
+}
+
+func (p *Pool) changes() <-chan struct{} { return p.news }
+
+func (p *Pool) status() *PoolStatus {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	s := &PoolStatus{Workers: []WorkerStatus{}}
+	if p.wanted != nil {
+		s.Wanted = new(*p.wanted)
+	}
+	jobs := map[*poolWorker][]PoolJob{}
+	for _, t := range p.running {
+		jobs[t.worker] = append(jobs[t.worker], t.status(t.given))
+	}
+	for _, w := range p.workers {
+		if p.here(w) {
+			slices.SortFunc(jobs[w], func(a, b PoolJob) int { return a.Since.Compare(b.Since) })
+			running := maps.Clone(w.running)
+			maps.DeleteFunc(running, func(_ string, n int) bool { return n == 0 })
+			offer := w.Offer
+			offer.Take = maps.Clone(offer.Take)
+			s.Workers = append(s.Workers, WorkerStatus{offer, running, jobs[w]})
+		}
+	}
+	slices.SortFunc(s.Workers, func(a, b WorkerStatus) int { return cmp.Compare(a.Name, b.Name) })
+	for _, t := range p.waiting {
+		if len(s.Next) < mostNext {
+			s.Next = append(s.Next, t.status(t.queued))
+		}
+		if s.Waiting == nil {
+			s.Waiting = map[string]int{}
+		}
+		if s.Waiting[t.job.Kind]++; s.Waiting[t.job.Kind] == 1 && !p.served(t.job.Kind) {
+			s.NoTaker = append(s.NoTaker, t.job.Kind)
+		}
+	}
+	return s
+}
+
+func (s *PoolStatus) String() string {
+	var b strings.Builder
+	if len(s.Workers) == 0 {
+		b.WriteString("no workers are connected\n")
+	}
+	for _, w := range s.Workers {
+		fmt.Fprintf(&b, "%s takes %s", w.Name, w.Offer)
+		if len(w.Running) > 0 {
+			fmt.Fprintf(&b, "; runs %s", counts(w.Running))
+		}
+		b.WriteString("\n")
+	}
+	if s.Wanted != nil && *s.Wanted != len(s.Workers) {
+		fmt.Fprintf(&b, "there should be %s\n", plural(*s.Wanted, "worker"))
+	}
+	if len(s.Waiting) > 0 {
+		fmt.Fprintf(&b, "waiting for a worker: %s\n", counts(s.Waiting))
+	}
+	if len(s.NoTaker) > 0 {
+		fmt.Fprintf(&b, "no worker takes %s\n", strings.Join(s.NoTaker, ", "))
+	}
+	return b.String()
+}
+
+func (o Offer) String() string { return fmt.Sprintf("%s, at most %d at once", counts(o.Take), o.Most) }
+
+func counts(n map[string]int) string {
+	var parts []string
+	for _, k := range slices.Sorted(maps.Keys(n)) {
+		parts = append(parts, fmt.Sprintf("%s=%d", k, n[k]))
+	}
+	return strings.Join(parts, ",")
+}

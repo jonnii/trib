@@ -126,6 +126,18 @@ func TestAWorkerGetsWhatNoBranchHas(t *testing.T) {
 	}
 }
 
+// pollingWith checks that a worker has had a chance to ask for another job.
+func (p *Pool) pollingWith(busy int) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, w := range p.workers {
+		if w.asks != nil && w.busy == busy {
+			return true
+		}
+	}
+	return false
+}
+
 func TestWorkersKeepToTheirLimits(t *testing.T) {
 	a, b := twoMachines(t)
 	p, address := pooled(t, b)
@@ -155,7 +167,8 @@ func TestWorkersKeepToTheirLimits(t *testing.T) {
 	eventually(t, "they wait", func() bool { return len(p.status().Waiting) == 3 })
 	worker(t, a, address, "soak=1,fast=4", 3)
 	eventually(t, "it is full", func() bool { return started("soak")+started("fast") == 3 })
-	time.Sleep(100 * time.Millisecond)
+	// A further request for work while all slots are occupied must wait.
+	eventually(t, "a worker poll waiting at capacity", func() bool { return p.pollingWith(3) })
 	if started("soak") > 1 || started("soak")+started("fast") != 3 || started("gpu") != 0 {
 		t.Errorf("runs %d soaks, %d fast and %d others", started("soak"), started("fast"), started("gpu"))
 	}
@@ -505,7 +518,9 @@ func TestLandingAndSlowChecksDontShareAWorker(t *testing.T) {
 	vet := run("vet", "fast", 0, p)
 	eventually(t, "both run", func() bool { return starts("vet") == 1 })
 	end("vet", vet)
-	time.Sleep(200 * time.Millisecond)
+	eventually(t, "another poll while the soak stays queued", func() bool {
+		return p.pollingWith(1) && p.status().Waiting["soak"] == 1
+	})
 	if starts("soak") != 1 {
 		t.Error("the soak ran next to landing")
 	}
@@ -518,7 +533,7 @@ func TestLandingAndSlowChecksDontShareAWorker(t *testing.T) {
 		more = append(more, run(name, "fast", 0, p))
 	}
 	eventually(t, "one runs next to the test", func() bool { return starts("one")+starts("two") == 1 })
-	time.Sleep(200 * time.Millisecond)
+	eventually(t, "the other fast check stays queued", func() bool { return p.status().Waiting["fast"] == 1 })
 	if starts("soak") != 2 || starts("one")+starts("two") != 1 {
 		t.Errorf("the soak started %d times, and %d more run", starts("soak"), starts("one")+starts("two"))
 	}
@@ -650,7 +665,7 @@ func TestAWorkerFinishesWhatItHas(t *testing.T) {
 		res, err := p.Run(context.Background(), b.unpushed("true", "fast"), &bytes.Buffer{})
 		next <- err == nil && res.Passed
 	}()
-	time.Sleep(200 * time.Millisecond)
+	eventually(t, "the second job waits for a new worker", func() bool { return p.status().Waiting["fast"] == 1 })
 	if len(next) > 0 {
 		t.Error("it took another job")
 	}
