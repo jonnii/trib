@@ -53,7 +53,7 @@ func (o *output) String() string {
 	return o.b.String()
 }
 
-func git(t *testing.T, dir string, args ...string) string {
+func git(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-c", "user.name=a", "-c", "user.email=a@example.invalid"}, args...)...)
 	cmd.Dir = dir
@@ -61,7 +61,6 @@ func git(t *testing.T, dir string, args ...string) string {
 	if err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
-	return strings.TrimSpace(string(out))
 }
 
 // project makes a repository with one check, and returns its address and a clone.
@@ -102,7 +101,7 @@ func open(t *testing.T, dir string, out io.Writer) *host.Host {
 	return h
 }
 
-func started(t *testing.T) (*host.Host, *httptest.Server, *output) {
+func started(t *testing.T) (*host.Host, *httptest.Server) {
 	t.Helper()
 	out := new(output)
 	h := open(t, t.TempDir(), out)
@@ -119,7 +118,7 @@ func started(t *testing.T) (*host.Host, *httptest.Server, *output) {
 			t.Log(out)
 		}
 	})
-	return h, srv, out
+	return h, srv
 }
 
 func ask(t *testing.T, method, url, password, body string) (int, string) {
@@ -156,7 +155,7 @@ func work(t *testing.T, h *host.Host, address, name string) {
 }
 
 func TestProjectsAreCheckedAndLandApart(t *testing.T) {
-	h, srv, _ := started(t)
+	h, srv := started(t)
 	one, clone := project(t, "test ! -e broken")
 	two, _ := project(t, "'true'")
 	for name, url := range map[string]string{"one": one, "two": two} {
@@ -211,7 +210,7 @@ func TestProjectsAreCheckedAndLandApart(t *testing.T) {
 }
 
 func TestOneProjectsPasswordDoesntOpenAnother(t *testing.T) {
-	h, srv, _ := started(t)
+	h, srv := started(t)
 	url, _ := project(t, "'true'")
 	for _, name := range []string{"one", "two"} {
 		if err := h.Put(host.Project{Name: name, URL: url}); err != nil {
@@ -260,7 +259,7 @@ func TestOneProjectsPasswordDoesntOpenAnother(t *testing.T) {
 }
 
 func TestAProjectThatCantRunSaysWhy(t *testing.T) {
-	h, srv, _ := started(t)
+	h, srv := started(t)
 	if err := h.Put(host.Project{Name: "gone", URL: filepath.Join(t.TempDir(), "gone.git")}); err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +273,7 @@ func TestAProjectThatCantRunSaysWhy(t *testing.T) {
 }
 
 func TestProgramsStartAgain(t *testing.T) {
-	h, srv, _ := started(t)
+	h, srv := started(t)
 	url, _ := project(t, "'true'")
 	if err := h.Put(host.Project{Name: "one", URL: url}); err != nil {
 		t.Fatal(err)
