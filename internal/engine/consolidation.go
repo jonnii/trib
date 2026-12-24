@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jonnii/trib/adapter"
 )
@@ -190,10 +191,15 @@ func (l *lander) inspectStack(u *unlanded, head string, q Request, summary *Stac
 	return nil, nil
 }
 
-// A review or a member can change while checks run. Ask the forge again
-// before the normal last check of the remote refs.
-func (l *lander) recheckStacks(ctx context.Context, head string, work []Request) (bool, error) {
-	if !slices.ContainsFunc(work, Request.consolidated) {
+// recentAnswer is how old an answer about pull requests may be when work lands.
+const recentAnswer = 10 * time.Second
+
+// recheck says whether work may still land. A review, a pull request or a member of a stack
+// can change while checks run, so it asks the forge again before the normal last check of
+// the remote refs.
+func (l *lander) recheck(ctx context.Context, head string, work []Request) (bool, error) {
+	stacked := slices.ContainsFunc(work, Request.consolidated)
+	if !stacked && (l.report.Pulls == nil || time.Since(l.askPulls.at) < recentAnswer && !l.page.asksPulls(l.askPulls.at)) {
 		return true, nil
 	}
 	requests, _, err := l.repo.scan(l.branch, head)
@@ -214,6 +220,13 @@ func (l *lander) recheckStacks(ctx context.Context, head string, work []Request)
 	}
 	for _, q := range work {
 		if !q.consolidated() {
+			// What it builds on may be landing with it, so only its pull requests count. What
+			// trib puts back or reverts by itself has none.
+			if contains(requests, q.SHA) {
+				if v, err := l.approval(u, config, head, q); err != nil || v != nil {
+					return false, err
+				}
+			}
 			continue
 		}
 		if v, err := l.waitsFor(u, config, head, q); err != nil || v != nil {

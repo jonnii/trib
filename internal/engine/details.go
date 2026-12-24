@@ -62,6 +62,8 @@ requests:
 			}
 		case root.State == "returned" && root.Pull != nil && root.Pull.State == "refused":
 			r.Next = fmt.Sprintf("Address the requested changes on %s and request another review of %s.", root.Branch, root.Pull)
+		case root.State == "returned" && root.Pull.over() && root.Pull.State == "closed":
+			r.Next = fmt.Sprintf("Reopen %s, or open another one for %s.", root.Pull, root.Branch)
 		case root.State == "returned":
 			r.Next = fmt.Sprintf("Run trib explain%s -only %s, fix the branch and resubmit it.", ref, quote(root.Branch))
 		case root.State == "held" && root.Pull != nil && root.Pull.State == "draft":

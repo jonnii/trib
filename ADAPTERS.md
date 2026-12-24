@@ -133,7 +133,8 @@ to decide, and so is [whether the work needs one](README.md#asking-for-a-persons
 
 `closed` can have the newest pull request of branches without an open one, with its last commit
 as `head`, when it `ended`, and `"merged": true` if it was. trib then stops showing the branch
-as work in progress until there is a new commit on it. It doesn't matter for landing.
+as work in progress until there is a new commit on it, and doesn't land work with that `head`
+unless it was merged.
 
 trib asks when work is handed over, and once a minute. For a Stackit consolidation, return the full current commit in `head` for every PR.
 Only reviews with an exact `commit` count for that request. The pull requests also say what
