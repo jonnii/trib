@@ -48,7 +48,7 @@ test("a stack knows all of its work and what holds it up, wherever that is", () 
   assert.deepEqual(base.group, [base, middle, top]);
   assert.equal(other.group, undefined);
   assert.equal(holder(base.group).why, "#2 waits for an approval");
-  assert.deepEqual([base, middle, top].map(standing), ["in line", "to approve", "not handed over"]);
+  assert.deepEqual([base, middle, top].map(standing), ["queued", "to approve", "not handed over"]);
   assert.deepEqual(needs(data, [base, middle, top]).map(n => n.piece), [middle]);
 });
 

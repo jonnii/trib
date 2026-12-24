@@ -72,7 +72,7 @@ func TestAnnouncedWorkIsOneEntryUntilItLands(t *testing.T) {
 	if q := b.queued().Requests; len(q) != 1 || q[0].Title != "Show pull requests" {
 		t.Errorf("requests = %+v", q)
 	}
-	if err := a.Start(context.Background(), "main", "Something else"); err == nil || !strings.Contains(err.Error(), "still in line") {
+	if err := a.Start(context.Background(), "main", "Something else"); err == nil || !strings.Contains(err.Error(), "still queued") {
 		t.Errorf("starting on top of work in line: err = %v", err)
 	}
 	if err := b.tick(); err != nil {

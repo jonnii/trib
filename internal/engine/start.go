@@ -136,7 +136,7 @@ func (t *Trib) Start(ctx context.Context, target, title string) error {
 		if _, pending, err := t.repo.pending(target, branch, work); err != nil {
 			return err
 		} else if pending {
-			return fmt.Errorf("the work on %s is still in line to land, and this would take it back\n"+
+			return fmt.Errorf("the work on %s is still queued to land, and this would take it back\n"+
 				"wait for it with trib land, or use another branch for what comes next", branch)
 		}
 	}

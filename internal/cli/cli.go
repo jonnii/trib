@@ -90,7 +90,7 @@ var commands = []command{
                                          into main, and wait until it has landed
                                          or been handed back
       -wait 90s                          stop waiting after this long, with exit
-                                         status 3; the work stays in line, and trib
+                                         status 3; the work stays queued, and trib
                                          land goes on waiting for it
       --stack                            land the whole stack below this branch at once
       --stack --dry-run                  show its members and what is missing
@@ -215,7 +215,7 @@ They run as many checks at once as the machine has cores. Add -jobs 2 to run few
 checks keep all cores busy themselves.
 Commands say what to do next, and never ask anything. Exit status is 1 if a check failed
 or work was handed back, 2 if trib couldn't get an answer, and 3 if checks
-are still running or work is still in line.
+are still running or work is still queued.
 `)
 	return b.String()
 }

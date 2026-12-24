@@ -71,7 +71,11 @@ func (q *Queue) WriteStatus(out io.Writer) {
 	}
 	position, total := 0, q.waiting()
 	for _, r := range q.Requests {
-		fmt.Fprintf(out, "  %-8s %s (%s)\n", r.State, r.Title, r.Branch)
+		state := r.State
+		if state == "waiting" {
+			state = "queued"
+		}
+		fmt.Fprintf(out, "  %-8s %s (%s)\n", state, r.Title, r.Branch)
 		if r.State != "returned" {
 			position++
 			fmt.Fprintf(out, "           %d of %d, submitted %s ago", position, total, round(max(0, time.Since(r.Time))))
