@@ -44,7 +44,7 @@ func (t *Trib) Land(ctx context.Context, target, title string, wait WaitOptions)
 	}
 	head, err = t.submit(ctx, submission{
 		Head: git.CommitID(head), Base: git.Revision(ref),
-		Branch: git.BranchName(branch), Target: git.BranchName(target), Title: title,
+		Branch: git.BranchName(branch), Target: git.BranchName(target), Title: title, Warn: true,
 	})
 	if err != nil {
 		return err
