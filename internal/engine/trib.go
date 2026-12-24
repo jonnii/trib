@@ -296,6 +296,7 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 	defer t.searches.wg.Wait()
 	wait := every
 	landWait := time.Duration(0)
+	poll := min(every, time.Second)
 	later := &followers{by: map[string]*follower{}}
 	queue := &lander{Trib: t, branch: branch, stage: stageName, later: later, every: every}
 	defer later.close()
@@ -352,6 +353,16 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 				wait = 0
 			} else if more {
 				wait = min(wait, every) // the next work may depend on the same answer
+			}
+		}
+		// Look again soon after startup or landing work. Leave retries and
+		// watchers with push notifications on their usual schedule.
+		if remote && land && !t.page.quiet() && err == nil && landErr == nil {
+			if more {
+				poll = min(every, time.Second)
+			} else {
+				wait = min(wait, poll)
+				poll = min(every, 2*poll)
 			}
 		}
 		select {

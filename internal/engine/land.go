@@ -178,6 +178,12 @@ func (l *Landing) read(trailer string) {
 
 // queue combines what the branches ask for with what the lander said about it.
 func (t *Trib) queue(branch, head string) (*Queue, error) {
+	return t.readQueue(branch, head, true)
+}
+
+// A waiting client needs the same order, verdicts and instructions as status,
+// but never displays past landings or a catalogue of unfinished branches.
+func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 	requests, err := t.repo.requests(branch, head)
 	if err != nil {
 		return nil, err
@@ -187,10 +193,6 @@ func (t *Trib) queue(branch, head string) (*Queue, error) {
 		return nil, err
 	}
 	requests = u.inOrder(requests)
-	landed, err := t.repo.landings(head, "", keepTimings)
-	if err != nil {
-		return nil, err
-	}
 	var rep QueueReport
 	if err := t.repo.readReport(queueRefs+branch, &rep); err != nil {
 		return nil, err
@@ -211,7 +213,24 @@ func (t *Trib) queue(branch, head string) (*Queue, error) {
 			q.State, q.Since = "checking", rep.Checking.Time
 		}
 	}
-	q := &Queue{Worker: t.repo.workerStatus(branch, rep.Checking), Stopped: rep.Stopped, Requests: requests, Landed: landed, Error: rep.Error, Together: maxTogether, unlanded: u}
+	q := &Queue{Worker: t.repo.workerStatus(branch, rep.Checking), Stopped: rep.Stopped, Requests: requests, Error: rep.Error, Together: maxTogether, unlanded: u}
+	for i := range requests {
+		if details {
+			requests[i].On, requests[i].OnSource = u.on(requests[i].Branch, rep.Stacks)
+		} else if requests[i].State != "held" && requests[i].State != "returned" {
+			continue
+		}
+		if requests[i].Pull, err = t.repo.pull(rep.Pulls, requests[i].Branch, requests[i].SHA); err != nil {
+			return nil, err
+		}
+	}
+	q.nextSteps(branch)
+	if !details {
+		return q, nil
+	}
+	if q.Landed, err = t.repo.landings(head, "", keepTimings); err != nil {
+		return nil, err
+	}
 	asksForReview := func(branch string) bool {
 		if rep.Pulls == nil {
 			return false
@@ -221,12 +240,6 @@ func (t *Trib) queue(branch, head string) (*Queue, error) {
 	}
 	if q.Branches, err = t.repo.branches(u, head, asksForReview); err != nil {
 		return nil, err
-	}
-	for i := range requests {
-		requests[i].On, requests[i].OnSource = u.on(requests[i].Branch, rep.Stacks)
-		if requests[i].Pull, err = t.repo.pull(rep.Pulls, requests[i].Branch, requests[i].SHA); err != nil {
-			return nil, err
-		}
 	}
 	for i := range q.Branches {
 		q.Branches[i].On, q.Branches[i].OnSource = u.on(q.Branches[i].Name, rep.Stacks)
@@ -243,7 +256,6 @@ func (t *Trib) queue(branch, head string) (*Queue, error) {
 	if f := rep.Quarantine; f.open() || f != nil && len(f.Out) > 0 && time.Since(*f.Ended) < showQuarantine {
 		q.Quarantine = f
 	}
-	q.nextSteps(branch)
 	return q, nil
 }
 
@@ -1071,6 +1083,7 @@ func (r Repo) contains(ref, commit string) (bool, error) {
 // await waits until a request lands or is handed back.
 func (t *Trib) await(ctx context.Context, target, branch, request string, every time.Duration) error {
 	started, said, hinted := time.Now(), "", false
+	delay := min(time.Second, every)
 	say := func(line string) {
 		if line != said {
 			fmt.Fprintln(t.out, line)
@@ -1096,7 +1109,8 @@ func (t *Trib) await(ctx context.Context, target, branch, request string, every 
 			}
 			fmt.Fprintf(t.out, "stopped waiting, but the work is still in line; to go on waiting, run %s again\n", again)
 			return ErrWaiting
-		case <-time.After(every):
+		case <-time.After(delay):
+			delay = min(every, delay*2)
 		}
 	}
 }
@@ -1115,7 +1129,7 @@ func (t *Trib) answer(target, branch, request string, say func(string)) (done bo
 	} else if landed {
 		return true, t.sayLanded(target, head, request)
 	}
-	q, err := t.queue(target, head)
+	q, err := t.readQueue(target, head, false)
 	if err != nil {
 		return false, err
 	}
