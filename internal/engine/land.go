@@ -103,7 +103,9 @@ func (t *Trib) await(ctx context.Context, target, branch, request string, every 
 		select {
 		case <-ctx.Done():
 			again := "trib land"
-			if strings.HasPrefix(branch, stackPrefix) {
+			if markers, err := t.repo.markers(target); err != nil {
+				return errors.Join(ErrWaiting, err)
+			} else if m, ok := requestFor(markers, branch, request); ok && m.stack != nil {
 				again += " --stack"
 			}
 			fmt.Fprintf(t.out, "stopped waiting, but the work is still in line; to go on waiting, run %s again\n", again)

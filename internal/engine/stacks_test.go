@@ -30,11 +30,12 @@ func testAdapter(dir string) string {
 }
 
 // landingScript has the adapter for stacks answer about landing one with what a test put in
-// plan, ready and finish. It writes down which it was asked, and fails without an answer.
+// plan, ready, made and finish. It writes down which it was asked, and fails without an answer.
 const landingScript = `#!/bin/sh
 in=$(cat)
 case $in in
 *'"ask":"prepare"'*'"plan":'*) echo ready >>.git/calls; exec cat .git/ready ;;
+*'"ask":"prepare"'*'"number":'*) exec cat .git/made ;;
 *'"ask":"prepare"'*) echo plan >>.git/calls; exec cat .git/plan ;;
 *'"ask":"finish"'*'"landed":true'*) echo landed >>.git/calls; exec cat .git/finish ;;
 *'"ask":"finish"'*) echo back >>.git/calls; exec cat .git/finish ;;

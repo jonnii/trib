@@ -90,7 +90,7 @@ var commands = []command{
                                          land goes on waiting for it
       --stack                            land the whole stack below this branch at once
       --stack --dry-run                  show its members and what is missing
-      --stack --resume PR                resume a Stackit PR from any clone
+      --stack --resume PR                resume a combined PR from any clone
       --stack --abort                    withdraw it and put the stack back
       -no-wait                           hand it over and leave, with status 0
       -hotfix production                 put it on top of what that stage runs, instead of

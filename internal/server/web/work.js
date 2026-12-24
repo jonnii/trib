@@ -34,7 +34,7 @@ export function piecesOf(data) {
   if (!q) return [];
   const pieces = (q.requests ?? []).map(r => {
     const state = r.state === "returned" && r.pull?.state === "closed" ? "closed" : r.state === "held" && asks(r.pull) && aboutPull(r) ? "review" : { returned: "back", held: "held", checking: "checking" }[r.state] ?? "ready";
-    return { ...r, state, handed: true, name: r.branch, at: state === "closed" ? r.pull.ended : state === "ready" ? r.time : r.since, why: aboutPull(r) && !r.branch.startsWith("stack-merge-external-") ? "" : r.why };
+    return { ...r, state, handed: true, name: r.branch, at: state === "closed" ? r.pull.ended : state === "ready" ? r.time : r.since, why: aboutPull(r) && !r.combines ? "" : r.why };
   });
   // A verified consolidation has one review decision. Keep the member
   // links on that request, and keep any independently changed branch visible.

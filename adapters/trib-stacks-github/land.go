@@ -22,6 +22,9 @@ import (
 const inStack = "stack"
 
 func prepare(ctx context.Context, req adapter.PrepareRequest) (adapter.StackPlan, error) {
+	if req.Number != 0 {
+		return adapter.StackPlan{}, errors.New("this lands the pull requests of a stack themselves, so there is no combined one to go on with. Run trib land --stack where it was handed over")
+	}
 	repo, err := github.OpenAs(ctx, req.Remote)
 	if err != nil {
 		return adapter.StackPlan{}, err

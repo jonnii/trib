@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,6 +43,9 @@ type result struct {
 
 // prepare has Stackit make one pull request with the whole stack.
 func prepare(ctx context.Context, req adapter.PrepareRequest) (p adapter.StackPlan, err error) {
+	if req.Number != 0 {
+		return made(ctx, req)
+	}
 	want, how := "planned", "--dry-run"
 	if req.Plan != nil {
 		want, how = "prepared", "--yes"
@@ -61,6 +65,57 @@ func prepare(ctx context.Context, req adapter.PrepareRequest) (p adapter.StackPl
 		p.Combined = &adapter.StackMember{Branch: c.Branch, Commit: c.SHA, Into: req.Target, Number: c.PR, URL: c.URL}
 	}
 	return p, nil
+}
+
+// record is what Stackit writes at the end of the commit that it makes. The order of the
+// fields matters, because the name of the branch is a hash of this.
+type record struct {
+	Version    int      `json:"version"`
+	Repository string   `json:"repository"`
+	Base       revision `json:"base"`
+	Members    []struct {
+		revision
+		PR   int    `json:"pr"`
+		Base string `json:"base"`
+	} `json:"members"`
+}
+
+// made reads back what is in a combined pull request. GitHub keeps its commit after it is
+// closed, when the branch is gone.
+func made(ctx context.Context, req adapter.PrepareRequest) (p adapter.StackPlan, err error) {
+	name := fmt.Sprintf("refs/pull/%d/head", req.Number)
+	line, err := git(ctx, "", "ls-remote", "--refs", req.Remote, name)
+	if err != nil {
+		return p, err
+	}
+	sha, got, _ := strings.Cut(strings.TrimSpace(line), "\t")
+	if got != name {
+		return p, fmt.Errorf("%s has no %s", req.Remote, name)
+	}
+	if _, err := git(ctx, "", "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", req.Remote, name); err != nil {
+		return p, err
+	}
+	msg, err := git(ctx, "", "show", "-s", "--format=%B", sha)
+	if err != nil {
+		return p, err
+	}
+	msg = strings.TrimSpace(msg)
+	last := msg[strings.LastIndex(msg, "\n")+1:]
+	data, ok := strings.CutPrefix(last, "Stackit-Preparation: ")
+	var r record
+	if !ok || json.Unmarshal([]byte(data), &r) != nil || r.Version != 1 {
+		return p, fmt.Errorf("#%d wasn't made by Stackit, or by a version that this doesn't know", req.Number)
+	}
+	url := func(number int) string { return fmt.Sprintf("https://%s/pull/%d", r.Repository, number) }
+	p.Combines = true
+	for _, m := range r.Members {
+		p.Members = append(p.Members, adapter.StackMember{Branch: m.Branch, Commit: m.SHA, Into: m.Base, Number: m.PR, URL: url(m.PR)})
+	}
+	into := r.Base.Branch
+	r.Base.SHA = ""
+	named, err := json.Marshal(r)
+	p.Combined = &adapter.StackMember{Branch: fmt.Sprintf("stack-merge-external-%x", sha256.Sum256(named)), Commit: sha, Into: into, Number: req.Number, URL: url(req.Number)}
+	return p, err
 }
 
 // finish has Stackit close what is left open and clean up, or give up the pull request.

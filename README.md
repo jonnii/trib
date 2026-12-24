@@ -442,7 +442,7 @@ without one for stacks.
 about that.
 
 The preview lists the PRs without opening one. Before preparing anything, the
-client needs a live worker advertising `stackit-preparation-v1` and a forge
+client needs a live worker advertising `combined-stacks` and a forge
 adapter. Upgrade the worker and GitHub adapter together. Stackit prepares a
 consolidation PR on the submitting machine. TRIB checks and lands its pinned
 head as one request. Only TRIB pushes to main.
@@ -460,7 +460,7 @@ match, the individual branches reappear.
 
 After a timeout or `-no-wait`, run `trib land --stack --resume 27` from any
 Stackit-enabled clone with the same GitHub origin, using your consolidation
-PR number. This checks the GitHub pull ref and preparation, follows an existing
+PR number. The adapter reads back what is in that PR, and TRIB checks it, follows an existing
 request, and finalizes after landing. It never resubmits withdrawn work.
 Alternatively, run `trib land --stack` again on the same
 branch in the same clone. It resumes the request or asks Stackit to finalize
@@ -1249,8 +1249,8 @@ change the number of workers can fail, be refused, or lose its reply after it su
 Workers can take several minutes to start or run out of disk space during a check.
 
 ```
-go test ./internal/engine -run '^TestStackitSimulation$' -v    # six stack landing schedules
-go test ./internal/engine -run '^TestStackitSimulation$' -sim.seed 3 # replay a conflicting push
+go test ./internal/engine -run '^TestCombinedSimulation$' -v    # six stack landing schedules
+go test ./internal/engine -run '^TestCombinedSimulation$' -sim.seed 3 # replay a conflicting push
 go test ./internal/engine -run TestSimulation -v                # a few, as part of the tests
 go test ./internal/engine -run TestSimulation -v -sim.for 10m   # as many as fit in 10 minutes
 go test ./internal/engine -run TestSimulation -sim.seed 7       # one, and all that happened in it

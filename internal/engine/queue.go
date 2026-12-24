@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jonnii/trib/adapter"
 )
 
 // Older clients hand work over with a trailer on the branch tip.
@@ -32,6 +34,7 @@ var (
 // Request is work that was handed over and hasn't landed.
 type Request struct {
 	Stack     *StackSummary `json:"stack,omitempty"`
+	Combines  bool          `json:"combines,omitempty"` // this is one pull request with a whole stack
 	OnSource  string        `json:"onSource,omitempty"`
 	Next      string        `json:"next,omitempty"`      // how to unblock this request
 	BlockedBy string        `json:"blockedBy,omitempty"` // parent preventing this request from landing
@@ -53,7 +56,8 @@ type Request struct {
 	Pull   *Pull    `json:"pull,omitempty"`
 	Extent
 
-	marker, markerRef string // request ref object, separate from the work at SHA, and where it is
+	marker, markerRef string             // request ref object, separate from the work at SHA, and where it is
+	plan              *adapter.StackPlan // the stack that it was handed over with
 	email             string
 	reverts           string // the commit that this takes out again, if trib made it to do that
 	// restores are the commits that this puts back, if trib made it to do that.
