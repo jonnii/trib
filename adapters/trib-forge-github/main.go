@@ -74,9 +74,24 @@ func answer(ctx context.Context, repo github.Repo, req adapter.PullsRequest) (a 
 		return a, err
 	}
 	var chosen []github.Pull
+	var rest []string
 	for _, name := range req.Branches {
 		if p := choose(github.Of(open, name), req.Target); p != nil {
 			chosen = append(chosen, *p)
+		} else {
+			rest = append(rest, name)
+		}
+	}
+	if len(rest) > 0 {
+		closed, err := repo.ClosedPulls(ctx)
+		if err != nil {
+			return a, err
+		}
+		for _, name := range rest {
+			if of := github.Of(closed, name); len(of) > 0 {
+				p := slices.MaxFunc(of, func(a, b github.Pull) int { return a.Number - b.Number })
+				a.Closed = append(a.Closed, adapter.Pull{Head: p.Head.SHA, Branch: p.Head.Ref, Into: p.Base.Ref, Number: p.Number, Title: p.Title, URL: p.HTMLURL, Ended: p.Closed, Merged: !p.Merged.IsZero()})
+			}
 		}
 	}
 	said := make([][]adapter.Review, len(chosen))
