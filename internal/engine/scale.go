@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jonnii/trib/adapter"
@@ -118,6 +119,18 @@ func (t *Trib) Scale(name string, scale Scale) error {
 		})
 	}
 	return nil
+}
+
+// startScaling returns a shutdown function that waits for the last adapter
+// call to finish before Watch releases the pool.
+func (p *Pool) startScaling(ctx context.Context) func() {
+	if p.scale == nil {
+		return func() {}
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	wg.Go(func() { p.scale(ctx) })
+	return func() { cancel(); wg.Wait() }
 }
 
 // keep makes sure that there are as many workers as there should be, until ctx is cancelled.

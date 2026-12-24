@@ -109,3 +109,23 @@ func TestParseScale(t *testing.T) {
 		}
 	}
 }
+
+func TestScalingStopsBeforeWatchReturns(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		finished := make(chan struct{})
+		pool := &Pool{scale: func(ctx context.Context) {
+			<-ctx.Done()
+			time.Sleep(time.Second)
+			close(finished)
+		}}
+		stop := pool.startScaling(ctx)
+		cancel()
+		stop()
+		select {
+		case <-finished:
+		default:
+			t.Fatal("shutdown returned while the scaler was still running")
+		}
+	})
+}
