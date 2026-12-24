@@ -301,8 +301,10 @@ The worker still accepts older clients' `Trib-Land` trailers. If an existing que
 report comes from an older worker, clients print a notice and use the old empty commit
 until the worker upgrades. With no report yet, clients use request refs, so start new
 queues with an updated worker. The remote must support atomic pushes, and the worker needs
-permission to delete request refs. Where a client may push branches but not those refs, as in
-some hosted agent environments, `trib land` says so and uses the empty commit instead.
+permission to delete request refs. Some hosted agent environments let a client push
+branches but no other refs. There the request is a branch, `trib/requests/<target>/<branch>`,
+which the worker removes in the same way. If that can't be pushed either, or the worker is
+older, `trib land` says so and uses the empty commit instead.
 
 ### From an agent
 

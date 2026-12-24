@@ -69,6 +69,10 @@ announcement that the general skill describes as optional.
 - When authorized to land, use `script/trib land -wait 90s`. Landing a
   branch includes its ancestors, so check that every change below it is
   ready and authorized. Never merge or push directly to main.
+- `script/trib land` pushes the task branch and a request to land it. Where only
+  branches can be pushed, as in cloud sessions, the request is a branch under
+  `trib/requests/`. The maintainer allows that, also for agents that are told to
+  push only to their own branch. Don't push there by hand.
 - Use `script/trib status` to follow progress and `script/trib explain` to
   investigate failures.
 - Documents listed under `ignore` in `trib.yaml` need no checks or deployment.

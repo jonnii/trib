@@ -53,9 +53,9 @@ type Request struct {
 	// Folders are the same as a Branch has.
 	Folders []string `json:"folders,omitempty"`
 
-	marker  string // request ref object, separate from the work at SHA
-	email   string
-	reverts string // the commit that this takes out again, if trib made it to do that
+	marker, markerRef string // request ref object, separate from the work at SHA, and where it is
+	email             string
+	reverts           string // the commit that this takes out again, if trib made it to do that
 	// restores are the commits that this puts back, if trib made it to do that.
 	restores []string
 }
@@ -93,17 +93,18 @@ type Queue struct {
 // QueueReport is what the machine landing work last said about it. Work is known
 // by its request, so handing it over again starts afresh.
 type QueueReport struct {
-	RequestRefs bool        `json:"request_refs,omitempty"` // the worker understands request refs
-	Checking    *Verdict    `json:"checking,omitempty"`     // the first of the work being checked
-	With        []string    `json:"with,omitempty"`         // the requests being checked along with it
-	Returned    []Verdict   `json:"returned,omitempty"`
-	Held        []Verdict   `json:"held,omitempty"`
-	Behind      []Verdict   `json:"behind,omitempty"` // held for a branch below it, or for an approval
-	Pulls       *Pulls      `json:"pulls,omitempty"`
-	Stacks      *Stacks     `json:"stacks,omitempty"`
-	Stopped     *Stop       `json:"stopped,omitempty"`
-	Quarantine  *Quarantine `json:"quarantine,omitempty"`
-	Error       string      `json:"error,omitempty"`
+	RequestRefs     bool        `json:"request_refs,omitempty"`     // the worker understands request refs
+	RequestBranches bool        `json:"request_branches,omitempty"` // and the ones that are branches
+	Checking        *Verdict    `json:"checking,omitempty"`         // the first of the work being checked
+	With            []string    `json:"with,omitempty"`             // the requests being checked along with it
+	Returned        []Verdict   `json:"returned,omitempty"`
+	Held            []Verdict   `json:"held,omitempty"`
+	Behind          []Verdict   `json:"behind,omitempty"` // held for a branch below it, or for an approval
+	Pulls           *Pulls      `json:"pulls,omitempty"`
+	Stacks          *Stacks     `json:"stacks,omitempty"`
+	Stopped         *Stop       `json:"stopped,omitempty"`
+	Quarantine      *Quarantine `json:"quarantine,omitempty"`
+	Error           string      `json:"error,omitempty"`
 }
 
 type Verdict struct {
@@ -293,7 +294,7 @@ func (l *lander) next(ctx context.Context, ref string) (busy bool, err error) {
 		l.repo.readReport(queueRefs+l.branch, &l.report)
 		data, _ := json.Marshal(l.report)
 		l.published = string(data)
-		l.report.RequestRefs = true
+		l.report.RequestRefs, l.report.RequestBranches = true, true
 		if s := l.report.Stopped; s != nil {
 			s.Next, s.Tries = time.Now(), 0 // this may be another machine
 		}
