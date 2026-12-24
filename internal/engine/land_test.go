@@ -696,6 +696,20 @@ func TestRequestBranchesNeedAWorkerThatKnowsThem(t *testing.T) {
 	}
 	b.mustTick()
 	a.wantLanded("work")
+
+	// The worker says it in two places, because an older one that is about to stop can still
+	// write the first.
+	if err := b.repo.publish(context.Background(), queueRefs+"main", `{"request_refs": true}`, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.repo.publish(context.Background(), workerRefs+"main", `{"capabilities": ["request-branches"]}`, true); err != nil {
+		t.Fatal(err)
+	}
+	a.work("more", "y", "")
+	a.handOver()
+	if a.atRemote("refs/heads/"+requestBranchPrefix("main")+"more") == "" {
+		t.Errorf("got:\n%s", a.out)
+	}
 }
 
 func TestObserverSeesRequestWithoutBranchMovement(t *testing.T) {

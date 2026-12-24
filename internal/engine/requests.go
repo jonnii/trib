@@ -118,8 +118,16 @@ func (r Repo) understood(target string) (refs, branches bool, err error) {
 		return true, true, err
 	}
 	var rep QueueReport
-	err = r.readReport(name, &rep)
-	return rep.RequestRefs, rep.RequestBranches, err
+	if err := r.readReport(name, &rep); err != nil {
+		return false, false, err
+	}
+	refs, branches = rep.RequestRefs, rep.RequestBranches
+	// While an older worker makes way for this one, it can still write the report last.
+	var w Worker
+	if err := r.readReport(workerRefs+target, &w); err != nil {
+		return false, false, err
+	}
+	return refs || slices.Contains(w.Capabilities, "request-refs"), branches || slices.Contains(w.Capabilities, "request-branches"), nil
 }
 
 // A legacy push can succeed even if its reply is lost. Only follow it
