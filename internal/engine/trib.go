@@ -30,9 +30,10 @@ func (f *failure) Is(target error) bool { return target == ErrChecksFailed }
 
 // Trib ties a repository to a backend and somewhere to print.
 type Trib struct {
-	repo    Repo
-	backend Backend
-	out     io.Writer
+	lookahead bool
+	repo      Repo
+	backend   Backend
+	out       io.Writer
 	// local keeps to this repository. Otherwise, a repository with an origin
 	// verifies origin's branch, and its tags are the ones that count.
 	local bool

@@ -379,6 +379,17 @@ report, status shows `quiet`. A network outage can also interrupt reports.
 During landing, `trib land` and `trib status` show elapsed check times and the median
 of recent successful runs when at least three timings are available.
 
+### Trying a check ahead of time
+
+With a worker pool, `trib watch -land -workers ADDR -lookahead` can try one
+check for another eligible request while a batch runs. This is opt-in for
+repositories whose checks can safely run ahead of time. It uses the existing
+overtaking pass for checks with declared file inputs. TRIB plans against
+the combined tree, skips changes to the check configuration and takes only an
+idle machine. The preview yields to ordinary jobs. A failure never sends
+work back. A pass saves a run only if the normal landing plan produces the
+same evidence key. Every request still goes through the queue.
+
 ### Replacing a landing worker
 
 `trib watch -land -drain 20s` gives the active landing up to 20 seconds to finish
