@@ -308,9 +308,15 @@ with finished work:
 ```
 $ trib land
 handed over add-a-thing, to land on main
-checking it merged with main
+add-a-thing queued, 2 ahead, checking fix-login (3/5 passed), queued for 2s
+checking add-a-thing merged with main, test running, checking for 1s
 landed on main as 3f2a9c1e, 14s after it was handed over
 ```
+
+While you wait, `trib land` names the branch being checked. Once your branch
+is in the batch, it shows the individual checks. The clock updates in place
+on a terminal. In a log, progress appears when the state changes and once a
+minute while the queue or checks stay the same.
 
 trib merges the work into the newest main, runs the checks that the result has no
 evidence for, and pushes the merge. If main hasn't moved since you ran `trib
@@ -334,6 +340,9 @@ If the work conflicts or a check fails, it is handed back: `trib land` prints wh
 and exits with status 1, and the rest goes ahead. Fix the branch and run
 `trib land` again. A check has to fail twice before trib hands work back for it, so
 that a flaky one rarely does.
+
+A [merge tool](ADAPTERS.md#merging) can settle some of the conflicts that git can't, before
+work is handed back for them. There is none unless `trib.yaml` names one.
 
 If a check already fails on main without your work, it says so.
 

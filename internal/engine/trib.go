@@ -206,7 +206,7 @@ func (t *Trib) planCommit(target string, config *Config, stage Stage) (*plan, er
 	if p.checks, err = t.planChecks(config, stage, p.running, found); err != nil {
 		return nil, err
 	}
-	return p, t.passedThere(p, config)
+	return p, t.passedThere(p)
 }
 
 func (t *Trib) planChecks(config *Config, stage Stage, commit string, found map[string]string) ([]plannedCheck, error) {
@@ -280,9 +280,12 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 	fmt.Fprintf(t.out, "watching %s every %s\n", branch, every)
 	remote, err := t.repo.hasRemote()
 	remote = remote && err == nil && !t.local
+	if land {
+		t.repo.settler = newSettler(branch, stageName, t.out) // before anything here copies the repo
+	}
 	defer t.page.start(ctx)()
-	if p, ok := t.backend.(*Pool); ok && p.scale != nil {
-		go p.scale(ctx)
+	if p, ok := t.backend.(*Pool); ok {
+		defer p.startScaling(ctx)()
 	}
 	var seen *observer
 	if remote {
@@ -319,22 +322,12 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 		if err == nil {
 			seen.look(ctx, every) // if that fails, it says so when it looks by itself
 		}
-		idle := func() {}
-		if err == nil && stageName == "" {
-			idle = later.meanwhile(ctx, t, branch, ref, shared, every)
-		}
-		if err == nil && land {
-			// Trouble with landing is no reason to stop verifying.
-			more, landErr = queue.turn(ctx, ref)
-			if ctx.Err() != nil {
-				idle()
-				return nil
-			}
-		}
 		if err == nil {
-			p, err = t.step(ctx, branch, ref, stageName, shared)
+			p, more, landErr, err = t.watchRound(ctx, queue, ref, shared, land)
 		}
-		idle()
+		if ctx.Err() != nil {
+			return nil
+		}
 		if stageName == "" && (err == nil || errors.Is(err, ErrChecksFailed)) {
 			err = errors.Join(err, later.tick(ctx, t, branch, ref, shared, every))
 		}
@@ -376,6 +369,22 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 		case <-time.After(wait):
 		}
 	}
+}
+
+// watchRound keeps later stages moving during landing and verification.
+// Stop their background polling before Watch ticks them in the foreground.
+func (t *Trib) watchRound(ctx context.Context, queue *lander, ref string, shared, land bool) (p *plan, more bool, landErr, verifyErr error) {
+	if queue.stage == "" {
+		defer queue.later.meanwhile(ctx, t, queue.branch, ref, shared, queue.every)()
+	}
+	if land {
+		// A landing error does not prevent verification.
+		more, landErr = queue.turn(ctx, ref)
+	}
+	if ctx.Err() == nil {
+		p, verifyErr = t.step(ctx, queue.branch, ref, queue.stage, shared)
+	}
+	return
 }
 
 // step verifies what has reached a stage, unless it failed already.

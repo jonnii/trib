@@ -62,8 +62,8 @@ func (f *fake) serve(t *testing.T) github.Repo {
 		}
 		json.NewDecoder(r.Body).Decode(&sent)
 		var n int
-		switch {
-		case what == "GET /pulls":
+		switch what {
+		case "GET /pulls":
 			var all []any
 			for n := 3; n > 0; n-- {
 				if (f.state[n] == "open") == (r.URL.Query().Get("state") == "open") {
@@ -71,10 +71,10 @@ func (f *fake) serve(t *testing.T) github.Repo {
 				}
 			}
 			json.NewEncoder(w).Encode(all)
-		case what == "POST /stacks/9/unstack":
+		case "POST /stacks/9/unstack":
 			f.stack = nil
 			w.WriteHeader(204)
-		case what == "POST /stacks":
+		case "POST /stacks":
 			for i, n := range sent.Pulls {
 				if i > 0 && f.base[n] != fmt.Sprint("b", sent.Pulls[i-1]) {
 					fail("not a chain")

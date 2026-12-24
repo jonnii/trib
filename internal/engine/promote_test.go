@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -40,6 +41,15 @@ func (f *fixture) deploying(state string) {
 	f.answers("deploy", string(data))
 }
 
+func (f *fixture) preview(commit string) *PromotionPreview {
+	f.t.Helper()
+	p, err := f.PreviewPromotion(f.t.Context(), PromoteOptions{Branch: "main", Stage: "production", Commit: commit})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return p
+}
+
 func (f *fixture) promote(from, commit string) error {
 	f.out.Reset()
 	return f.Promote(context.Background(), PromoteOptions{
@@ -68,19 +78,20 @@ func TestPromoteFromTrib(t *testing.T) {
 	eventually(t, "staging passes", func() bool { return a.shared("confidence/staging") == second })
 
 	// Without saying what it replaces, it only shows.
-	if err := a.promote("", ""); err != nil {
-		t.Fatal(err)
+	preview := a.preview("")
+	if !preview.Shared || preview.DeployError != nil || preview.From != first || preview.To.SHA != second || preview.To.Title != "start it otherwise" || len(preview.Changes) != 1 || preview.Files != 1 || preview.Added != 1 || preview.Cut != 0 {
+		t.Fatalf("preview: %+v", preview.Manifest)
 	}
-	for _, want := range []string{
-		"production would go from " + short(first) + " to " + short(second) + " start it otherwise\n  1 change, 1 file, +1 -0\n",
-		"good, staging passed\n",
-		"worth a look:\n  It changes deploy/start.\n",
-		"with Robot, 1 file, +1 -0\n           good passed\n",
-		"trib promote -from " + short(first) + " production " + short(second) + "\n",
-	} {
-		if !strings.Contains(a.out.String(), want) {
-			t.Errorf("no %q in:\n%s", want, a.out)
-		}
+	if len(preview.Proof) != 2 || preview.Proof[0].Name != "good" || preview.Proof[0].By != ProofRun || preview.Proof[1].Name != "staging" || preview.Proof[1].By != ProofRun {
+		t.Errorf("proofs: %+v", preview.Proof)
+	}
+	change := preview.Changes[0]
+	if !slices.Contains(preview.Look, "It changes deploy/start.") || !slices.Contains(change.Made, "Robot") ||
+		len(change.Proof) != 1 || change.Proof[0].By != ProofRun {
+		t.Errorf("changes: %+v, look: %q", preview.Changes, preview.Look)
+	}
+	if err := a.promote("", second); err == nil {
+		t.Fatal("accepted a request without -from")
 	}
 	if a.promoted().ID != "" {
 		t.Fatal("showing it asked for it")
@@ -114,9 +125,13 @@ func TestPromoteFromTrib(t *testing.T) {
 	}
 
 	// Going back works the same way.
-	if err := a.promote("", first); err != nil || !strings.Contains(a.out.String(), "production would go back from "+short(second)+" to "+short(first)) ||
-		!strings.Contains(a.out.String(), "it would take away:\n  "+short(second)) {
-		t.Errorf("%v\n%s", err, a.out)
+	back := a.preview(first)
+	if !back.Back || back.From != second || back.To.SHA != first || len(back.Changes) != 1 || back.Changes[0].SHA != second {
+		t.Errorf("rollback preview: %+v", back.Manifest)
+	}
+	last, err := a.LastPromotion("production")
+	if err != nil || last == nil || last.Commit != second || last.State != PromotionStateDone {
+		t.Errorf("last promotion = %+v, %v", last, err)
 	}
 	production.running.Store(first)
 	eventually(t, "the tag goes back", func() bool { return a.shared("env/production") == first })
@@ -133,8 +148,8 @@ func TestWhatCannotBePromoted(t *testing.T) {
 	a.push("x")
 	second := a.git("rev-parse", "main")
 	eventually(t, "fast passes", func() bool { return a.shared("confidence/fast") == second })
-	if err := a.promote("", second); err != nil || !strings.Contains(a.out.String(), "on staging: unverified") {
-		t.Fatalf("preview: %v %s", err, a.out)
+	if m := a.preview(second); m.After != "staging" || m.Verification != VerificationUnverified {
+		t.Fatalf("preview: %+v", m.Manifest)
 	}
 	if err := a.promote(first, second); err == nil || !strings.Contains(err.Error(), "hasn't passed staging") {
 		t.Errorf("err = %v", err)
@@ -306,7 +321,7 @@ func TestServicesThatRunSomethingElse(t *testing.T) {
 	p.events = b.events
 	ended := time.Now().UTC()
 	if err := p.report(context.Background(), stage, PromotionReport{Past: []Promotion{
-		{Ask: Ask{Commit: "other"}, State: "refused", Ended: &ended}, {Ask: Ask{Commit: first}, State: "done", Ended: &ended}}}); err != nil {
+		{Commit: "other", State: "refused", Ended: &ended}, {Commit: first, State: "done", Ended: &ended}}}); err != nil {
 		t.Fatal(err)
 	}
 	look := func(watcher string) []Stray {
@@ -334,5 +349,12 @@ func TestServicesThatRunSomethingElse(t *testing.T) {
 	}
 	if got := look(first); len(got) > 0 {
 		t.Errorf("still complains about %v", got)
+	}
+}
+
+func TestPromotionStateJSON(t *testing.T) {
+	got, err := json.Marshal([]PromotionState{PromotionStateDeploying, PromotionStateDone, PromotionStateFailed, PromotionStateRefused})
+	if err != nil || string(got) != "[\"deploying\",\"done\",\"failed\",\"refused\"]" {
+		t.Fatalf("promotion states: %s, %v", got, err)
 	}
 }

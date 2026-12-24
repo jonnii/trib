@@ -15,8 +15,12 @@ func (r Repo) merge(head, work, branch string) (tree, why string, err error) {
 	out, err := r.git("merge-tree", "--write-tree", "--name-only", "--no-messages", head, work)
 	tree, conflicts, _ := strings.Cut(out, "\n")
 	if exitCode(err) == 1 {
-		return "", fmt.Sprintf("conflicts with %s at %s in %s", branch, short(head),
-			strings.ReplaceAll(conflicts, "\n", ", ")), nil
+		tree, trouble := r.settle(head, work, branch)
+		if tree != "" {
+			return tree, "", nil
+		}
+		return "", fmt.Sprintf("conflicts with %s at %s in %s%s", branch, short(head),
+			strings.ReplaceAll(conflicts, "\n", ", "), trouble), nil
 	}
 	if err != nil {
 		if _, none := r.git("merge-base", head, work); exitCode(none) == 1 {
@@ -53,6 +57,9 @@ func (r Repo) makeLanding(tree, head string, q Request, together int, trailers [
 	}
 	if len(q.skipped) > 0 {
 		message.WriteString(skipTrailer + ": " + strings.Join(q.skipped, ", ") + "\n" + reasonTrailer + ": " + q.why + "\n")
+	}
+	if settled := r.settler.about(tree, q.SHA); settled != "" {
+		message.WriteString(settledTrailer + ": " + settled + "\n")
 	}
 	for _, tr := range trailers {
 		if tr != "" {

@@ -10,8 +10,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	api "github.com/jonnii/trib/adapters/internal/railway"
 )
 
 func TestWorkers(t *testing.T) {
@@ -51,7 +49,7 @@ func TestWorkers(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	r := railway{Client: api.Client{API: srv.URL, Token: "token"}}
+	r := railway{API: srv.URL, Token: "token"}
 	ask := func(want, have int, did ...string) {
 		t.Helper()
 		changes = nil

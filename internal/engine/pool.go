@@ -61,13 +61,16 @@ type Pool struct {
 
 	mu      sync.Mutex
 	waiting []*task // in the order they came
-	running map[string]*task
+	running map[attemptID]*task
 	workers map[string]*poolWorker
 	since   map[string]string // when what earlier runs of a check left was last given up, by check
 	warm    map[string]string // the worker that last ran a check
 	news    chan struct{}     // has something when status says something else than before
 	wanted  *int              // how many workers there should be, if that changes
 }
+
+// An attemptID belongs to one assignment. Retrying a task gives it a new ID.
+type attemptID string
 
 // task is a job that somebody waits for.
 type task struct {
@@ -79,7 +82,7 @@ type task struct {
 	given  time.Time     // to its worker
 	took   time.Duration // to find a worker
 
-	id     string // of this attempt
+	id     attemptID // of this attempt
 	worker *poolWorker
 	lane   string // what it counts as there
 	silent *time.Timer
@@ -92,37 +95,6 @@ type outcome struct {
 	res    Result
 	output []byte
 	err    error
-}
-
-// poolWorker is a worker as the pool sees it. The pool counts what runs there, so that a job
-// that ends makes room at once.
-type poolWorker struct {
-	Offer
-	seen    time.Time // when it last asked for a job or said something about one
-	busy    int
-	running map[string]int
-	asks    chan *task // where it waits for a job, or nil
-	closing bool       // it only finishes what it has
-}
-
-// Offer is what a worker says that it can do.
-type Offer struct {
-	Name string         `json:"name"`
-	Take map[string]int `json:"take"` // how many jobs at once, by kind
-	Most int            `json:"most"` // and in all
-}
-
-// lane returns what a kind of job counts as on a worker, and whether it takes them at all.
-func (o Offer) lane(kind string) (string, bool) {
-	if o.Take[kind] > 0 {
-		return kind, true
-	}
-	return Other, o.Take[Other] > 0
-}
-
-func (w *poolWorker) room(kind string) bool {
-	lane, ok := w.lane(kind)
-	return ok && w.busy < w.Most && w.running[lane] < w.Take[lane]
 }
 
 // JobNews is a line of what a worker says about a job. One without anything only means that
@@ -142,7 +114,7 @@ type JobNews struct {
 
 func newPool(repo Repo, password string, out io.Writer) *Pool {
 	return &Pool{repo: repo, password: password, out: out, quiet: workQuiet, patience: maxBehind,
-		running: map[string]*task{}, workers: map[string]*poolWorker{}, since: map[string]string{},
+		running: map[attemptID]*task{}, workers: map[string]*poolWorker{}, since: map[string]string{},
 		warm: map[string]string{}, news: make(chan struct{}, 1)}
 }
 
@@ -223,22 +195,6 @@ func (p *Pool) unserved(t *task) bool {
 	defer p.mu.Unlock()
 	return t.worker == nil && !p.served(t.job.Kind)
 }
-
-func (p *Pool) served(kind string) bool {
-	for _, w := range p.workers {
-		if _, ok := w.lane(kind); ok && p.open(w) {
-			return true
-		}
-	}
-	return false
-}
-
-func (p *Pool) here(w *poolWorker) bool {
-	return w.asks != nil || w.busy > 0 || time.Since(w.seen) < p.quiet
-}
-
-// open says whether a worker is there and takes more jobs, now or later.
-func (p *Pool) open(w *poolWorker) bool { return !w.closing && p.here(w) }
 
 // The functions from here to free need the lock.
 
@@ -374,7 +330,7 @@ func (p *Pool) offer(w *poolWorker) {
 }
 
 func (p *Pool) give(t *task, w *poolWorker) {
-	t.id, t.worker, t.stop, t.given = rand.Text(), w, nil, time.Now()
+	t.id, t.worker, t.stop, t.given = attemptID(rand.Text()), w, nil, time.Now()
 	p.tell()
 	if t.job.Turn != nil {
 		t.job.Turn(true)
@@ -385,7 +341,7 @@ func (p *Pool) give(t *task, w *poolWorker) {
 	w.running[t.lane]++
 	p.running[t.id] = t
 	p.warm[t.job.Check] = w.Name
-	w.asks <- t
+	w.asks <- t.id
 	w.asks = nil
 	// If the worker never got it, that isn't the job's fault.
 	id := t.id
@@ -409,7 +365,7 @@ func (p *Pool) free(t *task) {
 
 // lose puts a job back after its worker went away, unless it did that too often. Workers that
 // were heard of again don't count, because then it was only the connection.
-func (p *Pool) lose(t *task, id string, blame bool, why string) {
+func (p *Pool) lose(t *task, id attemptID, blame bool, why string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if t.id != id || t.ctx.Err() != nil {
@@ -457,7 +413,7 @@ func (p *Pool) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == NextPath:
 		p.next(w, r)
 	case isJob:
-		p.follow(w, r, id)
+		p.follow(w, r, attemptID(id))
 	default:
 		http.NotFound(w, r)
 	}
@@ -470,54 +426,18 @@ func (p *Pool) next(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "that isn't an offer to work", http.StatusBadRequest)
 		return
 	}
-	asks := make(chan *task, 1)
-	p.mu.Lock()
-	for name, old := range p.workers {
-		if !p.here(old) && name != offer.Name {
-			delete(p.workers, name)
-		}
-	}
-	worker := p.workers[offer.Name]
-	if worker == nil {
-		worker = &poolWorker{running: map[string]int{}}
-		p.workers[offer.Name] = worker
-		p.tell()
-		fmt.Fprintf(p.out, "worker %s takes %s\n", offer.Name, offer)
-	}
-	worker.Offer, worker.seen, worker.asks = offer, time.Now(), asks
-	p.offer(worker)
-	p.mu.Unlock()
-
-	var t *task
-	select {
-	case t = <-asks:
-	case <-r.Context().Done():
-	case <-time.After(nextWait):
-	}
-	p.mu.Lock()
-	if worker.asks == asks {
-		worker.asks = nil
-	}
-	if t == nil {
-		select {
-		case t = <-asks: // it came just now
-		default:
-		}
-	}
-	if t == nil || t.id == "" {
-		p.mu.Unlock()
+	sent, ok := p.assignment(r.Context(), offer)
+	if !ok {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	sent := SentJob{ID: t.id, Since: p.since[t.job.Check], Doubts: t.job.Doubt != nil, Calls: true, Job: t.job.wire()}
-	p.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(sent) // if this fails, the job is missed soon
 }
 
 // follow hears how a job goes. The answer only comes at the end, or as soon as nobody wants
 // to know any more.
-func (p *Pool) follow(w http.ResponseWriter, r *http.Request, id string) {
+func (p *Pool) follow(w http.ResponseWriter, r *http.Request, id attemptID) {
 	p.mu.Lock()
 	t := p.running[id]
 	if t == nil || !t.silent.Stop() {

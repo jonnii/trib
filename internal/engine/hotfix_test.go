@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -90,13 +91,9 @@ func TestHotfixGoesFromProductionToMain(t *testing.T) {
 	}
 
 	// It is what a promotion takes by itself, and brings nothing else.
-	if err := a.promote("", ""); err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"from " + short(first) + " to " + short(fix) + " mend mended", "1 change, 1 file", "This is a hotfix, so it hasn't been through staging."} {
-		if !strings.Contains(a.out.String(), want) {
-			t.Errorf("no %q in:\n%s", want, a.out)
-		}
+	m := a.preview("")
+	if !m.Hotfix || m.From != first || m.To.SHA != fix || m.To.Title != "mend mended" || len(m.Changes) != 1 || m.Files != 1 || !strings.Contains(strings.Join(m.Look, "\n"), "This is a hotfix, so it hasn't been through staging.") {
+		t.Fatalf("hotfix preview: %+v", m.Manifest)
 	}
 	a.ship(production, first, fix)
 
@@ -118,12 +115,8 @@ func TestHotfixGoesFromProductionToMain(t *testing.T) {
 	if e := a.stage("production").Environment; e.Ready != second || !strings.Contains(e.Refused, "it lacks the hotfix "+short(fix)) {
 		t.Errorf("status has %+v", e)
 	}
-	a.out.Reset()
-	if err := a.promote("", second); err != nil {
-		t.Fatal(err)
-	}
-	if why, brings := strings.Index(a.out.String(), "it can't be promoted: it lacks the hotfix"), strings.Index(a.out.String(), "it would bring:"); why < 0 || brings < why {
-		t.Errorf("it doesn't start with why not:\n%s", a.out)
+	if draft := a.preview(second); !strings.Contains(draft.Refused, "it lacks the hotfix") || len(draft.Changes) == 0 {
+		t.Errorf("unexpected refused preview: %+v", draft.Manifest)
 	}
 	staging.running.Store(merged)
 	eventually(t, "staging passes with it", func() bool { return a.shared("confidence/staging") == merged })
@@ -184,7 +177,7 @@ func TestHotfixWhileTheEnvironmentIsDown(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.hotfix("fix/one", "mended", "x")
-	if err := a.landHotfix(); err != ErrReturned || !strings.Contains(a.out.String(), "slow "+brokenAnyway) {
+	if err := a.landHotfix(); !errors.Is(err, ErrReturned) || !strings.Contains(a.out.String(), "slow "+brokenAnyway) {
 		t.Errorf("err = %v\n%s", err, a.out)
 	}
 }
@@ -250,9 +243,8 @@ func TestHotfixSkipsChecks(t *testing.T) {
 		f := a.lineOf().Fixes[0]
 		return len(f.Checks) == 1 && f.Checks[0].State == "failed" && f.Log != ""
 	})
-	a.promote("", "")
-	if !strings.Contains(a.out.String(), "skipped slow: the site is down; slow failed since") || strings.Contains(a.out.String(), "can't be promoted") {
-		t.Errorf("it says:\n%s", a.out)
+	if m := a.preview(""); !strings.Contains(strings.Join(m.Look, "\n"), "skipped slow: the site is down; slow failed since") || m.Refused != "" {
+		t.Errorf("unexpected skipped check preview: %+v", m.Manifest)
 	}
 	// On main, nothing is skipped.
 	eventually(t, "main has it", func() bool { return a.lineOf().Fixes[0].In != "" })
@@ -261,7 +253,7 @@ func TestHotfixSkipsChecks(t *testing.T) {
 	}
 	// One that fails a check without saying so doesn't get anywhere.
 	a.hotfix("fix/more", "broken", "x")
-	if err := a.landHotfix(); err != ErrReturned || a.hotfixTip() != fix {
+	if err := a.landHotfix(); !errors.Is(err, ErrReturned) || a.hotfixTip() != fix {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -293,7 +285,7 @@ func TestHotfixThatCannotBeAskedFor(t *testing.T) {
 	a, _, _, _, _, _ := inAHurry(t)
 	a.refuse("refs/trib/requests/*|refs/heads/trib/requests/*")
 	a.hotfix("fix/one", "mended", "x")
-	if err := a.landHotfix(); err == nil || err == ErrWaiting || strings.Contains(a.out.String(), "empty Trib-Land commit") {
+	if err := a.landHotfix(); err == nil || errors.Is(err, ErrWaiting) || strings.Contains(a.out.String(), "empty Trib-Land commit") {
 		t.Errorf("err = %v\n%s", err, a.out)
 	}
 }
@@ -307,8 +299,8 @@ func TestGoingBackDropsAHotfix(t *testing.T) {
 	fix := a.hotfixTip()
 	a.ship(production, first, fix)
 	eventually(t, "production passes with it", func() bool { return a.shared("confidence/production") == fix })
-	if err := a.promote("", first); err != nil || !strings.Contains(a.out.String(), "would go back from "+short(fix)) || !strings.Contains(a.out.String(), "It takes away the hotfix "+short(fix)) {
-		t.Errorf("%v\n%s", err, a.out)
+	if m := a.preview(first); !m.Back || m.From != fix || m.To.SHA != first || !strings.Contains(strings.Join(m.Look, "\n"), "It takes away the hotfix "+short(fix)) {
+		t.Errorf("hotfix rollback: %+v", m.Manifest)
 	}
 	a.ship(production, fix, first)
 	eventually(t, "the hotfix branch is gone", func() bool { return a.hotfixTip() == "" })

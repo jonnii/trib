@@ -17,12 +17,14 @@ func writeJSON(out io.Writer, value any) error {
 	return enc.Encode(value)
 }
 
-func commits(n int) string {
+func plural(n int, noun string) string {
 	if n == 1 {
-		return "1 commit"
+		return "1 " + noun
 	}
-	return fmt.Sprintf("%d commits", n)
+	return fmt.Sprintf("%d %ss", n, noun)
 }
+
+func commits(n int) string { return plural(n, "commit") }
 
 func writeStatus(w io.Writer, s *engine.Snapshot) error {
 	if len(s.Commits) == 0 {
@@ -146,7 +148,7 @@ func writeEnvironment(out io.Writer, s engine.StageSnapshot) {
 		}
 	}
 	if len(e.Promotions) > 0 {
-		if p := e.Promotions[0]; p.Ended == nil || p.State != "done" && time.Since(*p.Ended) < 24*time.Hour {
+		if p := e.Promotions[0]; p.Ended == nil || p.State != engine.PromotionStateDone && time.Since(*p.Ended) < 24*time.Hour {
 			fmt.Fprintf(out, "  %s\n", p)
 		}
 	}
