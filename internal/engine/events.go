@@ -339,7 +339,7 @@ func (l *eventLog) add(ctx context.Context, events []Event, with git.Transaction
 				return err
 			}
 			// It only gets there if nobody else wrote something in the meantime.
-			tx = append(tx, git.RefUpdate{Ref: l.ref, Old: l.tip, New: tip})
+			tx = append(tx, git.RefUpdate{Ref: git.Ref(l.ref), Old: l.tip, New: tip})
 		}
 		for _, e := range events {
 			if e.about == "" {
@@ -355,7 +355,7 @@ func (l *eventLog) add(ctx context.Context, events []Event, with git.Transaction
 					return err
 				}
 			}
-			tx = append(tx, git.RefUpdate{Mode: git.Force, Ref: ref, New: reports[ref]})
+			tx = append(tx, git.RefUpdate{Mode: git.Force, Ref: git.Ref(ref), New: reports[ref]})
 		}
 		if len(tx) == 0 {
 			return nil
@@ -458,17 +458,17 @@ func (r Repo) fetchEvents(ctx context.Context, ref string) error {
 func localMirrors(tx git.Transaction) git.Transaction {
 	var local git.Transaction
 	for _, u := range tx {
-		if strings.HasPrefix(u.Ref, requestRefs) || strings.HasPrefix(u.Ref, "refs/heads/"+requestBranches) {
+		if strings.HasPrefix(u.Ref.String(), requestRefs) || strings.HasPrefix(u.Ref.String(), "refs/heads/"+requestBranches) {
 			continue
 		}
-		mirror := func(ref string) { local = append(local, git.RefUpdate{Mode: git.Force, Ref: ref, New: u.New}) }
-		if branch, ok := strings.CutPrefix(u.Ref, "refs/heads/"); ok {
+		mirror := func(ref string) { local = append(local, git.RefUpdate{Mode: git.Force, Ref: git.Ref(ref), New: u.New}) }
+		if branch, ok := u.Ref.BranchName(); ok {
 			mirror(branchRefs + branch)
 			if !isHotfixBranch(branch) {
 				mirror(remoteBranchRef(branch))
 			}
 		} else {
-			mirror(u.Ref)
+			mirror(u.Ref.String())
 		}
 	}
 	return local

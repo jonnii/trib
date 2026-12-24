@@ -201,20 +201,27 @@ func (t *Trib) submit(ctx context.Context, head, ref, branch, target, title stri
 	if err != nil {
 		return "", err
 	}
-	// A name here and at the remote. Some machines may push branches and nothing else.
+	// Hosts that only accept branches use a different local mirror.
+	type destination struct {
+		local  string
+		remote git.Ref
+	}
 	name := requestPrefix(target) + branch
-	places := [][2]string{{name, name}}
+	places := []destination{{name, git.Ref(name)}}
 	if branches {
 		name := requestBranchPrefix(target) + branch
-		places = append(places, [2]string{branchRefs + name, "refs/heads/" + name})
+		places = append(places, destination{branchRefs + name, git.Branch(name)})
 	}
 	for _, place := range places {
-		old, readErr := t.repo.ref(place[0])
+		old, readErr := t.repo.ref(place.local)
 		if readErr != nil {
 			return "", readErr
 		}
-		var pushErr error
-		_, pushErr = t.repo.commands().Remote(ctx, "push", "--quiet", "--no-verify", "--atomic", "--force-with-lease="+place[1]+":"+old, remoteName, head+":refs/heads/"+branch, id+":"+place[1])
+		tx := git.Transaction{
+			{Mode: git.FastForward, Ref: git.Branch(branch), New: head},
+			{Ref: place.remote, Old: old, New: id},
+		}
+		_, pushErr := t.repo.commands().Remote(ctx, tx.PushArgs(remoteName)...)
 		if pushErr == nil {
 			err = nil
 			break
@@ -343,7 +350,7 @@ func (l *lander) guardRequests(ctx context.Context, work []Request) (deletes git
 		}
 		if q.marker != "" {
 			want[q.markerRef] = q.marker
-			deletes = append(deletes, git.RefUpdate{Ref: q.markerRef, Old: q.marker})
+			deletes = append(deletes, git.RefUpdate{Ref: git.Ref(q.markerRef), Old: q.marker})
 		}
 	}
 	if len(want) == 0 {
