@@ -88,7 +88,7 @@ func (l *lander) learnPulls(ctx context.Context, config *Config, u *unlanded, re
 		was, l.pullsKnown = nil, nil
 	}
 	if was == nil || l.askPulls.due(requests, l.page.askAfter()) {
-		p := &Pulls{ForgeSource: ForgeSource{From: name}}
+		p := &Pulls{From: name}
 		var answer adapter.PullsAnswer
 		var err error
 		if len(u.tips) > 0 {
@@ -145,7 +145,7 @@ func (l *lander) learnPulls(ctx context.Context, config *Config, u *unlanded, re
 	if config.Adapters.Stacks == "" {
 		// What a pull request goes into is what it is stacked on.
 		p := l.report.Pulls
-		l.report.Stacks = &Stacks{StackSource: StackSource{From: p.From}, On: map[string]string{}}
+		l.report.Stacks = &Stacks{From: p.From, On: map[string]string{}}
 		for branch, pull := range p.Open {
 			l.report.Stacks.On[branch] = pull.Into
 		}

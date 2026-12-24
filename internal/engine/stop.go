@@ -74,7 +74,7 @@ func (l *lander) environment(ctx context.Context, good string, only func(planned
 func (l *lander) suspectEnvironment(ctx context.Context, head string, failed []plannedCheck, before []string) (*Stop, error) {
 	among := func(checks []plannedCheck) func(plannedCheck) bool {
 		return func(c plannedCheck) bool {
-			return slices.ContainsFunc(checks, func(f plannedCheck) bool { return f.name == c.name && f.Check.Equal(c.Check) })
+			return slices.ContainsFunc(checks, func(f plannedCheck) bool { return f.name == c.name && f.Equal(c.Check) })
 		}
 	}
 	var passed, others []plannedCheck

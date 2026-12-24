@@ -314,7 +314,7 @@ func (w *world) verdict(clients []*client, settled bool) {
 	// Each piece of work landed once.
 	landed := map[string]bool{}
 	out := w.setUp(p.repo.Dir, "log", "--first-parent", "--format=%(trailers:key="+landedTrailer+",valueonly,separator=%x20)", "refs/all/heads/main")
-	for _, field := range strings.Fields(out) {
+	for field := range strings.FieldsSeq(out) {
 		if request, ok := strings.CutPrefix(field, "request="); ok {
 			if landed[request] {
 				w.fail("%.8s landed twice", request)

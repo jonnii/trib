@@ -31,8 +31,7 @@ func (r Repo) merge(head, work, branch string) (tree, why string, err error) {
 }
 
 func exitCode(err error) int {
-	var exit *exec.ExitError
-	if errors.As(err, &exit) {
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 		return exit.ExitCode()
 	}
 	return 0
@@ -44,33 +43,34 @@ func (r Repo) commitLanding(tree, head string, q Request, together int, trailers
 }
 
 func (r Repo) makeLanding(tree, head string, q Request, together int, trailers []string, waited time.Duration, phases string) (string, error) {
-	message := fmt.Sprintf("Land %s\n\n%s\n\n%s: %s request=%s waited=%s together=%d%s\n", q.Branch, q.Title,
+	var message strings.Builder
+	fmt.Fprintf(&message, "Land %s\n\n%s\n\n%s: %s request=%s waited=%s together=%d%s\n", q.Branch, q.Title,
 		landedTrailer, q.Branch, q.SHA, waited, together, phases)
 	if q.reverts != "" {
-		message += revertTrailer + ": " + q.reverts + "\n"
+		message.WriteString(revertTrailer + ": " + q.reverts + "\n")
 	}
 	for _, s := range q.restores {
-		message += backTrailer + ": " + s + "\n"
+		message.WriteString(backTrailer + ": " + s + "\n")
 	}
 	for _, s := range q.mends {
-		message += hotfixTrailer + ": " + s + "\n"
+		message.WriteString(hotfixTrailer + ": " + s + "\n")
 	}
 	if len(q.skipped) > 0 {
-		message += skipTrailer + ": " + strings.Join(q.skipped, ", ") + "\n" + reasonTrailer + ": " + q.why + "\n"
+		message.WriteString(skipTrailer + ": " + strings.Join(q.skipped, ", ") + "\n" + reasonTrailer + ": " + q.why + "\n")
 	}
 	if settled := r.settler.about(tree, q.SHA); settled != "" {
 		message += settledTrailer + ": " + settled + "\n"
 	}
 	for _, tr := range trailers {
 		if tr != "" {
-			message += tr + "\n"
+			message.WriteString(tr + "\n")
 		}
 	}
 	author, email := q.Author, q.email
 	if author == "" || email == "" {
 		author, email = "trib", "trib@localhost"
 	}
-	return r.commands().Input(context.Background(), message, "-c", "commit.gpgSign=false",
+	return r.commands().Input(context.Background(), message.String(), "-c", "commit.gpgSign=false",
 		"-c", "author.name="+author, "-c", "author.email="+email,
 		"-c", "committer.name=trib", "-c", "committer.email=trib@localhost",
 		"commit-tree", tree, "-p", head, "-p", q.SHA)

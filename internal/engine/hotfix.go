@@ -257,7 +257,7 @@ func (r Repo) isHotfix(commit string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	for _, tip := range strings.Fields(out) {
+	for tip := range strings.FieldsSeq(out) {
 		if on, err := r.contains(tip, commit); err != nil || on {
 			return on, err
 		}
