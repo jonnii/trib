@@ -24,9 +24,19 @@ type Branch struct {
 	Commits int    `json:"commits"`      // how many it would land, if it isn't squashed
 	On      string `json:"on,omitempty"` // the branch it is stacked on, if that hasn't landed either
 	Pull    *Pull  `json:"pull,omitempty"`
+	Extent
+}
+
+// Extent is how much a piece of work changes and what is known about that. It leaves out
+// what only the work below it changes.
+type Extent struct {
 	// Folders are the ones at the top of the repository that it changes files in, and "."
 	// for files outside of any.
 	Folders []string `json:"folders,omitempty"`
+	Lines   int      `json:"lines,omitempty"` // added and taken out, commit by commit
+	// Passed has the checks it needs to land that passed for its newest files. That counts
+	// what is below it, but not what landed since it was begun.
+	Passed []string `json:"passed,omitempty"`
 }
 
 const (
@@ -131,54 +141,98 @@ func (r Repo) branches(u *unlanded, head string, keep func(branch string) bool) 
 	return found, nil
 }
 
-// folders fills in what the work in a queue touches. Work that builds on other work
-// doesn't touch what only that changes.
-func (r Repo) folders(head string, q *Queue) error {
+// extents fills in the extent of the work in a queue. Checks are those of the first stage.
+func (t *Trib) extents(head string, config *Config, q *Queue) error {
 	u := q.unlanded
 	if len(u.work) == 0 {
 		return nil
 	}
-	out, err := r.log(head, slices.Sorted(maps.Values(u.tips)), "--name-only", "--format=%x00%H")
+	out, err := t.repo.log(head, slices.Sorted(maps.Values(u.tips)), "-z", "--numstat",
+		"--format=%x01%H%x02%(trailers:key="+trailerName+",separator=%x0A)%x02")
 	if err != nil {
 		return err
 	}
-	touched := map[string][]string{} // by commit
-	for entry := range strings.SplitSeq(out, "\x00") {
-		commit, files, _ := strings.Cut(entry, "\n")
-		for file := range strings.Lines(files) {
-			file = strings.TrimSuffix(file, "\n")
-			if name, err := strconv.Unquote(file); err == nil {
-				file = name // git quotes unusual ones
-			}
-			if file == "" {
+	type change struct {
+		folders []string
+		lines   int
+		proves  []evidence
+	}
+	changes := map[string]change{}
+	for entry := range strings.SplitSeq(out, "\x01") {
+		f := strings.SplitN(entry, "\x02", 3)
+		if len(f) != 3 {
+			continue
+		}
+		c := change{proves: parseTrailers(f[1])}
+		// Each file has the lines added, those taken out, and its name. If it was renamed,
+		// the name is empty, and the old and the new one follow.
+		files := strings.Split(strings.TrimLeft(f[2], "\x00\n"), "\x00")
+		for i := 0; i < len(files); i++ {
+			n := strings.SplitN(files[i], "\t", 3)
+			if len(n) != 3 {
 				continue
 			}
+			file := n[2]
+			if file == "" && i+2 < len(files) {
+				i += 2
+				file = files[i]
+			}
+			added, _ := strconv.Atoi(n[0]) // it is "-" if the file isn't text
+			cut, _ := strconv.Atoi(n[1])
+			c.lines += added + cut
 			folder, _, inside := strings.Cut(file, "/")
 			if !inside {
 				folder = "."
 			}
-			touched[commit] = append(touched[commit], folder)
+			c.folders = append(c.folders, folder)
 		}
+		changes[f[0]] = c
 	}
-	of := func(tip, on string) []string {
+	landed, _, err := t.repo.evidence(head)
+	if err != nil {
+		return err
+	}
+	of := func(tip, on string) (e Extent, err error) {
 		var below map[string]bool
 		if on != "" {
 			below = u.reach(u.tips[on])
 		}
-		var found []string
+		found := map[string]string{}
 		for commit := range u.reach(tip) {
+			c := changes[commit]
+			for _, p := range c.proves {
+				found[p.key] = commit
+			}
 			if !below[commit] {
-				found = append(found, touched[commit]...)
+				e.Folders = append(e.Folders, c.folders...)
+				e.Lines += c.lines
 			}
 		}
-		slices.Sort(found)
-		return slices.Compact(found)
+		slices.Sort(e.Folders)
+		e.Folders = slices.Compact(e.Folders)
+		if len(found) == 0 || len(e.Folders) == 0 {
+			return e, nil // looking at the files of every branch would cost a lot
+		}
+		maps.Copy(found, landed)
+		checks, err := t.planChecks(config, config.Stages[0], tip, found)
+		for _, c := range checks {
+			if c.evidence != "" {
+				e.Passed = append(e.Passed, c.name)
+			}
+		}
+		return e, err
 	}
 	for i := range q.Branches {
-		q.Branches[i].Folders = of(q.Branches[i].SHA, q.Branches[i].On)
+		b := &q.Branches[i]
+		if b.Extent, err = of(b.SHA, b.On); err != nil {
+			return err
+		}
 	}
 	for i := range q.Requests {
-		q.Requests[i].Folders = of(q.Requests[i].SHA, q.Requests[i].On)
+		r := &q.Requests[i]
+		if r.Extent, err = of(r.SHA, r.On); err != nil {
+			return err
+		}
 	}
 	return nil
 }

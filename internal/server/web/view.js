@@ -4,8 +4,8 @@
 // show is what someone picked in the river, "promote" for what a promotion would change, or
 // "events" if it is nothing. A promotion is about a stage and a commit. Open has the keys of
 // what someone opened, and unfold those of the history that they unfolded.
-export const view = { show: "", stage: "", commit: "", find: "", by: "", open: new Set(), unfold: new Set() };
-const single = ["show", "stage", "commit", "find", "by"], several = ["open", "unfold"];
+export const view = { show: "", track: "", stage: "", commit: "", find: "", by: "", open: new Set(), unfold: new Set() };
+const single = ["show", "track", "stage", "commit", "find", "by"], several = ["open", "unfold"];
 
 export function read() {
   const from = new URLSearchParams(location.search);

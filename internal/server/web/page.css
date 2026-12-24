@@ -31,6 +31,7 @@ ul { list-style: none; }
 header { display: flex; align-items: baseline; gap: 1rem; }
 h1 { flex: 1; font-size: 1rem; }
 #fresh, .detail { color: var(--quiet); font-size: .875rem; font-weight: 400; }
+#outdated { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; padding: .5rem .5rem .5rem 1rem; border-radius: 12px; background: var(--shoal); }
 #problem, #state.bad { background: var(--bad-ground); border-radius: 12px; padding: 1rem; margin-top: 1rem; }
 #problem, .why, #state p { white-space: pre-wrap; overflow-wrap: anywhere; }
 #state { padding: 1.25rem 0 0; }
@@ -48,11 +49,20 @@ h2 { font-size: 1.0625rem; line-height: 1.3; }
 /* All work: a dot for each piece, over buttons for each stretch of the river. */
 #flow { position: relative; margin-top: 1rem; }
 #dots { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 1; }
-#dots circle { stroke-width: 1.5; transition: transform .9s cubic-bezier(.4, 0, .2, 1), opacity .3s; }
-#dots .dim { opacity: .16; }
-.band { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; width: 100%; padding: 0 0 0 .625rem; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pip, .name { transition: transform .9s cubic-bezier(.4, 0, .2, 1), opacity .3s; }
+.pip .core { stroke-width: 1.5; }
+.pip .track { fill: var(--pool); stroke: light-dark(#a9bfd6, #4d6076); }
+.pip .ring { fill: none; stroke: currentColor; transform: rotate(-90deg); transition: stroke-dasharray .6s; }
+.pip .cross { stroke: light-dark(#fff, #191919); stroke-width: 1.75; stroke-linecap: round; }
+#names { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.name { position: absolute; left: 0; top: 0; height: 26px; padding: 0 .375rem; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; font-size: .8125rem; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; pointer-events: auto; }
+.name[aria-pressed=true] { font-weight: 600; }
+.name.trouble { color: var(--bad); }
+.name.dim { opacity: .35; }
+.pip.dim { opacity: .16; }
+.band { display: flex; flex-direction: column; align-items: flex-start; width: 100%; padding: .625rem 0 0 .625rem; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .band[aria-pressed=true] { background: var(--picked); }
-.band > * { max-width: 7.625rem; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.band > * { max-width: 7.375rem; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .band b { font-size: .9375rem; }
 .band .detail { font-size: .8125rem; }
 .band.bad b { color: var(--bad); }
@@ -68,12 +78,19 @@ h2 { font-size: 1.0625rem; line-height: 1.3; }
 .commit:not(.at) .title { color: var(--quiet); }
 .commit .detail { font-size: .8125rem; }
 .commit .note { flex-basis: 100%; margin-top: -.375rem; padding-bottom: .5rem; }
+.commit .note + .note { margin-top: -.5rem; }
 .commit .note.bad { color: var(--bad); }
+.promote { min-height: 44px; padding: 0; border: 0; background: none; color: var(--link); font: inherit; font-size: .8125rem; cursor: pointer; }
+.promote b { display: block; padding: .1875rem .625rem; border: 1px solid var(--line); border-radius: 6px; }
+.promote.ready b { border-color: transparent; background: light-dark(#0f4c97, #2b69b5); color: #fff; }
+/* The note under it says how much is waiting. */
+@media (max-width: 720px) { .commit:has(.promote) > .detail:not(.note) { display: none; } }
 .labels { display: flex; flex-wrap: wrap; max-width: 100%; }
 .label { min-height: 44px; padding: 0 .25rem 0 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .label b { display: block; padding: .0625rem .4375rem; border-radius: 5px; color: #fff; background: color-mix(in oklab, var(--level) 62%, #04234a); overflow-wrap: anywhere; }
 .label.bad b { background: light-dark(#c32c2d, #b33a3b); }
 .label[aria-pressed=true] b { box-shadow: 0 0 0 2px var(--picked), 0 0 0 3.5px var(--ink); }
+#tip > * { display: block; }
 #tip { position: absolute; z-index: 2; pointer-events: none; max-width: 15rem; padding: .25rem .5rem; border-radius: 6px; background: var(--ink); color: var(--ground); font-size: .8125rem; line-height: 1.35; }
 
 #pane { margin-top: 1.25rem; scroll-margin-top: 1rem; }
@@ -97,8 +114,9 @@ h2 { font-size: 1.0625rem; line-height: 1.3; }
 .dot.draft { --c: var(--hollow); }
 .dot.dormant { border-style: dotted; }
 .dot.review { --c: var(--ink); }
-.dot.back { --c: var(--bad); }
+.dot.back { --c: var(--ink); }
 .dot.checking { --c: var(--deep); }
+.dot.trouble { --c: var(--bad); }
 
 /* What happened. On a narrow screen it stays at the bottom, below the river. */
 html { scroll-padding: 1rem 0 9.5rem; }
@@ -154,7 +172,7 @@ html:not(.raised) #happened .part { display: none; }
   .band > * { max-width: 9rem; }
 }
 @media (min-width: 1180px) {
-  #work.picked { grid-template: "flow asks pane" auto "flow find pane" auto "flow events pane" 1fr / 26rem minmax(0, 5fr) minmax(0, 6fr); }
+  #work { grid-template: "flow asks pane" auto "flow find pane" auto "flow events pane" 1fr / 26rem minmax(0, 5fr) minmax(0, 6fr); }
   #pane { align-self: start; position: sticky; top: 0; max-height: 100dvh; padding-bottom: 1rem; }
   #asks, #pane { margin-top: .625rem; padding-top: .625rem; }
 }
@@ -217,7 +235,7 @@ pre { margin: .25rem 0; font: .8125rem/1.5 ui-monospace, monospace; white-space:
 
 .moving { animation: flow .9s linear infinite; }
 @keyframes flow { to { stroke-dashoffset: -14; } }
-@media (prefers-reduced-motion: reduce) { .moving { animation: none; } #dots circle { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .moving { animation: none; } .pip, .name, .pip .ring { transition: none; } }
 
 body { font-variant-numeric: tabular-nums; }
 #asks:empty { display: none; }
@@ -230,7 +248,7 @@ body { font-variant-numeric: tabular-nums; }
 .verified .status { color: var(--good); }
 .failure .status { color: var(--bad); }
 .waiting .status { color: light-dark(#925500, #f8c36c); }
-.moving .status { color: var(--link); }
+.checking .status { color: var(--link); }
 #stages button[aria-pressed=true], #stages button:hover, .commit:hover, .band:hover, .piece > summary:hover { background: var(--picked); }
 .release { margin-top: .75rem; font-weight: 600; }
 @media (max-width: 720px) {
@@ -243,3 +261,30 @@ body { font-variant-numeric: tabular-nums; }
 header { flex-wrap: wrap; row-gap: .25rem; }
 #counts { overflow-wrap: anywhere; }
 @media (max-width: 720px) { #counts:not(:empty) { order: 1; width: 100%; } }
+
+#tracking:not(:empty) { display: flex; flex-wrap: wrap; gap: 0 1rem; align-items: center; padding: .375rem .75rem; background: var(--shoal); border-radius: 8px; margin-top: .75rem; }
+#tracking .fold:first-child { margin-right: auto; text-align: left; overflow-wrap: anywhere; }
+.recent { display: flex; gap: .75rem; align-items: baseline; border: 0; border-bottom: 1px solid var(--line); padding: .625rem 0; width: 100%; text-align: left; font: inherit; background: none; color: inherit; cursor: pointer; overflow-wrap: anywhere; }
+.recent .sha { color: var(--quiet); flex: none; }
+.recent:hover, .piece[open] > summary { color: var(--link); }
+#dots .tracked .core { stroke: var(--ink); stroke-width: 2.5; }
+#dots .pointed { opacity: 1; }
+#dots .pointed .core { stroke: var(--ink); stroke-width: 2; }
+#tip { overflow-wrap: anywhere; }
+@media (min-width: 1180px) {
+  #pane { padding-inline: 1.25rem .5rem; border-left: 1px solid var(--line); }
+  #asks li { flex-wrap: wrap; }
+}
+@media (max-width: 899px) {
+  html:has(.sheet) { overflow: hidden; }
+  #pane.sheet { position: fixed; inset: 0; z-index: 5; padding: 0 1rem max(1rem, env(safe-area-inset-bottom)); background: var(--ground); overflow: auto; overscroll-behavior: contain; margin: 0; scroll-padding-top: 4rem; }
+  .sheet #tools { position: sticky; top: 0; float: none; justify-content: space-between; display: flex; margin: 0 0 .75rem; padding: .375rem 0; border-bottom: 1px solid var(--line); background: var(--ground); }
+  #pane.sheet #events { position: static; height: auto; padding: .75rem 0; box-shadow: none; margin-top: 1rem; }
+  .sheet #raise { display: none; }
+  html:not(.raised) .sheet #happened .part { display: block; }
+  html:not(.raised) .sheet .event .text { white-space: normal; }
+  .sheet #close { margin-left: auto; }
+  html:not(.raised) #events { height: calc(5.25rem + env(safe-area-inset-bottom)); }
+  html:not(.raised) #work > #events #happened > :not(:first-of-type), html:not(.raised) #work > #events .events > li ~ li { display: none; }
+  html:not(.raised) #happened .none { padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}

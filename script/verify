@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Run an advisory soak and benchmarks, or review them against a promotion."""
+import argparse
+import datetime
+import json
+from pathlib import Path
+import re
+import statistics
+import subprocess
+import tempfile
+
+
+def capture(*args):
+    return subprocess.check_output(args, text=True).strip()
+
+
+def measure(args):
+    sha = capture("git", "rev-parse", "--verify", "--end-of-options", args.revision + "^{commit}")
+    out = args.directory.resolve()
+    out.mkdir(parents=True)
+    print(f"Verifying {sha} in a temporary copy. Logs in {out}", flush=True)
+    report = dict(commit=sha, go=capture("go", "version"), seed=args.seed,
+                  duration=args.duration, started=datetime.datetime.now(datetime.timezone.utc).isoformat())
+    with tempfile.TemporaryDirectory() as tmp:
+        archive = Path(tmp) / "source.tar"
+        subprocess.run(["git", "archive", "-o", archive, sha], check=True)
+        subprocess.run(["tar", "-xf", archive, "-C", tmp], check=True)
+
+        def test(log, *flags):
+            path = out / log
+            with path.open("w") as f:
+                subprocess.run(["go", "test", "./internal/engine", *flags],
+                               stdout=f, stderr=subprocess.STDOUT, cwd=tmp, check=True)
+            return path.read_text()
+
+        flags = []
+        if "sim.report" in (Path(tmp) / "internal/engine/sim_test.go").read_text():
+            flags = ["-sim.report", str(out / "seeds.jsonl")]
+        soak = test("soak.log", "-run", "^TestSimulation$", "-count=1", "-parallel=2",
+                    "-v", "-timeout=1h", "-sim.for", args.duration, "-sim.from", str(args.seed), *flags)
+        report["seeds"] = sorted(map(int, re.findall(r"seed (\d+) took ", soak)))
+        if not report["seeds"]:
+            raise SystemExit("No completed simulations")
+        bench = test("bench.log", "-run", "^$", "-bench", "^BenchmarkEvents$",
+                     "-benchmem", "-count=5", "-benchtime=250ms")
+        report["cpu"] = next((line for line in bench.splitlines() if line.startswith("cpu:")), "")
+        samples = {}
+        for name, value in re.findall(r"^(BenchmarkEvents/\S+)\s+\d+\s+([\d.]+) ns/op", bench, re.M):
+            samples.setdefault(name, []).append(float(value))
+        if not samples or any(len(v) != 5 for v in samples.values()):
+            raise SystemExit("Incomplete benchmarks")
+        report["ns_per_op"] = samples
+    (out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(f"{len(report['seeds'])} simulations passed, {len(samples)} benchmarks recorded")
+
+
+def review(args):
+    preview = json.loads(capture("script/trib", "promote", "-json", args.stage))
+    candidate = json.loads((args.directory / "report.json").read_text())
+    if candidate["commit"] != preview["to"]["sha"]:
+        raise SystemExit("Report does not match the promotion candidate")
+    print(f"{args.stage} candidate {candidate['commit']} passed {len(candidate['seeds'])} simulations")
+    print(f"Started {candidate['started']}. See {args.directory}/soak.log for coverage.")
+    if not args.baseline:
+        return
+    base = json.loads((args.baseline / "report.json").read_text())
+    if base["commit"] != preview["from"]:
+        raise SystemExit("Baseline does not match the running revision")
+    if not base["cpu"] or (base["cpu"], base["go"]) != (candidate["cpu"], candidate["go"]):
+        raise SystemExit("CPU or Go version differs")
+    print(f"Median time per operation compared with {base['commit']} (advisory)")
+    for name, values in candidate["ns_per_op"].items():
+        old = base["ns_per_op"].get(name)
+        if old:
+            delta = statistics.median(values) / statistics.median(old) - 1
+            print(f"{name} {delta:+.1%}")
+        else:
+            print(f"{name} no baseline")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(required=True)
+    run = commands.add_parser("run")
+    run.add_argument("directory", type=Path)
+    run.add_argument("--revision", default="HEAD", help="trusted local commit to execute")
+    run.add_argument("--duration", default="10m")
+    run.add_argument("--seed", type=int, default=int(datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d000")))
+    run.set_defaults(action=measure)
+    show = commands.add_parser("review")
+    show.add_argument("directory", type=Path)
+    show.add_argument("--stage", default="production")
+    show.add_argument("--baseline", type=Path)
+    show.set_defaults(action=review)
+    args = parser.parse_args()
+    try:
+        args.action(args)
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError) as error:
+        raise SystemExit(str(error)) from error

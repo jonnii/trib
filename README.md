@@ -491,7 +491,8 @@ production runs 5db743e8, and it passed there
 - Anyone who can push that can promote, agents too, and the name is the one in their git
   settings.
 
-The page shows the same, with every changed line. To let people promote from it too, give
+The page shows the same, with every changed line: choose Promote beside the stage in the
+river, which also says what newer commits still wait for. To let people promote from it too, give
 `trib watch` its address with `-page https://…` and its password in `TRIB_PASSWORD`. Then
 everybody with that password can promote, and trib notes the user name they gave. The page
 still can't write to the repository: `trib watch` asks it what people decided.
@@ -529,17 +530,40 @@ network or a push fails, it keeps retrying without repeating checks that passed.
 far each stage has got, what is being checked now, and what broke, and `trib status
 -json` has all that the page shows, for programs and agents.
 
-The page starts with what needs a person: pull requests to approve, commits left in
+The top of the page shows the queue counts and the state of each stage. Pick a stage to see
+its checks and history. An environment shows the commit it runs, even while that commit
+is waiting for verification.
+
+Below that, the page lists what needs a person: pull requests to approve, commits left in
 quarantine, and work that was handed back and that nobody touched for three hours. What holds
 up the most other work comes first.
 
-Below that is a river of all work, with a dot for each piece, so that it still fits on a
-phone with hundreds of them. The river is as wide as the work in it: first what nobody has
-handed over yet, with stacked branches tied together, then what is in line, in groups that
-land on the same run of the checks, and then what is being checked. Work that was handed back
-or that waits for an approval sits at the side. Pick a stretch to list what is in it, or
-search for a title, an author or a folder to see where it is. The time until work lands is
-an estimate from recent runs, and assumes that nothing fails.
+The river shows all work, with a dot for each piece, so that it still fits on a
+phone with hundreds of them. While there are only a few, their titles are beside them. The
+river is as wide as the work in it: first what nobody has handed over yet, with stacked
+branches tied together, then what is in line, in groups that land on the same run of the
+checks, and then what is being checked. Work that was handed back or that waits for an
+approval sits at the side.
+
+A dot is hollow until its work is handed over, and comes in three sizes: up to 50 changed
+lines, up to 400, and more. The ring around it shows how many of the checks that it needs to
+land have passed: on its branch at first, and for real once it is being checked. There is no
+ring if trib knows of none. Red with a cross means that a check failed or that it conflicts
+with what has landed. Joined dots build on each other, and dashed ones had nothing new for a
+day.
+
+Pick a dot or its title to see more about it, or a stretch to list what is in it, or search
+for a title, an author or a folder to see where it is. The time until work lands is an
+estimate from recent runs, and assumes that nothing fails.
+
+Press `/` to search and `Esc` to dismiss a selection. With the river in focus, use up and
+down to move between stretches, then left and right to pick a dot and Enter to open it.
+Opening a branch highlights its dependencies and the work that builds on it. Pick
+**Follow branch** to keep its position above the river while you look at other work.
+The link remembers the branch and shows where it landed while it is in the recent history.
+
+On wide screens the right column shows work and recent landings until you select something.
+On a phone, details open full screen with matching events below them.
 
 The river ends in the branch, drawn like `git log` with its tags: each stage is a label on the
 commit it is at, so stages at the same commit share a line, and the commits between them are
@@ -603,6 +627,9 @@ The page changes by itself when there is something new, usually within a second 
 trib saying so. For that, `trib watch` needs to know the page (`-page`, as for
 [promoting](https://jonnii.github.io/trib/stages/#promoting)): it then tells the page whenever it did something. Otherwise, or if
 that doesn't get through, the page looks every few seconds while someone has it open.
+
+A tab that was open when `trib serve` was replaced says so if the new version has another page,
+and offers to reload. It never reloads by itself. A reload keeps what you were looking at.
 
 The page never writes to the repository and only accepts connections from the machine it runs on. To
 let others in, set `TRIB_PASSWORD` to at least 20 random characters and pass an
@@ -963,3 +990,34 @@ flags. Record the commit and keep the raw output for each run. Compare repeated
 runs before interpreting a change. The load command includes time spent mending
 work in its wait percentiles. With fewer than 100 landings p99 is the longest
 wait. Simulation minutes use a virtual clock and do not measure throughput.
+
+### Extended verification
+
+The nightly GitHub workflow runs a ten-minute simulation on main and takes
+five samples per event benchmark. It retains logs and reports for 30 days.
+It has read-only access and does not move confidence tags or deploy anything.
+A failed run leaves logs instead of a passing report.
+
+To run it locally, use Python 3.9 or newer, Go, Git and tar. Run from the
+repository root and give each run a new directory. The script runs code from
+a temporary archive of the named revision (default HEAD), so use trusted
+commits only. Local edits are excluded.
+
+```sh
+script/verify run /tmp/candidate --revision confidence/staging
+script/verify run /tmp/running --revision env/production
+script/verify review /tmp/candidate --baseline /tmp/running
+```
+
+Review reads the current production preview with `script/trib promote -json
+production`. It checks both revisions before comparing median time per
+operation. Positive percentages mean slower. Use the same machine and Go
+version under similar load. A difference is a reason to repeat the measurement.
+Omit `--baseline` to review only the candidate, for example when production
+predates the benchmarks. Use `--stage` to review another environment.
+
+Use `--duration 1m --seed 2` for a shorter run. The budget stops new seeds
+from starting. Look in `soak.log` for coverage, `bench.log` for raw samples
+and `report.json` for the exact revision and completed seeds. Reproduce a
+failure on that revision with `go test ./internal/engine -run '^TestSimulation$'
+-sim.seed 2`, replacing 2 with the failing seed.

@@ -1,10 +1,12 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -33,6 +35,24 @@ const healthEvery = 30 * time.Second
 // shortestPassword rules out ones that could be guessed, since nothing limits how
 // often someone can try.
 const shortestPassword = 20
+
+// versionMark is where index.html says which version of the page it belongs to.
+const versionMark = `data-version=""`
+
+// pageVersion tells versions of the page apart by its files, so that a release that changed
+// none of them isn't a new one.
+func pageVersion(files fs.FS) (string, error) {
+	sum := sha256.New()
+	err := fs.WalkDir(files, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(files, path)
+		fmt.Fprintf(sum, "%s %d\n%s", path, len(data), data)
+		return err
+	})
+	return hex.EncodeToString(sum.Sum(nil))[:16], err
+}
 
 // Serve shows a branch on a web page until ctx is cancelled. It only reads, and
 // keeps what people decide there for the trib watch that asks for it.
@@ -77,6 +97,15 @@ func Handler(ctx context.Context, t *engine.Trib, branch, password string) http.
 	if err != nil {
 		panic(err) // the files are built in
 	}
+	version, err := pageVersion(files)
+	if err != nil {
+		panic(err)
+	}
+	index, err := fs.ReadFile(files, "index.html")
+	if err != nil {
+		panic(err)
+	}
+	index = bytes.Replace(index, []byte(versionMark), []byte(`data-version="`+version+`"`), 1)
 	var (
 		live  = newLive()
 		mu    sync.Mutex
@@ -84,6 +113,9 @@ func Handler(ctx context.Context, t *engine.Trib, branch, password string) http.
 		reply struct {
 			*engine.Snapshot
 			Problem string `json:"problem,omitempty"` // why the snapshot is old or missing
+			// Page is the version of the page that trib serve has now. An open tab compares
+			// it with its own.
+			Page string `json:"page"`
 			// Promotes says that somebody can promote from the page, because trib watch
 			// asks it. Asked is what they did that trib watch hasn't said anything about.
 			Promotes bool              `json:"promotes,omitempty"`
@@ -91,6 +123,7 @@ func Handler(ctx context.Context, t *engine.Trib, branch, password string) http.
 		}
 		decided desk
 	)
+	reply.Page = version
 	// refresh needs mu.
 	refresh := func(oldest time.Duration) {
 		if time.Since(last) >= oldest {
@@ -136,6 +169,10 @@ func Handler(ctx context.Context, t *engine.Trib, branch, password string) http.
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.Handle("GET /", http.FileServerFS(files))
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write(index)
+	})
 	mux.HandleFunc("GET /status.json", func(w http.ResponseWriter, _ *http.Request) {
 		data, err := status(refreshEvery)
 		if err != nil {

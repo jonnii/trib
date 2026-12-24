@@ -89,6 +89,16 @@ stackit can create GitHub's stacks too. Then either adapter will do, and `stacki
 no token. `github` can do without one for a public repository, but GitHub allows 60
 requests an hour that way, which is too few for a busy queue.
 
+To exercise progressive landing and restacking with the Stackit CLI installed,
+run this from the repository root. It uses a temporary local remote and skips
+if either executable is missing from `PATH`.
+
+```sh
+bin=$(mktemp -d)
+go build -o "$bin/trib-stacks-stackit" ./adapters/trib-stacks-stackit &&
+PATH="$bin:$PATH" go test ./internal/engine -run '^TestStackitProgressiveLanding$' -count=1 -v
+```
+
 ## Forge
 
 ```json

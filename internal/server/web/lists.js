@@ -1,4 +1,6 @@
 // Lists the work in a stretch of the river, or what a search finds.
+import { checksText } from "./flow.js";
+import { view } from "./view.js";
 import { linkOf, runsOf } from "./work.js";
 import { age, el, length, plural, since } from "./words.js";
 
@@ -40,17 +42,22 @@ function progress(p) {
 const folderName = f => f === "." ? "top of the repository" : `${f}/`;
 
 function line(p) {
-  const note = brief(p), dot = el("i", `dot ${p.state}${p.dormant ? " dormant" : ""}`);
+  const note = brief(p), dot = el("i", `dot ${p.state}${p.dormant ? " dormant" : ""}${p.trouble ? " trouble" : ""}`);
   dot.setAttribute("aria-hidden", "true");
+  const track = el("button", "fold", view.track === p.name ? "Stop following" : "Follow branch");
+  track.type = "button";
+  track.dataset.track = p.name;
+  track.dataset.key = `track ${p.name}`;
   const d = more(`piece ${p.name}`, "",
     el("p", "detail", `${p.name} · ${p.author} · ${progress(p)}`),
-    p.folders?.length ? el("p", "detail", `changes ${p.folders.map(folderName).join(", ")}`) : null,
+    p.folders?.length ? el("p", "detail", `changes ${p.lines ? `${plural(p.lines, "line")} in ` : ""}${p.folders.map(folderName).join(", ")}`) : null,
+    p.ring ? el("p", "detail", checksText(p)) : null,
     p.on ? el("p", "detail", `builds on ${p.on}`) : null,
     p.above.length ? el("p", "detail", `${p.above.length} more ${p.above.length > 1 ? "build" : "builds"} on it`) : null,
-    linked(linkOf(p.pull)),
+    linked(linkOf(p.pull)), track,
     p.why ? el("p", "why", p.why) : null,
     p.output ? more(`output ${p.name}`, "Output", el("pre", "", p.output)) : null);
-  d.className = `piece${p.state === "back" ? " bad" : ""}`;
+  d.className = `piece${p.trouble ? " bad" : ""}`;
   d.firstElementChild.append(dot, el("span", "title", p.title), el("span", "detail by", [p.author, note].filter(Boolean).join(" · ")), el("span", "time", age(since(p.at)).replace("under ", "<")));
   return d;
 }
@@ -98,6 +105,23 @@ export function matcher(text) {
     const all = [p.title, p.name, p.author, p.pull ? `#${p.pull.number}` : "", ...(p.folders ?? []).map(folderName)].join(" ").toLowerCase();
     return words.every(w => all.includes(w));
   } : null;
+}
+
+// Keep the same inspector column when no filter is active.
+export function overview(data, upper) {
+  const landed = data.queue?.landed?.slice(0, 5) ?? [];
+  return [el("h2", "", "Work"),
+    ...upper.filter(s => s.pieces.length).reverse().flatMap(s => [
+      heading(s.name, s.note), ...lines(s.key, s.pieces)]),
+    landed.length ? heading("Recently landed") : null,
+    ...landed.map(l => {
+      const b = el("button", "recent", el("span", "sha", l.commit.slice(0, 8)), l.title);
+      b.type = "button";
+      b.dataset.key = `recent ${l.commit}`;
+      b.dataset.show = `commit ${l.commit}`;
+      return b;
+    }),
+    !landed.length && !upper.some(s => s.pieces.length) ? none("Select a stage to see its checks and history.") : null];
 }
 
 export function listMatches(stretches, matches, by) {

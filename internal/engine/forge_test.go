@@ -272,3 +272,22 @@ func TestACommentCanComeBeforeHandingOver(t *testing.T) {
 	b.mustTick()
 	a.wantLanded("work")
 }
+
+func TestSubmittedParentNeedsApprovalBeforeChild(t *testing.T) {
+	a, b := withForge(t, "")
+	a.onTop("base", "origin/main", "one")
+	a.onTop("child", "base", "two")
+	a.handOver()
+	a.handOverBranch("base")
+	b.pulls(adapter.Pull{Branch: "base"})
+	b.mustTick()
+	a.wantLanded("")
+	if r := a.queued().Requests; len(r) != 2 || r[0].State != "held" || !strings.Contains(r[0].Why, "approval") || r[1].BlockedBy != "base" {
+		t.Fatalf("waiting for review = %+v", r)
+	}
+	b.pulls(adapter.Pull{Branch: "base", Reviews: approved(a.git("rev-parse", "base"))})
+	b.mustTick()
+	a.wantLanded("base")
+	b.mustTick()
+	a.wantLanded("base child")
+}
