@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jonnii/trib/internal/git"
 	"github.com/jonnii/trib/internal/protocol"
 )
 
@@ -41,7 +42,10 @@ func (t *Trib) Land(ctx context.Context, target, title string, wait WaitOptions)
 	if err := t.checkLanding(head, ref, target); err != nil {
 		return err
 	}
-	head, err = t.submit(ctx, head, ref, branch, target, title)
+	head, err = t.submit(ctx, submission{
+		Head: git.CommitID(head), Base: git.Revision(ref),
+		Branch: git.BranchName(branch), Target: git.BranchName(target), Title: title,
+	})
 	if err != nil {
 		return err
 	}

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jonnii/trib/internal/git"
 	"github.com/jonnii/trib/internal/protocol"
 )
 
@@ -44,7 +45,10 @@ func (t *Trib) LandHotfix(ctx context.Context, main, stage, title string, wait W
 		return fmt.Errorf("this skips %s and doesn't say why; add a trailer %s: with the reason", strings.Join(skipped, ", "), reasonTrailer)
 	}
 	target := hotfixBranch(stage)
-	request, err := t.submit(ctx, head, base, branch, target, title)
+	request, err := t.submit(ctx, submission{
+		Head: git.CommitID(head), Base: git.Revision(base),
+		Branch: git.BranchName(branch), Target: git.BranchName(target), Title: title,
+	})
 	if err != nil {
 		return err
 	}

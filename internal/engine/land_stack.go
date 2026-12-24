@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jonnii/trib/adapter"
+	"github.com/jonnii/trib/internal/git"
 	"github.com/jonnii/trib/internal/protocol"
 )
 
@@ -300,7 +301,10 @@ func (t *Trib) handOverMembers(ctx context.Context, ref, target, title string, m
 	if err != nil {
 		return err
 	}
-	if _, err := t.submit(ctx, top.Commit, ref, top.Branch, target, title, trailer); err != nil {
+	if _, err := t.submit(ctx, submission{
+		Head: git.CommitID(top.Commit), Base: git.Revision(ref),
+		Branch: git.BranchName(top.Branch), Target: git.BranchName(target), Title: title,
+	}, trailer); err != nil {
 		return err
 	}
 	fmt.Fprintf(t.out, "handed over %d pull requests to land on %s\n", len(members), target)
