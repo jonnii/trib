@@ -2,7 +2,6 @@
 // stage is at, with all stages that are there, and what is between them.
 import { hotfixesOf, runsHotfix } from "./hotfixes.js";
 import { lanesOf } from "./lanes.js";
-import { offer } from "./promote.js";
 import { failing, gateOf, openQuarantine, outage, quarantineOf, troubled } from "./rows.js";
 import { el, plural } from "./words.js";
 
@@ -23,9 +22,9 @@ export function logOf(data) {
     note: !gate ? "" : broken ? failed(gate) : ["stuck", "quiet"].includes(gate.state) ? doing[gate.state] : !gate.tagged ? "nothing has passed yet"
       : gate.behind && !lanes.some(l => l.gate) ? `${plural(gate.behind)} to check` : "" });
   stages.forEach((s, level) => {
-    const e = s.environment, is = { key: `stage ${s.name}`, name: s.name, level, bad: troubled(s), offer: offer(data, s) }, lane = lanes.find(l => l.name === s.name);
+    const e = s.environment, is = { key: `stage ${s.name}`, name: s.name, level, bad: troubled(s) }, lane = lanes.find(l => l.name === s.name);
     // How it is going is said where it is going.
-    const next = lane && { ...is, key: `next ${s.name}`, show: is.key, next: lane.how, bad: lane.how === "failed", note: lane.note, offer: null };
+    const next = lane && { ...is, key: `next ${s.name}`, show: is.key, next: lane.how, bad: lane.how === "failed", note: lane.note };
     if (s.name === gate?.name) {
       // While they are together, the branch speaks for it.
       if (gate.tagged && gate.behind) label(gate.behind, { ...is, key: "gate", show: "main", bad: false });
@@ -35,12 +34,12 @@ export function logOf(data) {
     const news = s.state === "failed" ? failed(s) : doing[s.state];
     if (lane?.here) {
       if (lane.from != null) at.set(lane.from, at.get(lane.from) ?? []);
-      label(lane.to, { ...next, offer: is.offer });
+      label(lane.to, next);
       return;
     }
     if (lane) label(lane.to, next);
     if (e && runsHotfix(s)) return; // that is beside the branch
-    if (e ? e.running : s.tagged) label(e ? e.behind : s.behind, { ...is, ...lane ? { bad: s.clean?.failed?.length > 0, offer: is.offer && { ...is.offer, note: lane.deploys ? "" : is.offer.note } } : { note: news && `${s.name}: ${news}` } });
+    if (e ? e.running : s.tagged) label(e ? e.behind : s.behind, { ...is, ...lane ? { bad: s.clean?.failed?.length > 0 } : { note: news && `${s.name}: ${news}` } });
     else if (lane) return;
     else unknown.push({ ...is, note: `${s.name} ${e ? "isn’t known to run anything" : "has passed nothing yet"}` });
   });
@@ -58,7 +57,7 @@ export function logOf(data) {
       const s = stages[h.level], show = `stage ${h.stage}`;
       lines.push({ key: `hotfix ${f.sha}`, side: true, fix: f, line: h, title: f.title, show, labels: [
         { key: `fix ${f.sha}`, show, name: "hotfix", hotfix: true, bad: f.bad, note: f.note },
-        ...f.runs ? [{ key: show, name: h.stage, level: h.level, bad: troubled(s), offer: offer(data, s), note: s.state === "failed" ? failed(s) : doing[s.state] ? `${s.name}: ${doing[s.state]}` : "" }] : []] });
+        ...f.runs ? [{ key: show, name: h.stage, level: h.level, bad: troubled(s), note: s.state === "failed" ? failed(s) : doing[s.state] ? `${s.name}: ${doing[s.state]}` : "" }] : []] });
     });
     lines.push({ key: `at ${i}`, fixes: commits[i]?.hotfixes, labels: at.get(i).length ? at.get(i) : undefined, sha: commits[i]?.sha, title: commits[i]?.title ?? "", from: i, to: i, behind: i, level: level(i), water: water(i) });
     if (!i && left) lines.push({ key: "quarantine", side: true, labels: [{ key: "quarantine", name: `${left} in quarantine`, bad: true, note: quarantine ? "being sorted out" : "to be fixed" }], level: level(0), water: water(0) });
@@ -97,29 +96,16 @@ export function logLine(line, chosen, spotted, lanes) {
   };
   const labels = (line.labels ?? []).map(l => [l, label(l)]);
   const coming = labels.filter(([l]) => l.next), there = labels.filter(([l]) => !l.next);
-  const offers = labels.map(([l]) => l.offer).filter(Boolean);
   const notes = labels.map(([l]) => l.note).filter(Boolean);
   const node = el("div", `commit${labels.length ? " at" : ""}${keysOf(line).includes(chosen) ? " chosen" : ""}${spotted ? " spotted" : ""}`,
     coming.length ? el("span", "coming", ...coming.map(([, b]) => b)) : null,
     there.length ? el("span", "labels", ...there.map(([, b]) => b)) : null,
     line.title ? title(line) : null,
-    line.behind && !offers.length && !labels.some(([l]) => l.next) ? el("span", "detail", `${line.behind} behind`) : null,
-    ...offers.map(promote),
-    notes.length ? el("span", `detail note${labels.some(([l]) => l.bad) ? " bad" : ""}`, notes.join(" · ")) : null,
-    ...offers.filter(o => o.note).map(o => el("span", "detail note", o.note)));
+    line.behind && !labels.some(([l]) => l.next) ? el("span", "detail", `${line.behind} behind`) : null,
+    notes.length ? el("span", `detail note${labels.some(([l]) => l.bad) ? " bad" : ""}`, notes.join(" · ")) : null);
   if (coming.length > 1) node.style.minHeight = `${16 + 28 * coming.length}px`;
   node.dataset.show = line.show ? line.show : line.sha ? `commit ${line.sha}` : labels.length ? labels[0][0].show ?? labels[0][0].key : "main";
   return node;
-}
-
-// promote is always there, so that people know where to look. The note says if it's too early.
-function promote(o) {
-  const b = el("button", o.ready ? "promote ready" : "promote", el("b", "", "Promote"));
-  b.type = "button";
-  b.dataset.key = `promote ${o.stage}`;
-  b.dataset.promote = o.stage;
-  b.setAttribute("aria-label", `Promote to ${o.stage}`);
-  return b;
 }
 
 function title(line) {

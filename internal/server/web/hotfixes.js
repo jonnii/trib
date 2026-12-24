@@ -28,7 +28,7 @@ export function hotfixesOf(data) {
       const stuck = !f.in && merge?.state === "returned";
       notes.push(f.in ? `${f.how} into ${main} as ${short(f.in)}`.replace("matched into", "matched in") : stuck ? `couldn’t get into ${main}: ${merge.why.split(". ")[0]}` : merge ? `on its way to ${main}` : `not in ${main} yet`);
       if (failed.length) notes.push(`${list(failed)} failed afterwards`);
-      else if (f.skipped?.length) notes.push(`went without ${list(f.skipped)}`);
+      else if (f.skipped?.length) notes.push(skipped([f]));
       return { sha: f.sha, title: f.title, runs: f.sha === e.running, bad: stuck || failed.length > 0, note: notes.join(" · ") };
     });
     const pending = h.requests.map(r => ({ sha: r.sha, title: r.title, pending: true, bad: r.state === "returned",
@@ -36,6 +36,13 @@ export function hotfixesOf(data) {
     const to = data.commits.findIndex(c => c.sha === h.fixes[0]?.in);
     return [{ stage: s.name, level, base: baseOf(data, s), to: to < 0 ? undefined : to, coming: to < 0 && merge && merge.state !== "returned", fixes: [...pending, ...fixes] }];
   });
+}
+
+// skipped says which checks hotfixes went without, and whether those passed since.
+export function skipped(fixes) {
+  const all = [...new Set(fixes.flatMap(f => f.skipped ?? []))];
+  const since = all.every(name => fixes.every(f => !f.skipped?.includes(name) || f.checks?.some(c => c.name === name && c.state === "passed")));
+  return all.length ? `skipped ${list(all)}${since ? ", which passed since" : ""}` : "";
 }
 
 // waitingFixes are those that a person could promote now.

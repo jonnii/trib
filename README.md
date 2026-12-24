@@ -653,8 +653,9 @@ production runs 5db743e8, and it passed there
 - Anyone who can push that can promote, agents too, and the name is the one in their git
   settings.
 
-The page shows the same, with every changed line: choose Promote beside the stage in the
-river, which also says what newer commits still wait for. To let people promote from it too, give
+The page has this at the top, under "Promote to production": what is ready from main and what is
+ready as a hotfix, each with its own button, and what newer commits still wait for. A button shows
+the same as above first, with every changed line. **Other versions** is for going back. To let people promote from it too, give
 `trib watch` its address with `-page https://…` and its password in `TRIB_PASSWORD`. Then
 everybody with that password can promote, and trib notes the user name they gave. The page
 still can't write to the repository: `trib watch` asks it what people decided.
@@ -680,7 +681,8 @@ $ trib promote production
 hotfix comes. More hotfixes go on top of each other there. They need the checks of all
 stages before production, except for those of stages with an environment, such as staging,
 which never run a hotfix. An open pull request holds a hotfix like any other work.
-`trib promote production` then proposes the newest hotfix, and a person still decides.
+`trib promote production` then proposes the newest hotfix, and a person still decides. The page
+lists it beside what is ready from main.
 
 If there is no time for a check, a hotfix can skip it, with the reason:
 
