@@ -126,15 +126,16 @@ func (t *Trib) Here(branch string) string {
 
 // plan compares the evidence a stage needs with what history already holds.
 type plan struct {
-	target  string // the commit being verified, or empty
-	running string // what the stage's environment runs, which is the same there as target
-	waiting string // why there is none
-	stage   Stage
-	tagRaw  string // what the tag ref holds now
-	tagged  string // the commit it leads to
-	pending int    // commits from the tag to the target
-	checks  []plannedCheck
-	timings []Timing // from the evidence in history
+	target   string // the commit being verified, or empty
+	running  string // what the stage's environment runs, which is the same there as target
+	waiting  string // why there is none
+	stage    Stage
+	tagRaw   string // what the tag ref holds now
+	tagged   string // the commit it leads to
+	pending  int    // commits from the tag to the target, or one for an unchecked rollback
+	rollback bool
+	checks   []plannedCheck
+	timings  []Timing // from the evidence in history
 }
 
 type plannedCheck struct {
@@ -193,6 +194,16 @@ func (t *Trib) planCommit(target string, config *Config, stage Stage) (*plan, er
 	if stage.Environment == "" {
 		p.checks, err = t.planChecks(config, stage, target, found)
 		return p, err
+	}
+	if p.pending == 0 && target != p.tagged {
+		past, err := t.repo.previousPasses(stage.Name)
+		if err != nil {
+			return nil, err
+		}
+		if !past[target] {
+			p.rollback = true
+			p.pending = 1
+		}
 	}
 	if _, p.running, err = t.repo.tag(stage.EnvironmentTag()); err != nil {
 		return nil, err
@@ -439,7 +450,9 @@ func (t *Trib) next(ctx context.Context, branch, stageName string) (p *plan, sha
 
 func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) error {
 	past := "no tag yet"
-	if p.tagged != "" {
+	if p.rollback {
+		past = "rollback"
+	} else if p.tagged != "" {
 		past = commits(p.pending) + " past the tag"
 	}
 	fmt.Fprintf(t.out, "%s: verifying %s (%s)\n", p.stage.Name, short(p.target), past)
@@ -485,6 +498,14 @@ func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) 
 		return err
 	}
 	t.live.mended(p.target)
+	if p.rollback {
+		if err := t.repo.recordRollback(ctx, p.stage, p.target, shared); err != nil {
+			return err
+		}
+		fmt.Fprintf(t.out, "%s passed %s, keeping %s at %s\n", short(p.target), p.stage.Name, p.stage.Tag(), short(p.tagged))
+		t.live.state("passed")
+		return nil
+	}
 	if shared {
 		if err := t.share(ctx, branch, p); err != nil {
 			return err

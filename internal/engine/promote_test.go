@@ -341,3 +341,49 @@ func TestSkippedRelease(t *testing.T) {
 		return p.ID == id && p.State == "refused" && strings.Contains(p.Why, "no recorded pass")
 	})
 }
+
+func TestSkippedEnvironmentRollback(t *testing.T) {
+	a, b, staging, production := withEnvironments(t)
+	ctx := context.Background()
+	run := func(stages ...string) {
+		t.Helper()
+		for _, stage := range stages {
+			if err := b.Run(ctx, "main", stage); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	a.push("skipped")
+	skipped := a.git("rev-parse", "main")
+	a.push("staged")
+	staged := a.git("rev-parse", "main")
+	staging.running.Store(staged)
+	run("fast", "staging")
+	a.push("newest")
+	newest := a.git("rev-parse", "main")
+	staging.running.Store(newest)
+	production.running.Store(newest)
+	run("fast", "staging", "production")
+
+	// A manual deployment skipped staging. It cannot inherit the later pass.
+	production.running.Store(skipped)
+	run("production")
+	if s := a.stage("production"); s.State != "waiting" || !strings.Contains(s.Waiting, "no recorded pass") {
+		t.Fatalf("skipped: %+v", s)
+	}
+
+	// A rollback to a staged commit still needs its own production check.
+	production.running.Store(staged)
+	production.sick.Store(true)
+	if err := b.Run(ctx, "main", "production"); !errors.Is(err, ErrChecksFailed) {
+		t.Fatalf("sick rollback: %v", err)
+	}
+	if s := a.stage("production"); s.State != "failed" {
+		t.Fatalf("failed: %+v", s)
+	}
+	production.sick.Store(false)
+	run("production")
+	if s := a.stage("production"); s.State != "passed" || s.Tagged != newest || s.Target != staged {
+		t.Fatalf("rollback: %+v", s)
+	}
+}

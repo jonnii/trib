@@ -47,11 +47,7 @@ func (r Repo) advanceConfidence(ctx context.Context, stage Stage, target, old st
 		if err != nil {
 			return err
 		}
-		var parents []string
-		if tip != "" {
-			parents = append(parents, tip)
-		}
-		next, err := r.reportCommit(ctx, previous, "", parents...)
+		next, err := r.addPass(ctx, previous, tip)
 		if err != nil {
 			return err
 		}
@@ -93,4 +89,40 @@ func (r Repo) stagePasses(stage Stage) (stagePasses, error) {
 
 func (v stagePasses) verified(commit string) bool {
 	return commit != "" && (commit == v.latest || v.past[commit])
+}
+
+func (r Repo) addPass(ctx context.Context, commit, tip string) (string, error) {
+	var parents []string
+	if tip != "" {
+		parents = append(parents, tip)
+	}
+	return r.reportCommit(ctx, commit, "", parents...)
+}
+
+// A rollback can pass for the first time after a newer release. Append it
+// directly to history so the confidence tag never needs to move backwards.
+func (r Repo) recordRollback(ctx context.Context, stage Stage, commit string, shared bool) error {
+	ref := passRefs + stage.Name
+	tip, err := r.ref(ref)
+	if err != nil {
+		return err
+	}
+	next, err := r.addPass(ctx, commit, tip)
+	if err != nil {
+		return err
+	}
+	if shared {
+		if _, err := r.remoteGit(ctx, "push", "--quiet", "--no-verify", "--force-with-lease="+ref+":"+tip, remoteName, next+":"+ref); err != nil {
+			return err
+		}
+	}
+	defer r.lockRefs()()
+	if shared {
+		current, err := r.ref(ref)
+		if err != nil || current != tip {
+			return err
+		}
+	}
+	_, err = r.git("update-ref", ref, next, tip)
+	return err
 }
