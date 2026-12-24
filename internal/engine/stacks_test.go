@@ -20,7 +20,19 @@ func testAdapter(dir string) string {
 		"trib-forge-test":  strings.ReplaceAll(strings.ReplaceAll(script, "stacks", "pulls"), "asked", "asked-pulls"),
 		"trib-deploy-test": strings.ReplaceAll(strings.ReplaceAll(script, "stacks", "deploy"), "asked", "asked-deploy"),
 		"trib-hook-test":   "#!/bin/sh\ntest -n \"$TRIB_ADAPTER_SECRET\" && printf '%s\\n' \"$(cat)\" >> .git/told\n",
-		"trib-hook-stuck":  "#!/bin/sh\ntouch .git/stuck\nsleep 600\n",
+		"trib-hook-risk": `#!/bin/sh
+work=$(tr '{' '\n' | sed -n 's/.*"commit":"\([0-9a-f]*\)".*"files":\["\([a-z]*\)"\].*/\1 \2/p')
+echo "$work" | cut -d' ' -f1 >> .git/asked
+printf '{"work": ['
+echo "$work" | while read -r commit file; do
+	case $file in pay) echo "$comma{\"commit\": \"$commit\", \"level\": \"high\", \"reason\": \"it is  about money\", \"alone\": true}" ;;
+	*) echo "$comma{\"commit\": \"$commit\", \"level\": \"low\"}" ;; esac
+	comma=,
+done
+echo ']}'
+`,
+		"trib-hook-wrong": "#!/bin/sh\necho '{}'\n",
+		"trib-hook-stuck": "#!/bin/sh\ntouch .git/stuck\nsleep 600\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
 			panic(err)

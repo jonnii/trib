@@ -301,6 +301,8 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 	later := &followers{by: map[string]*follower{}}
 	queue := &lander{Trib: t, branch: branch, stage: stageName, later: later, every: every}
 	defer later.close()
+	queue.risk.done = make(bell, 1)
+	defer queue.risk.drop()
 	if land && t.together > 1 {
 		queue.groups = &groups{lander: queue, most: t.together, ctx: ctx, done: make(bell, 1)}
 		defer queue.groups.drop()
@@ -380,6 +382,7 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 			return nil
 		case <-t.page.nudged():
 		case <-queue.groups.news():
+		case <-queue.risk.done:
 		case <-time.After(wait):
 		}
 	}

@@ -156,7 +156,7 @@ func (o *overtaking) look(ctx context.Context) error {
 	tip, batch := o.head, o.batch
 	var work []Request
 	var trees []string
-	for _, q := range u.inOrder(requests) {
+	for _, q := range u.inOrder(requests, o.report.Places) {
 		if o.stopped() {
 			break // the batch shouldn't have to wait for this
 		}

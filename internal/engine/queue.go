@@ -48,6 +48,7 @@ type Request struct {
 	Checks []string `json:"checks,omitempty"`
 	// Among is how much work it is tried with, if that is beside what is landing.
 	Among int   `json:"among,omitempty"`
+	Risk  *Risk `json:"risk,omitempty"` // what the project's own hook makes of it
 	Pull  *Pull `json:"pull,omitempty"`
 	Extent
 
@@ -107,13 +108,17 @@ type QueueReport struct {
 	With            []string          `json:"with,omitempty"`             // the requests being checked along with it
 	Groups          []Trial           `json:"groups,omitempty"`           // what is tried beside that
 	Returned        []Verdict         `json:"returned,omitempty"`
-	Held            []Verdict         `json:"held,omitempty"`
-	Behind          []Verdict         `json:"behind,omitempty"` // held for a branch below it, or for an approval
-	Pulls           *Pulls            `json:"pulls,omitempty"`
-	Stacks          *Stacks           `json:"stacks,omitempty"`
-	Stopped         *Stop             `json:"stopped,omitempty"`
-	Quarantine      *Quarantine       `json:"quarantine,omitempty"`
-	Error           string            `json:"error,omitempty"`
+	// Places are when branches got in line that were handed back since.
+	Places map[string]time.Time `json:"places,omitempty"`
+	// Risks are what the project's hook made of the work in line, by commit.
+	Risks      map[string]Risk `json:"risks,omitempty"`
+	Held       []Verdict       `json:"held,omitempty"`
+	Behind     []Verdict       `json:"behind,omitempty"` // held for a branch below it, or for an approval
+	Pulls      *Pulls          `json:"pulls,omitempty"`
+	Stacks     *Stacks         `json:"stacks,omitempty"`
+	Stopped    *Stop           `json:"stopped,omitempty"`
+	Quarantine *Quarantine     `json:"quarantine,omitempty"`
+	Error      string          `json:"error,omitempty"`
 }
 
 type Verdict struct {
@@ -227,13 +232,16 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 	if err != nil {
 		return nil, err
 	}
-	requests = u.inOrder(requests)
 	var rep QueueReport
 	if err := t.repo.readReport(protocol.Queue+branch, &rep); err != nil {
 		return nil, err
 	}
+	requests = u.inOrder(requests, rep.Places)
 	for i := range requests {
 		q := &requests[i]
+		if r, ok := rep.Risks[q.SHA]; ok {
+			q.Risk = &r
+		}
 		if v := verdict(rep.Returned, q.id()); v != nil {
 			q.State, q.Since, q.Why, q.Log, q.Checks = QueueStateReturned, v.Time, v.Why, v.Log, v.Checks
 		} else if v := verdict(rep.Held, q.id()); v != nil {

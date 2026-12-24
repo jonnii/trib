@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -48,6 +49,7 @@ type lander struct {
 	triageAfter time.Time
 	back        *Request // puts back what triage found, and is the first in line
 
+	risk   risks
 	groups *groups // nil unless trib tries several at once
 }
 
@@ -140,7 +142,8 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	requests = u.inOrder(requests)
+	l.forgetPlaces(func(branch string) bool { return u.tips[branch] == "" })
+	requests = u.inOrder(requests, l.report.Places)
 	if err := l.learn(ctx, head, u, requests); err != nil {
 		return false, err
 	}
@@ -153,6 +156,9 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	if err := l.retryHotfix(head, requests); err != nil {
 		return false, err
 	}
+	if l.hotfix == "" {
+		l.askRisk(ctx, head, requests)
+	}
 	var waiting []Request
 	l.about, waiting = l.report.reconcile(requests)
 	// A previously suspected child may now be waiting for its parent.
@@ -161,6 +167,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	if l.report.Stopped != nil {
 		return l.tryNew(ctx, head, waiting)
 	}
+	waiting = slices.DeleteFunc(waiting, l.risk.pending)
 	held := 0
 	if q := l.report.Quarantine; q.open() && l.back == nil {
 		held = len(q.undecided()) // trib can't tell what to put back on a broken branch
@@ -184,7 +191,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		if l.groups != nil {
 			l.groups.drop()
 		}
-		work = l.batch.choose(head, waiting)
+		work = l.report.apart(l.batch.choose(head, waiting))
 	}
 	if len(work) == 0 {
 		return false, nil
@@ -225,6 +232,9 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 			l.endQuarantine(a.commits[slices.IndexFunc(a.work, func(q Request) bool { return q.SHA == l.back.SHA })])
 		}
 		l.batch.accept(a.work)
+		l.forgetPlaces(func(branch string) bool {
+			return slices.ContainsFunc(a.work, func(q Request) bool { return q.Branch == branch })
+		})
 		if l.groups != nil {
 			l.groups.count(len(a.work), 0)
 		}
@@ -311,6 +321,28 @@ func (l *lander) refuseConflicts(head string, waiting, work []Request) error {
 func (l *lander) handBack(v Verdict) {
 	fmt.Fprintf(l.out, "handed back %s: %s\n", short(v.Request), v.Why)
 	l.report.Returned = append(l.report.Returned, v)
+	l.keepPlace(l.about[v.Request])
+}
+
+// keepPlace lets work that has to change first go on from where it was in line. Otherwise
+// what takes long to get right would be behind all that is new, each time.
+func (l *lander) keepPlace(q Request) {
+	if _, ok := l.report.Places[q.Branch]; ok || q.Branch == "" || q.Time.IsZero() {
+		return
+	}
+	places := map[string]time.Time{q.Branch: q.Time}
+	maps.Copy(places, l.report.Places) // copies of the report share the old one
+	l.report.Places = places
+}
+
+func (l *lander) forgetPlaces(gone func(branch string) bool) {
+	left := map[string]time.Time{}
+	for branch, at := range l.report.Places {
+		if !gone(branch) {
+			left[branch] = at
+		}
+	}
+	l.report.Places = left
 }
 
 func contains(work []Request, request string) bool {

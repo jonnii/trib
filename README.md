@@ -306,7 +306,7 @@ last merge carries the evidence.
 
 If the work conflicts or a check fails, it is handed back: `trib land` prints why
 and exits with status 1, and the rest goes ahead. Fix the branch and run
-`trib land` again. A check has to fail twice before trib hands work back for it, so
+`trib land` again: the branch keeps the place in line that it had. A check has to fail twice before trib hands work back for it, so
 that a flaky one rarely does.
 
 If a check already fails on main without your work, it says so.

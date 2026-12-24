@@ -94,7 +94,7 @@ func (g *groups) choose(head string, waiting []Request) (work []Request, err err
 	g.split = slices.DeleteFunc(g.split, func(part []string) bool { return len(part) == 0 })
 	if head == g.broken {
 		g.drop()
-		return g.batch.choose(head, waiting), nil
+		return g.report.apart(g.batch.choose(head, waiting)), nil
 	}
 	only := func(tips []string) []Request {
 		return slices.DeleteFunc(slices.Clone(waiting), func(q Request) bool { return !slices.Contains(tips, q.SHA) })
@@ -104,7 +104,7 @@ func (g *groups) choose(head string, waiting []Request) (work []Request, err err
 	switch {
 	case len(g.batch.cleared)+len(g.batch.suspects) > 0:
 		// Groups that passed don't pass together, so they land one after another.
-		work = g.batch.choose(head, waiting)
+		work = g.report.apart(g.batch.choose(head, waiting))
 	case len(g.alone) > 0:
 		work = only(g.alone[:1])
 	default:
@@ -197,11 +197,13 @@ func (g *groups) count(good, bad int) {
 
 // fill puts one group together from work that is related, oldest first, and returns what
 // is left. Work that has nothing to do with each other shares a group only if all that
-// is related to it fits in. What conflicts with the group waits for the next round.
+// is related to it fits in. What conflicts with the group waits for the next round. Work
+// that the project's hook wants tested by itself gets a group of its own.
 func (g *groups) fill(head string, related [][]Request) (m merging, left [][]Request, err error) {
 	m, size := merging{lander: g.lander, head: head}, g.size()
 	for _, some := range related {
-		if n := len(m.work); n >= size || n > 0 && n+len(some) > size {
+		n, alone := len(m.work), g.report.Risks[some[0].SHA].Alone
+		if n >= size || n > 0 && (alone || n+len(some) > size) {
 			left = append(left, some)
 			continue
 		}
@@ -213,6 +215,9 @@ func (g *groups) fill(head string, related [][]Request) (m merging, left [][]Req
 			if err := m.add(q); err != nil {
 				return m, nil, err
 			}
+		}
+		if alone {
+			size = 0
 		}
 	}
 	return m, left, nil
@@ -244,6 +249,9 @@ func (g *groups) related(head string, work []Request) (related [][]Request, err 
 		}
 		at := len(sets)
 		sets = append(sets, []int{i})
+		if g.report.Risks[q.SHA].Alone {
+			continue
+		}
 		for _, link := range links {
 			if other, ok := in[link]; ok && other != at {
 				sets[at] = append(sets[at], sets[other]...)
@@ -272,25 +280,37 @@ func (g *groups) related(head string, work []Request) (related [][]Request, err 
 	return related, nil
 }
 
-// learnFiles finds out what each piece of work changes, with one call to git for all of
-// it. What it knows of other work, it forgets.
+// learnFiles finds out what each piece of work changes. What it knows of other work, it
+// forgets.
 func (g *groups) learnFiles(head string, work []Request) error {
 	known := g.files
 	g.files = map[string][]string{}
-	var tips []string
+	var ask []Request
 	for _, q := range work {
 		if files, ok := known[q.SHA]; ok {
 			g.files[q.SHA] = files
 		} else {
-			tips = append(tips, q.SHA)
+			ask = append(ask, q)
 		}
 	}
-	if len(tips) == 0 {
-		return nil
+	files, err := g.repo.changes(head, ask)
+	maps.Copy(g.files, files)
+	return err
+}
+
+// changes returns the files that each piece of work changes, with one call to git for all
+// of it. Those are the ones that its commits change, even if a later one undoes that.
+func (r Repo) changes(head string, work []Request) (map[string][]string, error) {
+	if len(work) == 0 {
+		return nil, nil
 	}
-	out, err := g.repo.log(head, tips, "--name-only", "--no-renames", "--no-ext-diff", "-z", "--format=%x01%H %P")
+	var tips []string
+	for _, q := range work {
+		tips = append(tips, q.SHA)
+	}
+	out, err := r.log(head, tips, "--name-only", "--no-renames", "--no-ext-diff", "-z", "--format=%x01%H %P")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	parents, changes := map[string][]string{}, map[string][]string{}
 	commit := ""
@@ -303,6 +323,7 @@ func (g *groups) learnFiles(head string, work []Request) error {
 			changes[commit] = append(changes[commit], f)
 		}
 	}
+	found := map[string][]string{}
 	for _, tip := range tips {
 		seen, files := map[string]bool{}, map[string]bool{}
 		for next := []string{tip}; len(next) > 0; {
@@ -317,9 +338,9 @@ func (g *groups) learnFiles(head string, work []Request) error {
 			}
 			next = append(next, parents[c]...)
 		}
-		g.files[tip] = slices.Sorted(maps.Keys(files))
+		found[tip] = slices.Sorted(maps.Keys(files))
 	}
-	return nil
+	return found, nil
 }
 
 // seers returns which files each check gets to see, for those that don't get all of them.

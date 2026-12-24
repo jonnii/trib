@@ -87,6 +87,9 @@ func (q *Queue) WriteStatus(out io.Writer) {
 			}
 		}
 		r.Extent.say(out, r.On, r.OnSource)
+		if r.Risk != nil {
+			fmt.Fprintf(out, "           %s\n", r.Risk)
+		}
 		if r.Why != "" {
 			fmt.Fprintf(out, "           %s\n", r.Why)
 		}
