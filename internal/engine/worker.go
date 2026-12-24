@@ -83,7 +83,7 @@ func (l *lander) reportWorker(ctx context.Context) func() {
 			case <-timer.C:
 			}
 			w.mu.Lock()
-			report := Worker{Version: Version(), Updated: time.Now(), Capabilities: []string{"request-refs", "progressive-stacks"}, Request: w.request, Checks: w.checks}
+			report := Worker{Version: Version(), Updated: time.Now(), Capabilities: []string{"request-refs", "request-branches", "progressive-stacks"}, Request: w.request, Checks: w.checks}
 			w.mu.Unlock()
 			data, err := json.Marshal(report)
 			if err == nil {
