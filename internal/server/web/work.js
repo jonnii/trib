@@ -3,7 +3,7 @@
 //
 // A piece of work is a branch, whether it was handed over or not. Its state is draft,
 // back, review, held, ready or checking.
-import { age, list, plural, since } from "./words.js";
+import { age, length, list, plural, since } from "./words.js";
 
 // Work that was handed back is for whoever made it, until nobody has touched it this long.
 const forgottenAfter = 3 * 3600;
@@ -123,7 +123,7 @@ export function stretches(data, pieces) {
     { key: "back", name: "Handed back", pieces: back, blocks: [back], side: true, bad: back.length > 0, note: forgotten ? `${forgotten} not picked up` : "to whoever made it" },
     { key: "review", name: "To approve", pieces: review, blocks: [review], side: true, note: q?.forge?.error ? `can’t ask ${q.forge.from}` : over ? `${over > 1 ? "hold" : "holds"} up ${over} more` : "by a person" },
     { key: "line", name: "In line", pieces: [...runs.flatMap(r => r.pieces), ...held], blocks: [held, ...runs.map(r => r.pieces).reverse()].filter(b => b.length),
-      note: stuck ? "nothing can land" : held.length ? `${held.length} held` : "next to be checked" },
-    { key: "checking", name: "Checking", pieces: checking, blocks: [checking], note: stuck ? "stopped" : left != null ? left < 5 ? "lands any moment" : `lands in ${about(left)}` : checking.length ? "lands if it passes" : "" },
+      note: stuck ? "nothing can land" : held.length ? `${held.length} held` : runs[0]?.note || "next to be checked" },
+    { key: "checking", name: "Checking", elapsed: checking.length ? length(Math.max(1, Math.floor(since(checking[0].at)))) : "", pieces: checking, blocks: [checking], note: stuck ? "stopped" : left != null ? left < 5 ? "lands any moment" : `lands in ${about(left)}` : checking.length ? "lands if it passes" : "" },
   ];
 }
