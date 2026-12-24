@@ -247,7 +247,8 @@ func (w *world) worker(lifetime context.Context, who string, first bool) {
 			p = &party{world: w, name: who, repo: p.repo}
 			parties.Store(p.repo.Dir, p)
 		}
-		ctx, cancel := context.WithCancel(lifetime)
+		// It can finish what it has after it was sent home.
+		ctx, cancel := context.WithCancel(w.ctx)
 		m := &machine{world: w, lines: map[*line]bool{}}
 		m.slow.Store(1)
 		out := &voice{world: w, who: who}
@@ -258,8 +259,17 @@ func (w *world) worker(lifetime context.Context, who string, first bool) {
 		p.die = func() { cancel(); m.cut() }
 		p.connected = m.connected
 		done := make(chan struct{})
-		go func() { defer close(done); shop.run(ctx) }()
+		closing, last := context.WithCancel(ctx)
+		go func() { defer close(done); shop.run(ctx, closing) }()
 		w.trouble(lifetime, p, m, n)
+		if pick(w.seed, who, "finishes", n)%2 == 0 {
+			last()
+			select {
+			case <-done:
+			case <-time.After(10 * time.Minute):
+			}
+		}
+		last()
 		cancel()
 		m.mu.Lock()
 		if m.frozen != nil {

@@ -82,7 +82,7 @@ func (p *Pool) load() (l load) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, w := range p.workers {
-		if p.here(w) {
+		if p.open(w) {
 			l.workers++
 			l.running += w.busy
 			l.each = max(l.each, w.Most)

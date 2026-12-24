@@ -99,6 +99,7 @@ type poolWorker struct {
 	busy    int
 	running map[string]int
 	asks    chan *task // where it waits for a job, or nil
+	closing bool       // it only finishes what it has
 }
 
 // Offer is what a worker says that it can do.
@@ -138,6 +139,8 @@ type JobNews struct {
 	Output []byte        `json:"output,omitempty"`
 	Error  string        `json:"error,omitempty"` // it couldn't be run
 	Leaves bool          `json:"leaves,omitempty"`
+	// Closing says that the worker takes no more jobs. This one goes on.
+	Closing bool `json:"closing,omitempty"`
 }
 
 func newPool(repo Repo, password string, out io.Writer) *Pool {
@@ -219,7 +222,7 @@ func (p *Pool) unserved(t *task) bool {
 
 func (p *Pool) served(kind string) bool {
 	for _, w := range p.workers {
-		if _, ok := w.lane(kind); ok && p.here(w) {
+		if _, ok := w.lane(kind); ok && p.open(w) {
 			return true
 		}
 	}
@@ -229,6 +232,9 @@ func (p *Pool) served(kind string) bool {
 func (p *Pool) here(w *poolWorker) bool {
 	return w.asks != nil || w.busy > 0 || time.Since(w.seen) < p.quiet
 }
+
+// open says whether a worker is there and takes more jobs, now or later.
+func (p *Pool) open(w *poolWorker) bool { return !w.closing && p.here(w) }
 
 // The functions from here to free need the lock.
 
@@ -286,7 +292,7 @@ func (p *Pool) clear(t *task) {
 		return sum
 	}
 	for _, w := range p.workers {
-		if _, ok := w.lane(t.job.Kind); !ok || !p.here(w) {
+		if _, ok := w.lane(t.job.Kind); !ok || !p.open(w) {
 			continue
 		}
 		here := p.on(w, func(o *task) bool { return p.yields(o) && o.level() > t.level() })
@@ -562,6 +568,10 @@ func (p *Pool) follow(w http.ResponseWriter, r *http.Request, id string) {
 		p.mu.Lock()
 		if t.id == id {
 			t.worker.seen = time.Now()
+			if news.Closing && !t.worker.closing {
+				t.worker.closing = true
+				p.tell()
+			}
 		}
 		p.mu.Unlock()
 		switch {

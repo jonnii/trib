@@ -122,7 +122,12 @@ are still running or work is still in line.
 `
 
 func Main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// A worker that is told to stop finishes what it has first, see closing.
+	signals := []os.Signal{os.Interrupt}
+	if len(os.Args) < 2 || os.Args[1] != "work" {
+		signals = append(signals, syscall.SIGTERM)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), signals...)
 	defer stop()
 	err := run(ctx, os.Args[1:])
 	switch {
@@ -385,7 +390,8 @@ func run(ctx context.Context, args []string) error {
 	case "run":
 		return t.Run(ctx, ref, stage)
 	case "work":
-		return t.Work(ctx, watcher, os.Getenv(engine.WorkPasswordVariable), take, most)
+		ctx, closing := closing(ctx)
+		return t.Work(ctx, closing, watcher, os.Getenv(engine.WorkPasswordVariable), take, most)
 	case "watch":
 		return t.Watch(ctx, ref, stage, every, landing)
 	case "conflicts":
@@ -404,4 +410,20 @@ func run(ctx context.Context, args []string) error {
 		}
 		return t.Status(ctx, ref)
 	}
+}
+
+// closing returns a context that is cancelled when somebody asks this program to stop, and one
+// that is cancelled when they ask again, or when ctx is.
+func closing(ctx context.Context) (now, soon context.Context) {
+	now, stopNow := context.WithCancel(ctx)
+	soon, stopSoon := context.WithCancel(now)
+	asked := make(chan os.Signal, 2)
+	signal.Notify(asked, syscall.SIGTERM)
+	go func() {
+		<-asked
+		stopSoon()
+		<-asked
+		stopNow()
+	}()
+	return now, soon
 }
