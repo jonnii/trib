@@ -159,7 +159,7 @@ func (r Repo) landings(ref, request string, n int) ([]Landing, error) {
 }
 
 // read takes in what a landed trailer says.
-func (l *Landing) read(trailer string) {
+func (l *Landing) read(trailer string) (timed bool) {
 	for i, field := range strings.Fields(trailer) {
 		name, value, _ := strings.Cut(field, "=")
 		switch {
@@ -168,7 +168,8 @@ func (l *Landing) read(trailer string) {
 		case name == "request":
 			l.Request = value
 		case name == "waited":
-			waited, _ := time.ParseDuration(value)
+			waited, err := time.ParseDuration(value)
+			timed = err == nil && waited >= 0
 			l.Waited = waited.Seconds()
 		case name == "together":
 			if n, err := strconv.Atoi(value); err == nil {
@@ -176,6 +177,39 @@ func (l *Landing) read(trailer string) {
 			}
 		}
 	}
+	return timed
+}
+
+// LandingTimes reads recorded handover-to-land durations in seconds. A previous
+// head still in this snapshot's first-parent history lets the caller append to
+// its totals. Otherwise rebuild them, including after a rewrite or long gap.
+func (t *Trib) LandingTimes(commits []Commit, previous string) (seconds []float64, rebuild bool, err error) {
+	if len(commits) == 0 {
+		return nil, true, nil
+	}
+	ref := commits[0].SHA
+	if ref == previous {
+		return nil, false, nil
+	}
+	rebuild = true
+	for _, c := range commits {
+		if c.SHA == previous {
+			ref = previous + ".." + ref
+			rebuild = false
+			break
+		}
+	}
+	out, err := t.repo.git("log", "--first-parent", "--grep=^"+landedTrailer+": ", "--format="+trailers(landedTrailer), "-z", "--end-of-options", ref, "--")
+	if err != nil {
+		return nil, false, err
+	}
+	for entry := range strings.SplitSeq(out, "\x00") {
+		var l Landing
+		if l.read(entry) && l.Request != "" {
+			seconds = append(seconds, l.Waited)
+		}
+	}
+	return seconds, rebuild, nil
 }
 
 // queue combines what the branches ask for with what the lander said about it.

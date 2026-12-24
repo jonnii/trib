@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"os"
 
 	"slices"
 	"strconv"
@@ -61,6 +62,13 @@ func Serve(ctx context.Context, t *engine.Trib, out io.Writer, branch, addr, pas
 	if password != "" && len(password) < shortestPassword {
 		return fmt.Errorf("%s needs at least %d characters", engine.PasswordVariable, shortestPassword)
 	}
+	var token string
+	if !hosted {
+		token = os.Getenv(engine.MetricsTokenVariable)
+		if token != "" && (password == "" || len(token) < shortestPassword) {
+			return fmt.Errorf("%s requires %s and a token of at least %d characters", engine.MetricsTokenVariable, engine.PasswordVariable, shortestPassword)
+		}
+	}
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		return err
@@ -73,7 +81,7 @@ func Serve(ctx context.Context, t *engine.Trib, out io.Writer, branch, addr, pas
 		return err
 	}
 	srv := &http.Server{
-		Handler:        handler(ctx, t, branch, password, hosted),
+		Handler:        handler(ctx, t, branch, password, token, hosted),
 		ReadTimeout:    5 * time.Second,
 		IdleTimeout:    2 * time.Minute,
 		MaxHeaderBytes: 16 << 10,
@@ -103,11 +111,11 @@ func Files() fs.FS {
 
 // Handler answers for the page.
 func Handler(ctx context.Context, t *engine.Trib, branch, password string) http.Handler {
-	return handler(ctx, t, branch, password, false)
+	return handler(ctx, t, branch, password, "", false)
 }
 
 // If a page is hosted, trib host has the list of projects two levels above it.
-func handler(ctx context.Context, t *engine.Trib, branch, password string, hosted bool) http.Handler {
+func handler(ctx context.Context, t *engine.Trib, branch, password, token string, hosted bool) http.Handler {
 	files := Files()
 	version, err := pageVersion(files)
 	if err != nil {
@@ -166,6 +174,24 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, hoste
 		return events
 	}
 	mux := http.NewServeMux()
+	var metrics landingHistogram
+	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, _ *http.Request) {
+		metrics.mu.Lock()
+		mu.Lock()
+		refresh(refreshEvery)
+		snapshot, problem := reply.Snapshot, reply.Problem
+		mu.Unlock()
+		if problem != "" || snapshot == nil || metrics.update(t, snapshot.Commits) != nil {
+			metrics.mu.Unlock()
+			http.Error(w, "metrics unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		var body strings.Builder
+		writeMetrics(&body, snapshot, &metrics)
+		metrics.mu.Unlock()
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+		io.WriteString(w, body.String())
+	})
 	mux.Handle("GET /live", live.handler(ctx, status, happened))
 	mux.HandleFunc("GET /events.json", func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
@@ -287,7 +313,8 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, hoste
 			return
 		}
 		if password != "" {
-			if _, given, _ := r.BasicAuth(); !same(given, password) {
+			scrape := token != "" && r.Method == "GET" && r.URL.Path == "/metrics" && same(r.Header.Get("Authorization"), "Bearer "+token)
+			if _, given, _ := r.BasicAuth(); !scrape && !same(given, password) {
 				w.Header().Set("WWW-Authenticate", `Basic realm="trib", charset="UTF-8"`)
 				http.Error(w, "wrong or missing password", http.StatusUnauthorized)
 				return
