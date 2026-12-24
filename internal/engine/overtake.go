@@ -126,7 +126,7 @@ func (o *overtaking) stopped() bool {
 
 // look lands what can overtake the batch now.
 func (o *overtaking) look(ctx context.Context) error {
-	if now, err := o.repo.commit(remoteName + "/" + o.branch); err != nil || now != o.head {
+	if now, err := o.repo.commit(remoteBranchRef(o.branch)); err != nil || now != o.head {
 		return err // someone pushed to the branch, so the batch may have to start over
 	}
 	requests, err := o.repo.requests(o.branch, o.head)

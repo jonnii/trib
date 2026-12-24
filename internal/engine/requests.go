@@ -331,7 +331,7 @@ func (l *lander) guardRequests(ctx context.Context, work []Request) (leases, del
 		}
 		want["refs/heads/"+q.Branch] = q.SHA
 		if q.consolidated() {
-			p, err := l.repo.preparation(q.Branch, q.SHA, l.branch, remoteName+"/"+l.branch)
+			p, err := l.repo.preparation(q.Branch, q.SHA, l.branch, remoteBranchRef(l.branch))
 			if err != nil {
 				return nil, nil, false, err
 			}

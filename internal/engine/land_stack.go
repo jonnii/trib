@@ -62,7 +62,7 @@ func (t *Trib) LandStack(ctx context.Context, target, title string, wait, previe
 }
 
 func (t stackClient) landStack(ctx context.Context, target, title string, wait, preview, abort bool, limit, every time.Duration) error {
-	branch, err := t.repo.git("symbolic-ref", "--quiet", "--short", "HEAD")
+	branch, err := t.repo.currentBranch()
 	if err != nil || branch == target {
 		return errors.New("run trib land --stack from the submitted stack tip")
 	}

@@ -102,22 +102,22 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 // verify.
 func (t *Trib) sync(ctx context.Context, branch string) (ref string, shared bool, err error) {
 	if t.local {
-		return branch, false, nil
+		return t.repo.localRevision(branch), false, nil
 	}
 	if shared, err = t.repo.hasRemote(); err != nil || !shared {
-		return branch, false, err
+		return t.repo.localRevision(branch), false, err
 	}
 	if err := t.repo.fetch(ctx, branch); err != nil {
 		return "", false, fmt.Errorf("%w\n(use -local to stay offline)", err)
 	}
-	return remoteName + "/" + branch, true, nil
+	return remoteBranchRef(branch), true, nil
 }
 
 // keepUp is sync for something that goes on. It leaves the remote alone as long as others
 // tell when there is something new.
 func (t *Trib) keepUp(ctx context.Context, branch string) (ref string, shared bool, err error) {
 	if t.page.quiet() && t.repo.fetchedWithin(catchUp) {
-		return remoteName + "/" + branch, true, nil
+		return remoteBranchRef(branch), true, nil
 	}
 	t.page.looking()
 	return t.sync(ctx, branch)
@@ -126,9 +126,9 @@ func (t *Trib) keepUp(ctx context.Context, branch string) (ref string, shared bo
 // Here is the ref that sync returns, without asking the remote for news.
 func (t *Trib) Here(branch string) string {
 	if shared, err := t.repo.hasRemote(); err == nil && shared && !t.local {
-		return remoteName + "/" + branch
+		return remoteBranchRef(branch)
 	}
-	return branch
+	return t.repo.localRevision(branch)
 }
 
 // plan compares the evidence a stage needs with what history already holds.

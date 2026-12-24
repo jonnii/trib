@@ -137,6 +137,26 @@ func (r Repo) count(from, to string) (n int, err error) {
 
 const remoteName = "origin"
 
+func remoteBranchRef(branch string) string {
+	return "refs/remotes/" + remoteName + "/" + branch
+}
+
+// Prefer a local branch to a tag of the same name. Keep accepting other
+// revisions (such as HEAD~1) for offline commands.
+func (r Repo) localRevision(name string) string {
+	ref := "refs/heads/" + name
+	if id, _ := r.ref(ref); id != "" {
+		return ref
+	}
+	return name
+}
+
+func (r Repo) currentBranch() (string, error) {
+	// --short can return heads/name when a tag also has this name.
+	ref, err := r.git("symbolic-ref", "--quiet", "HEAD")
+	return strings.TrimPrefix(ref, "refs/heads/"), err
+}
+
 func (r Repo) hasRemote() (bool, error) {
 	if config, ok := r.shared("config"); ok && strings.Contains(config, "\n[remote \""+remoteName+"\"]\n") {
 		return true, nil
@@ -161,7 +181,7 @@ func (r Repo) fetch(ctx context.Context, branch string) error {
 	defer r.lockRefs()()
 	args := []string{"fetch", "--quiet", "--no-tags", "--prune", remoteName}
 	if !isHotfixBranch(branch) { // which may not be there, and comes with the copies below
-		args = append(args, "+refs/heads/"+branch+":refs/remotes/"+remoteName+"/"+branch)
+		args = append(args, "+refs/heads/"+branch+":"+remoteBranchRef(branch))
 	}
 	_, err := r.remoteGit(ctx, append(args,
 		"+refs/tags/confidence/*:refs/tags/confidence/*",

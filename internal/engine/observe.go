@@ -146,7 +146,7 @@ func (o *observer) look(ctx context.Context, every time.Duration) error {
 
 // news returns what happened since the last events, going by the refs.
 func (o *observer) news(known *knownWork) (events []Event, err error) {
-	head, err := o.repo.commit(remoteName + "/" + o.branch)
+	head, err := o.repo.commit(remoteBranchRef(o.branch))
 	if err != nil {
 		return nil, err
 	}

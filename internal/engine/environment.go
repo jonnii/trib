@@ -65,7 +65,7 @@ func (t *Trib) observe(ctx context.Context, ref string, stage Stage, shared bool
 		}
 	}
 	if err != nil || !known {
-		return fmt.Errorf("%s is running %s, which isn't on %s", stage.Name, short(commit), ref)
+		return fmt.Errorf("%s is running %s, which isn't on %s", stage.Name, short(commit), strings.TrimPrefix(strings.TrimPrefix(ref, "refs/remotes/"), "refs/heads/"))
 	}
 	defer t.repo.lockRefs()()
 	tag := stage.EnvironmentTag()

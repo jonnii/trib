@@ -108,9 +108,10 @@ func (t *Trib) snapshot(branch, ref string, shared bool) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Snapshot{Repo: path.Base(t.repo.Dir), Branch: ref, Taken: time.Now()}
+	s := &Snapshot{Repo: path.Base(t.repo.Dir), Branch: branch, Taken: time.Now()}
 	var lines map[string]*HotfixLine
 	if shared {
+		s.Branch = remoteName + "/" + branch
 		if url, err := t.repo.git("remote", "get-url", remoteName); err == nil {
 			s.Repo = strings.TrimSuffix(path.Base(url), ".git")
 		}
