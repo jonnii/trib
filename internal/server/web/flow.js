@@ -8,6 +8,7 @@
 const step = 18, sizes = [3, 4.25, 5.5], ring = 2.25, thick = 1.5, gap = 8, trunk = 4, laneAt = 15, apart = 14, stacked = 28;
 // Changes of up to this many lines are small, and up to that many middling.
 const small = 50, middling = 400;
+const mostFar = 8;
 const inks = { draft: ["--hollow"], review: ["--ink", true], back: ["--ink", true], held: ["--water"], ready: ["--water", true], checking: ["--deep", true] };
 
 const svgNode = (tag, attributes) => {
@@ -16,23 +17,56 @@ const svgNode = (tag, attributes) => {
   return node;
 };
 
+// dotsOf returns the dots of a piece of work: one, or one for each pull request that lands
+// with it. The last has the name of the work itself.
+function dotsOf(piece) {
+  const before = (piece.stack?.members ?? []).slice(0, -1).map(m => ({ piece, name: `${piece.name} ${m.branch}`, look: { ...piece, lines: 0, ring: null, trouble: "" } }));
+  return [...before, { piece, name: piece.name, look: piece }].map((dot, i, all) => ({ ...dot, below: i ? all[i - 1].name : piece.below?.name }));
+}
+
+// rowsOf splits work into rows of dots. A stack that fits on one row isn't broken up.
+function rowsOf(pieces, per) {
+  const rows = [[]], block = pieces.flatMap(dotsOf);
+  for (let i = 0; i < block.length;) {
+    let end = i + 1;
+    while (block[end] && (block[end].piece === block[i].piece || block[end].piece.group && block[end].piece.group === block[i].piece.group)) end++;
+    const some = block.slice(i, end);
+    i = end;
+    if (some.length <= per && rows.at(-1).length + some.length > per) rows.push([]);
+    for (const dot of some) {
+      if (rows.at(-1).length === per) rows.push([]);
+      rows.at(-1).push(dot);
+    }
+  }
+  return rows.filter(r => r.length);
+}
+
+// tiesOf joins each dot to the one that it builds on, wherever that is.
+function tiesOf(dots) {
+  const at = new Map(dots.map(d => [d.name, d]));
+  return dots.flatMap(b => {
+    const a = at.get(b.below);
+    if (!a || a === b) return [];
+    const beside = a.y === b.y && Math.abs(a.x - b.x) <= step, mid = (a.y + b.y) / 2;
+    const d = a.y === b.y ? beside ? `M${a.x} ${a.y}H${b.x}` : `M${a.x} ${a.y}Q${(a.x + b.x) / 2} ${a.y - 15} ${b.x} ${b.y}` : `M${a.x} ${a.y}C${a.x} ${mid} ${b.x} ${mid} ${b.x} ${b.y}`;
+    return [{ d, a: a.piece, b: b.piece, far: a.band !== b.band }];
+  });
+}
+
 // layout says how high each stretch is and where its dots go, in a river of this width.
 export function layout(width, bands) {
-  const label = width > 400 ? 156 : 134, room = width - label - 8, middle = label + room / 2, dots = [], ties = [];
+  const label = width > 400 ? 156 : 134, room = width - label - 8, middle = label + room / 2, dots = [];
   let y = 0;
   const placed = bands.map(b => {
     const left = b.side ? middle + 26 : label + 10, per = Math.max(1, Math.floor((b.side ? label + room - left - 2 : room - 20) / step));
-    const lines = b.blocks.reduce((n, block) => n + Math.ceil(block.length / per), 0);
+    const blocks = b.blocks.map(block => rowsOf(block, per)), lines = blocks.reduce((n, rows) => n + rows.length, 0);
     const tall = lines * step + (b.blocks.length - 1) * gap, height = Math.max(b.least ?? 56, tall + 26);
     let at = y + (height - tall) / 2 + step / 2, widest = 0;
-    for (const block of b.blocks) {
-      for (let i = 0; i < block.length; i += per) {
-        const line = block.slice(i, i + per), start = b.side ? left + step / 2 : middle - (line.length - 1) * step / 2;
+    for (const rows of blocks) {
+      for (const line of rows) {
+        const start = b.side ? left + step / 2 : middle - (line.length - 1) * step / 2;
         widest = Math.max(widest, line.length * step);
-        line.forEach((piece, j) => {
-          dots.push({ piece, band: b.key, x: start + j * step, y: at, pool: b.bad ? "--bad-ground" : "--shoal" });
-          if (j && piece.below === line[j - 1]) ties.push(`M${start + (j - 1) * step} ${at}h${step}`);
-        });
+        line.forEach((dot, j) => dots.push({ ...dot, band: b.key, x: start + j * step, y: at, pool: b.bad ? "--bad-ground" : "--shoal" }));
         at += step;
       }
       at += gap;
@@ -41,7 +75,7 @@ export function layout(width, bands) {
     y += height;
     return band;
   });
-  return { bands: placed, dots, ties, middle, height: y };
+  return { bands: placed, dots, ties: tiesOf(dots), middle, height: y };
 }
 
 // banks draws the water, as wide as the dots on it.
@@ -121,21 +155,27 @@ export function drawFlow(svg, plan, lit, track) {
     water.push(svgNode("path", { d: `M${middle} ${y}H${b.left + 6}`, stroke: fill, "stroke-width": 9 }),
       svgNode("rect", { x: b.left - 3, y: y - tall / 2, width: b.widest + 6, height: tall, rx: 10, fill }));
   }
-  if (ties.length) water.push(svgNode("path", { d: ties.join(""), stroke: "var(--hollow)", "stroke-width": 2, opacity: lit ? .16 : 1 }));
 
-  let [wet, top] = svg.children;
-  if (!wet) svg.append(wet = svgNode("g", {}), top = svgNode("g", {}));
+  let [wet, joints, top] = svg.children;
+  if (!wet) svg.append(wet = svgNode("g", {}), joints = svgNode("g", {}), top = svgNode("g", {}));
   // Only touch the water if it changed, or what moves would start over.
   if (water.length !== wet.childNodes.length || water.some((n, i) => !n.isEqualNode(wet.childNodes[i]))) wet.replaceChildren(...water);
+
+  // With many stacks across the river, only the one that people look at is joined all the way.
+  const many = ties.filter(t => t.far).length > mostFar;
+  joints.replaceChildren(...ties.map(t => {
+    const on = lit != null && lit(t.a) && lit(t.b);
+    return t.node = svgNode("path", { class: `tie${t.far ? many ? " far many" : " far" : ""}${on ? " on" : lit ? " dim" : ""}`, d: t.d });
+  }));
 
   const known = drawn.get(svg) ?? new Map(), first = !drawn.has(svg), gone = new Map(known);
   drawn.set(svg, known);
   for (const point of dots) {
-    const { piece, x, y, pool } = point;
-    let mark = known.get(piece.name);
-    gone.delete(piece.name);
+    const { piece, name, look, x, y, pool } = point;
+    let mark = known.get(name);
+    gone.delete(name);
     if (!mark) {
-      known.set(piece.name, mark = markNode());
+      known.set(name, mark = markNode());
       top.append(mark);
       if (!first) { // it comes in from upstream
         mark.style.transform = `translate(${x}px, -12px)`;
@@ -143,11 +183,11 @@ export function drawFlow(svg, plan, lit, track) {
       }
     }
     point.node = mark;
-    drawMark(mark, piece);
+    drawMark(mark, look);
     mark.style.transform = `translate(${x}px, ${y}px)`;
     mark.style.setProperty("--pool", `var(${pool})`);
     mark.classList.toggle("dim", piece.name !== track && lit != null && !lit(piece));
-    mark.classList.toggle("tracked", piece.name === track);
+    mark.classList.toggle("tracked", name === track);
   }
   for (const [name, mark] of gone) {
     known.delete(name);
