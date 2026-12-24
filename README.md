@@ -433,6 +433,9 @@ are still running. If the sandbox also ends whatever the command started, checks
 still count, but one that takes longer than a command may run never passes. Have the agent
 use `git commit` there, and `trib land` to get the answer.
 
+Cloud machines often start from a shallow clone. trib needs the history to tell what has landed,
+so its first command there fetches the rest.
+
 An agent has to be able to write to `.git` and reach your git server. Some sandboxes allow
 neither at first. Codex keeps `.git` read-only and the network off, for example. trib
 doesn't need a home directory it can write to, though checks start from nothing without one.
