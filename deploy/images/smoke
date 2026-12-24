@@ -6,7 +6,8 @@ set -eu
 watcher=$1 worker=$2
 name=trib-smoke-$$
 dir=$(mktemp -d)
-trap 'docker rm -f $name-watcher $name-worker >/dev/null 2>&1; docker network rm $name >/dev/null 2>&1; rm -rf "$dir"' EXIT
+# What trib wrote belongs to its user in the image.
+trap 'docker exec -u root $name-watcher chmod -R a+rwX /project.git >/dev/null 2>&1; docker rm -f $name-watcher $name-worker >/dev/null 2>&1; docker network rm $name >/dev/null 2>&1; rm -rf "$dir"' EXIT
 git init -q --bare -b main "$dir/project.git"
 git clone -q "$dir/project.git" "$dir/work" 2>/dev/null
 cd "$dir/work"

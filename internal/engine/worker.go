@@ -35,12 +35,14 @@ const workerRefs = tribRefs + "workers/"
 const hotfixCapability = "hotfixes"
 
 type Worker struct {
-	Version      string        `json:"version,omitempty"`
-	Updated      time.Time     `json:"updated"`
-	Capabilities []string      `json:"capabilities"`
-	State        string        `json:"state"`
-	Request      string        `json:"request,omitempty"`
-	Checks       []CheckStatus `json:"checks,omitempty"`
+	Version      string    `json:"version,omitempty"`
+	Updated      time.Time `json:"updated"`
+	Capabilities []string  `json:"capabilities"`
+	State        string    `json:"state"`
+	// OnlyChecks means that it doesn't land work, so what is in line stays there.
+	OnlyChecks bool          `json:"only_checks,omitempty"`
+	Request    string        `json:"request,omitempty"`
+	Checks     []CheckStatus `json:"checks,omitempty"`
 	// Pool has the machines that run the checks, if this one doesn't.
 	Pool *PoolStatus `json:"pool,omitempty"`
 }
@@ -68,7 +70,7 @@ func (w *workerReporter) progress(request string, checks []CheckStatus) {
 	}
 }
 
-func (l *lander) reportWorker(ctx context.Context) func() {
+func (l *lander) reportWorker(ctx context.Context, lands bool) func() {
 	ctx, cancel := context.WithCancel(ctx)
 	w := &workerReporter{wake: make(chan struct{}, 1)}
 	l.worker = w
@@ -97,6 +99,10 @@ func (l *lander) reportWorker(ctx context.Context) func() {
 			w.mu.Lock()
 			report := Worker{Version: Version(), Updated: time.Now(), Capabilities: []string{"request-refs", "request-branches", "progressive-stacks", hotfixCapability, combinedStacks}, Request: w.request, Checks: w.checks}
 			w.mu.Unlock()
+			if !lands {
+				// Requests wait until somebody turns landing on, but nobody does the rest.
+				report.Capabilities, report.OnlyChecks = report.Capabilities[:2], true
+			}
 			if p, ok := l.backend.(*Pool); ok {
 				report.Pool = p.status()
 			}

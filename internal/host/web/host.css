@@ -1,0 +1,20 @@
+main { padding-top: 1rem; }
+#projects > li { padding: 1rem 0; border-bottom: 1px solid var(--line); }
+#projects h2 { font-size: 1.125rem; overflow-wrap: anywhere; }
+#projects h2 a { text-decoration: none; }
+#projects h2 a:hover { text-decoration: underline; }
+#projects .bad { color: var(--bad); }
+#projects p { overflow-wrap: anywhere; white-space: pre-wrap; }
+#projects details { margin-top: .25rem; }
+#projects summary { min-height: 44px; display: flex; align-items: center; width: fit-content; color: var(--link); font-size: var(--small); cursor: pointer; }
+.setup { display: grid; gap: 1rem; padding-bottom: .5rem; }
+.setup h3 { font-size: var(--text); }
+.setup pre { margin: .5rem 0; padding: .75rem; overflow-x: auto; border-radius: var(--round); background: var(--picked); font: .8125rem/1.5 ui-monospace, monospace; white-space: pre; }
+.setup button, .plain { min-height: 44px; padding: 0 .875rem; border: 1px solid var(--line); border-radius: var(--round); background: none; color: var(--link); font: inherit; font-size: var(--small); cursor: pointer; }
+.setup button:hover { background: var(--picked); }
+.setup .drop { color: var(--bad); }
+.setup .line { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
+#add { padding-top: 1.5rem; }
+#add .line { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
+#add label { flex-basis: 100%; font-size: var(--small); }
+#add input { flex: 1 1 16rem; min-height: 44px; padding: 0 .75rem; border: 1px solid var(--line); border-radius: var(--round); background: none; color: inherit; font: inherit; }

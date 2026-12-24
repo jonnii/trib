@@ -40,10 +40,10 @@ func pageRepo(t *testing.T) (*engine.Trib, string) {
 func TestPageIsOnlyForThisMachine(t *testing.T) {
 	f, _ := pageRepo(t)
 	for _, addr := range []string{":0", "0.0.0.0:0", "192.168.1.2:0", "example.com:0"} {
-		if err := server.Serve(context.Background(), f, io.Discard, "main", addr, ""); err == nil {
+		if err := server.Serve(context.Background(), f, io.Discard, "main", addr, "", false); err == nil {
 			t.Errorf("served on %s without a login", addr)
 		}
-		if err := server.Serve(context.Background(), f, io.Discard, "main", addr, "guessable"); err == nil {
+		if err := server.Serve(context.Background(), f, io.Discard, "main", addr, "guessable", false); err == nil {
 			t.Errorf("served on %s with a short password", addr)
 		}
 	}

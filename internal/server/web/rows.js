@@ -82,11 +82,13 @@ export function headline(data) {
     .filter(on => !q.branches?.some(b => b.name === on && asks(b.pull)));
   const unasked = (q?.requests ?? []).filter(r => r.state === "held" && r.why?.includes("Open a pull request")).length;
   const todo = [
+    q?.worker?.only_checks && q.requests?.length ? `${plural(q.requests.length, "piece")} of work ${q.requests.length > 1 ? "wait" : "waits"}, because landing is off.` : "",
     unasked ? `${plural(unasked, "piece")} of work ${unasked > 1 ? "need" : "needs"} a pull request before a person can approve ${unasked > 1 ? "them" : "it"}.` : "",
     data.skipped?.length ? `trib watch doesn’t know ${list(data.skipped)} in trib.yaml and goes on without ${data.skipped.length > 1 ? "them; they need" : "it; it needs"} a newer trib there.` : "",
     q?.forge?.error ? `trib can’t ask ${q.forge.from} about pull requests, so new work waits.` : "",
     missing.length ? `Work is waiting for ${missing.length > 3 ? `${missing.length} branches` : list(missing)}, which ${missing.length > 1 ? "aren’t" : "isn’t"} handed over.` : ""];
-  if (gate && !gate.tagged) return say("Nothing is verified yet", false, ...todo);
+  const idle = q?.worker?.pool?.wanted == null && q?.worker?.pool?.workers.length === 0;
+  if (gate && !gate.tagged) return say("Nothing is verified yet", false, idle ? "No workers are connected, so no checks run until one is." : "", ...todo);
   const pending = gate?.behind && gate.state !== "passed" ? `${plural(gate.behind)} ${gate.behind > 1 ? "aren’t" : "isn’t"} checked yet.` : "";
   return say(`${name} is healthy`, false, pending, landing(data), ...todo);
 }

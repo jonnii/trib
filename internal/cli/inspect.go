@@ -14,11 +14,12 @@ import (
 
 func inspectCommand(ctx context.Context, flags *flag.FlagSet, args []string) error {
 	var ref, addr, only string
-	var local, asJSON, follow bool
+	var local, asJSON, follow, hosted bool
 	var last int
 	switch flags.Name() {
 	case "serve":
 		flags.StringVar(&addr, "addr", "127.0.0.1:7337", "")
+		flags.BoolVar(&hosted, "hosted", false, "") // for trib host, which has other projects two levels up
 	case "events":
 		flags.BoolVar(&asJSON, "json", false, "")
 		flags.BoolVar(&follow, "follow", false, "")
@@ -51,7 +52,7 @@ func inspectCommand(ctx context.Context, flags *flag.FlagSet, args []string) err
 	case "times":
 		return t.Times(ctx, ref)
 	case "serve":
-		return server.Serve(ctx, t, os.Stdout, ref, addr, os.Getenv(engine.PasswordVariable))
+		return server.Serve(ctx, t, os.Stdout, ref, addr, os.Getenv(engine.PasswordVariable), hosted)
 	default:
 		snapshot, err := t.Snapshot(ctx, ref)
 		if err != nil {

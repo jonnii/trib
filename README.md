@@ -941,7 +941,8 @@ images. They have no project's tools or caches in them:
 | `ghcr.io/jonnii/trib` | `watch`, the default, or `serve` for the page |
 | `ghcr.io/jonnii/trib-worker` | running the checks, see [Running checks on other machines](#running-checks-on-other-machines) |
 
-They take the variables described here, and `TRIB_REPO`, the address of your repository. Run
+`ghcr.io/jonnii/trib` can also look after [several projects](#several-projects) with `host`.
+Otherwise the images take the variables described here, and `TRIB_REPO`, the address of your repository. Run
 checks on a worker, since the first image has only git.
 
 The worker installs what your `mise.toml` asks for, with [mise](https://mise.jdx.dev), when a
@@ -976,6 +977,33 @@ work`. That needs no deploy key, only `TRIB_WATCHER` for the address, and
 watcher to the address to listen on, such as `:7338`, and the same password. To have more workers
 when there is work for them, set `TRIB_SCALE` there, such as `1-2`, and `TRIB_ADAPTER_RAILWAY_WORKER`
 to the name of the worker's service.
+
+## Several projects
+
+`trib host` looks after any number of repositories from one place, with one page for all of them:
+
+```sh
+export TRIB_PASSWORD=...                      # at least 20 characters
+docker run -d --name trib -p 8080:8080 -v trib:/data -e TRIB_PASSWORD ghcr.io/jonnii/trib host
+```
+
+Open it and add a project by its address. For each one you get:
+
+- its own page, with a list on top to go to another one
+- a command that starts a worker for it on any machine with Docker
+- a switch for landing. It is off at first, so trib checks main and moves the tags, and nothing else
+
+Checks never run on the host itself, so a project needs a worker before anything happens. Workers
+connect to the page's address, so they can be anywhere. A worker has the password of one project,
+and can't reach another one. `trib init` in a repository drafts its `trib.yaml`.
+
+Each project runs as its own `trib watch` and `trib serve`, so one that breaks leaves the others
+alone. Settings and clones are in `/data`, or in `-dir` for `trib host` without the image. Keep that
+folder: the workers' passwords are made from a secret in it. `TRIB_PROJECTS`, such as
+`one=https://example.com/you/one.git two=...`, adds projects at the start.
+
+Everybody with the page's password can see and change all projects. For repositories that need a
+key, set `TRIB_DEPLOY_KEY`. GitHub takes a deploy key for one repository only.
 
 ## Running checks on other machines
 

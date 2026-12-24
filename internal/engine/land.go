@@ -191,6 +191,8 @@ func (t *Trib) answer(ctx context.Context, target, branch, request string, say f
 		say(line)
 	case q.Worker != nil && q.Worker.State == "quiet":
 		say("next in line, worker reports stopped")
+	case q.Worker != nil && q.Worker.OnlyChecks:
+		say("in line, but landing is off: trib watch only checks " + target + " until it runs with -land")
 	default:
 		say(nextInLine)
 	}

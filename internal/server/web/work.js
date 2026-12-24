@@ -169,7 +169,7 @@ export function runsOf(data, pieces) {
 export function landing(data) {
   const pieces = piecesOf(data), { runs, left, checking } = runsOf(data, pieces);
   const n = checking + runs.reduce((sum, r) => sum + r.pieces.length, 0), took = runLength(data);
-  if (!n) return "";
+  if (!n || data.queue?.worker?.only_checks) return "";
   const times = runs.length + (checking ? 1 : 0), on = `on ${plural(times, "run")} of the checks`;
   return `${plural(n, "piece")} of work ${took ? `will land in ${about(runs.at(-1)?.wait ?? left)}, ${on}` : `will land ${on}`}, if nothing fails.`;
 }

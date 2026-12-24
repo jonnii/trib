@@ -57,7 +57,7 @@ func pageVersion(files fs.FS) (string, error) {
 // Serve shows a branch on a web page until ctx is cancelled. It only reads, and
 // keeps what people decide there for the trib watch that asks for it.
 // Without a password, it only listens to this machine.
-func Serve(ctx context.Context, t *engine.Trib, out io.Writer, branch, addr, password string) error {
+func Serve(ctx context.Context, t *engine.Trib, out io.Writer, branch, addr, password string, hosted bool) error {
 	if password != "" && len(password) < shortestPassword {
 		return fmt.Errorf("%s needs at least %d characters", engine.PasswordVariable, shortestPassword)
 	}
@@ -73,7 +73,7 @@ func Serve(ctx context.Context, t *engine.Trib, out io.Writer, branch, addr, pas
 		return err
 	}
 	srv := &http.Server{
-		Handler:        Handler(ctx, t, branch, password),
+		Handler:        handler(ctx, t, branch, password, hosted),
 		ReadTimeout:    5 * time.Second,
 		IdleTimeout:    2 * time.Minute,
 		MaxHeaderBytes: 16 << 10,
@@ -92,11 +92,23 @@ func same(a, b string) bool {
 	return subtle.ConstantTimeCompare(x[:], y[:]) == 1
 }
 
-func Handler(ctx context.Context, t *engine.Trib, branch, password string) http.Handler {
+// Files are the ones that the page is made of.
+func Files() fs.FS {
 	files, err := fs.Sub(web, "web")
 	if err != nil {
 		panic(err) // the files are built in
 	}
+	return files
+}
+
+// Handler answers for the page.
+func Handler(ctx context.Context, t *engine.Trib, branch, password string) http.Handler {
+	return handler(ctx, t, branch, password, false)
+}
+
+// If a page is hosted, trib host has the list of projects two levels above it.
+func handler(ctx context.Context, t *engine.Trib, branch, password string, hosted bool) http.Handler {
+	files := Files()
 	version, err := pageVersion(files)
 	if err != nil {
 		panic(err)
@@ -116,6 +128,8 @@ func Handler(ctx context.Context, t *engine.Trib, branch, password string) http.
 			// Page is the version of the page that trib serve has now. An open tab compares
 			// it with its own.
 			Page string `json:"page"`
+			// Hosted says that this is one of several projects.
+			Hosted bool `json:"hosted,omitempty"`
 			// Promotes says that somebody can promote from the page, because trib watch
 			// asks it. Asked is what they did that trib watch hasn't said anything about.
 			Promotes bool              `json:"promotes,omitempty"`
@@ -123,7 +137,7 @@ func Handler(ctx context.Context, t *engine.Trib, branch, password string) http.
 		}
 		decided desk
 	)
-	reply.Page = version
+	reply.Page, reply.Hosted = version, hosted
 	// refresh needs mu.
 	refresh := func(oldest time.Duration) {
 		if time.Since(last) >= oldest {
