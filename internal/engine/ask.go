@@ -20,8 +20,8 @@ const adapterTimeout = 30 * time.Second
 
 // askAdapter runs one of a project's adapters. trib.yaml only has its name: which
 // program that is depends on the machine, because it can hold credentials that
-// whoever changes trib.yaml shouldn't get.
-func (r Repo) askAdapter(ctx context.Context, program string, question, answer any) error {
+// whoever changes trib.yaml shouldn't get. env is what this one gets besides that.
+func (r Repo) askAdapter(ctx context.Context, program string, question, answer any, env ...string) error {
 	input, err := json.Marshal(question)
 	if err != nil {
 		return err
@@ -29,7 +29,7 @@ func (r Repo) askAdapter(ctx context.Context, program string, question, answer a
 	ctx, cancel := context.WithTimeout(ctx, adapterTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, program)
-	cmd.Dir, cmd.Env = r.Dir, append(cleanEnv(), adapterEnv()...)
+	cmd.Dir, cmd.Env = r.Dir, append(append(cleanEnv(), adapterEnv()...), env...)
 	cmd.Stdin = bytes.NewReader(input)
 	cmd.WaitDelay = time.Second
 	var stdout, stderr bytes.Buffer

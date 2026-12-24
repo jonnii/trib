@@ -5,7 +5,7 @@
 // around it fills up with the checks that passed. Red with a cross is work that failed or
 // that conflicts, and nothing else is red.
 // Dots are as close as rings allow.
-const step = 18, sizes = [3, 4.25, 5.5], ring = 2.25, thick = 1.5, gap = 8, trunk = 4, branchAt = 15, sideAt = 31, apart = 14;
+const step = 18, sizes = [3, 4.25, 5.5], ring = 2.25, thick = 1.5, gap = 8, trunk = 4, laneAt = 15, apart = 14;
 // Changes of up to this many lines are small, and up to that many middling.
 const small = 50, middling = 400;
 const inks = { draft: ["--hollow"], review: ["--ink", true], back: ["--ink", true], held: ["--water"], ready: ["--water", true], checking: ["--deep", true] };
@@ -60,11 +60,17 @@ function banks({ bands, middle: x, height }) {
 
 const drawn = new WeakMap(); // the dots of each river, by piece
 
+// branchOf says where the branch runs. The lines of stages that are under way are left of it,
+// and there is always room for one, so that the page rarely moves.
+const branchOf = plan => laneAt + 16 + apart * Math.max(0, plan.lanes.length - 1);
+
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+
 // drawFlow draws a layout. Dots move to where they are now, and those that are gone run
 // into the branch. Lit says which ones stand out, if not all do, and track is the one that
 // people follow.
 export function drawFlow(svg, plan, lit, track) {
-  const { bands, dots, ties, middle, log } = plan, water = [], commits = log.filter(l => !l.nowhere && !l.side);
+  const { bands, dots, ties, middle, log } = plan, branchAt = branchOf(plan), sideAt = branchAt + 16, water = [], commits = log.filter(l => !l.nowhere && !l.side);
   const spot = l => l.y + (l.labels || l.side ? 22 : l.height / 2), head = spot(log[0]);
   const flow = (d, stroke, width, more) => water.push(svgNode("path", { d, fill: "none", stroke, "stroke-width": width, ...more }));
   if (bands.length) {
@@ -84,8 +90,8 @@ export function drawFlow(svg, plan, lit, track) {
     water.push(svgNode("circle", { cx: sideAt, cy: spot(l), r: 5, fill: "var(--ground)", stroke: "var(--bad)", "stroke-width": 2.5 }));
   }
   // The higher up a stage leaves the branch, the closer to it its line runs, so none cross.
-  const out = sideAt + apart * log.filter(l => l.side).length, from = l => l.from ?? Infinity;
-  plan.lanes.toSorted((a, b) => from(a) - from(b)).forEach((lane, i) => water.push(...laneNodes(lane, out + i * apart, commits, spot)));
+  const from = l => l.from ?? Infinity;
+  plan.lanes.toSorted((a, b) => from(a) - from(b)).forEach((lane, i) => water.push(...laneNodes(lane, branchAt - 16 - i * apart, branchAt, commits, spot)));
   for (const l of commits) {
     if (l.more) flow(`M${branchAt} ${spot(l) - 7}v14`, "var(--ground)", 3, { "stroke-dasharray": "3 2.5" });
     else water.push(svgNode("circle", { cx: branchAt, cy: spot(l), r: l.labels ? 7 : 4.5, fill: "var(--ground)", stroke: colorOf(l), "stroke-width": l.labels ? 3 : 2 }));
@@ -131,8 +137,9 @@ export function drawFlow(svg, plan, lit, track) {
 }
 
 // laneNodes draws the line of a stage that is under way, from where it leaves the branch to a
-// stop beside the commit that it is on its way to. Only what is running now is hatched.
-function laneNodes({ level, from, to, how }, x, commits, spot) {
+// stop beside the commit that it is on its way to. Only what is running now is hatched,
+// and the hatching moves the way that the stage does.
+function laneNodes({ level, from, to, how }, x, branchAt, commits, spot) {
   const at = i => spot(commits.find(l => i >= l.from && i <= l.to)), end = at(to), color = how === "failed" ? "var(--bad)" : `var(--level-${level})`;
   const start = from == null ? end + 24 : at(from), up = Math.sign(end - start);
   const d = from == null ? `M${x} ${start}V${end}` : `M${branchAt} ${start}C${branchAt} ${start + 13 * up} ${x} ${start + 9 * up} ${x} ${start + 24 * up}V${end}`;
@@ -141,6 +148,7 @@ function laneNodes({ level, from, to, how }, x, commits, spot) {
   if (how === "moving") {
     const hatch = svgNode("pattern", { id: `hatch-${level}`, width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" });
     hatch.append(svgNode("rect", { width: 6, height: 6, fill: "var(--ground)" }), svgNode("rect", { width: 6, height: 3, fill: color }));
+    if (!still.matches) hatch.append(svgNode("animateTransform", { attributeName: "patternTransform", type: "translate", additive: "sum", from: "0 0", to: `0 ${6 * up}`, dur: "1.2s", repeatCount: "indefinite" }));
     nodes.push(hatch, line(color, 2 * trunk + 1), line(`url(#hatch-${level})`, 2 * trunk - 1));
   } else nodes.push(line(color, 2.5, how === "failed" ? {} : { "stroke-dasharray": "1.5 5", "stroke-linecap": "round" }));
   nodes.push(svgNode("circle", { cx: x, cy: end, r: 5.5, fill: how === "failed" ? color : "var(--ground)", stroke: color, "stroke-width": 2.5 }));

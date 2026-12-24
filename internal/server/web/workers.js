@@ -21,13 +21,15 @@ export function summary(data, pressed) {
   const pool = poolOf(data);
   if (!pool) return [];
   const busy = pool.workers.reduce((n, w) => n + (w.jobs?.length ?? 0), 0), room = pool.workers.reduce((n, w) => n + w.most, 0), waiting = waitingOf(pool);
-  const stuck = !pool.workers.length || pool.no_taker?.length;
+  const more = Math.max(0, (pool.wanted ?? 0) - pool.workers.length); // on their way
+  // Without any work, there may be none because none is needed.
+  const stuck = !more && (!pool.workers.length && (pool.wanted == null || waiting) || pool.no_taker?.length);
   const places = el("span", "places", ...pool.workers.map(w => w.most > mostPlaces ? el("span", "detail", `${w.jobs?.length ?? 0}/${w.most}`)
     : el("span", "worker", ...Array.from({ length: w.most }, (_, i) => place(data, w.jobs?.[i])))));
   places.setAttribute("aria-hidden", "true");
   const b = el("button", "", el("b", "", plural(pool.workers.length, "worker")), places,
     el("span", stuck ? "detail trouble" : "detail", [!pool.workers.length ? "none connected" : busy ? `${busy} of ${room} busy` : "idle",
-      pool.no_taker?.length && pool.workers.length ? `none takes ${list(pool.no_taker)}` : waiting ? `${waiting} waiting` : ""].filter(Boolean).join(" · ")));
+      pool.no_taker?.length && pool.workers.length ? `none takes ${list(pool.no_taker)}` : waiting ? `${waiting} waiting` : "", more ? `${more} starting` : ""].filter(Boolean).join(" · ")));
   b.type = "button";
   b.dataset.key = b.dataset.show = "workers";
   b.setAttribute("aria-pressed", String(pressed));
@@ -54,7 +56,7 @@ export function view(data) {
   const takes = w => Object.entries(w.take).map(([kind, n]) => `${kind === "other" ? "anything else" : kind} ×${n}`).join(", ");
   const waiting = waitingOf(pool), named = pool.next ?? [];
   return [el("h2", "", "Workers"),
-    pool.workers.length ? null : el("p", "why trouble", "No workers are connected, so no checks run until one is."),
+    pool.workers.length ? null : el("p", pool.wanted == null || waiting ? "why trouble" : "none", "No workers are connected, so no checks run until one is."),
     ...pool.workers.flatMap(w => [
       el("h3", "part", w.name, el("span", "detail", ` ${w.jobs?.length ?? 0} of ${w.most} busy · takes ${takes(w)}`)),
       w.jobs?.length ? el("ul", "jobs", ...w.jobs.map(j => jobLine(data, j, true))) : el("p", "none", "Nothing to do")]),

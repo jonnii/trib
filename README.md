@@ -593,7 +593,7 @@ the commit it is at, so stages at the same commit share a line, and the commits 
 are what the later stage doesn't have yet. More than four of those fold up. Pick a label to
 see how the branch got there, newest at the top.
 
-While a stage is on its way to a newer commit, a line of its own runs beside the branch,
+While a stage is on its way to a newer commit, a line of its own runs left of the branch,
 from the commit it has passed to the one it will be at if all goes well, where its label
 waits as an outline. The line is hatched while the checks run or trib deploys, with how long
 that has taken and usually takes. It is dotted while something else goes first, and red with
@@ -770,6 +770,19 @@ get to see it.
 that did that to two workers counts as failed, since it may be why. If no worker takes a kind of
 work, it waits, and `trib watch` never runs it itself. `trib status` shows the workers, what they
 run and what waits, and so does `queue.worker.pool` in `trib status -json`.
+
+**As many as there is work for.** `trib watch` can start and stop workers through an
+[adapter](ADAPTERS.md#workers):
+
+```sh
+export TRIB_ADAPTER_LOCAL_WORKER='trib work -for http://localhost:7338 -take fast=2'
+trib watch -land -workers :7338 -scale 1-4 -scale-with local
+```
+
+When a check that somebody waits for has had no room for 15 seconds, there will be more workers,
+up to four here. When nothing has run for 5 minutes, there will be one again. In between trib
+doesn't stop any, because a check could be running there. All of them are alike, so give each a
+setup that takes every kind of work, or keep one that does running yourself.
 
 ## Finding what broke
 

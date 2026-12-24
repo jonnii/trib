@@ -291,8 +291,7 @@ function drawWork(bad) {
   plan = layout($("flow").clientWidth, upper);
   put($("bands"), plan.bands.map(band));
   plan.lanes = lanesOf(data).filter(l => log.some(line => line.labels?.some(o => o.key === `next ${l.name}`)));
-  // The first line beside the branch always has room, so that the text rarely moves.
-  $("log").style.setProperty("--more", Math.max(0, plan.lanes.length + log.filter(l => l.side).length - 1));
+  $("log").style.setProperty("--more", Math.max(0, plan.lanes.length - 1) + log.filter(l => l.side).length);
   put($("log"), log.map(line => logLine(line, matches ? null : view.show, line === spot?.line)));
   // How high a line is depends on its text.
   plan.log = log.map((line, i) => ({ ...line, y: $("log").offsetTop + $("log").children[i].offsetTop, height: $("log").children[i].offsetHeight }));

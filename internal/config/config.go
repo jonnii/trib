@@ -67,6 +67,9 @@ func (s Stage) EnvironmentTag() string { return "env/" + s.Name }
 // Names end up in tags and commit trailers, so they can't hold spaces.
 var validName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
+// ValidName says whether something can be the name of an adapter.
+func ValidName(name string) bool { return validName.MatchString(name) }
+
 // Parse decodes and validates a trib.yaml file.
 func Parse(data []byte) (*Config, error) {
 	var c Config
