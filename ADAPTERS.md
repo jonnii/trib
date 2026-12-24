@@ -74,9 +74,18 @@ still has the old commits, and would land them. With an adapter, trib knows bett
 - Each submitted parent must land before its child, even if the child contains every parent commit.
 - The stacks adapter can identify a parent that has no request yet. If
   that isn't handed over, or was handed back, `trib status` and the page say so.
-- A branch that landed or was deleted holds nothing up.
+- Once a parent lands, the next branch can proceed. If the worker saw a child
+  include a parent that was later rewritten or deleted, the child stays held
+  until the original commit lands or the child is restacked and resubmitted.
 
 trib asks when work is handed over, and once a minute.
+
+This repository uses `stacks: stackit` with `forge: github`. Stackit supplies
+published parent relationships. GitHub supplies reviews and pull request bases
+for approval checks. Creating branches locally with Stackit and handing them
+over with `trib land` alone leaves the metadata local. For those branches,
+submit parents first so the worker can use Git ancestry. Use `stackit submit`
+when you also want to publish the stack for review.
 
 | | `stackit` | `github` |
 |---|---|---|
