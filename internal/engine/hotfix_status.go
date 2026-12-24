@@ -105,8 +105,8 @@ func (t *Trib) hotfixLine(ref string, stage Stage, q *Queue) (*HotfixLine, error
 	return line, nil
 }
 
-// say prints how the hotfixes are doing.
-func (h *HotfixLine) say(out io.Writer, stage string) {
+// WriteStatus prints how the hotfixes are doing.
+func (h *HotfixLine) WriteStatus(out io.Writer, stage string) {
 	for _, r := range h.Requests {
 		fmt.Fprintf(out, "  hotfix %-8s %s (%s)\n", r.State, r.Title, r.Branch)
 		if r.Why != "" {

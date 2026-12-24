@@ -23,7 +23,11 @@ func TestStatusTracesHoldToUnsubmittedThenFailedParent(t *testing.T) {
 	a.handOverBranch("base")
 	b.mustTick()
 	a.out.Reset()
-	if err := a.writeStatus(t.Context(), true); err != nil {
+	snapshot, err := a.Snapshot(t.Context(), "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.NewEncoder(a.out).Encode(snapshot); err != nil {
 		t.Fatal(err)
 	}
 	var s Snapshot
@@ -36,9 +40,7 @@ func TestStatusTracesHoldToUnsubmittedThenFailedParent(t *testing.T) {
 		}
 	}
 	a.out.Reset()
-	if err := a.writeStatus(t.Context(), false); err != nil {
-		t.Fatal(err)
-	}
+	a.writeQueue()
 	for _, want := range []string{"built on base (test)", "built on middle (git)", "trib explain -only base"} {
 		if !strings.Contains(a.out.String(), want) {
 			t.Errorf("missing %q in %s", want, a.out)
@@ -79,9 +81,7 @@ func TestStatusEvidenceFollowsInputs(t *testing.T) {
 		t.Fatalf("before = %+v", b)
 	}
 	a.out.Reset()
-	if err := a.writeStatus(t.Context(), false); err != nil {
-		t.Fatal(err)
-	}
+	a.writeQueue()
 	if !strings.Contains(a.out.String(), "good @ "+short(proof)) {
 		t.Fatal(a.out)
 	}

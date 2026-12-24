@@ -137,6 +137,6 @@ func (t *Trib) Hotfix(ctx context.Context, main, name, branch string) error {
 		return nil
 	}
 	fmt.Fprintf(t.out, "hotfixes for %s, on top of %s\n", name, short(line.Base))
-	line.say(t.out, name)
+	line.WriteStatus(t.out, name)
 	return nil
 }

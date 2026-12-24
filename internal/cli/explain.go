@@ -2,7 +2,7 @@ package cli
 
 import (
 	"bufio"
-	"encoding/json"
+
 	"fmt"
 	"io"
 	"strings"
@@ -14,9 +14,7 @@ func short(sha string) string { return sha[:min(len(sha), 8)] }
 
 func writeExplanation(w io.Writer, e *engine.Explanation, only string, asJSON bool) error {
 	if asJSON {
-		enc := json.NewEncoder(w)
-		enc.SetIndent("", "  ")
-		return enc.Encode(e)
+		return writeJSON(w, e)
 	}
 	out := bufio.NewWriter(w)
 	if len(e.Breaks) == 0 && only != "" {

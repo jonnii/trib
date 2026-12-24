@@ -96,7 +96,7 @@ func (t *Trib) Times(ctx context.Context, branch string) error {
 		fmt.Fprintln(w, "  commit\tnoticed\tlasted\tchecks\tend\twhy")
 		for _, o := range st.Outages {
 			fmt.Fprintf(w, "  %s\t%s\t%s\t%s\t%s\t%s\n", short(o.Commit), o.Began.Local().Format("2006-01-02 15:04"),
-				seconds(o.lasted().Seconds()), strings.Join(o.Checks, ", "), o.how(), cmp.Or(o.Why, "-"))
+				o.DurationText(), strings.Join(o.Checks, ", "), o.Resolution(), cmp.Or(o.Why, "-"))
 		}
 		if err := w.Flush(); err != nil {
 			return err
