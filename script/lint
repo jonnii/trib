@@ -1,0 +1,8 @@
+#!/bin/sh
+# Check changes since the branch diverged, including local edits.
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+base=$(git merge-base HEAD "${1:-origin/main}")
+exec mise x golangci-lint@2.16.0 -- golangci-lint run --no-config \
+    --default=none -E staticcheck,modernize,exhaustive,unparam,errorlint \
+    --new-from-rev="$base" ./...
