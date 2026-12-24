@@ -277,6 +277,9 @@ func before(a, b Job) bool {
 func (p *Pool) give(t *task, w *poolWorker) {
 	t.id, t.worker, t.given = rand.Text(), w, time.Now()
 	p.tell()
+	if t.job.Turn != nil {
+		t.job.Turn(true)
+	}
 	t.took += time.Since(t.queued)
 	t.lane, _ = w.lane(t.job.Kind)
 	w.busy++
@@ -334,6 +337,9 @@ func (p *Pool) lose(t *task, id string, blame bool, why string) {
 		return
 	}
 	t.queued = time.Now()
+	if t.job.Turn != nil {
+		t.job.Turn(false)
+	}
 	p.put(t)
 }
 

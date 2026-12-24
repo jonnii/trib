@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -197,6 +198,8 @@ func TestAJobSurvivesItsWorker(t *testing.T) {
 	dir := t.TempDir()
 	stop := worker(t, a, address, "fast=1", 1)
 	job := b.unpushed("echo ran >> "+dir+"/log; until test -e "+dir+"/go; do sleep 0.02; done", "fast")
+	turns := make(chan bool, 10)
+	job.Turn = func(running bool) { turns <- running }
 	ended := make(chan outcome, 1)
 	go func() {
 		res, err := p.Run(context.Background(), job, &bytes.Buffer{})
@@ -213,6 +216,14 @@ func TestAJobSurvivesItsWorker(t *testing.T) {
 	os.WriteFile(dir+"/go", nil, 0o644)
 	if o := <-ended; o.err != nil || !o.res.Passed {
 		t.Errorf("%+v, %v", o.res, o.err)
+	}
+	close(turns)
+	var said []bool
+	for running := range turns {
+		said = append(said, running)
+	}
+	if !slices.Equal(said, []bool{true, false, true}) {
+		t.Errorf("want it to say that it runs, waits and runs again, got %v", said)
 	}
 }
 

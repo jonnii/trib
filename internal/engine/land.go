@@ -720,6 +720,9 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 // push moves the branch on from head to a commit that follows it, unless someone else
 // moved it first. The report that this ends the checking goes along with it.
 func (l *lander) push(ctx context.Context, head, commit string, work ...Request) (moved bool, err error) {
+	if ok, err := l.recheckStacks(ctx, head, work); !ok || err != nil {
+		return !ok, err
+	}
 	if l.hotfix != "" {
 		if moved, err := l.movedOn(ctx, head); moved || err != nil {
 			return moved, err

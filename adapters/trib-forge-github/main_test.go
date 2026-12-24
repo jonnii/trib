@@ -21,7 +21,7 @@ var answers = map[string]string{
   {"number": 7, "title": "Work", "html_url": "https://github.com/o/r/pull/7", "user": {"login": "ann", "type": "User"},
    "head": {"ref": "work", "repo": {"full_name": "o/r"}}, "base": {"ref": "main", "repo": {"full_name": "o/r"}}},
   {"number": 6, "title": "Mine", "draft": true, "user": {"login": "ann", "type": "User"},
-   "head": {"ref": "mine", "repo": {"full_name": "o/r"}}, "base": {"ref": "work", "repo": {"full_name": "o/r"}}}
+   "head": {"ref": "mine", "sha":"c5", "repo": {"full_name": "o/r"}}, "base": {"ref": "work", "repo": {"full_name": "o/r"}}}
 ]`,
 	"/pulls/7/reviews": `[
   {"user": {"login": "bo", "type": "User"}, "state": "CHANGES_REQUESTED", "commit_id": "c1"},
@@ -67,7 +67,7 @@ func TestPulls(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := adapter.PullsAnswer{Pulls: []adapter.Pull{
-		{Branch: "mine", Into: "work", Number: 6, Title: "Mine", Draft: true, Reviews: []adapter.Review{{By: "ann", Says: "approved", Commit: "c5"}}},
+		{Head: "c5", Branch: "mine", Into: "work", Number: 6, Title: "Mine", Draft: true, Reviews: []adapter.Review{{By: "ann", Says: "approved", Commit: "c5"}}},
 		{Branch: "work", Into: "main", Number: 7, Title: "Work", URL: "https://github.com/o/r/pull/7", Reviews: []adapter.Review{
 			{By: "bo", Says: "approved", Commit: "c2"}, {By: "ann", Says: "approved", Time: time.Date(2026, 12, 23, 21, 58, 13, 0, time.UTC)}}},
 	}}

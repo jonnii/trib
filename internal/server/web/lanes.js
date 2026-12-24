@@ -1,5 +1,6 @@
 // Says which stages are under way, so that log.js and flow.js can draw a line for each beside
 // the branch, from the commit that it has passed to the one that it is on its way to.
+import { baseOf } from "./hotfixes.js";
 import { underWay } from "./promote.js";
 import { failing, gateOf } from "./rows.js";
 import { length, list, since } from "./words.js";
@@ -27,7 +28,7 @@ function wayOf(data, s) {
   const e = s.environment, p = e && underWay(data, s);
   if (p && p.commit !== e.running) {
     const usual = median((e.promotions ?? []).filter(o => o.state === "done" && o.accepted && o.ended).map(o => (new Date(o.ended) - new Date(o.accepted)) / 1000));
-    return { sha: p.commit, from: e.running ? e.behind : undefined, how: p.started ? "moving" : "waiting", deploys: true, note: p.started ? `deploying ${lasting(p.accepted ?? p.time, usual)}` : "waiting to be deployed" };
+    return { sha: p.commit, from: e.running ? baseOf(data, s) : undefined, how: p.started ? "moving" : "waiting", deploys: true, note: p.started ? `deploying ${lasting(p.accepted ?? p.time, usual)}` : "waiting to be deployed" };
   }
   if (!s.target) return null;
   const way = (how, note) => ({ sha: s.target, from: s.tagged ? s.behind : undefined, how, note });

@@ -679,6 +679,10 @@ If [workers](#running-checks-on-other-machines) run the checks, a line under the
 place for each check that they can run at once, hatched where one runs. Pick it to see what
 each worker runs, for how long, and what waits for one.
 
+A [hotfix](#hotfixes) is orange, on a line of its own beside the branch that starts at the
+commit that the environment had. The line joins the branch at the commit that brought the
+hotfix there, and is dotted while that is on its way. It is red if a person has to help.
+
 On wide screens the right column shows work and recent landings until you select something.
 On a phone, details open full screen with matching events below them.
 
