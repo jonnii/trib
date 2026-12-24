@@ -70,7 +70,7 @@ func TestLandReusesEvidence(t *testing.T) {
 	base := a.remoteMain()
 	a.git("switch", "-q", "-c", "work")
 	a.write("x", "")
-	if err := a.Commit(context.Background(), "", []string{"-m", "add x", "--author", "Ann <ann@example.com>"}); err != nil {
+	if err := a.Commit(context.Background(), CommitOptions{}, []string{"-m", "add x", "--author", "Ann <ann@example.com>"}); err != nil {
 		t.Fatal(err)
 	}
 	stop := b.watch()
@@ -251,7 +251,7 @@ func TestConflictIsHandedBackUntilFixed(t *testing.T) {
 
 	a.repo.git("merge", "-q", "origin/main") // conflicts
 	a.write("same", "2\n")                   // keep ours, which leaves the files as they were
-	if err := a.Commit(context.Background(), "", []string{"-m", "merge main"}); err != nil {
+	if err := a.Commit(context.Background(), CommitOptions{}, []string{"-m", "merge main"}); err != nil {
 		t.Fatal(err)
 	}
 	stop := b.watch()

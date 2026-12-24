@@ -271,7 +271,7 @@ func (c *client) commitFix(w *work, files code, hurry bool) {
 	title, checks := "Fix "+w.id, strings.Join(skipped, ", ")
 	if c.one(2) {
 		t := c.trib()
-		if t.Skip(checks, "no time") == nil && t.Commit(c.ctx, "", []string{"-m", title}) == nil {
+		if t.Commit(c.ctx, CommitOptions{Skip: checks, Why: "no time"}, []string{"-m", title}) == nil {
 			c.count("hotfixes with evidence")
 			w.commit = c.must("rev-parse", "HEAD")
 			return

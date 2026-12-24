@@ -105,12 +105,12 @@ func (s steps) stop() error {
 }
 
 // CheckStaged is the process that runs the checks. Its only output is the log.
-func (t *Trib) CheckStaged(ctx context.Context, stageName string) error {
+func (t *Trib) CheckStaged(ctx context.Context, opts CommitOptions) error {
 	at, err := t.repo.steps()
 	if err != nil {
 		return err
 	}
-	s, err := t.staging(stageName)
+	s, err := t.staging(opts)
 	if err != nil {
 		return err
 	}
@@ -183,8 +183,8 @@ func (l logged) Write(p []byte) (int, error) { return len(p), l.out.Encode(progr
 
 // CommitInSteps is Commit with the checks in another process, which start makes. It
 // returns as soon as a check has failed, or after limit if that isn't 0.
-func (t *Trib) CommitInSteps(ctx context.Context, stageName string, gitArgs []string, limit time.Duration, start func() *exec.Cmd) error {
-	s, err := t.staging(stageName)
+func (t *Trib) CommitInSteps(ctx context.Context, opts CommitOptions, gitArgs []string, limit time.Duration, start func() *exec.Cmd) error {
+	s, err := t.staging(opts)
 	if err != nil {
 		return err
 	}
@@ -215,7 +215,7 @@ func (t *Trib) CommitInSteps(ctx context.Context, stageName string, gitArgs []st
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 		if err := cmd.Start(); err != nil {
 			fmt.Fprintf(t.out, "couldn't start the checks by themselves, so they stop if this does: %v\n", err)
-			return t.Commit(ctx, stageName, gitArgs)
+			return t.Commit(ctx, opts, gitArgs)
 		}
 		go cmd.Wait()
 	}

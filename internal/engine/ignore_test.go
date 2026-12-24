@@ -32,7 +32,7 @@ stages:
 		{"web/readme.md", "all own"}, // it isn't at the top
 	} {
 		f.write(step.file, "")
-		if err := f.Commit(context.Background(), "", []string{"-q", "-m", step.file}); err != nil {
+		if err := f.Commit(context.Background(), CommitOptions{}, []string{"-q", "-m", step.file}); err != nil {
 			t.Fatal(step.file, err)
 		}
 		if ran := f.ran(); ran != step.ran {

@@ -69,7 +69,7 @@ func TestStatusEvidenceFollowsInputs(t *testing.T) {
 	a, _ := twoMachines(t)
 	a.git("switch", "-qc", "work")
 	a.write("one", "first")
-	if err := a.Commit(t.Context(), "", []string{"-m", "prove one"}); err != nil {
+	if err := a.Commit(t.Context(), CommitOptions{}, []string{"-m", "prove one"}); err != nil {
 		t.Fatal(err)
 	}
 	proof := a.git("rev-parse", "HEAD")

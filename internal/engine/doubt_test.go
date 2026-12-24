@@ -56,12 +56,12 @@ func TestCommitSaysHowOftenACheckFailedFirst(t *testing.T) {
 	f.write("a", "")
 	for range 2 {
 		again := newTrib(f.repo, f.backend, f.out) // each try is another process
-		if err := again.Commit(context.Background(), "", []string{"-m", "a"}); !errors.Is(err, ErrChecksFailed) {
+		if err := again.Commit(context.Background(), CommitOptions{}, []string{"-m", "a"}); !errors.Is(err, ErrChecksFailed) {
 			t.Fatalf("err = %v, want ErrChecksFailed", err)
 		}
 	}
 	os.WriteFile(f.log+".ok", nil, 0o644)
-	if err := newTrib(f.repo, f.backend, f.out).Commit(context.Background(), "", []string{"-m", "a"}); err != nil {
+	if err := newTrib(f.repo, f.backend, f.out).Commit(context.Background(), CommitOptions{}, []string{"-m", "a"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := parseTrailers(f.git("log", "-1", "--format=%B")); len(got) != 1 || got[0].failed != 2 {

@@ -225,7 +225,7 @@ func TestEnvironmentAnswers(t *testing.T) {
 func TestStagedFilesCannotPassAnEnvironment(t *testing.T) {
 	a, _, _, _ := withEnvironments(t)
 	a.write("x", "")
-	if err := a.Commit(context.Background(), "staging", []string{"-m", "x"}); err == nil {
+	if err := a.Commit(context.Background(), CommitOptions{Stage: "staging"}, []string{"-m", "x"}); err == nil {
 		t.Error("checked staged files against what is running")
 	}
 }
