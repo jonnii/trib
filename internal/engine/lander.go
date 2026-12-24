@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jonnii/trib/internal/git"
 )
 
 // maxTogether is the most work that lands on the same checks.
@@ -498,20 +500,12 @@ func (l *lander) push(ctx context.Context, head, commit string, work ...Request)
 	if err != nil {
 		return false, err
 	}
-	leases, deletes, changed, err := l.guardRequests(ctx, work)
+	deletes, changed, err := l.guardRequests(ctx, work)
 	if changed || err != nil {
 		return changed, err
 	}
-	updates := fmt.Sprintf("update %s%s %s\n", branchRefs, l.branch, commit)
-	if l.hotfix == "" {
-		updates += fmt.Sprintf("update refs/remotes/%s/%s %s\n", remoteName, l.branch, commit)
-	}
-	pushErr := l.share(ctx, string(data), alongside{
-		leases: leases,
-		// This isn't forced, so it can only add to the branch.
-		refs:    append([]string{commit + ":refs/heads/" + l.branch}, deletes...),
-		updates: updates,
-	})
+	tx := git.Transaction{{Mode: git.FastForward, Ref: "refs/heads/" + l.branch, New: commit}}
+	pushErr := l.share(ctx, string(data), append(tx, deletes...))
 	if pushErr != nil {
 		if err := l.repo.fetch(ctx, l.branch); err != nil {
 			return false, errors.Join(pushErr, err)
@@ -619,7 +613,7 @@ func explain(branch, head string, failed []plannedCheck, before []string) string
 }
 
 // share writes down what a report changes, together with what is alongside.
-func (l *lander) share(ctx context.Context, report string, with alongside) error {
+func (l *lander) share(ctx context.Context, report string, with git.Transaction) error {
 	if l.events == nil {
 		l.events = newRecorder(l.repo, l.branch)
 	}
@@ -673,7 +667,7 @@ func (l *lander) publish(ctx context.Context) error {
 	if string(data) == l.published {
 		return nil
 	}
-	return l.share(ctx, string(data), alongside{})
+	return l.share(ctx, string(data), nil)
 }
 
 // tail keeps the end of a check's output, which is where most tools say what went

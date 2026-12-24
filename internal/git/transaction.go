@@ -5,12 +5,21 @@ import (
 	"strings"
 )
 
-// RefUpdate replaces a ref only if it still holds Old. An empty Old
-// requires the ref to be absent.
+type PushMode int
+
+const (
+	// WithLease requires the ref to hold Old, or to be absent if Old is empty.
+	WithLease PushMode = iota
+	FastForward
+	Force
+)
+
+// RefUpdate describes one remote ref change. Empty New deletes the ref.
 type RefUpdate struct {
-	Ref string
-	Old string
-	New string
+	Mode PushMode
+	Ref  string
+	Old  string
+	New  string
 }
 
 // Transaction applies all updates together. Build both the remote push and
@@ -23,22 +32,36 @@ func (tx Transaction) PushArgs(remote string) []string {
 		args = append(args, "--atomic")
 	}
 	for _, u := range tx {
-		args = append(args, "--force-with-lease="+u.Ref+":"+u.Old)
+		if u.Mode == WithLease {
+			args = append(args, "--force-with-lease="+u.Ref+":"+u.Old)
+		}
 	}
 	args = append(args, remote)
 	for _, u := range tx {
-		args = append(args, u.New+":"+u.Ref)
+		spec := u.New + ":" + u.Ref
+		if u.Mode == Force {
+			spec = "+" + spec
+		}
+		args = append(args, spec)
 	}
 	return args
 }
 
-// UpdateRefInput is the input for git update-ref --stdin.
+// UpdateRefInput applies lease checks locally. Git only checks fast-forwards
+// on push, so callers must mirror the accepted value after a successful push.
 func (tx Transaction) UpdateRefInput() string {
 	var input strings.Builder
 	for _, u := range tx {
-		if u.Old == "" {
+		switch {
+		case u.New == "" && u.Old != "":
+			fmt.Fprintf(&input, "delete %s %s\n", u.Ref, u.Old)
+		case u.New == "":
+			fmt.Fprintf(&input, "delete %s\n", u.Ref)
+		case u.Mode != WithLease:
+			fmt.Fprintf(&input, "update %s %s\n", u.Ref, u.New)
+		case u.Old == "":
 			fmt.Fprintf(&input, "create %s %s\n", u.Ref, u.New)
-		} else {
+		default:
 			fmt.Fprintf(&input, "update %s %s %s\n", u.Ref, u.New, u.Old)
 		}
 	}
