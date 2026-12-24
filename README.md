@@ -353,10 +353,16 @@ report, status shows `quiet`. A network outage can also interrupt reports.
 During landing, `trib land` and `trib status` show elapsed check times and the median
 of recent successful runs when at least three timings are available.
 
-A branch that builds on another lands after it, whichever was handed over first. Landing
-the top of a stack takes along everything below it. If your team keeps stacks with
-stackit or GitHub, trib can ask those, so that it also knows once the lower branch has
-changed: see [ADAPTERS.md](ADAPTERS.md).
+Submit each branch of a stack with `trib land -no-wait`. When the queue can see
+both requests, the parent lands first and the child waits for the next run. A child
+can't hide a failing parent by fixing it in the same batch. Independent branches
+can still land together. If a parent is handed back, fix it and resubmit it.
+
+A configured stacks adapter can identify an unsubmitted parent, even after a
+rewrite. Submit that parent too. Without an adapter, Git ancestry only orders
+requests the worker sees together. Submitting the top alone can still take
+unsubmitted commits with it. Push and submit parents first. Use your stacking
+tool to restack, then resubmit changed tips. See [ADAPTERS.md](ADAPTERS.md).
 
 Anyone who can push a branch can land it. To have a person look at some of the work first,
 see below.

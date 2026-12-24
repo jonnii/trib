@@ -182,6 +182,8 @@ func TestSomeFilesNeedAnApproval(t *testing.T) {
 	a.onTop("above", "guarded", "two")
 	a.handOver()
 	b.mustTick()
+	a.wantLanded("plain guarded")
+	b.mustTick()
 	a.wantLanded("plain guarded above")
 
 	// The rule can't be dropped without an approval either.
