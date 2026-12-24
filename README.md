@@ -411,7 +411,8 @@ GitHub needs, and for how to approve a pull request that your agent opened as yo
 Stages run in order. The first one checks the newest commit on the branch, and is
 what work has to pass to land. Each later stage only takes commits that passed the
 one before it, so it can be slower. `trib watch` follows them all, and the later
-ones never hold up landing.
+ones never hold up landing: checks on this machine run one at a time, and give way to work
+that wants to land. After giving way for 10 minutes, a check runs next to it.
 
 A stage can check a commit where it runs, instead of its files. Give it an
 `environment`: a URL that answers with the full hash of the commit running there.

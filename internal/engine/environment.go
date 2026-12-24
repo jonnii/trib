@@ -222,7 +222,11 @@ func (fs *followers) tick(ctx context.Context, t *Trib, branch, ref string, shar
 	for _, stage := range config.Stages[1:] {
 		f := fs.by[stage.Name]
 		if f == nil {
-			f = &follower{Trib: newTrib(t.repo, apart(t.backend), t.out), stage: stage.Name, idle: make(chan struct{}, 1), wait: every}
+			backend := behindOf(t.backend)
+			if stage.Environment != "" {
+				backend = apart(t.backend) // it looks at something that runs elsewhere
+			}
+			f = &follower{Trib: newTrib(t.repo, backend, t.out), stage: stage.Name, idle: make(chan struct{}, 1), wait: every}
 			f.reverts, f.events, f.page = t.reverts, t.events, t.page
 			f.clean, f.cleanEvery = t.clean, t.cleanEvery
 			f.stop = f.startReporting(ctx)
