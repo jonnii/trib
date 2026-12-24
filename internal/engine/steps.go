@@ -285,7 +285,7 @@ func (t *Trib) follow(ctx context.Context, at steps, id string, again bool) (las
 		}
 	}()
 	var part []byte // of a line that isn't complete yet
-	var failed *progress
+	var failed []string
 	var since time.Time
 	gone, began, looked := false, time.Now(), time.Now()
 	for {
@@ -317,16 +317,17 @@ func (t *Trib) follow(ctx context.Context, at steps, id string, again bool) (las
 				return p, nil
 			}
 			if p.Failed != "" && !again {
-				if failed == nil {
-					failed, since = &p, time.Now()
-				} else if !slices.Contains(strings.Split(failed.Failed, ", "), p.Failed) {
-					failed.Failed += ", " + p.Failed
+				if len(failed) == 0 {
+					since = time.Now()
+				}
+				if !slices.Contains(failed, p.Failed) {
+					failed = append(failed, p.Failed)
 				}
 			}
 		}
 		// The rest may be about to end too.
-		if failed != nil && time.Since(since) > time.Second {
-			return *failed, nil
+		if len(failed) > 0 && time.Since(since) > time.Second {
+			return progress{Failed: strings.Join(failed, ", ")}, nil
 		}
 		if gone {
 			return last, errors.New("the checks stopped without an answer; run it again to go on with the rest")
