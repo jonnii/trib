@@ -215,6 +215,18 @@ func (u *unlanded) behind(q Request, s *Stacks, explicit bool) string {
 // branch below it, or an approval.
 func (l *lander) waitsFor(u *unlanded, config *Config, head string, q Request) (*Verdict, error) {
 	on := u.behind(q, l.report.Stacks, config.Adapters.Stacks != "")
+	// A rewritten or withdrawn parent disappears from the submitted ancestry.
+	// Keep the dependency until the original base lands or the child is replaced.
+	base := ""
+	if old := verdict(l.report.Behind, q.id()); old != nil && old.Base != "" {
+		if _, pending := u.commits[old.Base]; pending {
+			on, base = old.BlockedBy, old.Base
+			if tip := u.tips[on]; tip == "" || !u.reach(tip)[base] || u.reach(tip)[q.SHA] {
+				return &Verdict{BlockedBy: on, Base: base, Restack: true,
+					Why: fmt.Sprintf("it still includes %s from %s. Restack this branch and run trib land again", short(base), on)}, nil
+			}
+		}
+	}
 	if on == "" {
 		return l.approval(u, config, head, q)
 	}
@@ -230,7 +242,10 @@ func (l *lander) waitsFor(u *unlanded, config *Config, head string, q Request) (
 	} else {
 		why += ", which lands first"
 	}
-	return &Verdict{Why: why}, nil
+	if u.reach(q.SHA)[u.tips[on]] {
+		base = u.tips[on]
+	}
+	return &Verdict{Why: why, BlockedBy: on, Base: base}, nil
 }
 
 // holdBack finds the work that has to wait.
