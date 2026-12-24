@@ -229,3 +229,28 @@ pre { margin: .25rem 0; font: .8125rem/1.5 ui-monospace, monospace; white-space:
 .moving { animation: flow .9s linear infinite; }
 @keyframes flow { to { stroke-dashoffset: -14; } }
 @media (prefers-reduced-motion: reduce) { .moving { animation: none; } .pip, .name, .pip .ring { transition: none; } }
+
+body { font-variant-numeric: tabular-nums; }
+#asks:empty { display: none; }
+#stages:not(:empty) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .25rem; border-block: 1px solid var(--line); margin-top: 1.25rem; padding-block: .375rem; }
+#stages button { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: .25rem .5rem; text-align: left; border: 0; border-radius: 8px; background: none; padding: .625rem .75rem; font: inherit; color: inherit; cursor: pointer; overflow-wrap: anywhere; }
+#stages .sha { color: var(--quiet); }
+#stages .detail, .status { font-size: .8125rem; text-align: right; }
+.status { font-weight: 600; }
+.status::before { content: "● "; }
+.verified .status { color: var(--good); }
+.failure .status { color: var(--bad); }
+.waiting .status { color: light-dark(#925500, #f8c36c); }
+.moving .status { color: var(--link); }
+#stages button[aria-pressed=true], #stages button:hover, .commit:hover, .band:hover, .piece > summary:hover { background: var(--picked); }
+.release { margin-top: .75rem; font-weight: 600; }
+@media (max-width: 720px) {
+  #stages:not(:empty) { grid-template-columns: repeat(2, 1fr); }
+  #stages button { padding: .375rem; font-size: .875rem; grid-template-columns: 1fr; gap: 0; }
+  #stages .detail, .status { text-align: left; }
+  #stages .detail:empty { display: none; }
+  #asks li { flex-wrap: wrap; }
+}
+header { flex-wrap: wrap; row-gap: .25rem; }
+#counts { overflow-wrap: anywhere; }
+@media (max-width: 720px) { #counts:not(:empty) { order: 1; width: 100%; } }
