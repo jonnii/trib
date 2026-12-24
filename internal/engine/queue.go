@@ -118,14 +118,17 @@ type QueueReport struct {
 	// Places are when branches got in line that were handed back since.
 	Places map[string]time.Time `json:"places,omitempty"`
 	// Risks are what the project's hook made of the work in line, by commit.
-	Risks      map[string]Risk `json:"risks,omitempty"`
-	Held       []Verdict       `json:"held,omitempty"`
-	Behind     []Verdict       `json:"behind,omitempty"` // held for a branch below it, or for an approval
-	Pulls      *Pulls          `json:"pulls,omitempty"`
-	Stacks     *Stacks         `json:"stacks,omitempty"`
-	Stopped    *Stop           `json:"stopped,omitempty"`
-	Quarantine *Quarantine     `json:"quarantine,omitempty"`
-	Error      string          `json:"error,omitempty"`
+	Risks  map[string]Risk `json:"risks,omitempty"`
+	Held   []Verdict       `json:"held,omitempty"`
+	Behind []Verdict       `json:"behind,omitempty"` // held for a branch below it, or for an approval
+	// Joined is work that is tried together with the branch below it. Like what is Behind,
+	// it says what that was, in case the branch changes.
+	Joined     []Verdict   `json:"joined,omitempty"`
+	Pulls      *Pulls      `json:"pulls,omitempty"`
+	Stacks     *Stacks     `json:"stacks,omitempty"`
+	Stopped    *Stop       `json:"stopped,omitempty"`
+	Quarantine *Quarantine `json:"quarantine,omitempty"`
+	Error      string      `json:"error,omitempty"`
 }
 
 type Verdict struct {

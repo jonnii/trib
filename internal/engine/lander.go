@@ -31,6 +31,7 @@ type lander struct {
 	loaded        bool
 	published     string // the report the remote has
 	about         map[RequestID]Request
+	below         map[string][]Request // what each piece of work in line builds on, by commit
 
 	batch    batchPolicy
 	examined string        // the newest commit, if it fails and the last verified one doesn't
@@ -172,7 +173,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	if l.report.Stopped != nil {
 		return l.tryNew(ctx, head, waiting)
 	}
-	waiting = slices.DeleteFunc(waiting, l.risk.pending)
+	waiting = l.standing(slices.DeleteFunc(waiting, l.risk.pending))
 	held := 0
 	if q := l.report.Quarantine; q.open() && l.back == nil {
 		held = len(q.undecided()) // trib can't tell what to put back on a broken branch
@@ -222,6 +223,10 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 			}
 			if !on {
 				left = append(left, q)
+				continue
+			}
+			for sha, below := range l.below {
+				l.below[sha] = slices.DeleteFunc(below, func(p Request) bool { return p.SHA == q.SHA })
 			}
 		}
 		conflicts := a.conflicts
@@ -315,7 +320,7 @@ func (l *lander) refuseConflicts(head string, waiting, work []Request) error {
 		l.fits, l.fitsOn = map[string]bool{}, head
 	}
 	for _, q := range waiting {
-		if l.fits[q.SHA] || contains(work, q.SHA) {
+		if l.fits[q.SHA] || contains(work, q.SHA) || !l.stands(q, nil) {
 			continue
 		}
 		_, why, err := l.repo.merge(head, q.SHA, l.branch)
@@ -441,6 +446,7 @@ func (l *lander) tryLanding(ctx context.Context, a *attempt, work []Request) err
 type merging struct {
 	*lander
 	head, tip string
+	on        []Request // work that is in the head already, though it hasn't landed
 	work      []Request
 	trees     []string  // after each of those
 	conflicts []Verdict // work that can't be merged with the branch as it is
@@ -453,8 +459,11 @@ func (m *merging) tree() string {
 	return m.trees[len(m.trees)-1]
 }
 
-// add merges a piece of work, unless that conflicts.
+// add merges a piece of work, unless that conflicts or what it builds on isn't in there.
 func (m *merging) add(q Request) error {
+	if !m.stands(q, slices.Concat(m.on, m.work)) {
+		return nil
+	}
 	if m.tip == "" {
 		m.tip = m.head
 	}

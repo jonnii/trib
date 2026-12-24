@@ -165,7 +165,7 @@ func (l *lander) tryNew(ctx context.Context, head string, waiting []Request) (bu
 	s.Tried = slices.DeleteFunc(s.Tried, func(request string) bool { return !contains(waiting, request) })
 	for _, q := range waiting {
 		// Commit times are only good to a second.
-		if q.reverts != "" || len(q.restores) > 0 || q.Time.Before(s.Since.Truncate(time.Second)) || slices.Contains(s.Tried, q.SHA) {
+		if q.reverts != "" || len(q.restores) > 0 || q.Time.Before(s.Since.Truncate(time.Second)) || slices.Contains(s.Tried, q.SHA) || !l.stands(q, nil) {
 			continue
 		}
 		a, err := l.land(ctx, head, []Request{q})

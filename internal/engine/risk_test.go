@@ -88,7 +88,7 @@ func TestRiskyWorkGetsAGroupOfItsOwn(t *testing.T) {
 	var groups []string
 	for len(related) > 0 && err == nil {
 		var m merging
-		if m, related, err = g.fill(head, related); err == nil {
+		if m, related, err = g.fill(merging{lander: g.lander, head: head}, related); err == nil {
 			var names []string
 			for _, q := range m.work {
 				names = append(names, q.Branch)

@@ -205,9 +205,9 @@ func (u *unlanded) inOrder(requests []Request, places map[string]time.Time) []Re
 	return sorted
 }
 
-// A submitted ancestor needs its own verdict, even if the child contains
-// every commit and could make a broken parent pass. A stack adapter can also
-// name a parent whose tip has changed or hasn't been submitted yet.
+// behind returns the branch below some work: one that was handed over and that the work
+// contains, or one that a stack adapter names. The tip of that can have changed, or it
+// wasn't handed over yet.
 func (u *unlanded) behind(q Request, s *Stacks, explicit bool) string {
 	if parent := u.nearest(q.Branch, true); parent != "" {
 		return parent
@@ -237,7 +237,11 @@ func (l *lander) waitsFor(u *unlanded, config *Config, head string, q Request) (
 	// A rewritten or withdrawn parent disappears from the submitted ancestry.
 	// Keep the dependency until the original base lands or the child is replaced.
 	base := ""
-	if old := verdict(l.report.Behind, q.id()); old != nil && old.Base != "" && !isHotfixBranch(old.BlockedBy) {
+	old := verdict(l.report.Behind, q.id())
+	if old == nil || old.Base == "" {
+		old = verdict(l.report.Joined, q.id())
+	}
+	if old != nil && old.Base != "" && !isHotfixBranch(old.BlockedBy) {
 		if _, pending := u.commits[old.Base]; pending {
 			on, base = old.BlockedBy, old.Base
 			if tip := u.tips[on]; tip == "" || !u.reach(tip)[base] || u.reach(tip)[q.SHA] {
@@ -267,13 +271,68 @@ func (l *lander) waitsFor(u *unlanded, config *Config, head string, q Request) (
 	return &Verdict{Why: why, BlockedBy: on, Base: base}, nil
 }
 
-// holdBack finds the work that has to wait.
+// foundations returns the work that each piece builds on, all the way down, by commit.
+func (u *unlanded) foundations(requests []Request) map[string][]Request {
+	at := map[string][]Request{} // the work that ends at a commit
+	for _, q := range requests {
+		at[q.SHA] = append(at[q.SHA], q)
+		if done := u.finished(q.Branch); done != q.SHA && u.tips[q.Branch] == q.SHA {
+			at[done] = append(at[done], q)
+		}
+	}
+	below := map[string][]Request{}
+	for _, q := range requests {
+		reach := u.reach(q.SHA)
+		for commit := range reach {
+			for _, p := range at[commit] {
+				// Two branches can end in the same work, and differ only in what trib put on top.
+				same := !reach[p.SHA] && u.reach(p.SHA)[u.finished(q.Branch)]
+				if p.SHA != q.SHA && !same && !contains(below[q.SHA], p.SHA) {
+					below[q.SHA] = append(below[q.SHA], p)
+				}
+			}
+		}
+	}
+	return below
+}
+
+// joins says whether work can be tried in the same run as all that it builds on, instead
+// of after that. behind is the other work that has to wait.
+func (l *lander) joins(u *unlanded, q Request, v *Verdict, behind []Verdict) bool {
+	on := v.BlockedBy
+	if on == "" || v.Restack || l.hotfix != "" || q.consolidated() || u.asks[u.tips[on]] == "" || !u.has(q.SHA, on) {
+		return false
+	}
+	return len(l.below[q.SHA]) > 0 && !slices.ContainsFunc(l.below[q.SHA], func(p Request) bool {
+		return p.consolidated() || isHotfixBranch(p.Branch) || verdict(behind, p.id()) != nil ||
+			verdict(l.report.Returned, p.id()) != nil || verdict(l.report.Held, p.id()) != nil
+	})
+}
+
+// stands says whether all that some work builds on is on the branch or among other work.
+// Otherwise merging it would bring that along unseen.
+func (l *lander) stands(q Request, among []Request) bool {
+	return !slices.ContainsFunc(l.below[q.SHA], func(p Request) bool { return !contains(among, p.SHA) })
+}
+
+// standing leaves out work whose foundations aren't in there. That has to come first.
+func (l *lander) standing(work []Request) (left []Request) {
+	for _, q := range work {
+		if l.stands(q, left) {
+			left = append(left, q)
+		}
+	}
+	return left
+}
+
+// holdBack finds the work that has to wait. Requests come after what they build on.
 func (l *lander) holdBack(u *unlanded, head string, requests []Request) error {
 	config, err := l.repo.config(head)
 	if err != nil {
 		config = &Config{} // whoever needs it says so, and what mends it can land
 	}
-	var behind []Verdict
+	var behind, joined []Verdict
+	l.below = u.foundations(requests)
 	gateWait := map[RequestID]time.Duration{}
 	for _, q := range requests {
 		if verdict(l.report.Returned, q.id()) != nil {
@@ -284,6 +343,16 @@ func (l *lander) holdBack(u *unlanded, head string, requests []Request) error {
 			return err
 		}
 		now := time.Now()
+		if v != nil && l.joins(u, q, v, behind) {
+			base := v.Base
+			if base == "" {
+				base = u.finished(v.BlockedBy)
+			}
+			joined = append(joined, Verdict{Request: q.id(), BlockedBy: v.BlockedBy, Base: base})
+			if v, err = l.approval(u, config, head, q); err != nil {
+				return err
+			}
+		}
 		was := verdict(l.report.Behind, q.id())
 		same := was != nil && v != nil && was.Why == v.Why && was.BlockedBy == v.BlockedBy
 		total := l.report.GateWait[q.id()]
@@ -309,7 +378,7 @@ func (l *lander) holdBack(u *unlanded, head string, requests []Request) error {
 		}
 		behind = append(behind, *v)
 	}
-	l.report.Behind, l.report.GateWait = behind, gateWait
+	l.report.Behind, l.report.Joined, l.report.GateWait = behind, joined, gateWait
 	return nil
 }
 

@@ -84,14 +84,14 @@ func TestRelatedWorkSharesAGroup(t *testing.T) {
 	}
 	// The second x conflicts with the first, so the next one that fits takes its place.
 	// Both web and one x would fit, but not what is related to that.
-	m, left, err := g.fill(head, related)
+	m, left, err := g.fill(merging{lander: g.lander, head: head}, related)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(m.work) != 3 || m.work[0].Branch != "work-0" || m.work[1].Branch != "work-2" || m.work[2].Branch != "work-5" || len(left) != 2 {
 		t.Errorf("filled with %s, left %d", describe(m.work), len(left))
 	}
-	m, left, err = g.fill(head, left)
+	m, left, err = g.fill(merging{lander: g.lander, head: head}, left)
 	if err != nil {
 		t.Fatal(err)
 	}

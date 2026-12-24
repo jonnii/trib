@@ -102,7 +102,7 @@ func (g *groups) goAhead(head string, work []Request, related [][]Request) error
 	if len(below.work) == 0 {
 		return nil
 	}
-	m, _, err := g.fill(below.tip, related)
+	m, _, err := g.fill(merging{lander: g.lander, head: below.tip, on: below.work}, related)
 	if err != nil || len(m.work) == 0 {
 		return err
 	}

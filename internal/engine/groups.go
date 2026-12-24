@@ -170,7 +170,7 @@ func (g *groups) choose(head string, waiting []Request) (work []Request, err err
 	}
 	for room > 0 && len(related) > 0 {
 		var m merging
-		if m, related, err = g.fill(head, related); err != nil {
+		if m, related, err = g.fill(merging{lander: g.lander, head: head}, related); err != nil {
 			return nil, err
 		}
 		if len(m.work) == 0 {
@@ -220,26 +220,35 @@ func (g *groups) count(good, bad int) {
 
 // fill puts one group together from work that is related, oldest first, and returns what
 // is left. Work that has nothing to do with each other shares a group only if all that
-// is related to it fits in. What conflicts with the group waits for the next round. Work
-// that the project's hook wants tested by itself gets a group of its own.
-func (g *groups) fill(head string, related [][]Request) (m merging, left [][]Request, err error) {
-	m, size := merging{lander: g.lander, head: head}, g.size()
+// is related to it fits in. What conflicts with the group waits for the next round. So does
+// what builds on work that is tried somewhere else. Work that the project's hook wants
+// tested by itself gets a group of its own.
+func (g *groups) fill(m merging, related [][]Request) (_ merging, left [][]Request, err error) {
+	size := g.size()
 	for _, some := range related {
 		n, alone := len(m.work), g.report.Risks[some[0].SHA].Alone
 		if n >= size || n > 0 && (alone || n+len(some) > size) {
 			left = append(left, some)
 			continue
 		}
+		var later []Request
 		for i, q := range some {
 			if len(m.work) == size {
-				left = append(left, some[i:])
+				later = append(later, some[i:]...)
 				break
+			}
+			if !g.stands(q, slices.Concat(m.on, m.work)) {
+				later = append(later, q)
+				continue
 			}
 			if err := m.add(q); err != nil {
 				return m, nil, err
 			}
 		}
-		if alone {
+		if len(later) > 0 {
+			left = append(left, later)
+		}
+		if alone && len(m.work) > n {
 			size = 0
 		}
 	}
@@ -269,6 +278,9 @@ func (g *groups) related(head string, work []Request) (related [][]Request, err 
 			if slices.ContainsFunc(files, sees) {
 				links = append(links, "\x00"+name)
 			}
+		}
+		for _, p := range append(slices.Clone(g.below[q.SHA]), q) {
+			links = append(links, "\x00\x00"+p.SHA) // a stack stays together
 		}
 		at := len(sets)
 		sets = append(sets, []int{i})
