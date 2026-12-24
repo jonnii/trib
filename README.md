@@ -379,6 +379,35 @@ report, status shows `quiet`. A network outage can also interrupt reports.
 During landing, `trib land` and `trib status` show elapsed check times and the median
 of recent successful runs when at least three timings are available.
 
+### Trying a check ahead of time
+
+With a worker pool, `trib watch -land -workers ADDR -lookahead` can try one
+check for another eligible request while a batch runs. This is opt-in for
+repositories whose checks can safely run ahead of time. It uses the existing
+overtaking pass for checks with declared file inputs. TRIB plans against
+the combined tree, skips changes to the check configuration and takes only an
+idle machine. The preview yields to ordinary jobs. A failure never sends
+work back. A pass saves a run only if the normal landing plan produces the
+same evidence key. Every request still goes through the queue.
+
+### Replacing a landing worker
+
+`trib watch -land -drain 20s` gives the active landing up to 20 seconds to finish
+on shutdown. The CLI defaults to immediate cancellation. The deployment script
+uses 20 seconds. Allow additional time for the final queue report before
+forcing the process to exit.
+
+If checks are interrupted, the watcher records completed passes in the shared
+queue report. A replacement can reuse them for 30 minutes when the request IDs,
+merge tree and check inputs still match. It checks approvals again. Clean runs
+and distrusted checks skip this recovery. Running checks restart. A hard kill
+before publication can lose this progress.
+
+During a landing, `trib status` shows queue position, time since submission and
+time checking. The estimate uses the slowest remaining parallel check. It is
+omitted while jobs are waiting, when history is insufficient or when a running
+check is already past its median.
+
 ### Landing a stack together
 
 With Stackit 0.32 or later, submit the member PRs with Stackit and run these
@@ -400,7 +429,17 @@ shown. A draft or request for changes on any of them blocks both paths.
 TRIB checks the merge tree, member heads, bases and reviews again before
 landing. A changed member requires a new preparation.
 
-After a timeout or `-no-wait`, run `trib land --stack` again on the same
+The page groups matching member branches under the queued consolidation.
+Expand it for the individual links and approvals, or search for a member PR.
+In `trib status -json`, the request's `stack.approval` is `pending`,
+`consolidated` or `individual`. If the member tips or forge records no longer
+match, the individual branches reappear.
+
+After a timeout or `-no-wait`, run `trib land --stack --resume 27` from any
+Stackit-enabled clone with the same GitHub origin, using your consolidation
+PR number. This checks the GitHub pull ref and preparation, follows an existing
+request, and finalizes after landing. It never resubmits withdrawn work.
+Alternatively, run `trib land --stack` again on the same
 branch in the same clone. It resumes the request or asks Stackit to finalize
 the landed PR and clean up. Retry the same command if cleanup fails. To
 withdraw before landing, use `trib land --stack --abort` from that branch.
@@ -1173,6 +1212,8 @@ change the number of workers can fail, be refused, or lose its reply after it su
 Workers can take several minutes to start or run out of disk space during a check.
 
 ```
+go test ./internal/engine -run '^TestStackitSimulation$' -v    # six stack landing schedules
+go test ./internal/engine -run '^TestStackitSimulation$' -sim.seed 3 # replay a conflicting push
 go test ./internal/engine -run TestSimulation -v                # a few, as part of the tests
 go test ./internal/engine -run TestSimulation -v -sim.for 10m   # as many as fit in 10 minutes
 go test ./internal/engine -run TestSimulation -sim.seed 7       # one, and all that happened in it

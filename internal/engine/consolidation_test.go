@@ -48,6 +48,10 @@ func TestStackitApproval(t *testing.T) {
 			b.stackReviews(pulls)
 			b.mustTick()
 			a.wantState("held", "or approve #2 individually")
+			summary := a.queued().Requests[0].Stack
+			if summary == nil || summary.Approval != "pending" || len(summary.Members) != 2 || !summary.Members[0].Approved || summary.Members[1].Approved {
+				t.Fatalf("review summary: %+v", summary)
+			}
 			if mode == "individual" {
 				pulls[1].Reviews = approved(pulls[1].Head)
 			} else {
@@ -57,6 +61,9 @@ func TestStackitApproval(t *testing.T) {
 			b.stackReviews(pulls)
 			b.mustTick()
 			a.wantState("held", "still a draft")
+			if a.queued().Requests[0].Stack != nil {
+				t.Fatal("draft hidden by stack")
+			}
 			pulls[1].Draft = false
 			pulls[1].Reviews = append(pulls[1].Reviews, adapter.Review{By: "bob", Says: adapter.Changes})
 			b.stackReviews(pulls)
