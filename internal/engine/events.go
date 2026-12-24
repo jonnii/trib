@@ -111,6 +111,7 @@ const (
 	SearchAnswered     = "search-answered"
 	EnvironmentChanged = "environment-changed"
 	PromotionChanged   = "promotion-changed" // State has what it is now
+	HotfixLanded       = "hotfix-landed"     // on its own branch; Checks has what it skipped, and Why the reason
 
 	// About settings in trib.yaml that trib watch is too old for.
 	SettingsSkipped = "settings-skipped"
@@ -756,6 +757,11 @@ func (e Event) String() string {
 		said = fmt.Sprintf("%s: runs %s now", e.Stage, short(e.Commit))
 	case PromotionChanged:
 		said = fmt.Sprintf("%s: promotion to %s by %s: %s", e.Stage, short(e.Commit), e.By, e.State)
+	case HotfixLanded:
+		said = fmt.Sprintf("%s: hotfix %s can go there: %s", e.Stage, short(e.Commit), e.Title)
+		if len(e.Checks) > 0 {
+			said += fmt.Sprintf(", without %s (%s)", strings.Join(e.Checks, ", "), e.Why)
+		}
 	case SettingsSkipped:
 		said = "settings skipped"
 	case SettingsKnown:
