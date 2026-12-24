@@ -16,6 +16,7 @@ type Stage = config.Stage
 type Options struct {
 	Lookahead                        bool
 	Jobs                             int
+	Groups                           int // batches of work that Watch tries at once
 	CheckUser                        string
 	With                             []string // a command that runs the shell of each check
 	Local, Revert, Quarantine, Clean bool
@@ -39,6 +40,6 @@ func Open(dir string, out io.Writer, opts Options) (*Trib, error) {
 	t.local, t.reverts, t.quarantines = opts.Local, opts.Revert, opts.Quarantine
 	t.clean, t.schedule.interval = opts.Clean, opts.CleanEvery
 	t.drain = opts.Drain
-	t.lookahead = opts.Lookahead
+	t.lookahead, t.together = opts.Lookahead, opts.Groups
 	return t, nil
 }

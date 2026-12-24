@@ -22,6 +22,7 @@ import (
 // Job is one check to run against one commit.
 type Job struct {
 	typical     float64 // scheduling hint for the pool only
+	beside      bool    // whether what is landing goes first
 	speculative bool    // expendable work, only on an idle worker
 	Check       string
 	Command     string

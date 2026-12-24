@@ -47,6 +47,8 @@ type lander struct {
 	stopTriage  func()
 	triageAfter time.Time
 	back        *Request // puts back what triage found, and is the first in line
+
+	groups *groups // nil unless trib tries several at once
 }
 
 // next lands the oldest work in the queue, or hands it back. It reports whether
@@ -64,7 +66,7 @@ func (l *lander) next(ctx context.Context, ref string) (busy bool, err error) {
 		l.repo.readReport(protocol.Queue+l.branch, &l.report)
 		data, _ := json.Marshal(l.report)
 		l.published = string(data)
-		l.report.RequestRefs, l.report.RequestBranches = true, true
+		l.report.RequestRefs, l.report.RequestBranches, l.report.Groups = true, true, nil
 		if s := l.report.Stopped; s != nil {
 			s.Next, s.Tries = time.Now(), 0 // this may be another machine
 		}
@@ -81,6 +83,7 @@ func (l *lander) next(ctx context.Context, ref string) (busy bool, err error) {
 	l.report.Checking, l.report.With, l.report.Error = nil, nil, ""
 	if ctx.Err() != nil {
 		// Interrupted, so take back the claim that something is being checked.
+		l.report.Groups = nil
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
@@ -167,12 +170,29 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 			return busy, err
 		}
 	}
-	work := l.batch.choose(head, waiting)
+	var work []Request
+	grouped := l.groups != nil && l.groups.useful(head, waiting)
+	if grouped {
+		// The groups start first, since a long line takes a while to look through.
+		if work, err = l.groups.choose(head, waiting); err != nil {
+			return false, err
+		}
+		if err := l.refuseConflicts(head, waiting, nil); err != nil {
+			return false, err
+		}
+	} else {
+		if l.groups != nil {
+			l.groups.drop()
+		}
+		work = l.batch.choose(head, waiting)
+	}
 	if len(work) == 0 {
 		return false, nil
 	}
-	if err := l.refuseConflicts(head, waiting, work); err != nil {
-		return false, err
+	if !grouped {
+		if err := l.refuseConflicts(head, waiting, work); err != nil {
+			return false, err
+		}
 	}
 	a, err := l.land(ctx, head, work)
 	for err == nil && a.overtaken {
@@ -205,6 +225,9 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 			l.endQuarantine(a.commits[slices.IndexFunc(a.work, func(q Request) bool { return q.SHA == l.back.SHA })])
 		}
 		l.batch.accept(a.work)
+		if l.groups != nil {
+			l.groups.count(len(a.work), 0)
+		}
 		return true, nil
 	}
 	if a.stopped != nil {
@@ -213,6 +236,10 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	}
 	if a.why == "" {
 		return true, nil // the branch moved or has to be verified first, or nothing was left to try
+	}
+	if grouped && l.groups.fresh && len(a.work) > 1 && len(a.before) == 0 && len(a.suspects) > 0 {
+		l.groups.divide(a.work, a.suspects, names(a.failed))
+		return true, nil
 	}
 	if len(a.work) > 1 {
 		if l.batch.retry(a) {
@@ -229,6 +256,9 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		return false, err
 	}
 	l.batch.reject(len(a.before) == 0)
+	if l.groups != nil && len(a.before) == 0 {
+		l.groups.count(0, 1)
+	}
 	return true, nil
 }
 
@@ -345,31 +375,59 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (*attemp
 	return a, err
 }
 
+// merging puts work together on a commit of the branch, one piece after another.
+type merging struct {
+	*lander
+	head, tip string
+	work      []Request
+	trees     []string  // after each of those
+	conflicts []Verdict // work that can't be merged with the branch as it is
+}
+
+func (m *merging) tree() string {
+	if len(m.trees) == 0 {
+		return ""
+	}
+	return m.trees[len(m.trees)-1]
+}
+
+// add merges a piece of work, unless that conflicts.
+func (m *merging) add(q Request) error {
+	if m.tip == "" {
+		m.tip = m.head
+	}
+	tree, why, err := m.repo.merge(m.tip, q.SHA, m.branch)
+	if err == nil && why != "" && m.tip != m.head {
+		// It may be at odds with work that won't land, so it waits its turn.
+		if _, why, err = m.repo.merge(m.head, q.SHA, m.branch); why == "" && err == nil {
+			return nil
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if why != "" {
+		m.conflicts = append(m.conflicts, Verdict{Request: q.id(), Time: time.Now(), Why: why + m.restack(q)})
+		return nil
+	}
+	if m.tip, err = m.repo.commitLanding(tree, m.tip, q, 0, nil); err != nil {
+		return err
+	}
+	m.work, m.trees = append(m.work, q), append(m.trees, tree)
+	return nil
+}
+
 // planLanding creates Git objects without moving refs. Conflicts and invalid
 // configuration go on the attempt even when there's nothing to check.
 func (l *lander) planLanding(head string, work []Request, a *attempt) (*landingPlan, error) {
-	var trees []string
-	tip := head
+	m := merging{lander: l, head: head}
 	for _, q := range work {
-		tree, why, err := l.repo.merge(tip, q.SHA, l.branch)
-		if err == nil && why != "" && tip != head {
-			// It may be at odds with work that won't land, so it waits its turn.
-			if _, why, err = l.repo.merge(head, q.SHA, l.branch); why == "" && err == nil {
-				continue
-			}
-		}
-		if err != nil {
+		if err := m.add(q); err != nil {
 			return nil, err
 		}
-		if why != "" {
-			a.conflicts = append(a.conflicts, Verdict{Request: q.id(), Time: time.Now(), Why: why + l.restack(q)})
-			continue
-		}
-		if tip, err = l.repo.commitLanding(tree, tip, q, 0, nil); err != nil {
-			return nil, err
-		}
-		a.work, trees, a.tree = append(a.work, q), append(trees, tree), tree
 	}
+	tip, trees := m.tip, m.trees
+	a.work, a.tree, a.conflicts = m.work, m.tree(), append(a.conflicts, m.conflicts...)
 	if len(a.work) == 0 {
 		return nil, nil
 	}

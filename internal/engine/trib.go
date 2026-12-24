@@ -25,6 +25,7 @@ func (f *failure) Is(target error) bool { return target == ErrChecksFailed }
 // Trib ties a repository to a backend and somewhere to print.
 type Trib struct {
 	lookahead bool
+	together  int // how many batches of work Watch tries at once
 	repo      Repo
 	backend   Backend
 	out       io.Writer
@@ -137,6 +138,7 @@ type plannedCheck struct {
 	keep     bool   // whether it may start from what earlier runs left
 	once     bool   // whether to believe it if that fails
 	kind     string // the stage it is for
+	beside   bool   // whether it runs next to the landing, which goes first
 	outside  bool   // whether it is about an environment, which can change by itself
 	rank     int    // that stage's place
 }
@@ -299,6 +301,10 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 	later := &followers{by: map[string]*follower{}}
 	queue := &lander{Trib: t, branch: branch, stage: stageName, later: later, every: every}
 	defer later.close()
+	if land && t.together > 1 {
+		queue.groups = &groups{lander: queue, most: t.together, ctx: ctx, done: make(bell, 1)}
+		defer queue.groups.drop()
+	}
 	// Without landing, whoever sets up workers still has to see whether they are there.
 	if _, pool := t.backend.(*Pool); remote && (land || pool) {
 		defer queue.reportWorker(ctx, land)()
@@ -373,6 +379,7 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 		case <-ctx.Done():
 			return nil
 		case <-t.page.nudged():
+		case <-queue.groups.news():
 		case <-time.After(wait):
 		}
 	}

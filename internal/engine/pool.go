@@ -410,6 +410,9 @@ func before(a, b Job) bool {
 	if a.Rank != b.Rank {
 		return a.Rank < b.Rank
 	}
+	if a.beside != b.beside {
+		return b.beside
+	}
 	return a.typical > b.typical
 }
 

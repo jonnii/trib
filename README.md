@@ -396,6 +396,27 @@ report, status shows `quiet`. A network outage can also interrupt reports.
 During landing, `trib land` and `trib status` show elapsed check times and the median
 of recent successful runs when at least three timings are available.
 
+### Testing several groups at once
+
+By default trib tries one batch at a time. `trib watch -land -groups 8` tries up to eight
+at once, the one that is landing included:
+
+- Work that changes the same files, or files that the same check declares, goes into one
+  group. Work that has nothing to do with each other is kept apart, unless all of it fits.
+- A group is filled oldest first with what merges cleanly. What doesn't waits for the next
+  round. The size of a change doesn't matter.
+- Nothing lands because a group passed. All the work that did is put together, and the
+  checks run on that before it lands. Those that saw the same files before don't run again.
+- A group that fails is split among the work that can be to blame, and the parts are
+  tried at once too. Groups get smaller while much of the work fails.
+- Work that fails by itself twice is handed back only if the same checks pass without it.
+  While the branch itself is broken, trib goes one step at a time, as it does without this.
+
+This needs machines: every group runs its own checks, so without more workers (or a
+higher `-jobs`) they only wait for each other. The batch that is landing goes first. In
+a test with 400 branches in line, 5% of them broken, and one check of 5 seconds, 11 landed
+in a minute with one batch at a time and 108 with eight groups, on four checks at once.
+
 ### Trying a check ahead of time
 
 With a worker pool, `trib watch -land -workers ADDR -lookahead` can try one
