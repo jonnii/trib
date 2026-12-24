@@ -490,3 +490,50 @@ func TestASlowCheckDoesntGiveWayForever(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestWhatHasToMakeRoom(t *testing.T) {
+	soak := Job{Check: "soak", Kind: "soak", Rank: 1, Behind: true}
+	background := Job{Check: "background", Kind: "soak", Rank: 1, Behind: true, Aside: true}
+	page := Job{Check: "page", Kind: "staging", Rank: 2}
+	test := Job{Check: "test", Kind: "fast"}
+	for _, c := range []struct {
+		name    string
+		running []Job
+		comes   Job
+		ages    time.Duration // of what runs
+		want    string        // what runs after that
+	}{
+		{"an environment before the background", []Job{background}, page, 0, "page"},
+		{"an environment before a slow check", []Job{soak}, page, 0, "page"},
+		{"a slow check before the background", []Job{background}, soak, 0, "soak"},
+		{"the background waits", []Job{soak}, background, 0, "soak"},
+		{"one slow check waits for another", []Job{soak}, Job{Check: "next", Kind: "soak", Rank: 1, Behind: true}, 0, "soak"},
+		{"landing goes on", []Job{test}, page, 0, "page test"},
+		{"stopping landing's neighbour is enough", []Job{background, page}, test, 0, "page test"},
+		{"it has waited for long enough", []Job{background}, page, maxBehind, "background"},
+	} {
+		p := newPool(Repo{}, testPassword, &bytes.Buffer{})
+		w := &poolWorker{Offer: Offer{Name: "w", Take: map[string]int{"fast": 2, Other: 1}, Most: 2}, running: map[string]int{}}
+		if len(c.running) == 2 {
+			w.Take[Other] = 2
+		}
+		p.workers["w"] = w
+		put := func(job Job, age time.Duration) {
+			w.asks = make(chan *task, 1)
+			p.put(&task{job: job, ctx: context.Background(), came: time.Now().Add(-age)})
+		}
+		for _, job := range c.running {
+			put(job, c.ages)
+		}
+		put(c.comes, 0)
+		var got []string
+		for _, r := range p.running {
+			r.silent.Stop()
+			got = append(got, r.job.Check)
+		}
+		slices.Sort(got)
+		if strings.Join(got, " ") != c.want || len(p.waiting)+len(got) != len(c.running)+1 {
+			t.Errorf("%s: runs %v, and %d wait", c.name, got, len(p.waiting))
+		}
+	}
+}

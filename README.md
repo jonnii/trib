@@ -769,8 +769,11 @@ that, so leave room: with the numbers above, two places are never taken by soaks
 
 **Slow checks and landing.** While a worker runs checks that work has to pass to land, it gets
 none of a later stage, since those would slow each other down. If all workers are busy with later
-stages, one of them stops that, and it starts over when there is room. After 10 minutes of giving
-way, a check runs next to the others. With two workers, both kinds go on at once.
+stages, one of them stops that, and it starts over when there is room. Work that nobody waits for,
+such as checking again from nothing, also makes room for any other check, and later stages make room
+for the checks of an [environment](#stages-and-environments). After 10 minutes of giving way, a check
+runs next to the others. With two workers, both kinds go on at once. Checks of an environment are
+short, so it is best if they never wait for a slow one: `-take fast=2,soak=1,other=1 -most 3`.
 
 **What the jobs on a worker share.** They have one clone, one home directory and so the caches of
 the build tools. Each has its own checkout and its own `TMPDIR`. `TRIB_SLOT` is a number from 0 that no

@@ -190,7 +190,7 @@ func (p *Pool) Run(ctx context.Context, job Job, out io.Writer) (res Result, err
 			return o.res, o.err
 		case <-patience.C:
 			p.mu.Lock()
-			if job.Behind {
+			if t.level() > 0 {
 				for _, w := range p.workers {
 					p.offer(w) // it can run next to others now
 				}
@@ -235,9 +235,21 @@ func (p *Pool) here(w *poolWorker) bool {
 // first says whether a job has to pass for work to land.
 func (t *task) first() bool { return t.job.Rank == 0 && !t.job.Aside && !t.job.Behind }
 
-// yields says whether a job still gives way to those. It stops doing that at some point, or a
-// busy queue would keep commits from ever passing its stage.
-func (p *Pool) yields(t *task) bool { return t.job.Behind && time.Since(t.came) < p.patience }
+// level says how long a job can wait: 0 for what has to pass to land and what looks at an
+// environment, 1 for the other checks of later stages, and 2 if nobody waits for the answer.
+func (t *task) level() int {
+	switch {
+	case t.job.Aside:
+		return 2
+	case t.job.Behind:
+		return 1
+	}
+	return 0
+}
+
+// yields says whether a job still gives way to those of a lower level. It stops doing that at
+// some point, or a busy queue would keep commits from ever passing its stage.
+func (p *Pool) yields(t *task) bool { return t.level() > 0 && time.Since(t.came) < p.patience }
 
 // on returns the jobs of a worker that are like that.
 func (p *Pool) on(w *poolWorker, like func(*task) bool) (found []*task) {
@@ -263,29 +275,50 @@ func (p *Pool) fits(t *task, w *poolWorker) bool {
 	return true
 }
 
-// clear takes the jobs that give way off a worker, for one that has to pass for work to land.
-// If another worker is free of them, that one will have room soon, and nothing has to stop.
+// clear stops jobs that give way to one that found no room, on the worker where that takes
+// the fewest and the least urgent ones.
 func (p *Pool) clear(t *task) {
-	var least []*task
+	var stops []*task
+	cost := func(jobs []*task) (sum int) {
+		for _, o := range jobs {
+			sum += 3 - o.level()
+		}
+		return sum
+	}
 	for _, w := range p.workers {
 		if _, ok := w.lane(t.job.Kind); !ok || !p.here(w) {
 			continue
 		}
-		stops := p.on(w, p.yields)
-		if len(stops) == 0 {
-			return
+		here := p.on(w, func(o *task) bool { return p.yields(o) && o.level() > t.level() })
+		if t.first() {
+			if len(here) == 0 {
+				return // this one will have room soon, without stopping anything
+			}
+		} else {
+			if w.room(t.job.Kind) {
+				return // it is only about to ask
+			}
+			// One is enough, if that makes room.
+			lane, _ := w.lane(t.job.Kind)
+			here = slices.DeleteFunc(here, func(o *task) bool {
+				return w.busy > w.Most || w.running[lane] >= w.Take[lane] && o.lane != lane
+			})
+			if len(here) == 0 {
+				continue
+			}
+			here = []*task{slices.MaxFunc(here, func(a, b *task) int { return cmp.Compare(a.level(), b.level()) })}
 		}
-		if least == nil || len(stops) < len(least) {
-			least = stops
+		if stops == nil || cost(here) < cost(stops) {
+			stops = here
 		}
 	}
-	for _, o := range least {
+	for _, o := range stops {
 		if o.stop != nil {
 			o.stop()
 		}
 		p.free(o)
 	}
-	for _, o := range least {
+	for _, o := range stops {
 		o.queued = time.Now()
 		if o.job.Turn != nil {
 			o.job.Turn(false)
@@ -317,9 +350,7 @@ func (p *Pool) put(t *task) {
 	if best == nil {
 		p.waiting = append(p.waiting, t)
 		p.tell()
-		if t.first() {
-			p.clear(t)
-		}
+		p.clear(t)
 		return
 	}
 	p.give(t, best)
