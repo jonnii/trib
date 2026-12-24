@@ -34,6 +34,8 @@ func TestCommandValidation(t *testing.T) {
 		"promote":          "stage",
 		"work -most -1":    "-most",
 		"drop extra":       "unexpected argument",
+		"adapter check":    "forge github",
+		"adapter check forge github -stage production": "only for deploy",
 	} {
 		var out strings.Builder
 		if err := run(t.Context(), strings.Fields(args), &out); err == nil || !strings.Contains(err.Error(), want) {

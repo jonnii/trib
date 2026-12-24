@@ -57,9 +57,7 @@ func (t *Trib) ForgeNews(ctx context.Context, branch string, headers map[string]
 	}
 	var news []PageNews
 	for _, n := range answer.News {
-		if n.Kind == adapter.Pushed || n.Kind == adapter.PullChanged {
-			news = append(news, PageNews(n))
-		}
+		news = append(news, PageNews(n))
 	}
 	return news, nil
 }

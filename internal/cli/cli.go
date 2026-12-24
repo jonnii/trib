@@ -28,7 +28,7 @@ func Main() {
 	switch {
 	case err == nil:
 	case errors.Is(err, flag.ErrHelp):
-	case errors.Is(err, engine.ErrChecksFailed), errors.Is(err, engine.ErrReturned), errors.Is(err, engine.ErrRefused):
+	case errors.Is(err, engine.ErrChecksFailed), errors.Is(err, engine.ErrReturned), errors.Is(err, engine.ErrRefused), errors.Is(err, engine.ErrAdapter):
 		fmt.Fprintln(os.Stderr, "trib:", err)
 		os.Exit(1)
 	case errors.Is(err, engine.ErrWaiting), errors.Is(err, engine.ErrChecking), errors.Is(err, engine.ErrPromoting):
@@ -58,7 +58,7 @@ func (c command) usage() string {
 		return c.help + ref + "      -stage name                        follow a single stage\n" + checks + local
 	case "start", "drop":
 		return c.help + ref
-	case "promote", "serve":
+	case "promote", "serve", "adapter":
 		return c.help + ref + local
 	case "status", "conflicts", "explain", "times", "events":
 		return c.help + local
@@ -164,6 +164,13 @@ var commands = []command{
 	{"times", `  trib times [-ref main]                 show how long recent checks took, how long work
                                          waited to land and what was broken
 `, inspectCommand},
+	{"adapter", `  trib adapter check forge github        run trib-forge-github the way that trib does, and
+                                         say which rules for adapters it keeps to; this
+                                         only asks, and also goes for stacks, deploy and
+                                         workers
+      -stage production                  the stage to ask a deploy adapter about, instead
+                                         of those that name it in trib.yaml
+`, adapterCommand},
 	{"serve", `  trib serve [-addr 127.0.0.1:7337]      show the same on a web page; to let other
                                          machines in, set TRIB_PASSWORD
 `, inspectCommand},
