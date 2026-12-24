@@ -102,7 +102,7 @@ func TestCheckStackitAdapter(t *testing.T) {
 	a, _ := twoMachines(t)
 	a.onTop("work", "origin/main", "one")
 	name := "trib-stacks-check-stackit"
-	if out, err := exec.Command("go", "build", "-o", filepath.Join(testBin(t), name), "../../adapters/trib-stacks-stackit").CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", "build", "-buildvcs=false", "-o", filepath.Join(testBin(t), name), "../../adapters/trib-stacks-stackit").CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	if err := a.CheckAdapter(context.Background(), "stacks", "check-stackit", "main", ""); err != nil {
