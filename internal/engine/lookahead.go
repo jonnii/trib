@@ -72,7 +72,7 @@ func (o *overtaking) tryPreview(batch string, q Request) {
 	if err != nil {
 		return
 	}
-	job.Aside, job.Once, job.speculative = true, true, true
+	job.Aside, job.Once, job.Speculative = true, true, true
 	preview := &previewCheck{key: pick.key, done: make(chan struct{})}
 	o.preview = preview
 	go func() {
