@@ -111,11 +111,11 @@ func again(r Repo, command string) bool {
 func toPush(r Repo, args []string) (reports map[string]string, there Repo, ok bool) {
 	at := slices.Index(args, "origin")
 	config, _ := r.shared("config")
-	url := originURL.FindStringSubmatch(config)
-	if at < 0 || url == nil {
+	url := fixtureOrigin(config)
+	if at < 0 || url == "" {
 		return nil, there, false
 	}
-	there = Repo{url[1]}
+	there = Repo{Dir: url}
 	if _, err := os.Stat(filepath.Join(there.Dir, "hooks")); err == nil {
 		return nil, there, false // one could refuse it
 	}
@@ -231,7 +231,14 @@ func setRef(r Repo, ref, id string) bool {
 	return os.Rename(at+".lock", at) == nil
 }
 
-var originURL = regexp.MustCompile(`(?m)^\[remote "origin"\]\n\turl = (/.*)$`)
+var originURL = regexp.MustCompile(`(?m)^\[remote "origin"\]\n\turl = (/[^"\\\n]*|"/[^"\\\n]*")$`)
+
+func fixtureOrigin(config string) string {
+	if url := originURL.FindStringSubmatch(config); url != nil {
+		return strings.Trim(url[1], `"`)
+	}
+	return ""
+}
 
 // toFetch returns the reports that a fetch would bring from the remote, by ref, if that is
 // all. It only knows some ways to fetch.
@@ -261,15 +268,15 @@ func toFetch(r Repo, args []string) (reports map[string]string, remote Repo, ok 
 		specs = []string{"refs/heads/*"}
 	}
 	config, _ := r.shared("config")
-	url := originURL.FindStringSubmatch(config)
-	if url == nil {
+	url := fixtureOrigin(config)
+	if url == "" {
 		return nil, remote, false
 	}
 	here, ok := r.refs()
 	if !ok {
 		return nil, remote, false
 	}
-	remote = Repo{url[1]}
+	remote = Repo{Dir: url}
 	there, ok := remote.refs()
 	if !ok {
 		return nil, remote, false
@@ -1217,6 +1224,14 @@ func TestSnapshotPreservesFetchHead(t *testing.T) {
 	}
 	if got := b.git("rev-parse", "FETCH_HEAD"); got != before {
 		t.Errorf("snapshot changed FETCH_HEAD from %s to %s", before, got)
+	}
+}
+
+func TestQuotedSimulationOrigin(t *testing.T) {
+	// Git quotes paths containing the # in numbered simulation subtests.
+	config := "[remote \"origin\"]\n\turl = \"/tmp/TestSimulation#00/remote.git\"\n"
+	if got := fixtureOrigin(config); got != "/tmp/TestSimulation#00/remote.git" {
+		t.Fatalf("quoted origin: %q", got)
 	}
 }
 
