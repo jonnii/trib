@@ -275,6 +275,9 @@ func (l *lander) waitsFor(u *unlanded, config *Config, head string, q Request) (
 func (u *unlanded) foundations(requests []Request) map[string][]Request {
 	at := map[string][]Request{} // the work that ends at a commit
 	for _, q := range requests {
+		if isHotfixBranch(q.Branch) {
+			continue // whatever has a hotfix takes its place
+		}
 		at[q.SHA] = append(at[q.SHA], q)
 		if done := u.finished(q.Branch); done != q.SHA && u.tips[q.Branch] == q.SHA {
 			at[done] = append(at[done], q)
@@ -352,6 +355,8 @@ func (l *lander) holdBack(u *unlanded, head string, requests []Request) error {
 			if v, err = l.approval(u, config, head, q); err != nil {
 				return err
 			}
+		} else {
+			delete(l.below, q.SHA) // it waits for all of that anyway, or for none of it
 		}
 		was := verdict(l.report.Behind, q.id())
 		same := was != nil && v != nil && was.Why == v.Why && was.BlockedBy == v.BlockedBy
