@@ -1,26 +1,6 @@
 package engine
 
-import (
-	"fmt"
-	"io"
-	"strings"
-)
-
-func (e Extent) say(out io.Writer, on, source string) {
-	if on != "" {
-		fmt.Fprintf(out, "           built on %s (%s)\n", on, source)
-	}
-	var proofs []string
-	for _, check := range e.Passed {
-		proofs = append(proofs, check+" @ "+short(e.Evidence[check]))
-	}
-	if len(proofs) > 0 {
-		fmt.Fprintln(out, "           evidence for this tip:", strings.Join(proofs, ", "))
-	}
-	if len(e.Unproven) > 0 {
-		fmt.Fprintln(out, "           no matching evidence:", strings.Join(e.Unproven, ", "))
-	}
-}
+import "fmt"
 
 // Follow actual holds, not the branch diagram. A parent may be ready, or a
 // request may be waiting on a different ancestor than the displayed parent.

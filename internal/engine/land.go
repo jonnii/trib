@@ -181,13 +181,13 @@ func (t *Trib) answer(ctx context.Context, target, branch, request string, say f
 		say("waiting: " + mine.Why)
 	case mine.State == "checking":
 		line := "checking it merged with " + target
-		if detail := q.Worker.progressText(); detail != "" {
+		if detail := q.Worker.ProgressText(); detail != "" {
 			line += ", " + detail
 		}
 		say(line)
 	case ahead > 0:
 		line := "waiting behind " + strconv.Itoa(ahead) + " more"
-		if detail := q.Worker.progressText(); detail != "" {
+		if detail := q.Worker.ProgressText(); detail != "" {
 			line += ", " + detail
 		}
 		say(line)
@@ -217,10 +217,14 @@ func (t *Trib) sayLanded(target, head, request string) error {
 }
 
 func seconds(s float64) string {
-	return round(time.Duration(s * float64(time.Second))).String()
+	return DurationText(time.Duration(s * float64(time.Second)))
 }
 
-func (q *Queue) waiting() (n int) {
+// DurationText formats elapsed time at the precision used for checks.
+func DurationText(d time.Duration) string { return round(d).String() }
+
+// Waiting counts requests still in the landing queue.
+func (q *Queue) Waiting() (n int) {
 	for _, r := range q.Requests {
 		if r.State != "returned" {
 			n++

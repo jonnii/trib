@@ -165,7 +165,8 @@ func (r Repo) workerStatus(branch string, checking *Verdict, requests ...Request
 	return &w
 }
 
-func (w *Worker) summary() string {
+// Summary describes the worker and its last heartbeat.
+func (w *Worker) Summary() string {
 	version := short(w.Version)
 	if version == "" {
 		version = "unknown version"
@@ -173,7 +174,8 @@ func (w *Worker) summary() string {
 	return fmt.Sprintf("worker %s, %s, last report %s ago, capabilities %s", version, w.State, max(0, time.Since(w.Updated)).Round(time.Second), strings.Join(w.Capabilities, ", "))
 }
 
-func (w *Worker) progressText() string {
+// ProgressText describes the checks currently reported by the worker.
+func (w *Worker) ProgressText() string {
 	if w == nil {
 		return ""
 	}
