@@ -69,7 +69,7 @@ func (l *lander) overtake(ctx context.Context, head, batch string, checks []plan
 		close(o.quit)
 		<-o.done
 		o.collectPreview()
-		l.landed += o.count
+		l.batch.landed += o.count
 		return o.head
 	}
 }

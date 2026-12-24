@@ -106,7 +106,7 @@ func (l *lander) halt(s *Stop) {
 	s.Since = time.Now()
 	s.Next = s.Since.Add(l.every)
 	l.report.Stopped = s
-	l.suspects = nil
+	l.batch.suspects = nil
 	fmt.Fprintf(l.out, "%s\n%s", s, s.Output)
 	l.live.respond("stop", fmt.Sprintf("%s fails on %s too, which passed before", strings.Join(s.Checks, ", "), short(s.Commit)))
 }
@@ -138,7 +138,8 @@ func (l *lander) restart(ctx context.Context, head string) (bool, error) {
 		fmt.Fprintf(l.out, "%s passed on %s, so the line starts again after %s\n",
 			strings.Join(s.Checks, ", "), short(commit), round(time.Since(s.Since)))
 		l.report.Stopped = nil
-		l.examined, l.broken, l.doubted, l.most = "", "", "", maxTogether
+		l.examined = ""
+		l.batch = batchPolicy{landed: l.batch.landed}
 		// What failed in the meantime may only have done so because of this.
 		l.searches.forgive()
 		for _, f := range l.later.all() {
