@@ -187,6 +187,20 @@ func (l *pageLink) askAfter() time.Duration {
 	return askAgain
 }
 
+// asksPulls says whether an answer about pull requests from some time ago is too old by now.
+// Unlike askAfter, it leaves the news for whoever asks.
+func (l *pageLink) asksPulls(at time.Time) bool {
+	if l == nil {
+		return time.Since(at) >= askAgain
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.pulls.works && time.Since(l.alive) < pageSilence {
+		return l.pulls.new || time.Since(at) >= askSeldom
+	}
+	return l.pulls.new || time.Since(at) >= askAgain
+}
+
 // found takes in events that trib found by looking.
 func (l *pageLink) found(events []Event) {
 	if l == nil {

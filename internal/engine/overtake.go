@@ -40,8 +40,7 @@ func (l *lander) overtake(ctx context.Context, head, batch string, checks []plan
 	}
 	// While the branch is broken, or some of it is in quarantine, there is enough going on.
 	if !declared || len(o.runs) == 0 || head == l.failed || l.back != nil || l.report.Stopped != nil || l.report.Quarantine.open() {
-		stopAsking()
-		return func() string { return head }
+		return l.keepAsking(ask, stopAsking, head)
 	}
 	go func() {
 		defer close(o.done)
@@ -71,6 +70,49 @@ func (l *lander) overtake(ctx context.Context, head, batch string, checks []plan
 		l.landed += o.count
 		return o.head
 	}
+}
+
+// keepAsking follows what happens to pull requests while checks run, which can take minutes.
+func (l *lander) keepAsking(ctx context.Context, cancel func(), head string) (stop func() string) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for l.report.Pulls != nil {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(overtakeEvery):
+			}
+			if !l.page.asksPulls(l.askPulls.at) {
+				continue
+			}
+			err := l.lookAtPulls(ctx, head)
+			if ctx.Err() == nil && err != nil {
+				fmt.Fprintf(l.out, "can't follow pull requests while checks run: %v\n", err)
+				return
+			}
+		}
+	}()
+	return func() string {
+		cancel()
+		<-done
+		return head
+	}
+}
+
+func (l *lander) lookAtPulls(ctx context.Context, head string) error {
+	requests, err := l.repo.requests(l.branch, head)
+	if err != nil {
+		return err
+	}
+	u, err := l.repo.unlanded(l.branch, head, requests)
+	if err != nil {
+		return err
+	}
+	if err := l.learn(ctx, head, u, requests); err != nil || ctx.Err() != nil {
+		return err
+	}
+	return l.publish(ctx)
 }
 
 func (o *overtaking) stopped() bool {
@@ -103,6 +145,9 @@ func (o *overtaking) look(ctx context.Context) error {
 		return nil
 	}
 	if err := o.holdBack(u, o.head, requests); err != nil {
+		return err
+	}
+	if err := o.publish(ctx); err != nil {
 		return err
 	}
 	tip, batch := o.head, o.batch

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -290,4 +291,109 @@ func TestSubmittedParentNeedsApprovalBeforeChild(t *testing.T) {
 	a.wantLanded("base")
 	b.mustTick()
 	a.wantLanded("base child")
+}
+
+// closes sets which pull request a branch had last, while none is open.
+func (f *fixture) closes(p adapter.Pull) {
+	f.t.Helper()
+	data, err := json.Marshal(adapter.PullsAnswer{Pulls: []adapter.Pull{}, Closed: []adapter.Pull{p}})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.answers("pulls", string(data))
+}
+
+func TestAClosedPullRequestEndsTheWork(t *testing.T) {
+	a, b := withForge(t, "")
+	a.onTop("work", "origin/main", "one")
+	head := a.git("rev-parse", "work")
+	state := func() string {
+		t.Helper()
+		b.mustTick()
+		q := a.queued()
+		if len(q.Branches) != 1 {
+			t.Fatalf("branches = %+v", q.Branches)
+		}
+		if p := q.Branches[0].Pull; p != nil {
+			return p.State
+		}
+		return ""
+	}
+	b.pulls(adapter.Pull{Branch: "work"})
+	if got := state(); got != "review" {
+		t.Errorf("open: %q", got)
+	}
+	last := adapter.Pull{Branch: "work", Head: head, Number: 1, Title: "Work", Ended: time.Now()}
+	b.closes(last)
+	if got := state(); got != "closed" {
+		t.Errorf("closed: %q", got)
+	}
+	var out bytes.Buffer
+	sayBranches(&out, a.queued().Branches)
+	if said := out.String(); strings.Contains(said, "being worked on") || !strings.Contains(said, "pull request #1 was closed") {
+		t.Errorf("status says %q", said)
+	}
+	last.Merged = true
+	b.closes(last)
+	if got := state(); got != "merged" {
+		t.Errorf("merged: %q", got)
+	}
+	b.pulls(adapter.Pull{Branch: "work"})
+	if got := state(); got != "review" {
+		t.Errorf("open again: %q", got)
+	}
+
+	// A new commit brings it back, and it can land like any other work.
+	b.closes(last)
+	a.write("two", "")
+	a.git("commit", "-q", "-m", "add two")
+	a.git("push", "-q", "origin", "work")
+	if got := state(); got != "" {
+		t.Errorf("with a new commit: %q", got)
+	}
+	a.handOver()
+	b.mustTick()
+	a.wantLanded("work")
+}
+
+func TestPullRequestsAreFollowedWhileChecksRun(t *testing.T) {
+	a, b := withForge(t, "")
+	release := filepath.Join(t.TempDir(), "go")
+	a.git("switch", "-q", "main")
+	a.write("trib.yaml", "checks:\n  good: until test -e "+release+"; do sleep 0.05; done\nstages:\n  - name: fast\n    checks: [good]\nadapters:\n  forge: test\n")
+	a.git("commit", "-q", "-m", "make the check wait")
+	a.git("push", "-q", "origin", "main")
+	a.onTop("other", "origin/main", "other")
+	other := a.git("rev-parse", "other")
+	b.pulls(adapter.Pull{Branch: "other"})
+	a.onTop("work", "origin/main", "one")
+	a.handOver()
+	trib := newTrib(b.repo, b.backend, b.out)
+	trib.page = &pageLink{}
+	done := make(chan error, 1)
+	go func() { done <- tickWith(trib) }()
+	pull := func() string {
+		for _, o := range a.queued().Branches {
+			if o.Name == "other" && o.Pull != nil {
+				return o.Pull.State
+			}
+		}
+		return ""
+	}
+	eventually(t, "it is open", func() bool { return pull() == "review" })
+	b.closes(adapter.Pull{Branch: "other", Head: other, Number: 1, Ended: time.Now()})
+	trib.page.mu.Lock()
+	trib.page.pulls.hear("other")
+	trib.page.mu.Unlock()
+	eventually(t, "it is closed", func() bool { return pull() == "closed" })
+	select {
+	case err := <-done:
+		t.Fatalf("the check didn't wait: %v", err)
+	default:
+	}
+	os.WriteFile(release, nil, 0o644)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	a.wantLanded("work")
 }

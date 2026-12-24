@@ -76,6 +76,23 @@ func TestPulls(t *testing.T) {
 	}
 }
 
+func TestClosedPulls(t *testing.T) {
+	const end = `"head": {"ref": "work", "sha": "%s", "repo": {"full_name": "o/r"}}, "base": {"ref": "main", "repo": {"full_name": "o/r"}}, "closed_at": "2026-12-24T02:47:38Z", "merged_at": %s`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("state") != "closed" {
+			fmt.Fprint(w, "[]")
+			return
+		}
+		fmt.Fprintf(w, `[{"number": 3, `+end+`}, {"number": 5, `+end+`}]`, "c3", "null", "c5", `"2026-12-24T02:47:38Z"`)
+	}))
+	defer srv.Close()
+	got, err := answer(context.Background(), github.Repo{API: srv.URL}, adapter.PullsRequest{Target: "main", Branches: []string{"none", "work"}})
+	want := []adapter.Pull{{Head: "c5", Branch: "work", Into: "main", Number: 5, Ended: time.Date(2026, 12, 24, 2, 47, 38, 0, time.UTC), Merged: true}}
+	if err != nil || !reflect.DeepEqual(got.Closed, want) {
+		t.Errorf("got %+v, %v", got.Closed, err)
+	}
+}
+
 // Not knowing the reviews isn't the same as there being none.
 func TestMissingReviewsAreAnError(t *testing.T) {
 	repo := serve(t, map[string]string{"/pulls": answers["/pulls"]})

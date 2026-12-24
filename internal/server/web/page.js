@@ -11,7 +11,7 @@ import { summary as workers, view as viewWorkers } from "./workers.js";
 import { colorLevels, drawRiver } from "./river.js";
 import { gateOf, headline, rows, troubled } from "./rows.js";
 import { go, read, save, start, view } from "./view.js";
-import { needs, piecesOf, stretches } from "./work.js";
+import { closedOf, needs, piecesOf, stretches } from "./work.js";
 import { age, el, length, plural, short, since } from "./words.js";
 
 const $ = id => document.getElementById(id);
@@ -315,8 +315,8 @@ function drawWork(bad) {
   put($("happened"), events.draw(spot));
   $("raise").textContent = view.open.has("events") ? "Show less" : "Show more";
   document.documentElement.classList.toggle("raised", view.open.has("events"));
-  const content = promoting ? viewPromotion(data) : machines ? viewWorkers(data) : matches ? listMatches(upper, matches, view.by)
-    : stretch ? listStretch(data, stretch, pieces, view.by) : nothing && wide.matches ? overview(data, upper) : [];
+  const content = promoting ? viewPromotion(data) : machines ? viewWorkers(data) : matches ? listMatches([...upper, { key: "closed", name: "Closed pull requests", pieces: closedOf(pieces) }], matches, view.by)
+    : stretch ? listStretch(data, stretch, pieces, view.by) : nothing && wide.matches ? overview(data, upper, pieces) : [];
   put($("list"), content);
   const history = !matches && !stretch && !promoting && !nothing && !machines;
   $("river").hidden = !history;

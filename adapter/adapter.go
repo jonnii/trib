@@ -65,17 +65,23 @@ type PullsRequest struct {
 // the one into the target counts, or else the newest.
 type PullsAnswer struct {
 	Pulls []Pull `json:"pulls"`
+	// Closed has the newest pull request of branches without an open one, as far as that is
+	// easy to find out. trib only uses it to say that nobody works on them any more.
+	Closed []Pull `json:"closed,omitempty"`
 }
 
-// Pull is an open pull request, or whatever the forge calls that.
+// Pull is a pull request, or whatever the forge calls that.
 type Pull struct {
-	Head   string `json:"head,omitempty"` // exact commit at the forge, required for Stackit consolidations
+	Head   string `json:"head,omitempty"` // exact commit at the forge, required for closed ones and for Stackit consolidations
 	Branch string `json:"branch"`
 	Into   string `json:"into"` // the branch it asks to be merged into
 	Number int    `json:"number"`
 	Title  string `json:"title"`
 	URL    string `json:"url"`
 	Draft  bool   `json:"draft,omitempty"`
+	// Ended is when a closed one was closed, and Merged says that it was merged then.
+	Ended  time.Time `json:"ended,omitzero"`
+	Merged bool      `json:"merged,omitempty"`
 	// Reviews are the last word of each person who may change the repository. Leave out
 	// those who only commented, and programs.
 	Reviews []Review `json:"reviews,omitempty"`
