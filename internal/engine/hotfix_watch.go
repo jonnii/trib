@@ -239,12 +239,12 @@ func (s *stageHotfixes) track(ctx context.Context, ref, tip, running string) (go
 }
 
 // keep shares a new report. It needs mu.
-func (s *stageHotfixes) keep(ctx context.Context, rep hotfixReport, with git.Transaction, events ...Event) error {
+func (s *stageHotfixes) keep(ctx context.Context, rep hotfixReport, with git.Transaction) error {
 	data, err := json.Marshal(rep)
 	if err != nil {
 		return err
 	}
-	if err := s.events.flush(ctx, with, changing(events, strings.TrimPrefix(protocol.Hotfixes, protocol.Root)+s.hotfix, data)...); err != nil {
+	if err := s.events.flush(ctx, with, changing(nil, strings.TrimPrefix(protocol.Hotfixes, protocol.Root)+s.hotfix, data)...); err != nil {
 		return err
 	}
 	s.kept = rep

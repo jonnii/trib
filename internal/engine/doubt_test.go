@@ -78,7 +78,7 @@ func TestCommitSaysHowOftenACheckFailedFirst(t *testing.T) {
 
 func TestAFlukeWhileLandingIsRecordedAndTold(t *testing.T) {
 	a, b := twoMachines(t)
-	told := hooked(t, a, b, "")
+	told := hooked(t, a, b)
 	stop := b.watch()
 	eventually(t, "main is verified", func() bool { return b.verified("fast") })
 	stop()
@@ -102,7 +102,7 @@ func TestAFlukeWhileLandingIsRecordedAndTold(t *testing.T) {
 
 func TestTheHookHearsOfDisprovedEvidence(t *testing.T) {
 	a, b := twoMachines(t)
-	told := hooked(t, a, b, "")
+	told := hooked(t, a, b)
 	config, _ := os.ReadFile(a.repo.Dir + "/trib.yaml")
 	a.write("trib.yaml", strings.Replace(string(config), "if test -e broken", "if test -e "+a.log+".outage", 1))
 	a.git("commit", "-q", "-m", "depend on something else")
@@ -119,6 +119,7 @@ func TestTheHookHearsOfDisprovedEvidence(t *testing.T) {
 	a.git("push", "-q", "origin", "main")
 	b.schedule.interval = time.Millisecond
 	stop = b.watch()
+	defer stop()
 	eventually(t, "the hook hears of it", func() bool { return strings.Contains(strings.Join(events(told()), " "), "disproved") })
 	for _, in := range told() {
 		if in.Event == "disproved" && (in.Break.Commit == head || !strings.Contains(in.Break.Output, "it is broken")) {

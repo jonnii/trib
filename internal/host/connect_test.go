@@ -79,7 +79,7 @@ func private(t *testing.T, dir string) (url string) {
 func TestAConnectionGetsIntoAPrivateRepository(t *testing.T) {
 	dir, _ := project(t, "'true'")
 	at := private(t, dir)
-	h, srv, _ := started(t)
+	h, srv := started(t)
 
 	code, page := ask(t, "GET", srv.URL+"/connect?owner=team", password, "")
 	state := regexp.MustCompile(`state=([A-Z2-7]+)`).FindStringSubmatch(page)
