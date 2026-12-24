@@ -77,10 +77,11 @@ type Local struct {
 	// numbers tells the jobs of a worker apart. Each then also has its own directory for
 	// temporary files, because one that another job fills or cleans would be shared state.
 	numbers *slotNumbers
+	first   *demand // counts the jobs here, for those that give way to them
 }
 
 func newLocal(repo Repo, parallel int) *Local {
-	return &Local{repo: repo, slots: make(chan struct{}, parallel), trees: new(sync.Mutex)}
+	return &Local{repo: repo, slots: make(chan struct{}, parallel), trees: new(sync.Mutex), first: newDemand()}
 }
 
 // apart returns a backend that runs as many jobs as this one does, without
@@ -91,7 +92,7 @@ func apart(b Backend) Backend {
 		return b
 	}
 	other := *l
-	other.slots = make(chan struct{}, cap(l.slots))
+	other.slots, other.first = make(chan struct{}, cap(l.slots)), nil
 	return &other
 }
 
@@ -135,6 +136,9 @@ func (a *account) give(dir string) error {
 }
 
 func (l *Local) Run(ctx context.Context, job Job, out io.Writer) (res Result, err error) {
+	if l.first != nil {
+		defer l.first.add()()
+	}
 	start := time.Now()
 	select {
 	case l.slots <- struct{}{}:
