@@ -31,3 +31,15 @@ func TestConfigRejectsMistakes(t *testing.T) {
 		}
 	}
 }
+
+func TestInvalidMiseChecks(t *testing.T) {
+	for _, fields := range []string{
+		"mise: []", "mise: null", "mise: [check, null]", "mise: ''", "mise: --help",
+		"mise: 'check; true'", "mise: 'check:*'", "mise: check, run: true", "run: false, mise: test",
+		"mise: check, mise: test",
+	} {
+		if _, err := Parse([]byte("checks: {a: {" + fields + "}}\nstages: [{name: fast, checks: [a]}]")); err == nil {
+			t.Errorf("accepted %s", fields)
+		}
+	}
+}

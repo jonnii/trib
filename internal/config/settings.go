@@ -16,6 +16,7 @@ import (
 // and not the name of the check or stage.
 var settings = map[string]bool{
 	"checks":             false,
+	"checks.mise":        false,
 	"checks.run":         false,
 	"checks.files":       true, // it sees all of them
 	"checks.env":         false,

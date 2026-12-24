@@ -15,6 +15,7 @@
   --deep: light-dark(#0f4c97, #2b69b5);
   --link: light-dark(#1b66bd, #6db1f7);
   --good: light-dark(#006c10, #35bd49);
+  --first: light-dark(#9333c9, #d49bff);
   --hotfix: light-dark(#b45309, #f2a33c);
   --bad: light-dark(#c32c2d, #f06a6b);
   --bad-ground: light-dark(#fdf0f0, #2e1c1c);
@@ -156,6 +157,8 @@ h2 { font-size: 1rem; line-height: 1.4; }
 .dot.review { --c: var(--ink); }
 .dot.back { --c: var(--ink); }
 .dot.checking { --c: var(--deep); }
+.piece.first .dot { --c: var(--first); }
+.piece.first .by { color: var(--first); }
 .dot.trouble { --c: var(--bad); }
 
 /* What happened. On a narrow screen it stays at the bottom, below the river. */

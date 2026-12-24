@@ -70,6 +70,9 @@ var commands = []command{
 	{"init", `  trib init                              draft a trib.yaml from what the project's CI
                                          or its tools run, and add the skill for coding
                                          agents; it commits nothing
+      -mise task[,task...]               choose mise tasks instead of detecting checks.
+                                         Repeat for separate checks. Tasks in one flag
+                                         run in order in the same checkout.
 `, initCommand},
 	{"start", `  trib start "what it is"                show that work on the current branch has begun,
                                          before there is anything to push
