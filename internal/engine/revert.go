@@ -146,7 +146,7 @@ func (l *lander) revert(ctx context.Context, ref, head string) (busy bool, err e
 	}
 	var from []*Trib
 	// If something newer has arrived, that may be the fix, so check it first.
-	if p, err := l.plan(ref, l.stage); err == nil && p.target != "" && p.target == l.failed {
+	if p, err := l.plan(ref, l.stage); err == nil && p.target != "" && p.target == l.retry.commit {
 		from = append(from, l.Trib)
 	}
 	// Later stages are too slow to wait for in the same way.
@@ -221,7 +221,7 @@ func (t *Trib) reverted(s *search, landed, why string) {
 func (t *Trib) knownBroken(commit string, checks []plannedCheck) bool {
 	t.searches.mu.Lock()
 	defer t.searches.mu.Unlock()
-	return commit == t.failed && !slices.ContainsFunc(checks, func(c plannedCheck) bool { return !t.searches.failing[c.Asks()] })
+	return commit == t.retry.commit && !slices.ContainsFunc(checks, func(c plannedCheck) bool { return !t.searches.failing[c.Asks()] })
 }
 
 // Outage is a time during which a stage's checks failed.

@@ -284,7 +284,7 @@ func TestACleanCheckCatchesAMissedFile(t *testing.T) {
 stages: [{name: fast, checks: [web]}]
 `)
 	a.git("push", "-q", "origin", "main")
-	b.cleanEvery = time.Millisecond
+	b.schedule.interval = time.Millisecond
 	b.quarantines, b.reverts = true, true
 	stop := b.watch()
 	clean := func(commit string) func() bool {

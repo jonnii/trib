@@ -34,29 +34,20 @@ func (t *Trib) checkClean(ctx context.Context, p *plan) {
 	if t.clean && !slices.ContainsFunc(p.checks, func(c plannedCheck) bool { return len(c.Files) > 0 }) {
 		return // that is all it does anyway
 	}
-	if t.cleanEvery <= 0 || p.target == "" || p.pending > 0 || p.stage.Environment != "" {
+	if t.schedule.interval <= 0 || p.target == "" || p.pending > 0 || p.stage.Environment != "" {
 		return
 	}
 	last := t.live.lastClean()
-	if last.Commit == p.target || time.Since(last.Time) < t.cleanEvery || time.Since(t.cleanTried) < min(t.cleanEvery, maxRetry) {
+	ctx, finish, ok := t.schedule.start(ctx, time.Now(), last, p.target)
+	if !ok {
 		return
 	}
-	if !t.cleaning.CompareAndSwap(false, true) {
-		return
-	}
-	t.cleanTried = time.Now()
-	if last.Time.After(t.putOff) {
-		t.putOff = time.Time{}
-	}
-	ctx, stop := context.WithCancel(ctx)
-	t.cleanStop = stop
 	fmt.Fprintf(t.out, "%s: checking %s again from nothing\n", p.stage.Name, short(p.target))
 	backend := apart(t.backend)
 	side := newTrib(t.repo, backend, t.out)
 	side.live = t.live
 	t.searches.wg.Go(func() {
-		defer t.cleaning.Store(false)
-		defer stop()
+		defer finish()
 		result := CleanCheck{Commit: p.target, Passed: last.Passed}
 		lacking := map[string]string{} // checks that need files they don't declare, with what they ask
 		timing := Timing{Commit: p.target, By: "clean"}
@@ -114,20 +105,10 @@ func (t *Trib) checkClean(ctx context.Context, p *plan) {
 	})
 }
 
-// giveWay stops a clean check, since the machine has work that somebody waits for. It
-// starts again when that is done. If it was put off for cleanEvery already, it goes on.
 func (t *Trib) giveWay() {
-	if t.cleanStop == nil || !t.cleaning.Load() {
-		return
+	if t.schedule.yield(time.Now()) {
+		fmt.Fprintln(t.out, "the check from nothing has to wait for this")
 	}
-	if t.putOff.IsZero() {
-		t.putOff = time.Now()
-	} else if time.Since(t.putOff) > t.cleanEvery {
-		return
-	}
-	fmt.Fprintf(t.out, "the check from nothing has to wait for this\n")
-	t.cleanStop()
-	t.cleanStop, t.cleanTried = nil, time.Time{}
 }
 
 // explain looks into a check that fails from nothing with all files, on a commit that

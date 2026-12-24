@@ -1193,7 +1193,7 @@ func TestVerifiesAgainWhatNothingInTheRepositoryBroke(t *testing.T) {
 			if err := step(); err != nil || f.runs() != before {
 				t.Fatalf("it was verified again at once: %v", err)
 			}
-			f.since = f.since.Add(-recheckAfter)
+			f.retry.lastFailure = f.retry.lastFailure.Add(-recheckAfter)
 			if err := step(); err != nil {
 				t.Fatal(err)
 			}

@@ -179,7 +179,7 @@ func TestFailingEnvironment(t *testing.T) {
 	stop()
 	// Trying again needs no new commit.
 	staging.sick.Store(false)
-	b.failed = ""
+	b.retry.commit = ""
 	if err := b.Run(context.Background(), "main", "staging"); err != nil {
 		t.Fatal(err)
 	}

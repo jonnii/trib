@@ -658,7 +658,7 @@ func (w *world) watch() {
 				}
 			}()
 		}
-		t.quarantines, t.reverts, t.cleanEvery = w.quarantines, w.reverts, 20*time.Minute
+		t.quarantines, t.reverts, t.schedule.interval = w.quarantines, w.reverts, 20*time.Minute
 		w.say("watcher", "starts")
 		w.mu.Lock()
 		if w.sorting {

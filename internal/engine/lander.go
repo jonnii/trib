@@ -94,7 +94,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	if (l.quarantines || l.reverts) && l.report.Stopped == nil && head == l.failed && l.examined != head {
+	if (l.quarantines || l.reverts) && l.report.Stopped == nil && head == l.retry.commit && l.examined != head {
 		// Before taking a commit out, make sure that it can be to blame. If trib doesn't
 		// do that, this can wait until there is work that fails.
 		good, err := l.verified(head)
@@ -174,7 +174,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	if q := l.report.Quarantine; q.open() && l.back == nil {
 		held = len(q.undecided()) // trib can't tell what to put back on a broken branch
 	}
-	if l.quarantines && len(waiting)+held > 0 && head == l.failed {
+	if l.quarantines && len(waiting)+held > 0 && head == l.retry.commit {
 		if busy, err := l.quarantine(ctx, head, len(waiting)+held); busy || err != nil {
 			return busy, err
 		}
@@ -387,7 +387,7 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 	// A revert has already got its own check to pass. If others were failing before
 	// it, they have their own culprits.
 	if errors.As(err, &f) && !(a.work[0].reverts != "" && l.knownBroken(head, f.checks)) {
-		if l.quarantines && head != l.failed && head != p.tagged && slices.ContainsFunc(f.checks, func(c plannedCheck) bool { return !l.passes(head, c) }) {
+		if l.quarantines && head != l.retry.commit && head != p.tagged && slices.ContainsFunc(f.checks, func(c plannedCheck) bool { return !l.passes(head, c) }) {
 			// It may be the branch that is broken. Verifying it comes next, and if it
 			// fails, the work can land without what broke it.
 			fmt.Fprintf(l.out, "%s failed, so %s has to be verified first\n", describe(a.work), short(head))

@@ -229,7 +229,7 @@ func TestACleanCheckCatchesAPassThatOnlyKeptFilesExplain(t *testing.T) {
 		t.Fatal(res, err)
 	}
 	a.push("broken")
-	b.cleanEvery = time.Millisecond
+	b.schedule.interval = time.Millisecond
 	stop := b.watch()
 	bad := a.git("rev-parse", "main")
 	eventually(t, "the bad pass is caught", func() bool {
@@ -277,7 +277,7 @@ func TestACleanCheckGivesWay(t *testing.T) {
 	if err := os.WriteFile(hold, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	b.cleanEvery = time.Hour
+	b.schedule.interval = time.Hour
 	stop := b.watch()
 	eventually(t, "it is checked from nothing", func() bool { return a.runs() == 2 })
 	a.push("two")
@@ -293,14 +293,14 @@ func TestACleanCheckGivesWay(t *testing.T) {
 func TestACleanCheckGivesWayForSoLong(t *testing.T) {
 	f := newFixture(t)
 	stopped := 0
-	f.cleanEvery = time.Hour
+	f.schedule.interval = time.Hour
 	try := func(putOff time.Time) {
-		f.cleaning.Store(true)
-		f.cleanStop, f.putOff = func() { stopped++ }, putOff
+		f.schedule.running.Store(true)
+		f.schedule.cancel, f.schedule.deferredSince = func() { stopped++ }, putOff
 		f.giveWay()
 	}
 	try(time.Time{})
-	if stopped != 1 || f.putOff.IsZero() {
+	if stopped != 1 || f.schedule.deferredSince.IsZero() {
 		t.Fatal("didn't give way")
 	}
 	try(time.Now().Add(-time.Minute))
