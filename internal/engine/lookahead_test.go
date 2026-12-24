@@ -51,7 +51,7 @@ func TestIdleWorkerPreview(t *testing.T) {
 		t.Fatal("no preview")
 	}
 	o.collectPreview()
-	if !o.preview.result.Passed || len(l.passed) != 1 {
+	if !o.preview.result.Passed || len(l.history.passed) != 1 {
 		t.Fatalf("preview failed: %+v", o.preview.result)
 	}
 	if ran := a.ran(); ran != "web" {

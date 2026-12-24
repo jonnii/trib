@@ -59,7 +59,7 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 		c := checks[i]
 		// A pass is remembered so that retrying a refused push doesn't repeat it.
 		mu.Lock()
-		took, seen := t.passed[c.key]
+		took, seen := t.history.passed[c.key]
 		mu.Unlock()
 		// Unless it turned out that this check can pass when it shouldn't.
 		distrusted := t.doubts(c)
@@ -67,7 +67,7 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 			note(i, func(s *CheckStatus) { s.State = CheckStatePassed })
 			if c.evidence == "" {
 				mu.Lock()
-				trailers[i] = afterFailures(trailer(c.name, c.key, took), t.failed[c.key].count)
+				trailers[i] = afterFailures(trailer(c.name, c.key, took), t.history.failed[c.key].count)
 				mu.Unlock()
 			}
 			if t.persist {
@@ -159,7 +159,7 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 			}
 			if !res.Passed {
 				fmt.Fprintf(&printed, "%s:\n%s\n", c.name, output.Bytes())
-				t.hasFailed(c, output.String())
+				t.history.recordFailure(c, output.String())
 				if t.persist {
 					if err := t.repo.remember(failedNote + c.key); err != nil {
 						fmt.Fprintf(t.out, "        couldn't note that it failed: %v\n", err)
@@ -168,19 +168,16 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 				return
 			}
 			if res.First != "" {
-				t.hasFailed(c, res.First)
+				t.history.recordFailure(c, res.First)
 			}
 			if distrusted {
 				t.live.trust(c)
 			}
-			before := t.failed[c.key]
+			before := t.history.failed[c.key]
 			if before.count > 0 {
 				t.live.flaked(t.flake(c, commit, before))
 			}
-			if t.passed == nil {
-				t.passed = map[string]time.Duration{}
-			}
-			t.passed[c.key] = res.Run
+			t.history.recordPass(c.key, res.Run)
 			trailers[i] = afterFailures(trailer(c.name, c.key, res.Run), before.count)
 			if t.persist {
 				if err := t.repo.remember(trailers[i]); err != nil {
