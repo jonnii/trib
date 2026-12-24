@@ -74,6 +74,9 @@ func (r Repo) tips(head string) ([]tip, error) {
 		if len(f) != 7 {
 			return nil, fmt.Errorf("unexpected output from git for-each-ref: %q", line)
 		}
+		if strings.HasPrefix(f[1], branchRefs+requestBranches) {
+			continue
+		}
 		when, err := time.Parse(time.RFC3339, f[2])
 		if err != nil {
 			return nil, err

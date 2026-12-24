@@ -309,7 +309,7 @@ func (l *pageLink) hear(n PageNews) {
 		l.asked.ring()
 		return
 	case NewsPushed:
-		l.pushes.hear(n.Branch)
+		l.pushes.hear(requested(n.Branch))
 	case NewsPull:
 		l.pulls.hear(n.Branch)
 	default:
