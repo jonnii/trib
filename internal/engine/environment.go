@@ -271,7 +271,8 @@ func (fs *followers) tick(ctx context.Context, t *Trib, branch, ref string, shar
 			defer func() { f.idle <- struct{}{} }()
 			p, err := f.step(ctx, branch, ref, f.stage, shared)
 			if ctx.Err() == nil {
-				f.wait = f.outcome(p, err, every, f.wait)
+				f.wait = verificationWait(every, f.wait, err)
+				f.reportOutcome(p, err, f.wait)
 				if err != nil {
 					f.next = time.Now().Add(f.wait)
 				}
