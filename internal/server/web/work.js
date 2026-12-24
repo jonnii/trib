@@ -2,7 +2,8 @@
 // through, and says what of it needs a person.
 //
 // A piece of work is a branch, whether it was handed over or not. Its state is draft,
-// back, review, held, ready or checking.
+// back, review, held, ready, checking, or closed if only its branch is left. That last kind
+// isn't on its way, so it isn't in the river.
 import { age, length, list, plural, since } from "./words.js";
 
 // Work that was handed back is for whoever made it, until nobody has touched it this long.
@@ -23,6 +24,7 @@ export function linkOf(p) {
   const by = list(p?.by ?? []);
   return p && { text: `#${p.number}`, url: p.url, note: {
     draft: "is a draft", review: "waits for an approval", changed: `has changed since ${by} approved it`,
+    closed: `was closed ${age(since(p.ended))} ago without merging`, merged: `was merged ${age(since(p.ended))} ago`,
     refused: `${by} asked for changes`, approved: `approved by ${by}` }[p.state] };
 }
 
@@ -35,7 +37,7 @@ export function piecesOf(data) {
     return { ...r, state, handed: true, name: r.branch, at: state === "ready" ? r.time : r.since, why: aboutPull(r) && !r.branch.startsWith("stack-merge-external-") ? "" : r.why };
   });
   for (const b of q.branches ?? []) {
-    pieces.push({ ...b, state: asks(b.pull) ? "review" : "draft", title: asks(b.pull) ? b.pull.title : b.title, at: b.time,
+    pieces.push({ ...b, state: b.pull?.ended ? "closed" : asks(b.pull) ? "review" : "draft", title: asks(b.pull) || b.pull?.ended ? b.pull.title : b.title, at: b.pull?.ended ?? b.time,
       dormant: b.state === "dormant", quiet: b.state === "quiet" });
   }
   const checks = data.stages.find(s => !s.environment)?.checks.length ?? 0, trying = pieces.filter(p => p.state === "checking");
@@ -49,7 +51,7 @@ export function piecesOf(data) {
     p.trouble = failed.length ? `${list(failed)} failed` : p.state === "back" && /conflicts with /.test(p.why) ? "conflicts" : "";
   }
   const names = new Map(pieces.map(p => [p.name, p])), over = new Map();
-  for (const p of pieces) if (p.on && names.has(p.on)) over.set(p.on, [...over.get(p.on) ?? [], p]);
+  for (const p of pieces) if (p.on && names.has(p.on) && p.state !== "closed") over.set(p.on, [...over.get(p.on) ?? [], p]);
   // An adapter says what builds on what, so it could go round in circles.
   const above = (p, seen = new Set()) => {
     for (const o of over.get(p.name) ?? []) if (o !== p && !seen.has(o)) above(o, seen.add(o));
@@ -62,6 +64,9 @@ export function piecesOf(data) {
   }
   return pieces;
 }
+
+// closedOf lists what is only left of closed pull requests, starting with the last one.
+export const closedOf = pieces => pieces.filter(p => p.state === "closed").sort((a, b) => new Date(b.at) - new Date(a.at));
 
 // needs lists what only a person can move on, starting with what holds up the most.
 export function needs(data, pieces) {

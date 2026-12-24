@@ -57,9 +57,10 @@ func TestMain(m *testing.M) {
 	os.Setenv("XDG_CACHE_HOME", cache)
 	os.Setenv("PATH", testAdapter(cache)+":"+os.Getenv("PATH"))
 	os.Setenv(adapter.PrivatePrefix+"SECRET", "hush")
-	runGit = simulated(skipFetches(runGit))
+	runGit = simulated(skipFetches(testGit))
 	debug.SetGCPercent(400) // there is little to collect, and the processors have enough to do
 	code := m.Run()
+	reportGitCosts()
 	os.RemoveAll(cache)
 	os.Exit(code)
 }
@@ -155,7 +156,7 @@ func toPush(r Repo, args []string) (reports map[string]string, there Repo, ok bo
 }
 
 func isReport(ref string) bool {
-	return strings.HasPrefix(ref, liveRefs) || strings.HasPrefix(ref, queueRefs) || strings.HasPrefix(ref, eventRefs) || strings.HasPrefix(ref, promoteRefs)
+	return strings.HasPrefix(ref, workerRefs) || strings.HasPrefix(ref, liveRefs) || strings.HasPrefix(ref, queueRefs) || strings.HasPrefix(ref, eventRefs) || strings.HasPrefix(ref, promoteRefs)
 }
 
 // copyReports does what git would to bring reports to another repository. It reports false

@@ -1,7 +1,7 @@
 // Lists the work in a stretch of the river, or what a search finds.
 import { checksText } from "./flow.js";
 import { view } from "./view.js";
-import { linkOf, runsOf } from "./work.js";
+import { closedOf, linkOf, runsOf } from "./work.js";
 import { age, el, length, plural, short, since } from "./words.js";
 
 // A list shows this many at first.
@@ -29,7 +29,7 @@ function brief(p) {
   if (p.restack) return "needs restacking";
   if (p.blockedBy) return `waits for ${p.blockedBy}`;
   if (p.why) return p.state === "held" && p.below ? `waits for ${p.below.pull ? `#${p.below.pull.number}` : `“${p.below.title}”`}` : p.why;
-  if (p.pull) return `#${p.pull.number}`;
+  if (p.pull) return `#${p.pull.number}${p.state === "closed" ? ` ${p.pull.state}` : ""}`;
   if (p.state === "draft") return `${p.commits ? plural(p.commits) : "no commits yet"}${p.on ? ", stacked" : ""}`;
   return "";
 }
@@ -37,6 +37,7 @@ function brief(p) {
 function progress(p) {
   if (p.handed) return { back: `handed back ${age(since(p.at))} ago`, held: `held for ${age(since(p.at))}`, checking: `being checked for ${length(Math.max(1, Math.floor(since(p.at))))}`,
     review: "lands once it is approved" }[p.state] ?? `waiting for ${age(since(p.at))}`;
+  if (p.state === "closed") return "its branch is still there";
   return [p.started ? `started ${age(since(p.started))} ago` : "", p.commits ? plural(p.commits) : "no commits yet",
     p.quiet || p.dormant ? `no activity for ${age(since(p.at))}` : p.commits || !p.started ? `last active ${age(since(p.at))} ago` : ""].filter(Boolean).join(" · ");
 }
@@ -58,7 +59,7 @@ function line(p) {
     p.unproven?.length ? el("p", "detail", `No matching evidence · ${p.unproven.join(", ")}`) : null,
     p.on ? el("p", "detail", `Builds on ${p.on}${p.onSource ? ` (${p.onSource})` : ""}`) : null,
     p.above.length ? el("p", "detail", `${p.above.length} more ${p.above.length > 1 ? "build" : "builds"} on it`) : null,
-    linked(linkOf(p.pull)), track,
+    linked(linkOf(p.pull)), p.state === "closed" ? null : track,
     p.why ? el("p", "why", p.why) : null,
     p.next ? el("p", "detail", p.next) : null,
     p.output ? more(`output ${p.name}`, "Output", el("pre", "", p.output)) : null);
@@ -83,9 +84,15 @@ function grouped(pieces, by) {
     .map(([name, of]) => more(`${by} ${name}`, `${by === "folder" ? name ? folderName(name) : "no files yet" : name} · ${plural(of.length, "piece")}`, ...of.map(line)));
 }
 
+const closed = pieces => {
+  const of = closedOf(pieces);
+  return of.length ? [heading("Closed pull requests"), ...lines("closed", of)] : [];
+};
+
 export function listStretch(data, stretch, pieces, by) {
   const title = el("h2", "", stretch.name, el("span", "detail", ` ${plural(stretch.pieces.length, "piece")} of work`)), of = stretch.pieces;
-  if (!of.length) return [title, none("Nothing here right now.")];
+  const left = stretch.key === "drafts" ? closed(pieces) : [];
+  if (!of.length) return [title, none("Nothing here right now."), ...left];
   if (by) return [title, ...grouped(of, by)];
   if (stretch.key === "line") {
     const held = of.filter(p => p.state === "held");
@@ -97,7 +104,7 @@ export function listStretch(data, stretch, pieces, by) {
     const asleep = of.filter(p => p.dormant), stacks = data.queue.stacks;
     const source = stacks && (stacks.error ? `can’t ask ${stacks.from} about stacks: ${stacks.error}` : `stacks from ${stacks.from}`);
     return [title, source ? el("p", "detail", source) : null, ...lines("drafts", of.filter(p => !p.dormant)),
-      asleep.length ? more("dormant", `${asleep.length === 1 ? "1 branch" : `${asleep.length} branches`} with nothing new for over a day`, ...asleep.map(line)) : null];
+      asleep.length ? more("dormant", `${asleep.length === 1 ? "1 branch" : `${asleep.length} branches`} with nothing new for over a day`, ...asleep.map(line)) : null, ...left];
   }
   const forge = data.queue.forge;
   return [title, stretch.key === "review" && forge?.error ? el("p", "why", `can’t ask ${forge.from}: ${forge.error}`) : null, ...lines(stretch.key, of)];
@@ -114,7 +121,7 @@ export function matcher(text) {
 }
 
 // Keep the same inspector column when no filter is active.
-export function overview(data, upper) {
+export function overview(data, upper, pieces) {
   const landed = data.queue?.landed?.slice(0, 5) ?? [];
   return [el("h2", "", "Work"),
     ...upper.filter(s => s.pieces.length).reverse().flatMap(s => [
@@ -127,6 +134,7 @@ export function overview(data, upper) {
       b.dataset.show = `commit ${l.commit}`;
       return b;
     }),
+    ...closed(pieces),
     !landed.length && !upper.some(s => s.pieces.length) ? none("Select a stage to see its checks and history.") : null];
 }
 

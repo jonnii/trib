@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 // testAdapter installs an adapter that answers with what a test put in its
@@ -78,8 +77,8 @@ func TestAStackLandsFromTheBottomUp(t *testing.T) {
 	a, b := twoMachines(t)
 	a.onTop("bottom", "origin/main", "one")
 	a.onTop("top", "bottom", "two")
+	a.earlierRequest()
 	a.handOverBranch("top")
-	time.Sleep(1100 * time.Millisecond) // commit times are only good to a second
 	a.handOverBranch("bottom")
 	if q := a.queued(); len(q.Requests) != 2 || q.Requests[0].Branch != "bottom" || q.Requests[1].On != "bottom" {
 		t.Errorf("queue = %+v", q)

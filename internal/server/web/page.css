@@ -116,8 +116,8 @@ h2 { font-size: 1.0625rem; line-height: 1.3; }
 .piece > :not(summary) { margin-left: 1.5rem; }
 .piece > :last-child:not(summary) { margin-bottom: .75rem; }
 .dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--c); background: var(--c); --c: var(--water); }
-.dot.draft, .dot.held { background: none; }
-.dot.draft { --c: var(--hollow); }
+.dot.draft, .dot.held, .dot.closed { background: none; }
+.dot.draft, .dot.closed { --c: var(--hollow); }
 .dot.dormant { border-style: dotted; }
 .dot.review { --c: var(--ink); }
 .dot.back { --c: var(--ink); }

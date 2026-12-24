@@ -131,6 +131,10 @@ the `time` they said it instead of the `commit`. Leave out comments, programs, a
 people who can only read. Whether an approval still counts after another push is for trib
 to decide, and so is [whether the work needs one](README.md#asking-for-a-persons-approval).
 
+`closed` can have the newest pull request of branches without an open one, with its last commit
+as `head`, when it `ended`, and `"merged": true` if it was. trib then stops showing the branch
+as work in progress until there is a new commit on it. It doesn't matter for landing.
+
 trib asks when work is handed over, and once a minute. For a Stackit consolidation, return the full current commit in `head` for every PR.
 Only reviews with an exact `commit` count for that request. The pull requests also say what
 builds on what, so on GitHub this makes the adapter for stacks unnecessary. If you name one
@@ -161,7 +165,7 @@ looking by itself.
 - To hear from GitHub at once, [add a webhook](https://jonnii.github.io/trib/monitoring/#watching-from-a-server).
 - It needs `TRIB_ADAPTER_GITHUB_TOKEN`: a fine-grained token for the repository, with
   read-only access to pull requests. It never writes.
-- It makes one request for every 100 open pull requests, two for each branch's reviews
+- It makes one request for every 100 open pull requests, one for those closed last, two for each branch's reviews
   and comments, and one for each person who approved. GitHub allows 5,000 an hour, which is
   enough for about 35 branches with a pull request.
 - Pull requests from forks aren't shown, because trib only lands branches of the repository.

@@ -55,7 +55,7 @@ func (t *Trib) Conflicts(ctx context.Context, branch string, asJSON bool) error 
 		for _, b := range s.Queue.Branches {
 			if b.Name == current {
 				parent = b.On
-			} else if b.State != "dormant" {
+			} else if b.State != "dormant" && !b.Pull.over() {
 				p.Against = append(p.Against, comparison{Branch: b.Name, SHA: b.SHA, State: b.State})
 			}
 		}

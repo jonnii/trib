@@ -23,6 +23,8 @@ type Pulls struct {
 	ForgeSource
 	Open map[string]adapter.Pull `json:"open,omitempty"` // by branch
 	Seen map[string]seenWork     `json:"seen,omitempty"` // what is on those branches
+	// Closed has the last one of branches that have no open one and haven't changed since.
+	Closed map[string]adapter.Pull `json:"closed,omitempty"`
 }
 
 // seenWork is what is on a branch, and since when trib knows that.
@@ -43,8 +45,11 @@ type Pull struct {
 	//   changed   someone did, but there are newer commits
 	//   refused   someone asked for changes
 	//   approved  a person approved these commits
-	State string   `json:"state"`
-	By    []string `json:"by,omitempty"` // who said so
+	//   merged    it is closed, and so was merged into something
+	//   closed    it is closed for another reason
+	State string     `json:"state"`
+	By    []string   `json:"by,omitempty"`    // who said so
+	Ended *time.Time `json:"ended,omitempty"` // when it was closed
 }
 
 // asking is when an adapter last had to answer, and the requests there were then.
@@ -95,7 +100,7 @@ func (l *lander) learnPulls(ctx context.Context, config *Config, u *unlanded, re
 		if err != nil {
 			p.Error = err.Error()
 			if was != nil {
-				p.Open = was.Open
+				p.Open, p.Closed = was.Open, was.Closed
 			}
 			if was == nil || was.Error != p.Error {
 				fmt.Fprintf(l.out, "can't ask %s about pull requests: %v\n", name, err)
@@ -113,6 +118,16 @@ func (l *lander) learnPulls(ctx context.Context, config *Config, u *unlanded, re
 					}
 					p.Open[a.Branch] = a
 				}
+			}
+			for _, a := range answer.Closed {
+				same, err := l.repo.sameWork(u.tips[a.Branch])
+				if u.tips[a.Branch] == "" || err != nil || !slices.Contains(same, a.Head) {
+					continue // it has landed, or somebody went on with it
+				}
+				if p.Closed == nil {
+					p.Closed = map[string]adapter.Pull{}
+				}
+				p.Closed[a.Branch] = a
 			}
 		}
 		l.report.Pulls = p
@@ -221,6 +236,30 @@ func (r Repo) pull(p *Pulls, branch, commit string) (*Pull, error) {
 	}
 	return found, nil
 }
+
+// closed says how the pull request of a branch ended if nobody has gone on with the work
+// since, or returns nil. It says nothing about whether that work may land.
+func (r Repo) closed(p *Pulls, b Branch) (*Pull, error) {
+	if p == nil {
+		return nil, nil
+	}
+	last, ok := p.Closed[b.Name]
+	if !ok || b.Started != nil && b.Started.After(last.Ended) {
+		return nil, nil
+	}
+	same, err := r.sameWork(b.SHA)
+	if err != nil || !slices.Contains(same, last.Head) {
+		return nil, err
+	}
+	found := &Pull{Number: last.Number, Title: last.Title, URL: last.URL, Into: last.Into, State: "closed", Ended: &last.Ended}
+	if last.Merged {
+		found.State = "merged"
+	}
+	return found, nil
+}
+
+// over says that a pull request is closed, one way or another.
+func (p *Pull) over() bool { return p != nil && p.Ended != nil }
 
 // sameWork returns a commit and those that differ from it only by having been handed
 // over. An approval of one is an approval of all. A commit that changes files doesn't
