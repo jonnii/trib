@@ -73,6 +73,7 @@ export function piecesOf(data) {
     p.below = names.get(p.on);
     p.madeWay = madeWay(p);
     p.putFirst = putFirst(p, names);
+    p.mends = mends(p, data);
     p.forgotten = p.state === "back" && since(p.at) > forgottenAfter;
   }
   for (const group of stacksOf(pieces.filter(p => p.state !== "closed"))) if (group.length > 1) for (const p of group) p.group = group;
@@ -182,6 +183,12 @@ const ledBy = pieces => [...pieces.filter(p => p.first), ...pieces.filter(p => !
 // madeWay says what a piece of work stands back for, or was handed back for, if people put
 // that first.
 const madeWay = p => p.way ? `${p.state === "held" ? "makes" : "made"} way for “${p.way.title || p.way.branch}”` : "";
+
+// A hotfix lands on a branch with this name and the stage, and trib merges that into the main one.
+const hotfixBranch = "trib/hotfix/";
+
+// mends says that a piece of work is a hotfix, on its way to a stage or from there to the branch.
+const mends = (p, data) => p.hotfix ? `hotfix for ${p.hotfix}` : p.name.startsWith(hotfixBranch) ? `hotfix of ${p.name.slice(hotfixBranch.length)}, going to ${data.branch.replace(/^origin\//, "")}` : "";
 
 // putFirst says who put a piece of work first. What it builds on goes first with it.
 const putFirst = (p, names) => !p.first ? "" : p.first.for ? `goes first with “${names.get(p.first.for)?.title ?? p.first.for}”` : `put first by ${p.first.by}`;

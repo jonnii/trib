@@ -30,7 +30,7 @@ func (t *Trib) warnBeforeCommit(ctx context.Context, s *staged, target string) {
 	if err != nil {
 		return // a detached HEAD isn't on its way anywhere
 	}
-	if stage, err := t.repo.commands().Run(ctx, "config", "--get", "branch."+branch+"."+hotfixSetting); err == nil && stage != "" {
+	if t.repo.hotfixFor(ctx, branch) != "" {
 		return
 	}
 	if shared, err := t.repo.hasRemote(); err != nil || !shared {

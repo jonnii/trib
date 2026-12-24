@@ -337,3 +337,41 @@ func TestWhatCountsAsAHotfixOnMain(t *testing.T) {
 	f.git("commit", "-q", "--allow-empty", "-m", "Put back\n\nTrib-Put-Back: "+again)
 	want(again, "matched")
 }
+
+func TestHotfixIsKnownFromTheStart(t *testing.T) {
+	a, b, _, _, _, _ := inAHurry(t)
+	if _, _, err := a.StartHotfix(context.Background(), "main", "production", "fix"); err != nil {
+		t.Fatal(err)
+	}
+	stageOf := func(branch string) string {
+		t.Helper()
+		for _, w := range b.queued().Branches {
+			if w.Name == branch {
+				return w.Hotfix
+			}
+		}
+		t.Fatalf("%s isn't shown", branch)
+		return ""
+	}
+	a.start("Mend it")
+	if got := stageOf("fix"); got != "production" {
+		t.Errorf("announced, it is a hotfix for %q", got)
+	}
+	a.git("reset", "-q", "--hard", "HEAD~1")
+	a.write("mended", "")
+	if err := a.Commit(context.Background(), CommitOptions{Stage: "fast"}, []string{"-m", "mend it"}); err != nil {
+		t.Fatal(err)
+	}
+	a.git("push", "-q", "-f", "origin", "HEAD")
+	if got := stageOf("fix"); got != "production" {
+		t.Errorf("committed, it is a hotfix for %q", got)
+	}
+
+	// What builds on a hotfix that has landed isn't one itself.
+	a.git("push", "-q", "origin", "HEAD:refs/heads/"+hotfixBranch("production"))
+	a.git("switch", "-q", "-c", "other")
+	a.add("more")
+	if got := stageOf("other"); got != "" {
+		t.Errorf("work on top of it is a hotfix for %q", got)
+	}
+}

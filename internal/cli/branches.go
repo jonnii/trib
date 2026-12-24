@@ -92,6 +92,9 @@ func branchProgress(b engine.Branch) string {
 	if b.Started != nil {
 		done = "started " + ago(*b.Started) + " ago, " + done
 	}
+	if b.Hotfix != "" {
+		done = "hotfix for " + b.Hotfix + ", " + done
+	}
 	if b.State == "quiet" {
 		return done + ", no activity for " + ago(b.Time)
 	}
