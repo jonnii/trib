@@ -28,6 +28,7 @@ type simOptions struct {
 	crashEventKind       string
 	clients, works       int  // how many clients there are, and how much each of them does
 	groups               int  // batches of work tried at once
+	risk                 bool // a hook says how risky work is
 	quarantines, reverts bool // what the watcher does about a broken main
 	declared             bool // checks say which files they need
 	later                bool // there is a second, slower stage
@@ -569,6 +570,9 @@ func (w *world) config() string {
 			stages += "  - {name: staging, checks: [smoke], environment: \"" + w.staging.url + "\"}\n"
 		}
 		stages += "  - {name: production, checks: [smoke], environment: \"" + w.live.url + "\", deploy: sim}\n"
+	}
+	if w.risk {
+		stages += "hooks: {risk: sim}\n"
 	}
 	// The watcher is older than whoever wrote this.
 	return "checks:\n" + checks + "stages:\n" + stages + "optional: [someday]\nsomeday: true\n"

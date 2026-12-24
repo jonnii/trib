@@ -95,6 +95,9 @@ func simulatedPrograms(others func(*exec.Cmd) error) func(*exec.Cmd) error {
 		if p.dead.Load() {
 			return errDead
 		}
+		if cmd.Args[0] == "trib-hook-sim" {
+			return p.risk(cmd)
+		}
 		if cmd.Args[0] != "trib-deploy-sim" {
 			return fmt.Errorf("nobody has %s here", cmd.Args[0])
 		}
@@ -108,6 +111,35 @@ func simulatedPrograms(others func(*exec.Cmd) error) func(*exec.Cmd) error {
 		}
 		return json.NewEncoder(cmd.Stdout).Encode(answer)
 	}
+}
+
+// risk answers for the hook that says how risky work is: late, not at all, or only about
+// some of it.
+func (p *party) risk(cmd *exec.Cmd) error {
+	var asked adapter.RiskRequest
+	if err := json.NewDecoder(cmd.Stdin).Decode(&asked); err != nil {
+		return err
+	}
+	now := time.Now().UnixNano()
+	time.Sleep(time.Duration(pick(p.seed, "risk takes", now) % uint64(2*riskGrace)))
+	if p.dead.Load() {
+		return errDead
+	}
+	if p.chance(20, "no risk", now) {
+		p.count("risk hook failed")
+		return errors.New("it can't tell")
+	}
+	answer := adapter.RiskAnswer{Work: []adapter.Risk{}}
+	for _, w := range asked.Work {
+		if p.chance(80, "risk of", w.Commit) {
+			alone := p.chance(30, "alone", w.Commit)
+			if alone {
+				p.count("risky work")
+			}
+			answer.Work = append(answer.Work, adapter.Risk{Commit: w.Commit, Level: "some", Alone: alone})
+		}
+	}
+	return json.NewEncoder(cmd.Stdout).Encode(answer)
 }
 
 func (s *site) answer(asked adapter.DeployRequest) (any, error) {
