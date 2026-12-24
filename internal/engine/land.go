@@ -35,15 +35,16 @@ var (
 
 // Request is work that was handed over and hasn't landed.
 type Request struct {
-	OnSource  string    `json:"onSource,omitempty"`
-	Next      string    `json:"next,omitempty"`      // how to unblock this request
-	BlockedBy string    `json:"blockedBy,omitempty"` // parent preventing this request from landing
-	Restack   bool      `json:"restack,omitempty"`   // request still includes a superseded parent
-	SHA       string    `json:"sha"`
-	Branch    string    `json:"branch"`
-	Title     string    `json:"title"`
-	Author    string    `json:"author"`
-	Time      time.Time `json:"time"` // when it was handed over
+	Stack     *StackSummary `json:"stack,omitempty"`
+	OnSource  string        `json:"onSource,omitempty"`
+	Next      string        `json:"next,omitempty"`      // how to unblock this request
+	BlockedBy string        `json:"blockedBy,omitempty"` // parent preventing this request from landing
+	Restack   bool          `json:"restack,omitempty"`   // request still includes a superseded parent
+	SHA       string        `json:"sha"`
+	Branch    string        `json:"branch"`
+	Title     string        `json:"title"`
+	Author    string        `json:"author"`
+	Time      time.Time     `json:"time"` // when it was handed over
 	// State is waiting, checking, held or returned. Held work waits for something it
 	// builds on: a branch, or commits that trib hasn't decided about. Returned work is no longer in line.
 	State string    `json:"state"`
@@ -228,6 +229,16 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 	q.nextSteps(branch)
 	if !details {
 		return q, nil
+	}
+	observer := lander{Trib: t, branch: branch, report: rep}
+	for i, r := range requests {
+		if !r.consolidated() {
+			continue
+		}
+		var summary StackSummary
+		if _, err := observer.inspectStack(u, head, r, &summary); err == nil && len(summary.Members) > 0 {
+			requests[i].Stack = &summary
+		}
 	}
 	if q.Landed, err = t.repo.landings(head, "", keepTimings); err != nil {
 		return nil, err
@@ -1225,7 +1236,18 @@ func (t *Trib) sayQueue(q *Queue) {
 				fmt.Fprintln(t.out, "  "+detail)
 			}
 		}
-		sayBranches(t.out, q.Branches)
+		branches := q.Branches
+		for _, r := range q.Requests {
+			if r.Stack == nil {
+				continue
+			}
+			branches = slices.DeleteFunc(slices.Clone(branches), func(b Branch) bool {
+				return slices.ContainsFunc(r.Stack.Members, func(m StackPull) bool {
+					return m.Branch == b.Name && m.SHA == b.SHA && b.Pull != nil && b.Pull.Number == m.PR
+				})
+			})
+		}
+		sayBranches(t.out, branches)
 	}
 	if q == nil || len(q.Requests)+len(q.Landed) == 0 && q.Error == "" && q.Stopped == nil && q.Quarantine == nil && q.Forge == nil {
 		return
@@ -1266,6 +1288,12 @@ func (t *Trib) sayQueue(q *Queue) {
 				fmt.Fprintf(t.out, ", checking for %s", round(max(0, time.Since(r.Since))))
 			}
 			fmt.Fprintln(t.out)
+		}
+		if s := r.Stack; s != nil {
+			fmt.Fprintf(t.out, "           stack approval %s\n", s.Approval)
+			for _, m := range s.Members {
+				fmt.Fprintf(t.out, "           #%d %s at %s %s\n", m.PR, m.Branch, short(m.SHA), m.URL)
+			}
 		}
 		r.Extent.say(t.out, r.On, r.OnSource)
 		if r.Why != "" {

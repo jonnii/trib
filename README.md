@@ -400,6 +400,12 @@ shown. A draft or request for changes on any of them blocks both paths.
 TRIB checks the merge tree, member heads, bases and reviews again before
 landing. A changed member requires a new preparation.
 
+The page groups matching member branches under the queued consolidation.
+Expand it for the individual links and approvals, or search for a member PR.
+In `trib status -json`, the request's `stack.approval` is `pending`,
+`consolidated` or `individual`. If the member tips or forge records no longer
+match, the individual branches reappear.
+
 After a timeout or `-no-wait`, run `trib land --stack --resume 27` from any
 Stackit-enabled clone with the same GitHub origin, using your consolidation
 PR number. This checks the GitHub pull ref and preparation, follows an existing

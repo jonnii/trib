@@ -34,7 +34,18 @@ export function piecesOf(data) {
     const state = r.state === "held" && asks(r.pull) && aboutPull(r) ? "review" : { returned: "back", held: "held", checking: "checking" }[r.state] ?? "ready";
     return { ...r, state, handed: true, name: r.branch, at: state === "ready" ? r.time : r.since, why: aboutPull(r) && !r.branch.startsWith("stack-merge-external-") ? "" : r.why };
   });
+  // A verified consolidation has one review decision. Keep the member
+  // links on that request, and keep any independently changed branch visible.
+  const included = new Map();
+  for (const p of pieces) {
+    if (!p.stack) continue;
+    for (const m of p.stack.members) included.set(m.branch, m);
+    if (p.stack.members.some(m => m.branch === p.on)) p.on = "";
+    if (p.stack.approval === "pending" && p.state === "held" && aboutPull(p)) p.state = "review";
+  }
   for (const b of q.branches ?? []) {
+    const member = included.get(b.name);
+    if (member && member.sha === b.sha && member.pr === b.pull?.number) continue;
     pieces.push({ ...b, state: asks(b.pull) ? "review" : "draft", title: asks(b.pull) ? b.pull.title : b.title, at: b.time,
       dormant: b.state === "dormant", quiet: b.state === "quiet" });
   }

@@ -89,9 +89,28 @@ func (r Repo) preparation(branch, sha, target, head string) (preparation, error)
 
 func (q Request) consolidated() bool { return strings.HasPrefix(q.Branch, stackPrefix) }
 
+// StackSummary is attached only when the pinned member PRs still match.
+type StackSummary struct {
+	Approval string      `json:"approval"` // pending, consolidated, or individual
+	Members  []StackPull `json:"members"`
+}
+
+type StackPull struct {
+	stackMember
+	Title    string `json:"title"`
+	URL      string `json:"url"`
+	Approved bool   `json:"approved"`
+}
+
 // Approval covers the exact utility PR or every original PR. Neither
 // overrides a draft, a change request, a stale head or an unrelated PR.
 func (l *lander) stackApproval(u *unlanded, head string, q Request) (*Verdict, error) {
+	return l.inspectStack(u, head, q, nil)
+}
+
+// The dashboard uses the same validation and review decisions as landing.
+// A mismatched preparation must never hide an independent review request.
+func (l *lander) inspectStack(u *unlanded, head string, q Request, summary *StackSummary) (*Verdict, error) {
 	hold := func(why string) (*Verdict, error) { return &Verdict{Why: why}, nil }
 	pulls := l.report.Pulls
 	if pulls == nil || pulls.Error != "" {
@@ -115,6 +134,8 @@ func (l *lander) stackApproval(u *unlanded, head string, q Request) (*Verdict, e
 	all := append(slices.Clone(p.Members), stackMember{stackRevision{q.Branch, q.SHA}, utility.Number, l.branch})
 	included := map[string]bool{}
 	var missing []string
+	var members []StackPull
+	combined := false
 	for _, m := range all {
 		open := pulls.Open[m.Branch]
 		if u.tips[m.Branch] != m.SHA {
@@ -136,17 +157,35 @@ func (l *lander) stackApproval(u *unlanded, head string, q Request) (*Verdict, e
 				approved = true
 			}
 		}
-		if !approved && m.Branch != q.Branch {
-			missing = append(missing, fmt.Sprintf("#%d", m.PR))
+		if m.Branch == q.Branch {
+			combined = approved
+			continue
 		}
-		if m.Branch == q.Branch && !approved && len(missing) > 0 {
-			return hold(fmt.Sprintf("pull request #%d needs approval for the whole stack, or approve %s individually", m.PR, strings.Join(missing, ", ")))
+		if summary != nil {
+			members = append(members, StackPull{m, open.Title, open.URL, approved})
+		}
+		if !approved {
+			missing = append(missing, fmt.Sprintf("#%d", m.PR))
 		}
 	}
 	for name, open := range pulls.Open {
 		if !included[name] && u.tips[name] != "" && u.has(q.SHA, name) {
 			return hold(fmt.Sprintf("pull request #%d is included but missing from the preparation", open.Number))
 		}
+	}
+	if summary != nil {
+		summary.Members = members
+		switch {
+		case combined:
+			summary.Approval = "consolidated"
+		case len(missing) == 0:
+			summary.Approval = "individual"
+		default:
+			summary.Approval = "pending"
+		}
+	}
+	if !combined && len(missing) > 0 {
+		return hold(fmt.Sprintf("pull request #%d needs approval for the whole stack, or approve %s individually", utility.Number, strings.Join(missing, ", ")))
 	}
 	return nil, nil
 }
