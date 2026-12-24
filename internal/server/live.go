@@ -305,8 +305,8 @@ type wanted struct {
 // pageOfEvents returns the newest events that are wanted, before a number if that isn't zero.
 func pageOfEvents(events []engine.Event, before int64, want wanted) eventsReply {
 	reply, of := eventsReply{Events: []pageEvent{}}, grouped(events)
-	for i := len(events) - 1; i >= 0; i-- {
-		e := pageEvent{events[i], events[i].String(), of[i]}
+	for i, event := range slices.Backward(events) {
+		e := pageEvent{event, event.String(), of[i]}
 		if before != 0 && e.N >= before || !want.has(e) {
 			continue
 		}

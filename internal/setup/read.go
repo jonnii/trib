@@ -21,7 +21,7 @@ func (d *Draft) tools(files fs.FS) {
 	}
 	tasks := func(from, run string, found []string) {
 		for _, want := range []string{"check", "lint", "typecheck", "fmt:check", "format:check", "build", "test", "test:all"} {
-			if slices.Contains(found, want) && !(want == "test" && slices.Contains(found, "test:all")) {
+			if slices.Contains(found, want) && (want != "test" || !slices.Contains(found, "test:all")) {
 				d.Add(Check{Name: strings.ReplaceAll(want, ":", "-"), Run: run + want, From: from})
 			}
 		}

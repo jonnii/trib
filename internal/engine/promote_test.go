@@ -306,7 +306,7 @@ func TestServicesThatRunSomethingElse(t *testing.T) {
 	p.events = b.events
 	ended := time.Now().UTC()
 	if err := p.report(context.Background(), stage, PromotionReport{Past: []Promotion{
-		{Ask: Ask{Commit: "other"}, State: "refused", Ended: &ended}, {Ask: Ask{Commit: first}, State: "done", Ended: &ended}}}); err != nil {
+		{Commit: "other", State: "refused", Ended: &ended}, {Commit: first, State: "done", Ended: &ended}}}); err != nil {
 		t.Fatal(err)
 	}
 	look := func(watcher string) []Stray {
@@ -334,5 +334,12 @@ func TestServicesThatRunSomethingElse(t *testing.T) {
 	}
 	if got := look(first); len(got) > 0 {
 		t.Errorf("still complains about %v", got)
+	}
+}
+
+func TestPromotionStateJSON(t *testing.T) {
+	got, err := json.Marshal([]PromotionState{PromotionStateDeploying, PromotionStateDone, PromotionStateFailed, PromotionStateRefused})
+	if err != nil || string(got) != "[\"deploying\",\"done\",\"failed\",\"refused\"]" {
+		t.Fatalf("promotion states: %s, %v", got, err)
 	}
 }

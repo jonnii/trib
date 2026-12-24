@@ -61,14 +61,15 @@ func inspectCommand(ctx context.Context, flags *flag.FlagSet, args []string) err
 			every = 3 * time.Second
 		}
 		return t.StreamEvents(ctx, ref, every, eventPrinter(os.Stdout, ref, last, asJSON, follow))
-	case "times":
-		return t.Times(ctx, ref)
 	case "serve":
 		return server.Serve(ctx, t, os.Stdout, ref, addr, os.Getenv(engine.PasswordVariable), hosted)
 	default:
 		snapshot, err := t.Snapshot(ctx, ref)
 		if err != nil {
 			return err
+		}
+		if flags.Name() == "times" {
+			return writeTimes(os.Stdout, snapshot)
 		}
 		if asJSON {
 			return writeJSON(os.Stdout, snapshot)
