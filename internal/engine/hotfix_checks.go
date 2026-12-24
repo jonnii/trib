@@ -72,6 +72,10 @@ func (s *stageHotfixes) runSkipped(ctx context.Context, t *Trib, commit string, 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.busy = false
+	if s.kept.run(commit) == nil {
+		// A rollback or replacement retired this branch while the checks ran.
+		return
+	}
 	var f *failure
 	if err != nil && !errors.As(err, &f) {
 		if ctx.Err() == nil {
