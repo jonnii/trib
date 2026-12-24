@@ -170,6 +170,49 @@ func TestWorkInDifferentPartsLandsOnItsOwnEvidence(t *testing.T) {
 	}
 }
 
+func TestOnlyWorkThatAFailedCheckCanSeeIsToBlame(t *testing.T) {
+	a, b := twoMachines(t)
+	a.withParts(parts)
+	a.git("push", "-q", "origin", "main")
+	if err := b.run(); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"api/one", "web/broken", "api/two", "readme"} {
+		a.work("work-"+strings.ReplaceAll(file, "/", "-"), file, "")
+		a.handOver()
+	}
+	a.ran()
+	l := &lander{Trib: b.Trib, branch: "main"} // it remembers what failed
+	step := func() {
+		t.Helper()
+		ref, _, err := l.sync(context.Background(), "main")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := l.next(context.Background(), ref); err != nil {
+			t.Fatal(err)
+		}
+	}
+	step() // all of it fails
+	step() // the rest lands, and the api check has seen all of that already
+	files := a.remote("ls-tree", "-r", "--name-only", "main")
+	if !strings.Contains(files, "api/one") || !strings.Contains(files, "api/two") || !strings.Contains(files, "readme") || strings.Contains(files, "broken") {
+		t.Errorf("main has:\n%s\n%s", files, b.out)
+	}
+	if got := strings.Fields(a.ran()); len(got) != 2 {
+		t.Errorf("ran %q", got)
+	}
+	step()
+	a.git("fetch", "-q", "origin")
+	if q := a.queued().Requests; len(q) != 1 || q[0].State != "returned" || q[0].Branch != "work-web-broken" {
+		t.Errorf("left: %+v", q)
+	}
+	// It fails, fails from nothing, and the check still passes without it.
+	if got := strings.Fields(a.ran()); len(got) != 3 {
+		t.Errorf("then ran %q", got)
+	}
+}
+
 // arriving hands over more work while the web check runs, and lets that end once some of
 // it has landed.
 type arriving struct {

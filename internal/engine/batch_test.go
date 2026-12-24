@@ -33,11 +33,11 @@ func TestBatchPolicy(t *testing.T) {
 }
 
 func TestBatchFailureDecision(t *testing.T) {
-	b := batchPolicy{failedTree: "previous"}
+	b := batchPolicy{failed: []string{"previous", "other"}}
 	for _, test := range []struct {
 		name   string
 		size   int
-		tree   string
+		key    string // of what failed
 		twice  bool
 		before []string
 		want   failureDecision
@@ -49,9 +49,23 @@ func TestBatchFailureDecision(t *testing.T) {
 		{"split batch first", 2, "new", false, nil, failureDecision{}},
 		{"batch on broken branch", 2, "new", false, []string{"build"}, failureDecision{checkEnvironment: true}},
 	} {
-		a := &attempt{work: make([]Request, test.size), tree: test.tree, before: test.before}
+		a := &attempt{work: make([]Request, test.size), failed: []plannedCheck{{key: test.key}}, before: test.before}
 		if got := b.afterFailure(a, test.twice); got != test.want {
 			t.Errorf("%s: got %+v, want %+v", test.name, got, test.want)
 		}
+	}
+}
+
+func TestBatchLandsWhatIsClearedFirst(t *testing.T) {
+	var b batchPolicy
+	waiting := []Request{{SHA: "a"}, {SHA: "b"}, {SHA: "c"}, {SHA: "d"}, {SHA: "new"}}
+	b.retry(&attempt{work: waiting[:4], suspects: waiting[1:3], failed: make([]plannedCheck, 1)})
+	first := b.choose("base", waiting)
+	if len(first) != 2 || first[0].SHA != "a" || first[1].SHA != "d" {
+		t.Fatalf("first %+v", first)
+	}
+	b.accept(first)
+	if next := b.choose("base", waiting[1:]); len(next) != 1 || next[0].SHA != "b" {
+		t.Fatalf("then %+v", next)
 	}
 }
