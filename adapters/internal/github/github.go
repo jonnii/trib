@@ -41,6 +41,8 @@ type Pull struct {
 	User    *User
 	Head    End
 	Base    End
+	Closed  time.Time `json:"closed_at"` // these two are null until then
+	Merged  time.Time `json:"merged_at"`
 	// Stack is there if the pull request is in one of GitHub's stacks.
 	Stack *struct{ Number int }
 }
@@ -119,6 +121,12 @@ func Of(pulls []Pull, branch string) (found []Pull) {
 // OpenPulls returns every open pull request, newest first.
 func (r Repo) OpenPulls(ctx context.Context) ([]Pull, error) {
 	return List[Pull](ctx, r, "/pulls?state=open")
+}
+
+// ClosedPulls returns the pull requests that something happened to last, of those that are
+// closed. There can be thousands, so it leaves out older ones.
+func (r Repo) ClosedPulls(ctx context.Context) (last []Pull, err error) {
+	return last, r.Get(ctx, fmt.Sprintf("/pulls?state=closed&sort=updated&direction=desc&per_page=%d", perPage), &last)
 }
 
 // List returns everything on all pages of a list. Its path is within the repository.

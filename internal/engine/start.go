@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 )
@@ -221,6 +222,17 @@ func sayBranches(out io.Writer, branches []Branch) {
 	if len(branches) == 0 {
 		return
 	}
+	var over []Branch
+	branches = slices.DeleteFunc(slices.Clone(branches), func(b Branch) bool {
+		if b.Pull.over() {
+			over = append(over, b)
+		}
+		return b.Pull.over()
+	})
+	defer sayClosed(out, over)
+	if len(branches) == 0 {
+		return
+	}
 	fmt.Fprint(out, "\nbeing worked on:\n")
 	var dormant []string
 	said := 0
@@ -243,6 +255,20 @@ func sayBranches(out io.Writer, branches []Branch) {
 	}
 	if len(dormant) > 0 {
 		fmt.Fprintf(out, "  nothing for over a day on %s\n", strings.Join(dormant, ", "))
+	}
+}
+
+// sayClosed prints the branches that are only left over from a closed pull request.
+func sayClosed(out io.Writer, branches []Branch) {
+	if len(branches) == 0 {
+		return
+	}
+	fmt.Fprint(out, "\npull request closed, branch still there:\n")
+	for _, b := range branches[:min(len(branches), sayAtMost)] {
+		fmt.Fprintf(out, "  %s (%s)\n           %s was %s %s ago: %s\n", b.Pull.Title, b.Name, b.Pull, b.Pull.State, ago(*b.Pull.Ended), b.Pull.URL)
+	}
+	if len(branches) > sayAtMost {
+		fmt.Fprintf(out, "  and %d more\n", len(branches)-sayAtMost)
 	}
 }
 

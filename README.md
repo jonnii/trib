@@ -660,6 +660,9 @@ yet, with stacked branches tied together, then what is in line, in groups that l
 same run of the checks, and then what is being checked. Work that was handed back or that
 waits for an approval sits at the side.
 
+A branch whose pull request was closed isn't in the river any more, even if nobody deleted it.
+It is listed under "Closed pull requests" until a new commit or reopening it brings it back.
+
 A dot is hollow until its work is handed over, and comes in three sizes: up to 50 changed
 lines, up to 400, and more. The ring around it shows how many of the checks that it needs to
 land have passed: on its branch at first, and for real once it is being checked. There is no

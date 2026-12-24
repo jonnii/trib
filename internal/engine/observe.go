@@ -501,7 +501,14 @@ func pullEvents(was, now *Pulls) (events []Event) {
 	}
 	for _, branch := range slices.Sorted(maps.Keys(was.Open)) {
 		if o := was.Open[branch]; now.Open[branch].Number != o.Number {
-			events = append(events, Event{Kind: PullClosed, Branch: branch, Title: o.Title, ID: fmt.Sprint(o.Number), URL: o.URL})
+			e := Event{Kind: PullClosed, Branch: branch, Title: o.Title, ID: fmt.Sprint(o.Number), URL: o.URL}
+			if c := now.Closed[branch]; c.Number == o.Number {
+				e.State = "closed"
+				if c.Merged {
+					e.State = "merged"
+				}
+			}
+			events = append(events, e)
 		}
 	}
 	return events

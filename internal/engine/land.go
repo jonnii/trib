@@ -230,7 +230,10 @@ func (t *Trib) queue(branch, head string) (*Queue, error) {
 	}
 	for i := range q.Branches {
 		q.Branches[i].On, q.Branches[i].OnSource = u.on(q.Branches[i].Name, rep.Stacks)
-		if q.Branches[i].Pull, err = t.repo.pull(rep.Pulls, q.Branches[i].Name, q.Branches[i].SHA); err != nil {
+		if q.Branches[i].Pull, err = t.repo.pull(rep.Pulls, q.Branches[i].Name, q.Branches[i].SHA); err == nil && q.Branches[i].Pull == nil {
+			q.Branches[i].Pull, err = t.repo.closed(rep.Pulls, q.Branches[i])
+		}
+		if err != nil {
 			return nil, err
 		}
 	}

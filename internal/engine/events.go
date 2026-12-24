@@ -709,7 +709,7 @@ func (e Event) String() string {
 	case PullReviewed:
 		said = fmt.Sprintf("pull request #%s %s by %s: %s", e.ID, e.State, e.By, work)
 	case PullClosed:
-		said = fmt.Sprintf("pull request #%s closed or merged: %s", e.ID, work)
+		said = fmt.Sprintf("pull request #%s %s: %s", e.ID, cmp.Or(e.State, "closed or merged"), work)
 	case CommitPushed:
 		said = fmt.Sprintf("pushed straight to it: %s %s", short(e.Commit), e.Title)
 	case CommitReverted:
