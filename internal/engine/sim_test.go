@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"maps"
@@ -9,9 +10,11 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -20,9 +23,10 @@ import (
 )
 
 var (
-	simSeed = flag.Uint64("sim.seed", 0, "run only the simulation with this seed, and print what happened")
-	simFor  = flag.Duration("sim.for", 0, "run simulations for this long, instead of a few")
-	simFrom = flag.Uint64("sim.from", 1, "the first seed for -sim.for")
+	simReport = flag.String("sim.report", "", "write one JSON record per completed simulation to this file")
+	simSeed   = flag.Uint64("sim.seed", 0, "run only the simulation with this seed, and print what happened")
+	simFor    = flag.Duration("sim.for", 0, "run simulations for this long, instead of a few")
+	simFrom   = flag.Uint64("sim.from", 1, "the first seed for -sim.for")
 )
 
 // simulation draws what happens from a seed. One in three is about a main that breaks a
@@ -50,16 +54,24 @@ func simulation(seed uint64) simOptions {
 	if draw("hard", 3) == 0 {
 		o.quarantines, o.clients, o.pushes, o.crashes, o.outages = true, 3+draw("hard clients", 4), 3+draw("hard pushes", 4), 3+draw("hard crashes", 4), draw("hard outages", 3)
 	}
+	if seed > 3 && o.crashes > 0 && draw("event crash", 3) == 0 {
+		o.crashEventKind = []string{WorkLanded, CheckPassed, StagePassed, CommitsQuarantined}[draw("trigger", 4)]
+	}
+	if seed > 3 && draw("workers", 2) == 0 {
+		o.workers = 1 + draw("how many workers", 3)
+	}
 	return o
 }
 
 // simulate runs one, and returns what happened and what went wrong.
 func simulate(t *testing.T, o simOptions) (w *world) {
 	dir := t.TempDir()
+	var minutes atomic.Int64 // that the clock in there has moved on
+	defer notice(o.seed, &minutes)()
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		w = &world{simOptions: o, t: t, ctx: ctx, dir: dir, start: time.Now(),
+		w = &world{simOptions: o, t: t, minutes: &minutes, ctx: ctx, dir: dir, start: time.Now(),
 			seen: map[string]int{}, nth: map[string]int{}, codes: map[string]code{}, returned: map[string]Verdict{}, out: map[string]stays{}, racing: o.pushes}
 		for i := range o.outages {
 			from := time.Minute + time.Duration(pick(o.seed, "outage", i)%uint64(12*time.Minute))
@@ -82,6 +94,9 @@ func simulate(t *testing.T, o simOptions) (w *world) {
 		var wg sync.WaitGroup
 		var clients []*client
 		wg.Go(w.watch)
+		for i := range o.workers {
+			wg.Go(func() { w.worker(i) })
+		}
 		w.busy.Store(int32(o.clients) + 1)
 		for i := range o.clients {
 			c := w.client(fmt.Sprint("client", i))
@@ -94,6 +109,9 @@ func simulate(t *testing.T, o simOptions) (w *world) {
 		why := w.settle(clients)
 		cancel()
 		wg.Wait()
+		if o.workers > 0 {
+			time.Sleep(time.Minute) // connections take a while to close
+		}
 		w.count("simulated minutes")
 		w.seen["simulated minutes"] = int(time.Since(w.start).Minutes())
 		if why != "" {
@@ -111,12 +129,38 @@ func simulate(t *testing.T, o simOptions) (w *world) {
 	return w
 }
 
+// notice ends the tests if a simulation gets stuck, until the function it returns is called.
+// The clock in there stands still while something goes on without waiting for anything. How
+// long all of it takes says little, since a busy machine can be many times slower.
+func notice(seed uint64, minutes *atomic.Int64) (stop func()) {
+	const limit = 5 * time.Minute
+	done := make(chan struct{})
+	go func() {
+		for last := int64(-1); ; {
+			select {
+			case <-done:
+				return
+			case <-time.After(limit):
+			}
+			now := minutes.Load()
+			if now == last {
+				// Include blocked goroutines, not just this one.
+				debug.SetTraceback("all")
+				panic(fmt.Sprintf("seed %d is stuck after %d simulated minutes, and this shows it:\n\tgo test ./internal/engine -run TestSimulation -sim.seed %d", seed, now, seed))
+			}
+			last = now
+		}
+	}()
+	return sync.OnceFunc(func() { close(done) })
+}
+
 // settle waits until all of the work is done with and nothing moves any more. It
 // returns what is still open if that takes too long.
 func (w *world) settle(clients []*client) (why string) {
 	calm := 0
 	for limit := time.Now().Add(6 * time.Hour); time.Now().Before(limit) && len(w.wrong) == 0; {
 		w.sleep(time.Minute, "judge")
+		w.minutes.Add(1)
 		if w.busy.Load() > 0 {
 			why = "clients are still working"
 			continue
@@ -219,6 +263,7 @@ func (w *world) verdict(clients []*client, settled bool) {
 		}
 	}
 
+	w.checkPublications()
 	w.toldAll(line, settled)
 
 	// Each piece of work landed once.
@@ -301,6 +346,12 @@ func (w *world) rightly(v Verdict) {
 	tree := strings.Fields(w.setUp(p.repo.Dir, "merge-tree", "--write-tree", "--no-messages", m[1], v.Request))[0]
 	for _, check := range v.Checks {
 		if p.read(tree).fails(check) == "" {
+			if w.workers > 0 && w.ended(v.Time) {
+				// It failed in the outage, and what it was compared with had to wait for a worker
+				// and passed after it. Only running everything again would tell.
+				w.count("handed back because an outage ended")
+				continue
+			}
 			w.unfair("%.8s was handed back for %s, and nothing was wrong with that: %s", v.Request, check, v.Why)
 		}
 	}
@@ -380,8 +431,35 @@ func worse(before, after code) bool {
 }
 
 func TestSimulation(t *testing.T) {
+	var report *json.Encoder
+	if *simReport != "" {
+		f, err := os.Create(*simReport)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := f.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		report = json.NewEncoder(f)
+	}
+	record := func(w *world) {
+		if report == nil {
+			return
+		}
+		err := report.Encode(struct {
+			Seed     uint64         `json:"seed"`
+			Counts   map[string]int `json:"counts"`
+			Failures []string       `json:"failures,omitempty"`
+		}{w.seed, w.seen, w.wrong})
+		if err != nil {
+			t.Error(err)
+		}
+	}
 	if *simSeed != 0 {
 		w := simulate(t, simulation(*simSeed))
+		record(w)
 		fmt.Printf("%+v\n%v\n", w.simOptions, w.seen)
 		for _, wrong := range w.wrong {
 			t.Error(wrong)
@@ -412,14 +490,10 @@ func TestSimulation(t *testing.T) {
 			t.Parallel()
 			for seed, ok := next(); ok; seed, ok = next() {
 				began := time.Now()
-				// The clock stands still while something goes on without waiting for anything.
-				hangs := time.AfterFunc(5*time.Minute, func() {
-					panic(fmt.Sprintf("seed %d doesn't come to an end, and this shows it:\n\tgo test ./internal/engine -run TestSimulation -sim.seed %d", seed, seed))
-				})
 				w := simulate(t, simulation(seed))
-				hangs.Stop()
 				t.Logf("seed %d took %s: %v", seed, time.Since(began).Round(time.Second/10), w.seen)
 				mu.Lock()
+				record(w)
 				total["simulations"]++
 				for what, n := range w.seen {
 					total[what] += n
@@ -465,6 +539,15 @@ func (w *world) toldAll(line []string, settled bool) {
 		if e.N != int64(i+1) {
 			w.fail("event %d has number %d", i+1, e.N)
 		}
+		w.count("event " + e.Kind)
+		// Landing checks name the branch tip, not the tested merge. Stage
+		// checks identify the exact tree, so judge those from the code alone.
+		if e.Kind == CheckSkipped && e.Branch == "" {
+			w.count("skipped stage checks verified")
+			if why := w.judge.read(e.Commit).fails(e.Check); why != "" {
+				w.fail("event %d reused %s for %s on %s: %s", e.N, e.Evidence, e.Check, e.Commit, why)
+			}
+		}
 		was := known.head
 		if known.take(e); known.head != was {
 			told = append(told, e.Commit)
@@ -493,7 +576,105 @@ func (w *world) toldAll(line []string, settled bool) {
 	if len(told) > len(want) || !slices.Equal(told, want[:len(told)]) || settled && len(told) != len(want) {
 		w.fail("the events have %d commits, and main has %d since the first of those", len(told), len(want))
 	}
-	if head := line[len(line)-1]; settled && known.passed["fast"] != head {
-		w.fail("the events say that %.8s passed, and that was %.8s", known.passed["fast"], head)
+	if settled {
+		head := line[len(line)-1]
+		for stage := range w.stages() {
+			if got := known.passed[stage]; got != head {
+				w.fail("events say %.8s passed %s, want %.8s", got, stage, head)
+			}
+		}
 	}
+}
+
+// Check each push separately so a later correction cannot hide a stale report.
+// The remote's object store still has the intermediate report commits.
+func (w *world) checkPublications() {
+	var commits []string
+	index := map[string]int{}
+	for _, refs := range w.publications {
+		for _, r := range refs {
+			if r.ref != eventRefs+"main" && !r.isReport() {
+				continue
+			}
+			if _, ok := index[r.commit]; !ok {
+				index[r.commit] = len(commits)
+				commits = append(commits, r.commit)
+			}
+		}
+	}
+	blobs, err := w.judge.repo.reportBlobs(commits)
+	if err != nil {
+		w.fail("reading publications: %v", err)
+		return
+	}
+	replay, published := state{}, state{}
+	var last int64
+	var recent []string
+	for _, refs := range w.publications {
+		touched := map[string]bool{}
+		for _, r := range refs {
+			switch {
+			case r.ref == eventRefs+"main":
+				data := blobs[index[r.commit]]
+				batch, err := parseEvents([]string{data})
+				if err != nil {
+					w.fail("batch %s: %v", r.commit, err)
+					return
+				}
+				for _, e := range batch {
+					recent = append(recent, fmt.Sprintf("%d %s", e.N, e.Kind))
+					if len(recent) > 5 {
+						recent = recent[1:]
+					}
+					if e.N != last+1 {
+						w.fail("after event %d, got %v", last, recent)
+						return
+					}
+					last = e.N
+					if err := replay.take(e); err != nil {
+						w.fail("%v after %v", err, recent)
+						return
+					}
+					for name := range e.Changes {
+						touched[name] = true
+					}
+				}
+			case r.isReport():
+				name := strings.TrimPrefix(r.ref, tribRefs)
+				data := blobs[index[r.commit]]
+				var report any
+				if err := json.Unmarshal([]byte(data), &report); err != nil {
+					w.fail("reading %s: %v", name, err)
+					return
+				}
+				published[name] = report
+				touched[name] = true
+			}
+		}
+		for _, name := range slices.Sorted(maps.Keys(touched)) {
+			got, exists := published[name]
+			want, known := replay[name]
+			if exists != known || !reflect.DeepEqual(got, want) {
+				w.fail("%s after %v: published %v, replayed %v", name, recent, got, want)
+				return
+			}
+			w.count("report comparisons")
+		}
+	}
+}
+
+func TestCrashAfterLandingEvent(t *testing.T) {
+	o := simulation(2)
+	o.crashes, o.crashEventKind = 1, WorkLanded
+	w := simulate(t, o)
+	if w.seen["crashes at "+WorkLanded] != 1 {
+		t.Error("watcher did not stop after publishing the landing")
+	}
+	for _, wrong := range w.wrong {
+		t.Error(wrong)
+	}
+}
+
+func (r pushed) isReport() bool {
+	return strings.HasPrefix(r.ref, queueRefs) || strings.HasPrefix(r.ref, liveRefs) || strings.HasPrefix(r.ref, doneRefs)
 }

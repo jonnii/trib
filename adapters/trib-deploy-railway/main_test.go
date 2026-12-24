@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jonnii/trib/adapter"
+	api "github.com/jonnii/trib/adapters/internal/railway"
 )
 
 // fake has the parts of Railway's API that matter. Its services are page and watcher.
@@ -98,7 +99,7 @@ func newFake(t *testing.T) *fake {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	f.railway = railway{srv.URL, "token"}
+	f.railway = railway{api.Client{API: srv.URL, Token: "token"}}
 	return f
 }
 
@@ -158,7 +159,7 @@ func TestNothingIsDeployedToTheWrongPlace(t *testing.T) {
 			t.Errorf("err = %v, want %s", err, c.want)
 		}
 	}
-	f.token = "wrong"
+	f.Token = "wrong"
 	if _, err := f.deploy(context.Background(), adapter.DeployRequest{Stage: "production"}, []string{"page"}); err == nil || !strings.Contains(err.Error(), "Not Authorized") {
 		t.Errorf("err = %v", err)
 	}
@@ -199,5 +200,19 @@ func TestRailwaySavesWhatRuns(t *testing.T) {
 				t.Errorf("saved %q, applied %d times, started %v; want %q, %d", f.saved["s-page"], f.applied, f.started, c.want, c.applied)
 			}
 		})
+	}
+}
+
+func TestWhatRuns(t *testing.T) {
+	f := newFake(t)
+	f.add("s-page", "old", "REMOVED", time.Now())
+	f.add("s-page", "new", "SUCCESS", time.Now())
+	f.add("s-page", "newer", "BUILDING", time.Now())
+	a, err := f.running(context.Background(), adapter.RunningRequest{Stage: "production"}, []string{"page", "watcher"})
+	if err != nil || len(a.Services) != 1 || a.Services[0] != (adapter.Service{Name: "page", Commit: "new"}) {
+		t.Errorf("%+v, %v", a, err)
+	}
+	if _, err := f.running(context.Background(), adapter.RunningRequest{Stage: "staging"}, []string{"page"}); err == nil {
+		t.Error("it answers for another environment")
 	}
 }

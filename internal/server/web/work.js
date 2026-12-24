@@ -3,7 +3,7 @@
 //
 // A piece of work is a branch, whether it was handed over or not. Its state is draft,
 // back, review, held, ready or checking.
-import { age, list, plural, since } from "./words.js";
+import { age, length, list, plural, since } from "./words.js";
 
 // Work that was handed back is for whoever made it, until nobody has touched it this long.
 const forgottenAfter = 3 * 3600;
@@ -37,6 +37,16 @@ export function piecesOf(data) {
   for (const b of q.branches ?? []) {
     pieces.push({ ...b, state: asks(b.pull) ? "review" : "draft", title: asks(b.pull) ? b.pull.title : b.title, at: b.time,
       dormant: b.state === "dormant", quiet: b.state === "quiet" });
+  }
+  const checks = data.stages.find(s => !s.environment)?.checks.length ?? 0, trying = pieces.filter(p => p.state === "checking");
+  for (const p of pieces) {
+    // What is being checked goes by that, and the rest by what passed on its branch.
+    const now = p.state === "checking" ? q.worker?.checks ?? [] : [];
+    p.ring = now.length ? { passed: now.filter(c => c.state === "passed").length, of: now.length }
+      : p.state !== "checking" && p.passed?.length && checks ? { passed: Math.min(p.passed.length, checks), of: checks } : null;
+    // If several are checked together, it isn't known which of them failed.
+    const failed = p.state === "back" ? p.checks ?? [] : trying.length === 1 ? now.filter(c => c.state === "failed").map(c => c.name) : [];
+    p.trouble = failed.length ? `${list(failed)} failed` : p.state === "back" && /conflicts with /.test(p.why) ? "conflicts" : "";
   }
   const names = new Map(pieces.map(p => [p.name, p])), over = new Map();
   for (const p of pieces) if (p.on && names.has(p.on)) over.set(p.on, [...over.get(p.on) ?? [], p]);
@@ -120,10 +130,10 @@ export function stretches(data, pieces) {
   const held = of("held"), { runs, left } = runsOf(data, pieces), checking = of("checking"), stuck = q?.stopped || q?.error;
   return [
     { key: "drafts", name: "In progress", pieces: drafts, blocks: [drafts], note: asleep ? `${asleep} quiet for a day` : "not handed over" },
-    { key: "back", name: "Handed back", pieces: back, blocks: [back], side: true, bad: back.length > 0, note: forgotten ? `${forgotten} not picked up` : "to whoever made it" },
+    { key: "back", name: "Handed back", pieces: back, blocks: [back], side: true, bad: back.some(p => p.trouble), note: forgotten ? `${forgotten} not picked up` : "to whoever made it" },
     { key: "review", name: "To approve", pieces: review, blocks: [review], side: true, note: q?.forge?.error ? `can’t ask ${q.forge.from}` : over ? `${over > 1 ? "hold" : "holds"} up ${over} more` : "by a person" },
     { key: "line", name: "In line", pieces: [...runs.flatMap(r => r.pieces), ...held], blocks: [held, ...runs.map(r => r.pieces).reverse()].filter(b => b.length),
-      note: stuck ? "nothing can land" : held.length ? `${held.length} held` : "next to be checked" },
-    { key: "checking", name: "Checking", pieces: checking, blocks: [checking], note: stuck ? "stopped" : left != null ? left < 5 ? "lands any moment" : `lands in ${about(left)}` : checking.length ? "lands if it passes" : "" },
+      note: stuck ? "nothing can land" : held.length ? `${held.length} held` : runs[0]?.note || "next to be checked" },
+    { key: "checking", name: "Checking", elapsed: checking.length ? length(Math.max(1, Math.floor(since(checking[0].at)))) : "", pieces: checking, blocks: [checking], note: stuck ? "stopped" : left != null ? left < 5 ? "lands any moment" : `lands in ${about(left)}` : checking.length ? "lands if it passes" : "" },
   ];
 }

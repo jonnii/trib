@@ -15,6 +15,7 @@ can say that one branch builds on another, but not that something should land.
 | [Stacks](#stacks) | what does each branch build on? | goes by the commits | works, with stackit and GitHub |
 | [Forge](#forge) | which pull requests are open, and who approved what? | shows branches; anyone who can push can land | works, with GitHub |
 | [Builds](#builds) | run this check on this commit | runs it on this machine | design |
+| [Workers](#workers) | have this many machines ready for checks | uses the ones that connect | works, on one machine; Railway not tried yet |
 | [Deployment](#deployment) | put this commit there | asks a URL what runs, and never deploys | works, with Railway |
 | [Manifest](#manifest) | what else should a person know before promoting this? | goes by the commits and their evidence | design |
 
@@ -71,12 +72,21 @@ Commits show a stack only until someone changes the lower branch. Then the upper
 still has the old commits, and would land them. With an adapter, trib knows better:
 
 - Work lands after the branches below it, whatever order it was handed over in.
-- Work that has everything from the branches below it takes them along, as in git.
-- Work that lacks something from a branch below it is held until that has landed. If
+- Each submitted parent must land before its child, even if the child contains every parent commit.
+- The stacks adapter can identify a parent that has no request yet. If
   that isn't handed over, or was handed back, `trib status` and the page say so.
-- A branch that landed or was deleted holds nothing up.
+- Once a parent lands, the next branch can proceed. If the worker saw a child
+  include a parent that was later rewritten or deleted, the child stays held
+  until the original commit lands or the child is restacked and resubmitted.
 
 trib asks when work is handed over, and once a minute.
+
+This repository uses `stacks: stackit` with `forge: github`. Stackit supplies
+published parent relationships. GitHub supplies reviews and pull request bases
+for approval checks. Creating branches locally with Stackit and handing them
+over with `trib land` alone leaves the metadata local. For those branches,
+submit parents first so the worker can use Git ancestry. Use `stackit submit`
+when you also want to publish the stack for review.
 
 | | `stackit` | `github` |
 |---|---|---|
@@ -88,6 +98,16 @@ trib asks when work is handed over, and once a minute.
 stackit can create GitHub's stacks too. Then either adapter will do, and `stackit` needs
 no token. `github` can do without one for a public repository, but GitHub allows 60
 requests an hour that way, which is too few for a busy queue.
+
+To exercise progressive landing and restacking with the Stackit CLI installed,
+run this from the repository root. It uses a temporary local remote and skips
+if either executable is missing from `PATH`.
+
+```sh
+bin=$(mktemp -d)
+go build -o "$bin/trib-stacks-stackit" ./adapters/trib-stacks-stackit &&
+PATH="$bin:$PATH" go test ./internal/engine -run '^TestStackitProgressiveLanding$' -count=1 -v
+```
 
 ## Forge
 
@@ -176,8 +196,43 @@ A build takes minutes, so the rules above need two additions:
 - If trib no longer wants the answer, it sends SIGTERM. The adapter then stops what it
   started, and exits.
 
+Machines that run `trib work` need no adapter, see [Running checks on other
+machines](README.md#running-checks-on-other-machines). This is for a build system that a team
+already has.
+
 What trib keeps between runs, and running a failed check again from nothing, belong to the
 local backend. Another one brings its own.
+
+## Workers
+
+[Workers](README.md#running-checks-on-other-machines) connect to `trib watch` by themselves, so it
+needn't know where they are. How many there should be depends on the work, and `trib
+watch -scale 1-4 -scale-with local` asks `trib-workers-local` for that many. This is set where
+`trib watch` runs and not in `trib.yaml`, because it costs money.
+
+```json
+{"version": 1, "ask": "workers", "want": 3}
+```
+
+```json
+{"have": 2, "why": "the third is still being built"}
+```
+
+trib asks when the number changes, and the same again every minute, so that a worker that died is
+replaced. Start and stop only what it takes to get there, and answer right away. trib counts on a
+worker once that connects, not once the adapter says so. It asks for fewer only when nothing runs, so
+any of them can go. Send SIGTERM: a worker then says that it stops, and a check that it still got
+goes to another one. The adapter gets `TRIB_WORK_PASSWORD`, which the workers need.
+
+**On one machine:** `go install github.com/jonnii/trib/adapters/trib-workers-local@latest`, and
+set `TRIB_ADAPTER_LOCAL_WORKER` to the command for one worker. It runs each in the background in a
+repository of its own, under `trib-workers` in the `.git` directory of the watcher's clone, with
+its log next to that. They go on when `trib watch` stops, and wait for the next one.
+
+**With Railway:** `trib-workers-railway` changes the number of replicas of the service that runs
+`trib work`, named in `TRIB_ADAPTER_RAILWAY_WORKER`. It uses the same `TRIB_ADAPTER_RAILWAY_TOKEN` as
+[deployment](#deployment). New replicas run the image that is there, so nothing is built. The
+service has to run in one region, and Railway keeps at least one replica.
 
 ## Deployment
 
@@ -204,6 +259,18 @@ keeping the commit from running; people see it next to the promotion.
 trib decides what may be deployed, and only asks for commits that passed the stage before. It
 believes `deployed` once the environment's URL says the same. It gives up after 30 minutes,
 or after 5 if the adapter only fails.
+
+An adapter can also answer what runs there, which trib asks every two minutes. If a service
+runs something else than the last promotion put there, `trib status` says so. trib doesn't change it.
+An adapter that can't tell exits with an error, as for any question it doesn't know.
+
+```json
+{"version": 1, "ask": "running", "stage": "production"}
+```
+
+```json
+{"services": [{"name": "page", "commit": "5db743e8…"}, {"name": "watcher", "commit": "1f0aa9c2…"}]}
+```
 
 **With Railway:**
 

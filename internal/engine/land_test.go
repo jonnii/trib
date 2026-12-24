@@ -613,7 +613,7 @@ func TestRejectedRequestLeavesBranchAlone(t *testing.T) {
 	a, _ := twoMachines(t)
 	a.work("work", "x", "")
 	head := a.git("rev-parse", "HEAD")
-	a.refuse("refs/trib/requests/*|refs/heads/work")
+	a.refuse("refs/trib/requests/*|refs/heads/*")
 	err := a.Land(context.Background(), "main", "", false, 0, 0)
 	if err == nil || !strings.Contains(err.Error(), "hook declined") {
 		t.Fatalf("expected request rejection, got %v", err)
@@ -627,9 +627,66 @@ func TestRejectedRequestLeavesBranchAlone(t *testing.T) {
 func TestLandWhereOnlyBranchesCanBePushed(t *testing.T) {
 	a, b := twoMachines(t)
 	a.refuse("refs/trib/requests/*")
+	name := "refs/heads/" + requestBranchPrefix("main") + "work"
+	a.work("work", "x", "")
+	head := a.git("rev-parse", "HEAD")
+	a.handOver()
+	if a.git("rev-parse", "HEAD") != head || a.atRemote("refs/heads/work") != head || a.atRemote(name) == "" {
+		t.Fatalf("the request isn't on a branch of its own:\n%s", a.out)
+	}
+	q := a.queued()
+	if len(q.Requests) != 1 || q.Requests[0].Branch != "work" || q.Requests[0].SHA != head || len(q.Branches) != 0 {
+		t.Errorf("in line: %+v, worked on: %+v", q.Requests, q.Branches)
+	}
+
+	// Another commit takes it back.
+	a.git("commit", "-q", "--allow-empty", "-m", "more")
+	a.git("push", "-q", "origin", "work")
+	b.mustTick()
+	if a.atRemote(name) != "" || len(a.queued().Requests) != 0 {
+		t.Error("the request survived")
+	}
+	a.handOver()
+	b.mustTick()
+	a.wantLanded("work")
+	if a.atRemote(name) != "" {
+		t.Error("the request is still there after landing")
+	}
+}
+
+// The same work can be asked for in both ways, from different machines. The last one counts.
+func TestRequestsInBothPlaces(t *testing.T) {
+	a, b := twoMachines(t)
 	a.work("work", "x", "")
 	a.handOver()
-	if out := a.out.String(); !strings.Contains(out, "could not push a request ref from here") {
+	a.refuse("refs/trib/requests/*")
+	time.Sleep(1100 * time.Millisecond) // git counts in seconds
+	if err := a.Land(context.Background(), "main", "A better title", false, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if q := a.queued().Requests; len(q) != 1 || q[0].Title != "A better title" {
+		t.Errorf("in line: %+v", q)
+	}
+	if err := os.RemoveAll(filepath.Join(a.git("remote", "get-url", "origin"), "hooks")); err != nil {
+		t.Fatal(err)
+	}
+	b.mustTick()
+	a.wantLanded("work")
+	if refs := a.remote("for-each-ref", requestRefs, "refs/heads/"+requestBranches); refs != "" {
+		t.Errorf("left behind: %s", refs)
+	}
+}
+
+// A worker that doesn't know about request branches would take them for work.
+func TestRequestBranchesNeedAWorkerThatKnowsThem(t *testing.T) {
+	a, b := twoMachines(t)
+	if err := b.repo.publish(context.Background(), queueRefs+"main", `{"request_refs": true}`, true); err != nil {
+		t.Fatal(err)
+	}
+	a.refuse("refs/trib/requests/*")
+	a.work("work", "x", "")
+	a.handOver()
+	if out := a.out.String(); !strings.Contains(out, "could not push a request from here") || a.atRemote("refs/heads/"+requestBranchPrefix("main")+"work") != "" {
 		t.Errorf("got:\n%s", out)
 	}
 	head := a.git("rev-parse", "HEAD")
@@ -639,6 +696,20 @@ func TestLandWhereOnlyBranchesCanBePushed(t *testing.T) {
 	}
 	b.mustTick()
 	a.wantLanded("work")
+
+	// The worker says it in two places, because an older one that is about to stop can still
+	// write the first.
+	if err := b.repo.publish(context.Background(), queueRefs+"main", `{"request_refs": true}`, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.repo.publish(context.Background(), workerRefs+"main", `{"capabilities": ["request-branches"]}`, true); err != nil {
+		t.Fatal(err)
+	}
+	a.work("more", "y", "")
+	a.handOver()
+	if a.atRemote("refs/heads/"+requestBranchPrefix("main")+"more") == "" {
+		t.Errorf("got:\n%s", a.out)
+	}
 }
 
 func TestObserverSeesRequestWithoutBranchMovement(t *testing.T) {

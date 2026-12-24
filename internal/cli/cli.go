@@ -35,6 +35,8 @@ To get work onto main, make a branch and stage your changes, then run
       -wait 90s                          stop waiting after this long, with exit
                                          status 3; the checks go on, and the same
                                          command waits for them and commits
+      -skip test,soak -why "reason"      leave these checks out, for a hotfix that can't
+                                         wait for them; they run after it has landed
   trib land [-ref main] [-m title]       hand over the current branch to be merged
                                          into main, and wait until it has landed
                                          or been handed back
@@ -42,6 +44,11 @@ To get work onto main, make a branch and stage your changes, then run
                                          status 3; the work stays in line, and trib
                                          land goes on waiting for it
       -no-wait                           hand it over and leave, with status 0
+      -hotfix production                 put it on top of what that stage runs, instead of
+                                         on main; trib then merges it into main too
+  trib hotfix [-ref main] stage [branch] make a branch for a hotfix, off what the stage's
+                                         environment runs; without a branch, show the
+                                         hotfixes there and whether main has them
   trib run [-ref main] [-stage name]     check the newest commit, skipping what
                                          has evidence, and move the stage's tag
   trib watch [-every 10s]                keep doing that as new commits arrive;
@@ -58,11 +65,25 @@ To get work onto main, make a branch and stage your changes, then run
                                          needs its password in TRIB_PASSWORD
       -check-user name                   run the checks as another user, who
                                          can't read your credentials; needs root
+      -workers :7338                     run the checks on the workers that connect to that
+                                         address, and none here; they need the same
+                                         TRIB_WORK_PASSWORD
+      -scale 1-4                         start and stop workers as there is work, within
+                                         these limits
+      -scale-with local                  with this adapter, trib-workers-local
       -clean-every 1h                    how often to check from nothing what has
                                          already passed; 0 for never
+  trib work -for http://...:7338         run checks for the trib watch at that address, in a
+                                         clone or an empty repository; it fetches from there
+      -take fast=4,soak=3                how many checks of which stages to run at once;
+                                         other=1 is for the rest, and all if left out
+      -most 5                            how many at once in all
+      -check-user name                   as for trib watch
   trib status [-ref main] [-json]        show each stage's tag, what's missing,
                                          what is being checked, what is waiting and
                                          what is being worked on
+  trib conflicts [-ref main] [-json]     preview HEAD against the target and other
+                                         branches, showing conflicts and shared files
   trib events [-ref main] [-json]        show what happened, oldest first: work, checks,
                                          landings, tags and promotions
       -n 50                              how many of the last ones
@@ -129,8 +150,10 @@ func run(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	flags.Usage = func() { fmt.Fprint(flags.Output(), usage) }
 	var ref, stage, checkUser string
+	var workers, watcher, taking, scale, scaleWith string
+	var most int
 	var addr string
-	var title, only, from, page string
+	var title, only, from, page, hotfix, skip, why string
 	var follow bool
 	var last int
 	var local, asJSON, landing, reverting, quarantining, noWait, clean, worker bool
@@ -144,11 +167,16 @@ func run(ctx context.Context, args []string) error {
 		flags.IntVar(&jobs, "jobs", jobs, "")
 		flags.Var(&msgs, "m", "")
 		flags.DurationVar(&limit, "wait", 0, "")
+		flags.StringVar(&skip, "skip", "", "")
+		flags.StringVar(&why, "why", "", "")
 		flags.BoolVar(&worker, "worker", false, "") // for trib itself, see steps.go
 	case "start", "drop":
 		flags.StringVar(&ref, "ref", "main", "")
+	case "hotfix":
+		flags.StringVar(&ref, "ref", "main", "")
 	case "land":
 		flags.StringVar(&ref, "ref", "main", "")
+		flags.StringVar(&hotfix, "hotfix", "", "")
 		flags.StringVar(&title, "m", "", "")
 		flags.BoolVar(&noWait, "no-wait", false, "")
 		flags.DurationVar(&limit, "wait", 0, "")
@@ -168,13 +196,16 @@ func run(ctx context.Context, args []string) error {
 			flags.BoolVar(&quarantining, "quarantine", false, "")
 			flags.StringVar(&checkUser, "check-user", "", "")
 			flags.StringVar(&page, "page", "", "")
+			flags.StringVar(&workers, "workers", "", "")
+			flags.StringVar(&scale, "scale", "", "")
+			flags.StringVar(&scaleWith, "scale-with", "", "")
 		}
 		flags.BoolVar(&clean, "clean", false, "")
 		flags.IntVar(&jobs, "jobs", jobs, "")
 		flags.StringVar(&ref, "ref", "main", "")
 		flags.StringVar(&stage, "stage", "", "")
 		flags.BoolVar(&local, "local", false, "")
-	case "status", "explain", "times", "serve", "events":
+	case "status", "conflicts", "explain", "times", "serve", "events":
 		switch args[0] {
 		case "serve":
 			flags.StringVar(&addr, "addr", "127.0.0.1:7337", "")
@@ -182,7 +213,7 @@ func run(ctx context.Context, args []string) error {
 			flags.BoolVar(&asJSON, "json", false, "")
 			flags.BoolVar(&follow, "follow", false, "")
 			flags.IntVar(&last, "n", 50, "")
-		case "status", "explain":
+		case "status", "conflicts", "explain":
 			flags.BoolVar(&asJSON, "json", false, "")
 			if args[0] == "explain" {
 				flags.StringVar(&only, "only", "", "")
@@ -190,6 +221,11 @@ func run(ctx context.Context, args []string) error {
 		}
 		flags.StringVar(&ref, "ref", "main", "")
 		flags.BoolVar(&local, "local", false, "")
+	case "work":
+		flags.StringVar(&watcher, "for", "", "")
+		flags.StringVar(&taking, "take", "", "")
+		flags.IntVar(&most, "most", 0, "")
+		flags.StringVar(&checkUser, "check-user", "", "")
 	case "skill":
 	default:
 		return fmt.Errorf("unknown command %q, see trib help", args[0])
@@ -205,6 +241,10 @@ func run(ctx context.Context, args []string) error {
 	} else if args[0] == "promote" {
 		if flags.NArg() < 1 || flags.NArg() > 2 {
 			return errors.New("promote needs the name of a stage, and then maybe a commit, such as trib promote production; flags go first")
+		}
+	} else if args[0] == "hotfix" {
+		if flags.NArg() < 1 || flags.NArg() > 2 {
+			return errors.New("hotfix needs the name of a stage, and then maybe one for a new branch, such as trib hotfix production fix/login; flags go first")
 		}
 	} else if flags.NArg() > 0 {
 		return fmt.Errorf("unexpected argument %q", flags.Arg(0))
@@ -237,12 +277,51 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("-quarantine needs -land")
 	}
 
+	var take map[string]int
+	if args[0] == "work" {
+		if most < 0 {
+			return errors.New("-most must be at least 1")
+		}
+		if taking == "" {
+			taking = engine.Other + "=" + strconv.Itoa(max(most, 1))
+			if most == 0 {
+				taking = engine.Other + "=" + strconv.Itoa(jobs)
+			}
+		}
+		var err error
+		if take, err = engine.ParseTake(taking); err != nil {
+			return err
+		}
+		if most == 0 {
+			for _, n := range take {
+				most += n
+			}
+		}
+	}
+
 	t, err := engine.Open(".", os.Stdout, engine.Options{
 		Jobs: jobs, CheckUser: checkUser, Local: local, Revert: reverting,
 		Quarantine: quarantining, Clean: clean, CleanEvery: cleanEvery,
 	})
 	if err != nil {
 		return err
+	}
+	if workers != "" {
+		if err := t.Workers(workers, os.Getenv(engine.WorkPasswordVariable)); err != nil {
+			return err
+		}
+	}
+	if (scale != "") != (scaleWith != "") {
+		return errors.New("-scale and -scale-with need each other")
+	}
+	if scale != "" {
+		limits, err := engine.ParseScale(scale)
+		if err != nil {
+			return err
+		}
+		if err := t.Scale(scaleWith, limits); err != nil {
+			return err
+		}
 	}
 	if page != "" {
 		if local || stage != "" {
@@ -254,6 +333,9 @@ func run(ctx context.Context, args []string) error {
 	}
 	switch args[0] {
 	case "commit":
+		if err := t.Skip(skip, why); err != nil {
+			return err
+		}
 		if worker {
 			return t.CheckStaged(ctx, stage)
 		}
@@ -269,20 +351,29 @@ func run(ctx context.Context, args []string) error {
 			if err != nil {
 				self = os.Args[0]
 			}
-			return exec.Command(self, "commit", "-worker", "-stage", stage, "-jobs", strconv.Itoa(jobs), fmt.Sprintf("-clean=%t", clean))
+			return exec.Command(self, "commit", "-worker", "-stage", stage, "-jobs", strconv.Itoa(jobs), fmt.Sprintf("-clean=%t", clean), "-skip", skip, "-why", why)
 		})
 	case "start":
 		return t.Start(ctx, ref, title)
 	case "drop":
 		return t.Drop(ctx, ref)
+	case "hotfix":
+		return t.Hotfix(ctx, ref, flags.Arg(0), flags.Arg(1))
 	case "land":
+		if hotfix != "" {
+			return t.LandHotfix(ctx, ref, hotfix, title, !noWait, limit, 3*time.Second)
+		}
 		return t.Land(ctx, ref, title, !noWait, limit, 3*time.Second)
 	case "promote":
 		return t.Promote(ctx, ref, flags.Arg(0), flags.Arg(1), from, asJSON, !noWait, limit, 3*time.Second)
 	case "run":
 		return t.Run(ctx, ref, stage)
+	case "work":
+		return t.Work(ctx, watcher, os.Getenv(engine.WorkPasswordVariable), take, most)
 	case "watch":
 		return t.Watch(ctx, ref, stage, every, landing)
+	case "conflicts":
+		return t.Conflicts(ctx, ref, asJSON)
 	case "explain":
 		return t.Explain(ctx, ref, only, asJSON)
 	case "events":

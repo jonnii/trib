@@ -24,6 +24,7 @@ import (
 // simOptions says what happens in a simulation. Zero values are a quiet one.
 type simOptions struct {
 	seed                 uint64
+	crashEventKind       string
 	clients, works       int  // how many clients there are, and how much each of them does
 	quarantines, reverts bool // what the watcher does about a broken main
 	declared             bool // checks say which files they need
@@ -35,6 +36,7 @@ type simOptions struct {
 	stacks, amends       bool
 	vanish               bool // some clients never come back
 	outages              int  // how often checks fail on everything for a while
+	workers              int  // how many machines run the checks, or none if the watcher does
 }
 
 // world is one simulation. It runs inside a synctest bubble, whose clock only moves
@@ -42,27 +44,30 @@ type simOptions struct {
 // the same seed leads to the same events.
 type world struct {
 	simOptions
-	t     *testing.T
-	ctx   context.Context
-	dir   string
-	start time.Time
-	judge *party
+	t       *testing.T
+	ctx     context.Context
+	dir     string
+	start   time.Time
+	judge   *party
+	minutes *atomic.Int64 // the clock has moved on by this much
 
-	mu       sync.Mutex
-	log      []string
-	wrong    []string
-	seen     map[string]int // how often things happened, to know what a run covered
-	nth      map[string]int
-	codes    map[string]code
-	moves    []move
-	extra    []*work // what nobody looks after yet, as after a push right before the watcher's
-	busy     atomic.Int32
-	racing   int
-	sorting  bool // a quarantine is open
-	stopped  bool // the line is
-	outage   []outage
-	returned map[string]Verdict // work that was handed back
-	out      map[string]stays   // commits that stay in quarantine
+	mu           sync.Mutex
+	log          []string
+	wrong        []string
+	seen         map[string]int // how often things happened, to know what a run covered
+	nth          map[string]int
+	codes        map[string]code
+	moves        []move
+	publications [][]pushed
+	extra        []*work    // what nobody looks after yet, as after a push right before the watcher's
+	workplace    *workplace // where the watcher waits for workers now, if it does
+	busy         atomic.Int32
+	racing       int
+	sorting      bool // a quarantine is open
+	stopped      bool // the line is
+	outage       []outage
+	returned     map[string]Verdict // work that was handed back
+	out          map[string]stays   // commits that stay in quarantine
 }
 
 // stays is why a commit stays in quarantine, and what main was when trib decided that.
@@ -81,16 +86,24 @@ func (w *world) down() bool {
 	return slices.ContainsFunc(w.outage, func(o outage) bool { return o.from <= now && now < o.to })
 }
 
+// ended says whether an outage did so not long before.
+func (w *world) ended(before time.Time) bool {
+	at := before.Sub(w.start)
+	return slices.ContainsFunc(w.outage, func(o outage) bool { return o.to <= at && at < o.to+10*time.Minute })
+}
+
 // party is somebody with a clone. All of its git commands go through run.
 type party struct {
 	*world
 	name string
 	repo Repo
 	// The rest is for the watcher. It dies at a push of the kind in dieAt.
-	dead   atomic.Bool
-	die    func()
-	dieAt  string
-	before bool // the push doesn't get out any more
+	dead       atomic.Bool
+	die        func()
+	dieAt      string
+	crashEvent string
+	before     bool        // the push doesn't get out any more
+	connected  func() bool // for workers, whether they can reach the watcher
 }
 
 // parties are all of those that are alive now, by the directory of their clone.
@@ -117,6 +130,12 @@ func (p *party) run(cmd *exec.Cmd) error {
 		return errDead
 	}
 	onTime(cmd)
+	if at := slices.Index(cmd.Args, "http://watcher"+GitPath); at > 0 {
+		if !p.connected() {
+			return errNet
+		}
+		cmd.Args[at] = filepath.Join(p.dir, "watcher")
+	}
 	push := cmd.Args[1] == "push"
 	if !push && cmd.Args[1] != "fetch" {
 		return p.start(cmd)
@@ -162,6 +181,11 @@ func (p *party) run(cmd *exec.Cmd) error {
 	if err == nil {
 		p.arrived(kind, refs)
 	}
+	if err == nil && p.crashEvent != "" && p.published(refs, p.crashEvent) {
+		p.kill(p.crashEvent + ", after publishing")
+		p.crashEvent = ""
+		return errDead
+	}
 	if dies {
 		p.kill(kind + ", after its push")
 		return errDead
@@ -169,16 +193,45 @@ func (p *party) run(cmd *exec.Cmd) error {
 	return err
 }
 
+// published inspects the successful push before its caller gets an answer.
+func (p *party) published(refs []pushed, kind string) bool {
+	for _, r := range refs {
+		if r.ref != eventRefs+"main" {
+			continue
+		}
+		data, err := p.repo.git("cat-file", "blob", r.commit+":"+reportFile)
+		if err != nil {
+			p.fail("reading pushed events: %v", err)
+			return false
+		}
+		events, err := parseEvents([]string{data})
+		if err != nil {
+			p.fail("decoding pushed events: %v", err)
+			return false
+		}
+		return slices.ContainsFunc(events, func(e Event) bool { return e.Kind == kind })
+	}
+	return false
+}
+
 // pushed is what one ref gets in a push.
 type pushed struct{ commit, ref string }
 
 func (p *party) arrived(kind string, refs []pushed) {
+	// Preserve the atomic boundary even when the acknowledgement was lost.
+	p.mu.Lock()
+	p.publications = append(p.publications, refs)
+	p.mu.Unlock()
 	for _, r := range refs {
 		if strings.HasPrefix(r.ref, queueRefs) {
 			p.moved("queue", r.ref, r.commit)
 			p.look(r.commit)
-		} else {
+		} else if r.ref == "refs/heads/main" {
 			p.moved(kind, r.ref, r.commit)
+		} else {
+			// Reports and events travel with a quarantine but have their own
+			// history. Only the main update removes work from the branch.
+			p.moved(r.ref, r.ref, r.commit)
 		}
 	}
 }
@@ -358,7 +411,9 @@ func (w *world) sleep(d time.Duration, who string) bool {
 // join gives somebody a clone.
 func (w *world) join(name string) *party {
 	p := &party{world: w, name: name, repo: Repo{filepath.Join(w.dir, name)}}
-	w.setUp(w.dir, "clone", "--quiet", "remote.git", name)
+	// A concurrent push can remove its temporary object directory while a
+	// local clone copies it. Fetch from advertised refs as a remote client would.
+	w.setUp(w.dir, "clone", "--no-local", "--quiet", "remote.git", name)
 	parties.Store(p.repo.Dir, p)
 	return p
 }
@@ -410,7 +465,10 @@ func (p *party) read(commit string) code {
 }
 
 // simBackend answers for checks without running anything. Time is all they take.
-type simBackend struct{ *party }
+type simBackend struct {
+	*party
+	slow func() int // how many times longer it takes, or nil
+}
 
 func (b simBackend) Run(ctx context.Context, job Job, out io.Writer) (res Result, err error) {
 	for try := 0; ; try++ {
@@ -420,6 +478,9 @@ func (b simBackend) Run(ctx context.Context, job Job, out io.Writer) (res Result
 		n := b.nth[key]
 		b.mu.Unlock()
 		took := 5*time.Second + time.Duration(pick(b.seed, key, n)%uint64(40*time.Second))
+		if b.slow != nil {
+			took *= time.Duration(b.slow())
+		}
 		select {
 		case <-ctx.Done():
 			return res, ctx.Err()
@@ -541,7 +602,9 @@ func (w *world) watch() {
 		}
 		ctx, cancel := context.WithCancel(w.ctx)
 		p.die = cancel
-		if n < w.crashes {
+		if n == 0 && w.crashEventKind != "" {
+			p.crashEvent = w.crashEventKind
+		} else if n < w.crashes {
 			after := 30*time.Second + time.Duration(pick(w.seed, "crash", n)%uint64(10*time.Minute))
 			kind, before := kinds[pick(w.seed, "kind", n)%uint64(len(kinds))], w.chance(50, "before", n)
 			go func() {
@@ -567,7 +630,12 @@ func (w *world) watch() {
 				}
 			}()
 		}
-		t := newTrib(p.repo, simBackend{p}, &voice{world: w, who: "watcher"})
+		t := newTrib(p.repo, simBackend{party: p}, &voice{world: w, who: "watcher"})
+		closed := func() {}
+		if w.workers > 0 {
+			closed = w.employ(t)
+			p.die = func() { cancel(); closed() }
+		}
 		t.quarantines, t.reverts, t.cleanEvery = w.quarantines, w.reverts, 20*time.Minute
 		w.say("watcher", "starts")
 		w.mu.Lock()
@@ -579,6 +647,7 @@ func (w *world) watch() {
 			w.fail("trib watch stopped by itself: %v", err)
 		}
 		cancel()
+		closed()
 		if !w.sleep(time.Duration(pick(w.seed, "down", n)%uint64(3*time.Minute)), "watcher") {
 			return
 		}
@@ -610,4 +679,18 @@ func (p *party) queue() (rep QueueReport) {
 		p.fail("reading the queue: %v", err)
 	}
 	return rep
+}
+
+func TestQuarantineOnlyMovesMainOutOfLine(t *testing.T) {
+	p := party{world: &world{seen: map[string]int{}}, name: "watcher"}
+	p.arrived("quarantine", []pushed{{"rollback", "refs/heads/main"}, {"event", eventRefs + "main"}, {"report", liveRefs + "fast"}})
+	var quarantined []string
+	for _, m := range p.moves {
+		if m.kind == "quarantine" {
+			quarantined = append(quarantined, m.commit)
+		}
+	}
+	if len(p.moves) != 3 || !slices.Equal(quarantined, []string{"rollback"}) || p.seen["quarantines while one was open"] != 0 {
+		t.Fatalf("wrong quarantine history: %+v", p.moves)
+	}
 }

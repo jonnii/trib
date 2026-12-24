@@ -57,7 +57,14 @@ func (t *Trib) observe(ctx context.Context, ref string, stage Stage, shared bool
 	if err != nil {
 		return err
 	}
-	if known, err := t.repo.contains(ref, commit); err != nil || !known {
+	known, err := t.repo.contains(ref, commit)
+	if err == nil && !known {
+		// A hotfix can get there before it gets to the branch.
+		if tip, _ := t.repo.ref(t.repo.at(hotfixBranch(stage.Name))); tip != "" {
+			known, err = t.repo.contains(tip, commit)
+		}
+	}
+	if err != nil || !known {
 		return fmt.Errorf("%s is running %s, which isn't on %s", stage.Name, short(commit), ref)
 	}
 	defer t.repo.lockRefs()()
@@ -103,6 +110,9 @@ func (t *Trib) reached(config *Config, stage Stage, head string) (commit, why st
 	}
 	if commit == "" {
 		return "", "nobody has asked it what it is running yet", nil
+	}
+	if fix, err := t.runsHotfix(head, stage.Name, commit); err != nil || fix {
+		return commit, "", err
 	}
 	if ok, err := t.repo.contains(passed, commit); err != nil {
 		return "", "", err
@@ -237,7 +247,11 @@ func (fs *followers) tick(ctx context.Context, t *Trib, branch, ref string, shar
 	for _, stage := range config.Stages[1:] {
 		f := fs.by[stage.Name]
 		if f == nil {
-			f = &follower{Trib: newTrib(t.repo, apart(t.backend), t.out), stage: stage.Name, idle: make(chan struct{}, 1), wait: every}
+			backend := behindOf(t.backend)
+			if stage.Environment != "" {
+				backend = apart(t.backend) // it looks at something that runs elsewhere
+			}
+			f = &follower{Trib: newTrib(t.repo, backend, t.out), stage: stage.Name, idle: make(chan struct{}, 1), wait: every}
 			f.reverts, f.events, f.page = t.reverts, t.events, t.page
 			f.clean, f.cleanEvery = t.clean, t.cleanEvery
 			f.stop = f.startReporting(ctx)

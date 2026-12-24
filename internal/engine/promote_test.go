@@ -291,3 +291,42 @@ func TestManifestSaysWhatWasTakenOut(t *testing.T) {
 		t.Errorf("look = %q", m.Look)
 	}
 }
+
+func TestServicesThatRunSomethingElse(t *testing.T) {
+	_, b, _, _, first := withDeploys(t)
+	stage := Stage{Name: "production", Deploy: "test"}
+	p := &promoter{Trib: b.Trib, branch: "main"}
+	defer b.startRecording(context.Background(), "main")()
+	p.events = b.events
+	ended := time.Now().UTC()
+	if err := p.report(context.Background(), stage, PromotionReport{Past: []Promotion{
+		{Ask: Ask{Commit: "other"}, State: "refused", Ended: &ended}, {Ask: Ask{Commit: first}, State: "done", Ended: &ended}}}); err != nil {
+		t.Fatal(err)
+	}
+	look := func(watcher string) []Stray {
+		t.Helper()
+		b.answers("deploy", `{"services": [{"name": "page", "commit": "`+first+`"}, {"name": "watcher", "commit": "`+watcher+`"}]}`)
+		p.strayed = nil
+		if err := p.findStrays(context.Background(), stage); err != nil {
+			t.Fatal(err)
+		}
+		rep, err := b.repo.promotions("production")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rep.Strays
+	}
+	if got := look(first); len(got) > 0 {
+		t.Errorf("complains about %v", got)
+	}
+	got := look("0123456789")
+	if len(got) != 1 || got[0].Service != "watcher" || !strings.Contains(got[0].String(), "watcher runs 01234567 there, which nobody promoted") {
+		t.Fatalf("got %v", got)
+	}
+	if again := look("0123456789"); len(again) != 1 || !again[0].Since.Equal(got[0].Since) {
+		t.Errorf("forgot since when: %v", again)
+	}
+	if got := look(first); len(got) > 0 {
+		t.Errorf("still complains about %v", got)
+	}
+}

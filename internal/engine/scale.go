@@ -1,0 +1,154 @@
+package engine
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jonnii/trib/adapter"
+	cfg "github.com/jonnii/trib/internal/config"
+)
+
+const (
+	scaleEvery = 5 * time.Second
+	scaleAfter = 15 * time.Second // how long a check waits before it is worth another worker
+	scaleIdle  = 5 * time.Minute  // how long nothing runs before there are fewer again
+	scaleAgain = time.Minute      // how often the adapter hears the number, in case a worker is gone
+	scaleSlow  = 5 * time.Minute  // how long a new worker can take to show up
+)
+
+// Scale says how many workers there may be.
+type Scale struct{ Min, Max int }
+
+// ParseScale reads a range such as 1-4.
+func ParseScale(s string) (Scale, error) {
+	low, high, ok := strings.Cut(s, "-")
+	least, err1 := strconv.Atoi(low)
+	most, err2 := strconv.Atoi(high)
+	if !ok || err1 != nil || err2 != nil || least < 0 || most < max(least, 1) {
+		return Scale{}, fmt.Errorf("-scale needs the fewest and the most workers, such as 1-4, and not %q", s)
+	}
+	return Scale{least, most}, nil
+}
+
+// load is what a pool has to do and what it has for that.
+type load struct {
+	workers int
+	each    int // how many checks one of them runs at once
+	running int
+	waiting int  // checks that have waited for a while and that another worker would help
+	aside   bool // there is something that nobody waits for
+}
+
+// scaler works out how many workers there should be. It knows nothing of how they come and
+// go: something else starts and stops them, and they show up by connecting.
+type scaler struct {
+	Scale
+	want  int
+	since time.Time // when it last wanted more
+	used  time.Time // when there was last something to do
+}
+
+// decide returns how many workers there should be now. More come only once those it wanted
+// before are there, so that a slow start doesn't look like a lack of workers. Fewer come only
+// when nothing runs, because it can't choose which ones go.
+func (s *scaler) decide(now time.Time, l load) int {
+	if s.since.IsZero() {
+		s.since = now // those that there should be at least are on their way
+	}
+	if s.used.IsZero() || l.running > 0 || l.waiting > 0 || l.aside {
+		s.used = now
+	}
+	s.want = min(max(s.want, s.Min), s.Max)
+	switch {
+	case l.waiting > 0 && (l.workers >= s.want || now.Sub(s.since) > scaleSlow):
+		each := max(l.each, 1)
+		if more := min(max(l.workers, s.want)+(l.waiting+each-1)/each, s.Max); more > s.want {
+			s.want, s.since = more, now
+		}
+	case l.aside && s.want == 0:
+		s.want, s.since = 1, now
+	case now.Sub(s.used) >= scaleIdle:
+		s.want = s.Min
+	}
+	return s.want
+}
+
+// load looks at what there is to do. A check of a kind that none of the workers take doesn't
+// count, because another one like them wouldn't either.
+func (p *Pool) load() (l load) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, w := range p.workers {
+		if p.here(w) {
+			l.workers++
+			l.running += w.busy
+			l.each = max(l.each, w.Most)
+		}
+	}
+	for _, t := range p.waiting {
+		switch {
+		case l.workers > 0 && !p.served(t.job.Kind):
+		case t.job.Aside:
+			l.aside = true
+		case l.workers == 0 || time.Since(t.queued) >= scaleAfter:
+			l.waiting++
+		}
+	}
+	return l
+}
+
+// Scale has an adapter start and stop workers, as many as there is work for.
+func (t *Trib) Scale(name string, scale Scale) error {
+	pool, ok := t.backend.(*Pool)
+	if !ok {
+		return fmt.Errorf("-scale needs -workers")
+	}
+	if !cfg.ValidName(name) {
+		return fmt.Errorf("-scale-with needs the name of an adapter, in lowercase letters, digits, - or _, and not %q", name)
+	}
+	pool.scale = func(ctx context.Context) {
+		pool.keep(ctx, scale, func(want int) (adapter.WorkersAnswer, error) {
+			var answer adapter.WorkersAnswer
+			err := t.repo.askAdapter(ctx, "trib-workers-"+name, adapter.WorkersRequest{Version: adapter.Version, Ask: "workers", Want: want}, &answer,
+				WorkPasswordVariable+"="+pool.password)
+			return answer, err
+		})
+	}
+	return nil
+}
+
+// keep makes sure that there are as many workers as there should be, until ctx is cancelled.
+// Those that are there then stay, for the next trib watch.
+func (p *Pool) keep(ctx context.Context, scale Scale, ask func(want int) (adapter.WorkersAnswer, error)) {
+	// Workers that are still there from before connect first.
+	pause(ctx, scaleAfter)
+	s := scaler{Scale: scale, want: p.load().workers}
+	asked, said, trouble := time.Time{}, -1, ""
+	for ctx.Err() == nil {
+		want := s.decide(time.Now(), p.load())
+		p.mu.Lock()
+		p.wanted = &want
+		p.mu.Unlock()
+		if want != said || time.Since(asked) >= scaleAgain {
+			answer, err := ask(want)
+			if ctx.Err() != nil {
+				return
+			}
+			why := answer.Why
+			if err != nil {
+				why = err.Error()
+			}
+			if want != said {
+				fmt.Fprintf(p.out, "wants %s\n", plural(want, "worker"))
+			}
+			if why != trouble && why != "" {
+				fmt.Fprintf(p.out, "about starting workers: %s\n", why)
+			}
+			asked, said, trouble = time.Now(), want, why
+		}
+		pause(ctx, scaleEvery)
+	}
+}

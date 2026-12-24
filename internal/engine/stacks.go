@@ -186,42 +186,66 @@ func (u *unlanded) inOrder(requests []Request) []Request {
 	return sorted
 }
 
-// behind returns the branch that has to land before some work can, according to the
-// tool that keeps the stacks. Work that includes the branches below it can go
-// ahead: they land with it, as they do in git.
-func (u *unlanded) behind(q Request, s *Stacks) string {
+// A submitted ancestor needs its own verdict, even if the child contains
+// every commit and could make a broken parent pass. A stack adapter can also
+// name a parent whose tip has changed or hasn't been submitted yet.
+func (u *unlanded) behind(q Request, s *Stacks, explicit bool) string {
+	if parent := u.nearest(q.Branch, true); parent != "" {
+		return parent
+	}
 	if s == nil {
 		return ""
 	}
 	seen := map[string]bool{q.Branch: true}
-	for on := s.On[q.Branch]; on != "" && on != u.target && !seen[on]; on = s.On[on] {
-		seen[on] = true
-		if _, ok := u.tips[on]; !ok {
-			return "" // it landed, or it was deleted
+	parent := ""
+	for on := s.On[q.Branch]; on != "" && on != u.target && u.tips[on] != ""; on = s.On[on] {
+		// Ignore cyclic metadata and edges contradicting Git ancestry.
+		if seen[on] || u.has(u.tips[on], q.Branch) {
+			return ""
 		}
-		if !u.has(q.SHA, on) {
-			return on
+		seen[on] = true
+		if parent == "" && (explicit || !u.has(q.SHA, on)) {
+			parent = on
 		}
 	}
-	return ""
+	return parent
 }
 
 // waitsFor says what some work has to wait for before trib may try it, if anything: a
 // branch below it, or an approval.
 func (l *lander) waitsFor(u *unlanded, config *Config, head string, q Request) (*Verdict, error) {
-	on := u.behind(q, l.report.Stacks)
+	on := u.behind(q, l.report.Stacks, config.Adapters.Stacks != "")
+	// A rewritten or withdrawn parent disappears from the submitted ancestry.
+	// Keep the dependency until the original base lands or the child is replaced.
+	base := ""
+	if old := verdict(l.report.Behind, q.id()); old != nil && old.Base != "" {
+		if _, pending := u.commits[old.Base]; pending {
+			on, base = old.BlockedBy, old.Base
+			if tip := u.tips[on]; tip == "" || !u.reach(tip)[base] || u.reach(tip)[q.SHA] {
+				return &Verdict{BlockedBy: on, Base: base, Restack: true,
+					Why: fmt.Sprintf("it still includes %s from %s. Restack this branch and run trib land again", short(base), on)}, nil
+			}
+		}
+	}
 	if on == "" {
 		return l.approval(u, config, head, q)
 	}
 	why := "it builds on " + on
 	if id := u.asks[u.tips[on]]; id == "" {
-		why += ", which has commits that this doesn't and isn't handed over. Hand it over too, or bring this up to date with it"
+		if u.has(q.SHA, on) {
+			why += ", which isn't handed over. Run trib land on " + on + " first"
+		} else {
+			why += ", which has commits that this doesn't and isn't handed over. Hand it over first, then restack this branch"
+		}
 	} else if v := verdict(l.report.Behind, id); verdict(l.report.Returned, id) != nil || v != nil && v.Refused {
 		why += ", which was handed back"
 	} else {
 		why += ", which lands first"
 	}
-	return &Verdict{Why: why}, nil
+	if u.reach(q.SHA)[u.tips[on]] {
+		base = u.tips[on]
+	}
+	return &Verdict{Why: why, BlockedBy: on, Base: base}, nil
 }
 
 // holdBack finds the work that has to wait.

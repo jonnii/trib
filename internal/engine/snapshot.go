@@ -38,6 +38,7 @@ type Commit struct {
 	Quarantined []string `json:"quarantined,omitempty"` // it quarantined these
 	Back        []string `json:"back,omitempty"`        // it put these back
 	Reverts     string   `json:"reverts,omitempty"`     // it took this one out
+	Hotfixes    []string `json:"hotfixes,omitempty"`    // it has these in some form, which an environment got first
 }
 
 // StageSnapshot is how far a stage has got and what is happening to the rest.
@@ -83,6 +84,10 @@ type EnvironmentSnapshot struct {
 	Deploys bool `json:"deploys,omitempty"`
 	// Promotions are the ones that trib carried out or refused, newest first.
 	Promotions []Promotion `json:"promotions,omitempty"`
+	// Hotfix has what it runs, or is about to, that didn't come from the branch.
+	Hotfix *HotfixLine `json:"hotfix,omitempty"`
+	// Strays are the services that run something that nobody promoted.
+	Strays []Stray `json:"strays,omitempty"`
 }
 
 func (t *Trib) Snapshot(ctx context.Context, branch string) (*Snapshot, error) {
@@ -104,6 +109,7 @@ func (t *Trib) snapshot(branch, ref string, shared bool) (*Snapshot, error) {
 		return nil, err
 	}
 	s := &Snapshot{Repo: path.Base(t.repo.Dir), Branch: ref, Taken: time.Now()}
+	var lines map[string]*HotfixLine
 	if shared {
 		if url, err := t.repo.git("remote", "get-url", remoteName); err == nil {
 			s.Repo = strings.TrimSuffix(path.Base(url), ".git")
@@ -111,7 +117,10 @@ func (t *Trib) snapshot(branch, ref string, shared bool) (*Snapshot, error) {
 		if s.Queue, err = t.queue(branch, head); err != nil {
 			return nil, err
 		}
-		if err := t.repo.folders(head, s.Queue); err != nil {
+		if lines, err = t.hotfixLines(ref, config, s.Queue); err != nil {
+			return nil, err
+		}
+		if err := t.extents(head, config, s.Queue); err != nil {
 			return nil, err
 		}
 	}
@@ -125,6 +134,9 @@ func (t *Trib) snapshot(branch, ref string, shared bool) (*Snapshot, error) {
 		st, err := t.stageSnapshot(head, config, stage)
 		if err != nil {
 			return nil, err
+		}
+		if st.Environment != nil {
+			st.Environment.Hotfix = lines[stage.Name]
 		}
 		s.Stages = append(s.Stages, *st)
 		furthest = max(furthest, st.Behind)
@@ -144,7 +156,7 @@ func (t *Trib) environmentSnapshot(head string, config *Config, stage Stage) (*E
 	if err != nil {
 		return nil, err
 	}
-	e.Promotions = rep.Past
+	e.Promotions, e.Strays = rep.Past, rep.Strays
 	if _, e.Running, err = t.repo.tag(stage.EnvironmentTag()); err != nil {
 		return nil, err
 	}
@@ -263,22 +275,22 @@ func trailers(key string) string {
 func (r Repo) history(ref string, skip, n int) ([]Commit, error) {
 	out, err := r.git("log", "--first-parent", fmt.Sprint("--skip=", skip), fmt.Sprint("--max-count=", n),
 		"-z", "--format=%H%n%P%n%an%n%cI%n"+trailers(landedTrailer)+"%n"+trailers(quarantineTrailer)+"%n"+
-			trailers(backTrailer)+"%n"+trailers(revertTrailer)+"%n%s%n%b", ref)
+			trailers(backTrailer)+"%n"+trailers(revertTrailer)+"%n"+trailers(hotfixTrailer)+"%n%s%n%b", ref)
 	if err != nil {
 		return nil, err
 	}
 	var commits []Commit
 	for entry := range strings.SplitSeq(strings.TrimSuffix(out, "\x00"), "\x00") {
-		f := strings.SplitN(entry, "\n", 10)
-		if len(f) != 10 {
+		f := strings.SplitN(entry, "\n", 11)
+		if len(f) != 11 {
 			return nil, fmt.Errorf("unexpected output from git log: %q", entry)
 		}
 		when, err := time.Parse(time.RFC3339, f[3])
 		if err != nil {
 			return nil, err
 		}
-		c := Commit{SHA: f[0], Author: f[2], Time: when, Title: f[8],
-			Quarantined: strings.Fields(f[5]), Back: strings.Fields(f[6]), Reverts: f[7]}
+		c := Commit{SHA: f[0], Author: f[2], Time: when, Title: f[9],
+			Quarantined: strings.Fields(f[5]), Back: strings.Fields(f[6]), Reverts: f[7], Hotfixes: words(f[8:9])}
 		if f[4] != "" {
 			l := Landing{Together: 1}
 			l.read(f[4])
@@ -287,7 +299,7 @@ func (r Repo) history(ref string, skip, n int) ([]Commit, error) {
 		if strings.Contains(f[1], " ") {
 			// A merge's subject only names a branch. GitHub puts what the
 			// branch was for on the next line.
-			if line, _, _ := strings.Cut(strings.TrimSpace(f[9]), "\n"); line != "" {
+			if line, _, _ := strings.Cut(strings.TrimSpace(f[10]), "\n"); line != "" {
 				c.Title = line
 			}
 		}
@@ -402,6 +414,9 @@ func (e *EnvironmentSnapshot) say(out io.Writer, s StageSnapshot) {
 	if e.Same != "" {
 		fmt.Fprintf(out, "  %s needn't go there, since it only changes files that never need a build\n", short(e.Same))
 	}
+	if e.Hotfix != nil {
+		e.Hotfix.say(out, s.Name)
+	}
 	if e.Ready != "" && e.Running != "" {
 		fmt.Fprintf(out, "  %s passed %s and is %s newer\n", short(e.Ready), e.After, commits(e.Newer))
 		if e.Deploys {
@@ -412,6 +427,9 @@ func (e *EnvironmentSnapshot) say(out io.Writer, s StageSnapshot) {
 		if p := e.Promotions[0]; p.Ended == nil || p.State != "done" && time.Since(*p.Ended) < 24*time.Hour {
 			fmt.Fprintf(out, "  %s\n", p)
 		}
+	}
+	for _, stray := range e.Strays {
+		fmt.Fprintf(out, "  %s\n", stray)
 	}
 }
 

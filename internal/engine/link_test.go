@@ -121,6 +121,12 @@ func TestTheForgeStopsTelling(t *testing.T) {
 	if l.quiet() {
 		t.Error("relies on the forge, which didn't tell about a branch")
 	}
+	l.hear(PageNews{Kind: adapter.Pushed, Branch: requestBranchPrefix("release/next") + "team/b"})
+	l.looking()
+	l.found([]Event{{Kind: WorkHandedOver, Branch: "team/b"}})
+	if !l.quiet() {
+		t.Error("doesn't know that a request is about the branch it hands over")
+	}
 	l.hear(PageNews{Kind: adapter.Pushed, Branch: "b"})
 	l.looking()
 	l.alive = time.Now().Add(-time.Hour)

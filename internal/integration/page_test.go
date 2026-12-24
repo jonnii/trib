@@ -64,12 +64,19 @@ func TestPageIsOnlyForThisMachine(t *testing.T) {
 	if w := get("GET", "127.0.0.1:7337", "/"); w.Code != 200 || !strings.Contains(w.Body.String(), "page.js") {
 		t.Errorf("no page: %d", w.Code)
 	}
-	var s engine.Snapshot
+	var s struct {
+		engine.Snapshot
+		Page string `json:"page"`
+	}
 	if err := json.NewDecoder(get("GET", "localhost:7337", "/status.json").Body).Decode(&s); err != nil {
 		t.Fatal(err)
 	}
 	if len(s.Commits) != 1 || s.Stages[0].State != "waiting" {
 		t.Errorf("got %+v", s)
+	}
+	// Otherwise a tab would always say that it is outdated, or never.
+	if w := get("GET", "localhost:7337", "/"); s.Page == "" || !strings.Contains(w.Body.String(), `data-version="`+s.Page+`"`) {
+		t.Errorf("the page isn't version %q", s.Page)
 	}
 }
 

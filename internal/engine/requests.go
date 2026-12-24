@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/url"
@@ -14,7 +15,23 @@ import (
 // target like release/next cannot overlap requests for release.
 const requestRefs = tribRefs + "requests/"
 
+// requestBranches is where the same goes for clients that may only push branches,
+// as in some hosted agent environments. They are nobody's work.
+const requestBranches = "trib/requests/"
+
 func requestPrefix(target string) string { return requestRefs + url.PathEscape(target) + "/" }
+
+func requestBranchPrefix(target string) string { return requestBranches + url.PathEscape(target) + "/" }
+
+// requested is the branch that a push is about, which for a request is the one handed over.
+func requested(pushed string) string {
+	if rest, ok := strings.CutPrefix(pushed, requestBranches); ok {
+		if _, branch, ok := strings.Cut(rest, "/"); ok {
+			return branch
+		}
+	}
+	return pushed
+}
 
 // id identifies an attempt, even when the same work is handed over again.
 // Older clients pushed the request itself as the tip of the branch.
@@ -27,16 +44,19 @@ func (q Request) id() string {
 
 type marker struct {
 	id, head, title string
+	branch          string // the work it hands over
+	ref             string // where the remote has it
 	when            time.Time
 }
 
-func (r Repo) markers(target string) (map[string]marker, error) {
-	prefix := requestPrefix(target)
-	out, err := r.git("for-each-ref", "--format=%(refname)%00%(objectname)%00%(parent)%00%(committerdate:iso-strict)%00%(contents:subject)", prefix)
+// markers lists the requests to land on a branch, newest first.
+func (r Repo) markers(target string) ([]marker, error) {
+	refs, branches := requestPrefix(target), branchRefs+requestBranchPrefix(target)
+	out, err := r.git("for-each-ref", "--sort=-committerdate", "--format=%(refname)%00%(objectname)%00%(parent)%00%(committerdate:iso-strict)%00%(contents:subject)", refs, branches)
 	if err != nil {
 		return nil, err
 	}
-	found := make(map[string]marker)
+	var found []marker
 	for line := range strings.Lines(out) {
 		f := strings.SplitN(strings.TrimSuffix(line, "\n"), "\x00", 5)
 		if len(f) != 5 || !isID(f[2]) {
@@ -46,9 +66,24 @@ func (r Repo) markers(target string) (map[string]marker, error) {
 		if err != nil {
 			return nil, err
 		}
-		found[strings.TrimPrefix(f[0], prefix)] = marker{f[1], f[2], f[4], when}
+		m := marker{id: f[1], head: f[2], title: f[4], ref: f[0], when: when}
+		if branch, ok := strings.CutPrefix(f[0], branches); ok {
+			m.branch, m.ref = branch, "refs/heads/"+strings.TrimPrefix(f[0], branchRefs)
+		} else {
+			m.branch = strings.TrimPrefix(f[0], refs)
+		}
+		found = append(found, m)
 	}
 	return found, nil
+}
+
+// requestFor finds the newest request to land a commit as the tip of a branch.
+func requestFor(markers []marker, branch, head string) (marker, bool) {
+	i := slices.IndexFunc(markers, func(m marker) bool { return m.branch == branch && m.head == head })
+	if i < 0 {
+		return marker{}, false
+	}
+	return markers[i], true
 }
 
 // pending also recognizes requests from clients that used a trailer on the branch.
@@ -57,13 +92,13 @@ func (r Repo) pending(target, branch string, work []workCommit) (marker, bool, e
 	if err != nil {
 		return marker{}, false, err
 	}
-	m := markers[branch]
 	tip := work[0]
+	m, ok := requestFor(markers, branch, tip.sha)
 	remote, err := r.ref(branchRefs + branch)
 	if err != nil {
 		return marker{}, false, err
 	}
-	if m.head != tip.sha || remote != tip.sha {
+	if !ok || remote != tip.sha {
 		if tip.asks != target {
 			return m, false, nil
 		}
@@ -76,14 +111,23 @@ func (r Repo) pending(target, branch string, work []workCommit) (marker, bool, e
 	return m, verdict(rep.Returned, m.id) == nil, nil
 }
 
-func (r Repo) legacyQueue(target string) (bool, error) {
+// understood says which kinds of requests the worker knows.
+func (r Repo) understood(target string) (refs, branches bool, err error) {
 	name := queueRefs + target
 	if id, err := r.ref(name); err != nil || id == "" {
-		return false, err
+		return true, true, err
 	}
 	var rep QueueReport
-	err := r.readReport(name, &rep)
-	return !rep.RequestRefs, err
+	if err := r.readReport(name, &rep); err != nil {
+		return false, false, err
+	}
+	refs, branches = rep.RequestRefs, rep.RequestBranches
+	// While an older worker makes way for this one, it can still write the report last.
+	var w Worker
+	if err := r.readReport(workerRefs+target, &w); err != nil {
+		return false, false, err
+	}
+	return refs || slices.Contains(w.Capabilities, "request-refs"), branches || slices.Contains(w.Capabilities, "request-branches"), nil
 }
 
 // A legacy push can succeed even if its reply is lost. Only follow it
@@ -142,11 +186,11 @@ func (t *Trib) submit(ctx context.Context, head, ref, branch, target, title stri
 	title = strings.Join(strings.Fields(title), " ")
 	// The checked client can advance before the machine running watch.
 	// Only use the old protocol for an existing, pre-upgrade queue.
-	legacy, err := t.repo.legacyQueue(target)
+	refs, branches, err := t.repo.understood(target)
 	if err != nil {
 		return "", err
 	}
-	if legacy {
+	if !refs {
 		fmt.Fprintln(t.out, "the worker predates request refs, using an empty Trib-Land commit")
 		return t.submitCommit(ctx, head, branch, target, title)
 	}
@@ -155,22 +199,35 @@ func (t *Trib) submit(ctx context.Context, head, ref, branch, target, title stri
 	if err != nil {
 		return "", err
 	}
+	// A name here and at the remote. Some machines may push branches and nothing else.
 	name := requestPrefix(target) + branch
-	old, err := t.repo.ref(name)
-	if err != nil {
-		return "", err
+	places := [][2]string{{name, name}}
+	if branches {
+		name := requestBranchPrefix(target) + branch
+		places = append(places, [2]string{branchRefs + name, "refs/heads/" + name})
 	}
-	_, err = t.repo.remoteGit(ctx, "push", "--quiet", "--no-verify", "--atomic", "--force-with-lease="+name+":"+old, remoteName, head+":refs/heads/"+branch, id+":"+name)
-	if err != nil {
-		if ctx.Err() != nil || strings.Contains(err.Error(), "stale info") {
-			return "", err // someone else handed it over in the meantime
+	for _, place := range places {
+		old, readErr := t.repo.ref(place[0])
+		if readErr != nil {
+			return "", readErr
 		}
-		// Some machines may push branches and nothing else.
+		var pushErr error
+		_, pushErr = t.repo.remoteGit(ctx, "push", "--quiet", "--no-verify", "--atomic", "--force-with-lease="+place[1]+":"+old, remoteName, head+":refs/heads/"+branch, id+":"+place[1])
+		if pushErr == nil {
+			err = nil
+			break
+		}
+		if ctx.Err() != nil || strings.Contains(pushErr.Error(), "stale info") {
+			return "", pushErr // someone else handed it over in the meantime
+		}
+		err = cmp.Or(err, pushErr)
+	}
+	if err != nil {
 		id, commitErr := t.submitCommit(ctx, head, branch, target, title)
 		if commitErr != nil {
 			return "", err
 		}
-		fmt.Fprintln(t.out, "could not push a request ref from here, so used an empty Trib-Land commit")
+		fmt.Fprintln(t.out, "could not push a request from here, so used an empty Trib-Land commit")
 		return id, nil
 	}
 	fmt.Fprintf(t.out, "handed over %s, to land on %s\n", branch, target)
@@ -196,7 +253,7 @@ func (r Repo) emptyCommit(ctx context.Context, head, message string) (string, er
 
 // scan matches requests only to unmerged branch tips. A push or deletion
 // withdraws the request, even if no client was there to clear its ref.
-func (r Repo) scan(target, head string) ([]Request, map[string]marker, error) {
+func (r Repo) scan(target, head string) (found []Request, stale []marker, err error) {
 	defer r.lockRefs()()
 	tips, err := r.tips(head)
 	if err != nil {
@@ -206,13 +263,29 @@ func (r Repo) scan(target, head string) ([]Request, map[string]marker, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	var found []Request
+	used := map[string]bool{}
+	var hotfixes []Request
 	for _, tip := range tips {
-		m := markers[tip.branch]
+		if isHotfixBranch(tip.branch) {
+			// Every hotfix has to get to the main branch too, before anything else does.
+			if isHotfixBranch(target) {
+				continue
+			}
+			fixes, err := r.missing(tip.sha, head)
+			if err != nil {
+				return nil, nil, err
+			}
+			if len(fixes) > 0 {
+				hotfixes = append(hotfixes, Request{SHA: tip.sha, Branch: tip.branch, Author: tip.author, email: tip.email, Time: tip.time,
+					Since: tip.time, State: "waiting", mends: fixes, Title: r.hotfixTitle(tip.sha, fixes)})
+			}
+			continue
+		}
+		m, ok := requestFor(markers, tip.branch, tip.sha)
 		q := Request{SHA: tip.sha, Branch: tip.branch, Author: tip.author, email: tip.email, Time: tip.time, Title: tip.title, State: "waiting"}
-		if m.head == tip.sha {
-			q.marker, q.Time, q.Title = m.id, m.when, m.title
-			delete(markers, tip.branch)
+		if ok {
+			q.marker, q.markerRef, q.Time, q.Title = m.id, m.ref, m.when, m.title
+			used[m.ref] = true
 		} else if tip.lands != target {
 			continue
 		}
@@ -222,7 +295,7 @@ func (r Repo) scan(target, head string) ([]Request, map[string]marker, error) {
 		}
 	}
 	slices.SortStableFunc(found, func(a, b Request) int { return a.Time.Compare(b.Time) })
-	return found, markers, nil
+	return append(hotfixes, found...), slices.DeleteFunc(markers, func(m marker) bool { return used[m.ref] }), nil
 }
 
 func (r Repo) requests(target, head string) ([]Request, error) {
@@ -232,16 +305,15 @@ func (r Repo) requests(target, head string) ([]Request, error) {
 
 // Clean up withdrawn or independently merged work. A concurrent resubmission
 // wins the lease. Any leftover refs will be retried on the next pass.
-func (l *lander) cleanRequests(ctx context.Context, stale map[string]marker) {
+func (l *lander) cleanRequests(ctx context.Context, stale []marker) {
 	if len(stale) == 0 {
 		return
 	}
 	args := []string{"push", "--quiet", "--no-verify"}
 	var deletes []string
-	for branch, m := range stale {
-		name := requestPrefix(l.branch) + branch
-		args = append(args, "--force-with-lease="+name+":"+m.id)
-		deletes = append(deletes, ":"+name)
+	for _, m := range stale {
+		args = append(args, "--force-with-lease="+m.ref+":"+m.id)
+		deletes = append(deletes, ":"+m.ref)
 	}
 	args = append(args, remoteName)
 	if _, err := l.repo.remoteGit(ctx, append(args, deletes...)...); err != nil {
@@ -259,10 +331,9 @@ func (l *lander) guardRequests(ctx context.Context, work []Request) (leases, del
 		}
 		want["refs/heads/"+q.Branch] = q.SHA
 		if q.marker != "" {
-			name := requestPrefix(l.branch) + q.Branch
-			want[name] = q.marker
-			leases = append(leases, "--force-with-lease="+name+":"+q.marker)
-			deletes = append(deletes, ":"+name)
+			want[q.markerRef] = q.marker
+			leases = append(leases, "--force-with-lease="+q.markerRef+":"+q.marker)
+			deletes = append(deletes, ":"+q.markerRef)
 		}
 	}
 	if len(want) == 0 {

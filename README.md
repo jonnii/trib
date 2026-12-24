@@ -1,5 +1,7 @@
 # trib
 
+**[Read the docs](https://jonnii.github.io/trib/)**
+
 trib verifies commits and marks how far verification has got. It is meant to
 grow into a self-hosted alternative to GitHub Actions for repositories where
 agents write most of the commits. This first version does just enough to check
@@ -17,7 +19,7 @@ at**trib**ution: each commit carries the evidence of the test runs behind it.
 
 ## Use
 
-[Read the docs](https://jonnii.github.io/trib/) or [try your first verified commit](doc/src/quickstart.md) in a local repository.
+[Try your first verified commit](doc/src/quickstart.md) in a local repository.
 
 Install with `go install github.com/jonnii/trib@latest`. It needs git 2.38 or
 newer, and Linux or macOS. Then commit a `trib.yaml`:
@@ -301,8 +303,29 @@ The worker still accepts older clients' `Trib-Land` trailers. If an existing que
 report comes from an older worker, clients print a notice and use the old empty commit
 until the worker upgrades. With no report yet, clients use request refs, so start new
 queues with an updated worker. The remote must support atomic pushes, and the worker needs
-permission to delete request refs. Where a client may push branches but not those refs, as in
-some hosted agent environments, `trib land` says so and uses the empty commit instead.
+permission to delete request refs. Some hosted agent environments let a client push
+branches but no other refs. There the request is a branch, `trib/requests/<target>/<branch>`,
+which the worker removes in the same way. If that can't be pushed either, or the worker is
+older, `trib land` says so and uses the empty commit instead.
+
+### Previewing conflicts
+
+Run `trib conflicts` after committing and before handing over work. It compares
+the committed HEAD separately with the target (default `main`), queued work and
+active or quiet branches from status. Use `-ref` for another target or `-local`
+to skip fetching. Staged and unstaged changes stay out of the preview.
+
+Git tries each merge without changing your checkout. The report separates
+conflicts from files both sides changed cleanly since their common ancestor.
+For other branches, it omits overlaps inherited from the target and conflicts
+already present there on paths your branch left alone.
+If the reported parent changed, restack with your stacking tool and check again.
+A clean preview can change as branches move or multiple changes land together.
+
+`trib conflicts -json` includes the head SHA, each compared tip in `against`,
+and the parent in `restack` when needed. A comparison can list `conflicts` or
+`shared` paths, or flag unrelated history with `unrelated`. Findings are advisory
+and exit successfully. This command never submits work or changes the queue.
 
 ### From an agent
 
@@ -351,10 +374,32 @@ report, status shows `quiet`. A network outage can also interrupt reports.
 During landing, `trib land` and `trib status` show elapsed check times and the median
 of recent successful runs when at least three timings are available.
 
-A branch that builds on another lands after it, whichever was handed over first. Landing
-the top of a stack takes along everything below it. If your team keeps stacks with
-stackit or GitHub, trib can ask those, so that it also knows once the lower branch has
-changed: see [ADAPTERS.md](ADAPTERS.md).
+Submit each branch of a stack with `trib land -no-wait`. When the queue can see
+both requests, the parent lands first and the child waits for the next run. A child
+can't hide a failing parent by fixing it in the same batch. Independent branches
+can still land together. If a parent is handed back, fix it and resubmit it.
+If you rewrite or remove a parent that the worker saw in a waiting child,
+the child stays held while it includes the superseded commit. Restack the
+child and submit its new tip. In `trib status -json`, `blockedBy` names the
+parent and `restack: true` flags this case.
+
+In `trib status` and the dashboard, expand or read the branch details to see
+where a parent relationship came from and which commits recorded passing checks.
+For held work, follow the suggested next step. It can point several levels down
+a stack to the branch that needs submission, repair or approval.
+
+In `trib status -json`, `onSource` identifies the source of `on` (Git ancestry
+or the adapter name). For work with file changes, `evidence` maps first-stage
+checks to commit IDs and `unproven` lists checks without matching evidence.
+These describe the branch tip. The worker checks the actual merge separately
+and can reuse evidence if the inputs still match. A request's `next` gives
+recovery guidance when available.
+
+A configured stacks adapter can identify an unsubmitted parent, even after a
+rewrite. Submit that parent too. Without an adapter, Git ancestry only orders
+requests the worker sees together. Submitting the top alone can still take
+unsubmitted commits with it. Push and submit parents first. Use your stacking
+tool to restack, then resubmit changed tips. See [ADAPTERS.md](ADAPTERS.md).
 
 Anyone who can push a branch can land it. To have a person look at some of the work first,
 see below.
@@ -397,7 +442,8 @@ GitHub needs, and for how to approve a pull request that your agent opened as yo
 Stages run in order. The first one checks the newest commit on the branch, and is
 what work has to pass to land. Each later stage only takes commits that passed the
 one before it, so it can be slower. `trib watch` follows them all, and the later
-ones never hold up landing.
+ones never hold up landing: checks on this machine run one at a time, and give way to work
+that wants to land. After giving way for 10 minutes, a check runs next to it.
 
 A stage can check a commit where it runs, instead of its files. Give it an
 `environment`: a URL that answers with the full hash of the commit running there.
@@ -484,7 +530,8 @@ production runs 5db743e8, and it passed there
 
 - `-from` is the commit that you saw running there. If something else runs there by the time
   trib gets to it, trib refuses, because that isn't what you looked at.
-- Only a commit that main has been at, and that has passed the stage before, can go there.
+- Only a commit that main has been at, and that has passed the stage before, can go there, or
+  a [hotfix](#hotfixes).
   What becomes ready while you look isn't included.
 - To go back, use the same command with an older verified commit. The preview
   shows what it would take away. If production never verified that commit,
@@ -496,13 +543,63 @@ production runs 5db743e8, and it passed there
 - Anyone who can push that can promote, agents too, and the name is the one in their git
   settings.
 
-The page shows the same, with every changed line. To let people promote from it too, give
+The page shows the same, with every changed line: choose Promote beside the stage in the
+river, which also says what newer commits still wait for. To let people promote from it too, give
 `trib watch` its address with `-page https://…` and its password in `TRIB_PASSWORD`. Then
 everybody with that password can promote, and trib notes the user name they gave. The page
 still can't write to the repository: `trib watch` asks it what people decided.
 
 What was promoted before trib could do this can't promote anything itself. So don't put trib
 back to such a version with trib.
+
+### Hotfixes
+
+When production needs a fix now, main may have a lot more that isn't ready. A hotfix goes on
+top of what production runs, and brings nothing else:
+
+```
+$ trib hotfix production fix/login
+made fix/login off d5f8ce69, which is what production runs
+$ trib commit -m "Let people log in again"
+$ trib land -hotfix production
+landed on trib/hotfix/production as 7c21b0aa, 1m12s after it was handed over
+$ trib promote production
+```
+
+`trib watch -land` lands it on `trib/hotfix/production`, a branch that it makes when the first
+hotfix comes. More hotfixes go on top of each other there. They need the checks of all
+stages before production, except for those of stages with an environment, such as staging,
+which never run a hotfix. An open pull request holds a hotfix like any other work.
+`trib promote production` then proposes the newest hotfix, and a person still decides.
+
+If there is no time for a check, a hotfix can skip it, with the reason:
+
+```
+trib commit -skip test,soak -why "nobody can log in" -m "Let people log in again"
+```
+
+That puts `Trib-Skip` and `Trib-Skip-Reason` trailers in the commit, which you can also write
+by hand. They only count on the hotfix branch. trib runs the skipped checks once the hotfix has
+landed there, without holding it up, and `trib status` and `trib promote` say how they did.
+
+Main needs every hotfix too, or the next promotion would undo it:
+
+- trib merges each one into main as soon as it lands, first in line and with all of main's
+  checks.
+- If it conflicts or fails there, `trib status` says so. Merge it into a branch off main by
+  hand, or write a better fix there, with the trailer `Trib-Hotfix: 7c21b0aa` in its commit
+  message. Land that as usual.
+- Until main has a hotfix in one of these ways, and that wasn't reverted or quarantined since,
+  trib refuses to promote a commit from main that lacks it. It takes your word that a commit
+  with the trailer does the same. A test that comes with the hotfix, and goes to main as
+  well, is better proof.
+
+Once production runs a commit from main again, the hotfix branch is gone. Going back to what
+production ran before takes a hotfix away, and `trib promote` warns about that. `trib hotfix
+production` shows the hotfixes there are and whether main has them.
+
+Hotfixes go through `trib watch`, so they need it to work. If that is what broke, deploy in your
+usual way.
 
 ## Sharing tags
 
@@ -546,25 +643,60 @@ network or a push fails, it keeps retrying without repeating checks that passed.
 far each stage has got, what is being checked now, and what broke, and `trib status
 -json` has all that the page shows, for programs and agents.
 
-The page starts with what needs a person: pull requests to approve, commits left in
+The top of the page shows the queue counts and the state of each stage. Pick a stage to see
+its checks and history. An environment shows the commit it runs, even while that commit
+is waiting for verification.
+
+Below that, the page lists what needs a person: pull requests to approve, commits left in
 quarantine, and work that was handed back and that nobody touched for three hours. What holds
 up the most other work comes first.
 
-Below that is a river of all work, with a dot for each piece, so that it still fits on a
-phone with hundreds of them. The river is as wide as the work in it: first what nobody has
-handed over yet, with stacked branches tied together, then what is in line, in groups that
-land on the same run of the checks, and then what is being checked. Work that was handed back
-or that waits for an approval sits at the side. Pick a stretch to list what is in it, or
-search for a title, an author or a folder to see where it is. The time until work lands is
-an estimate from recent runs, and assumes that nothing fails.
+The river shows all work, with a dot for each piece, so that it still fits on a phone with
+hundreds of them. The river is as wide as the work in it: first what nobody has handed over
+yet, with stacked branches tied together, then what is in line, in groups that land on the
+same run of the checks, and then what is being checked. Work that was handed back or that
+waits for an approval sits at the side.
 
-The river ends in the branch, drawn like `git log` with its tags: each stage is a label on the
-commit it is at, so stages at the same commit share a line, and the commits between them are
-what the later stage doesn't have yet. More than four of those fold up. Pick a label to see
-how the branch got there, newest at the top. The line gets darker at each stage's tag, and turns red where a
-check fails. Commits that were quarantined leave it for a line beside it, and those that
-were put back join it again. An hour after main was mended, that folds into one row, as do
-long stretches in which nothing broke.
+A dot is hollow until its work is handed over, and comes in three sizes: up to 50 changed
+lines, up to 400, and more. The ring around it shows how many of the checks that it needs to
+land have passed: on its branch at first, and for real once it is being checked. There is no
+ring if trib knows of none. Red with a cross means that a check failed or that it conflicts
+with what has landed. Joined dots build on each other, and dashed ones had nothing new for a
+day.
+
+Point at a dot to see what it is, whose and how old, and pick it for the rest. Pick a
+stretch to list what is in it, or search for a title, an author or a folder to see where it
+is. The time until work lands is an estimate from recent runs, and assumes that nothing
+fails.
+
+Press `/` to search and `Esc` to dismiss a selection. With the river in focus, use up and
+down to move between stretches, then left and right to pick a dot and Enter to open it.
+Opening a branch highlights its dependencies and the work that builds on it. Pick
+**Follow branch** to keep its position above the river while you look at other work.
+The link remembers the branch and shows where it landed while it is in the recent history.
+
+If [workers](#running-checks-on-other-machines) run the checks, a line under the stages has a
+place for each check that they can run at once, hatched where one runs. Pick it to see what
+each worker runs, for how long, and what waits for one.
+
+On wide screens the right column shows work and recent landings until you select something.
+On a phone, details open full screen with matching events below them.
+
+The river ends in the branch, drawn like `git log` with its tags: each stage is a label on
+the commit it is at, so stages at the same commit share a line, and the commits between them
+are what the later stage doesn't have yet. More than four of those fold up. Pick a label to
+see how the branch got there, newest at the top.
+
+While a stage is on its way to a newer commit, a line of its own runs left of the branch,
+from the commit it has passed to the one it will be at if all goes well, where its label
+waits as an outline. The line is hatched while the checks run or trib deploys, with how long
+that has taken and usually takes. It is dotted while something else goes first, and red with
+a cross where a check failed.
+
+The line of the branch gets darker at each stage's tag, and turns red where a check fails.
+Commits that were quarantined leave it for a line beside it, and those that were put back
+join it again. An hour after main was mended, that folds into one row, as do long stretches
+in which nothing broke.
 
 What happened is beside the river, newest first, and grows as it happens. On a phone it stays at
 the bottom of the screen. Pick a stage, a commit or a piece of work, or search, and only the
@@ -621,6 +753,9 @@ trib saying so. For that, `trib watch` needs to know the page (`-page`, as for
 [promoting](https://jonnii.github.io/trib/stages/#promoting)): it then tells the page whenever it did something. Otherwise, or if
 that doesn't get through, the page looks every few seconds while someone has it open.
 
+A tab that was open when `trib serve` was replaced says so if the new version has another page,
+and offers to reload. It never reloads by itself. A reload keeps what you were looking at.
+
 The page never writes to the repository and only accepts connections from the machine it runs on. To
 let others in, set `TRIB_PASSWORD` to at least 20 random characters and pass an
 address such as `-addr 0.0.0.0:7337`. The browser asks for the password, and any
@@ -635,7 +770,8 @@ the repository. If it was built without git's information, put the commit in
 
 `deploy/Dockerfile` keeps `trib watch` running on this repository. It needs one
 variable, `TRIB_DEPLOY_KEY`: the private half of a GitHub deploy key with write
-access, which reaches this repository and nothing else. It listens on no ports.
+access, which reaches this repository and nothing else. It listens on no ports, unless you set
+`TRIB_WORKERS`.
 
 Checks run whatever is on main, so the container runs them as a separate user
 with `-check-user`. They can't read the key, but they can read the repository and
@@ -684,6 +820,65 @@ The same image shows the page if you start it with `tini -- trib-start serve`. I
 listens on `PORT`, or 8080, and also needs `TRIB_PASSWORD`. Run it as a separate
 container from the watcher. It never writes to the repository, so give it a
 read-only deploy key.
+
+It is also a [worker](#running-checks-on-other-machines) if you start it with `tini -- trib-start
+work`. That needs no deploy key, only `TRIB_WATCHER` for the address, and
+`TRIB_WORK_PASSWORD`. `TRIB_TAKE` and `TRIB_MOST` say what it takes. Set `TRIB_WORKERS` on the
+watcher to the address to listen on, such as `:7338`, and the same password. To have more workers
+when there is work for them, set `TRIB_SCALE` there, such as `1-2`, and `TRIB_ADAPTER_RAILWAY_WORKER`
+to the name of the worker's service.
+
+## Running checks on other machines
+
+By default checks run where `trib watch` runs, and for a small project that is enough. With
+workers, `trib watch` only coordinates: it merges, keeps the queue and moves tags, and every
+command in `trib.yaml` runs elsewhere, including the runs that look for what broke.
+
+```sh
+# Both need the same password, of at least 20 characters.
+export TRIB_WORK_PASSWORD=...
+trib watch -land -workers :7338                                  # needs a key that can push
+trib work -for http://watcher.internal:7338 -take fast=2,soak=1  # in a clone, or after git init
+```
+
+**What a worker takes.** The kind of a check is the stage it is for. `-take fast=4,soak=3 -most 5`
+runs up to four checks of `fast` and three of `soak`, and never more than five in all. `other=1`
+stands for the stages that it doesn't name. Without `-take`, a worker takes everything, as many
+at once as the machine has cores. When there is a choice, checks that somebody waits for go
+first, and those of earlier stages before later ones. A soak that is under way isn't stopped for
+that, so leave room: with the numbers above, two places are never taken by soaks.
+
+**What the jobs on a worker share.** They have one clone, one home directory and so the caches of
+the build tools. Each has its own checkout and its own `TMPDIR`. `TRIB_SLOT` is a number from 0 that no
+other job on the worker has at the time, for checks that need a port or a database.
+[What stays between runs](#what-stays-between-runs) stays on each worker, and a check goes back to
+the worker that ran it last if that has room.
+
+**What it needs.** Workers connect to `trib watch`, so they can come and go. They fetch commits
+from it too, with git, so they need no access to the remote and no key. That way they
+also get merges that are being checked and are on no branch yet. They can't push anything.
+The connection isn't encrypted. Keep it on a private network, or put something in front
+that speaks HTTPS. Use `-check-user` on workers for the reasons [above](#watching-from-a-server).
+Whoever has the password can read the repository and say that a check passed, so checks don't
+get to see it.
+
+**When a worker goes away,** or says nothing for 30 seconds, another one gets its job. A job
+that did that to two workers counts as failed, since it may be why. If no worker takes a kind of
+work, it waits, and `trib watch` never runs it itself. `trib status` shows the workers, what they
+run and what waits, and so does `queue.worker.pool` in `trib status -json`.
+
+**As many as there is work for.** `trib watch` can start and stop workers through an
+[adapter](ADAPTERS.md#workers):
+
+```sh
+export TRIB_ADAPTER_LOCAL_WORKER='trib work -for http://localhost:7338 -take fast=2'
+trib watch -land -workers :7338 -scale 1-4 -scale-with local
+```
+
+When a check that somebody waits for has had no room for 15 seconds, there will be more workers,
+up to four here. When nothing has run for 5 minutes, there will be one again. In between trib
+doesn't stop any, because a check could be running there. All of them are alike, so give each a
+setup that takes every kind of work, or keep one that does running yourself.
 
 ## Finding what broke
 
@@ -916,7 +1111,8 @@ made-up clients that share a repository for half an hour or so, with a real `tri
 and `trib land`. What happens is random: they make conflicting changes, break things,
 stack branches, change work that is in line, push straight to main, or never come back. The
 network fails, checks are flaky, the environment breaks, and the watcher gets killed in the
-middle of a push.
+middle of a push. In half of the simulations, workers run the checks, and
+those stop, crash, get slow, or can't be reached for a while.
 
 ```
 go test ./internal/engine -run TestSimulation -v                # a few, as part of the tests
@@ -963,3 +1159,51 @@ Use `script/trib` in place of `trib`. It builds the version at
 Work on trib goes through its own queue. Commit with `script/trib commit`, then run
 `script/trib land` on your branch. Run `git fetch origin tag confidence/fast --force`
 first if your clone doesn't have the newest version.
+
+### Measuring verification cost
+
+Run these from the repository root. The first measures JSON encoding, decoding
+and replay, and log compaction in memory. The second runs real agents and a
+watcher in a temporary copy with simulated checks and network delay.
+
+```sh
+go test ./internal/engine -run '^$' -bench '^BenchmarkEvents$' -benchmem -count 5
+go run ./load -agents 5 -each 4 -seed 1 -check 1s -latency 50ms
+```
+
+Compare revisions on the same idle machine with the same Go version, seed and
+flags. Record the commit and keep the raw output for each run. Compare repeated
+runs before interpreting a change. The load command includes time spent mending
+work in its wait percentiles. With fewer than 100 landings p99 is the longest
+wait. Simulation minutes use a virtual clock and do not measure throughput.
+
+### Extended verification
+
+The nightly GitHub workflow runs a ten-minute simulation on main and takes
+five samples per event benchmark. It retains logs and reports for 30 days.
+It has read-only access and does not move confidence tags or deploy anything.
+A failed run leaves logs instead of a passing report.
+
+To run it locally, use Python 3.9 or newer, Go, Git and tar. Run from the
+repository root and give each run a new directory. The script runs code from
+a temporary archive of the named revision (default HEAD), so use trusted
+commits only. Local edits are excluded.
+
+```sh
+script/verify run /tmp/candidate --revision confidence/staging
+script/verify run /tmp/running --revision env/production
+script/verify review /tmp/candidate --baseline /tmp/running
+```
+
+Review reads the current production preview with `script/trib promote -json
+production`. It checks both revisions before comparing median time per
+operation. Positive percentages mean slower. Use the same machine and Go
+version under similar load. A difference is a reason to repeat the measurement.
+Omit `--baseline` to review only the candidate, for example when production
+predates the benchmarks. Use `--stage` to review another environment.
+
+Use `--duration 1m --seed 2` for a shorter run. The budget stops new seeds
+from starting. Look in `soak.log` for coverage, `bench.log` for raw samples
+and `report.json` for the exact revision and completed seeds. Reproduce a
+failure on that revision with `go test ./internal/engine -run '^TestSimulation$'
+-sim.seed 2`, replacing 2 with the failing seed.

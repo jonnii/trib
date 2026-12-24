@@ -1,18 +1,24 @@
 #!/bin/sh
-# Clones the repository with a deploy key, then watches it or serves the page.
+# Clones the repository with a deploy key, then watches it or serves the page. Or runs checks
+# for the watcher, which has the repository, so that takes no key.
 # Runs as root, so that checks can run as someone who can't read the key.
 set -eu
-: "${TRIB_DEPLOY_KEY:?set it to the private half of a deploy key, with write access if this is the watcher}"
 case "${1:-}" in
 watch) ;;
 serve) : "${TRIB_PASSWORD:?set it to at least 20 random characters}" ;;
-*) echo "usage: trib-start watch|serve [flags]" >&2; exit 2 ;;
+work) : "${TRIB_WATCHER:?set it to where the watcher hears workers, such as http://watcher.railway.internal:7338}" ;;
+*) echo "usage: trib-start watch|serve|work [flags]" >&2; exit 2 ;;
 esac
-mkdir -p -m 700 ~/.ssh
-(umask 077 && printf '%s\n' "$TRIB_DEPLOY_KEY" >~/.ssh/id_ed25519)
 # A restarted container still has its old clone.
 rm -rf repo
-git clone --quiet "${TRIB_REPO:-git@github.com:jonnii/trib.git}" repo
+if [ "$1" = work ]; then
+	git init --quiet repo
+else
+	: "${TRIB_DEPLOY_KEY:?set it to the private half of a deploy key, with write access if this is the watcher}"
+	mkdir -p -m 700 ~/.ssh
+	(umask 077 && printf '%s\n' "$TRIB_DEPLOY_KEY" >~/.ssh/id_ed25519)
+	git clone --quiet "${TRIB_REPO:-git@github.com:jonnii/trib.git}" repo
+fi
 cd repo
 command=$1
 shift
@@ -23,7 +29,14 @@ watch) exec env -i PATH="$PATH" HOME="$HOME" \
 	TRIB_ADAPTER_GITHUB_TOKEN="${TRIB_ADAPTER_GITHUB_TOKEN:-}" \
 	TRIB_ADAPTER_RAILWAY_TOKEN="${TRIB_ADAPTER_RAILWAY_TOKEN:-}" \
 	TRIB_ADAPTER_RAILWAY_SERVICES="${TRIB_ADAPTER_RAILWAY_SERVICES:-page,watcher}" \
-	TRIB_PASSWORD="${TRIB_PASSWORD:-}" trib watch -check-user checks ${TRIB_PAGE:+-page "$TRIB_PAGE"} "$@" ;;
+	TRIB_ADAPTER_RAILWAY_WORKER="${TRIB_ADAPTER_RAILWAY_WORKER:-}" \
+	TRIB_WORK_PASSWORD="${TRIB_WORK_PASSWORD:-}" \
+	TRIB_PASSWORD="${TRIB_PASSWORD:-}" trib watch -check-user checks ${TRIB_PAGE:+-page "$TRIB_PAGE"} \
+	${TRIB_WORKERS:+-workers "$TRIB_WORKERS"} \
+	${TRIB_SCALE:+-scale "$TRIB_SCALE" -scale-with railway} "$@" ;;
+work) exec env -i PATH="$PATH" HOME="$HOME" TRIB_WORK_PASSWORD="${TRIB_WORK_PASSWORD:-}" \
+	trib work -check-user checks -for "$TRIB_WATCHER" \
+	${TRIB_TAKE:+-take "$TRIB_TAKE"} ${TRIB_MOST:+-most "$TRIB_MOST"} "$@" ;;
 serve) exec env -i PATH="$PATH" HOME="$HOME" TRIB_PASSWORD="$TRIB_PASSWORD" \
 	TRIB_ADAPTER_GITHUB_WEBHOOK_SECRET="${TRIB_ADAPTER_GITHUB_WEBHOOK_SECRET:-}" \
 	TRIB_VERSION="${TRIB_VERSION:-${RAILWAY_GIT_COMMIT_SHA:-}}" trib serve -addr "0.0.0.0:${PORT:-8080}" "$@" ;;

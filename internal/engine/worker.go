@@ -31,6 +31,9 @@ func Version() string {
 // an idle queue from accumulating a permanent event every minute.
 const workerRefs = tribRefs + "workers/"
 
+// hotfixCapability says that the worker lands hotfixes.
+const hotfixCapability = "hotfixes"
+
 type Worker struct {
 	Version      string        `json:"version,omitempty"`
 	Updated      time.Time     `json:"updated"`
@@ -38,6 +41,8 @@ type Worker struct {
 	State        string        `json:"state"`
 	Request      string        `json:"request,omitempty"`
 	Checks       []CheckStatus `json:"checks,omitempty"`
+	// Pool has the machines that run the checks, if this one doesn't.
+	Pool *PoolStatus `json:"pool,omitempty"`
 }
 
 type workerReporter struct {
@@ -73,6 +78,10 @@ func (l *lander) reportWorker(ctx context.Context) func() {
 		timer := time.NewTimer(0)
 		defer timer.Stop()
 		var sent time.Time
+		var jobs <-chan struct{}
+		if p, ok := l.backend.(*Pool); ok {
+			jobs = p.news
+		}
 		for {
 			select {
 			case <-ctx.Done():
@@ -80,11 +89,17 @@ func (l *lander) reportWorker(ctx context.Context) func() {
 			case <-w.wake:
 				timer.Reset(max(settle, between-time.Since(sent)))
 				continue
+			case <-jobs:
+				timer.Reset(max(settle, between-time.Since(sent)))
+				continue
 			case <-timer.C:
 			}
 			w.mu.Lock()
-			report := Worker{Version: Version(), Updated: time.Now(), Capabilities: []string{"request-refs"}, Request: w.request, Checks: w.checks}
+			report := Worker{Version: Version(), Updated: time.Now(), Capabilities: []string{"request-refs", "request-branches", "progressive-stacks", hotfixCapability}, Request: w.request, Checks: w.checks}
 			w.mu.Unlock()
+			if p, ok := l.backend.(*Pool); ok {
+				report.Pool = p.status()
+			}
 			data, err := json.Marshal(report)
 			if err == nil {
 				err = l.repo.publish(ctx, workerRefs+l.branch, string(data), true)
@@ -114,7 +129,7 @@ func (r Repo) workerStatus(branch string, checking *Verdict) *Worker {
 	}
 	if time.Since(w.Updated) > quietAfter {
 		w.State = "quiet"
-		w.Checks = nil
+		w.Checks, w.Pool = nil, nil
 	}
 	return &w
 }

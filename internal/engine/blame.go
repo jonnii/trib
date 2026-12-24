@@ -196,6 +196,7 @@ func (t *Trib) blameOne(ctx context.Context, batch []string, c plannedCheck, fou
 		if err != nil {
 			return false, err
 		}
+		job.Aside = true
 		res, err := t.backend.Run(ctx, job, io.Discard)
 		return res.Passed, err
 	}

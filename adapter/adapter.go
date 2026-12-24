@@ -150,6 +150,51 @@ const (
 	Failed    = "failed"
 )
 
+// WorkersRequest asks for a number of workers, which are machines or processes that run
+// `trib work`. trib asks when the number changes, and the same again every minute, so that
+// one that died is replaced. The adapter only starts and stops what it has to, and answers
+// right away: trib sees a worker once that connects.
+type WorkersRequest struct {
+	Version int    `json:"version"`
+	Ask     string `json:"ask"` // "workers"
+	Want    int    `json:"want"`
+}
+
+// WorkersAnswer says how many there are now, those that are still starting included.
+type WorkersAnswer struct {
+	Have int    `json:"have"`
+	Why  string `json:"why,omitempty"` // why that isn't what trib wants
+}
+
+// Workers is the main function of an adapter that answers WorkersRequests.
+func Workers(answer func(context.Context, WorkersRequest) (WorkersAnswer, error)) {
+	run(func(ctx context.Context) error { return serve(ctx, os.Stdin, os.Stdout, "workers", answer) })
+}
+
+// RunningRequest asks what each service in a stage's environment runs. trib asks now and
+// then, to notice if that isn't what somebody promoted.
+type RunningRequest struct {
+	Version int    `json:"version"`
+	Ask     string `json:"ask"`   // "running"
+	Stage   string `json:"stage"` // its name in trib.yaml
+}
+
+// RunningAnswer has the services that a deployment goes to, except those that never had one.
+type RunningAnswer struct {
+	Services []Service `json:"services"`
+}
+
+// Service is one of them.
+type Service struct {
+	Name   string `json:"name"`
+	Commit string `json:"commit"` // in full
+}
+
+// DeployWithRunning is Deploy for an adapter that can also answer RunningRequests.
+func DeployWithRunning(deploy func(context.Context, DeployRequest) (DeployAnswer, error), running func(context.Context, RunningRequest) (RunningAnswer, error)) {
+	run(func(ctx context.Context) error { return either(ctx, "deploy", deploy, "running", running) })
+}
+
 // Deploy is the main function of an adapter that answers DeployRequests.
 func Deploy(answer func(context.Context, DeployRequest) (DeployAnswer, error)) {
 	run(func(ctx context.Context) error { return serve(ctx, os.Stdin, os.Stdout, "deploy", answer) })
@@ -167,18 +212,21 @@ func Forge(answer func(context.Context, PullsRequest) (PullsAnswer, error)) {
 
 // ForgeWithNews is Forge for an adapter that can also read what the forge sends.
 func ForgeWithNews(pulls func(context.Context, PullsRequest) (PullsAnswer, error), news func(context.Context, NewsRequest) (NewsAnswer, error)) {
-	run(func(ctx context.Context) error {
-		data, err := io.ReadAll(os.Stdin)
-		if err != nil {
-			return fmt.Errorf("reading the request: %w", err)
-		}
-		var what struct{ Ask string }
-		json.Unmarshal(data, &what) // serve says it if that doesn't work
-		if what.Ask == "news" {
-			return serve(ctx, bytes.NewReader(data), os.Stdout, "news", news)
-		}
-		return serve(ctx, bytes.NewReader(data), os.Stdout, "pulls", pulls)
-	})
+	run(func(ctx context.Context) error { return either(ctx, "pulls", pulls, "news", news) })
+}
+
+// either answers one of two kinds of requests.
+func either[Q1, A1, Q2, A2 any](ctx context.Context, ask string, answer func(context.Context, Q1) (A1, error), other string, answerOther func(context.Context, Q2) (A2, error)) error {
+	data, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		return fmt.Errorf("reading the request: %w", err)
+	}
+	var what struct{ Ask string }
+	json.Unmarshal(data, &what) // serve says it if that doesn't work
+	if what.Ask == other {
+		return serve(ctx, bytes.NewReader(data), os.Stdout, other, answerOther)
+	}
+	return serve(ctx, bytes.NewReader(data), os.Stdout, ask, answer)
 }
 
 func run(serve func(context.Context) error) {

@@ -1,27 +1,34 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-version="">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
 <title>trib</title>
 <link rel="stylesheet" href="page.css">
 <script type="module" src="page.js"></script>
+<div role="status">
+  <p id="outdated" hidden>A new version of this page is out. <button id="reload" class="go" type="button">Reload</button></p>
+</div>
 <header>
   <h1 id="repo">trib</h1>
+  <p id="counts" class="detail"></p>
   <p id="fresh" role="status">Loading</p>
 </header>
 <p id="problem" hidden></p>
 <main>
   <section id="state" aria-live="polite"></section>
+  <nav id="stages" aria-label="Stages"></nav>
+  <div id="workers"></div>
+  <div id="tracking" aria-live="polite"></div>
   <div id="work" hidden>
     <section id="asks"></section>
     <div id="flow">
       <svg id="dots" aria-hidden="true"></svg>
       <div id="bands" role="group" aria-label="Show the work in"></div>
       <div id="log" role="group" aria-label="Show what happened on"></div>
-      <p id="tip" hidden></p>
+      <p id="tip" role="status" hidden></p>
     </div>
-    <input id="find" type="search" placeholder="Find work and events" aria-label="Find work, events, a name or a folder" autocomplete="off">
-    <section id="pane" hidden>
+    <input id="find" type="search" placeholder="Find work and events  /" aria-keyshortcuts="/" aria-label="Find work, events, a name or a folder" autocomplete="off">
+    <section id="pane" aria-label="Details" hidden>
       <div id="tools">
         <select id="by" aria-label="Group by" autocomplete="off">
           <option value="">In order</option>
