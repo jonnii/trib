@@ -1,5 +1,7 @@
 # trib
 
+**[Read the docs](https://jonnii.github.io/trib/)**
+
 trib verifies commits and marks how far verification has got. It is meant to
 grow into a self-hosted alternative to GitHub Actions for repositories where
 agents write most of the commits. This first version does just enough to check
@@ -17,7 +19,7 @@ at**trib**ution: each commit carries the evidence of the test runs behind it.
 
 ## Use
 
-[Read the docs](https://jonnii.github.io/trib/) or [try your first verified commit](doc/src/quickstart.md) in a local repository.
+[Try your first verified commit](doc/src/quickstart.md) in a local repository.
 
 Install with `go install github.com/jonnii/trib@latest`. It needs git 2.38 or
 newer, and Linux or macOS. Then commit a `trib.yaml`:
