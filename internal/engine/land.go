@@ -8,14 +8,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jonnii/trib/internal/git"
 	"github.com/jonnii/trib/internal/protocol"
 )
 
 // Land hands over the current branch, to be merged into the target branch by
 // whichever machine runs `trib watch -land`, and waits for the answer. Running it
-// again carries on waiting, unless the work was handed back: then it tries again. It
-// waits for as long as limit says, or until there is an answer if that is 0.
-func (t *Trib) Land(ctx context.Context, target, title string, wait bool, limit, every time.Duration) error {
+// again carries on waiting, unless the work was handed back: then it tries again.
+func (t *Trib) Land(ctx context.Context, target, title string, wait WaitOptions) error {
 	branch, err := t.repo.commands().CurrentBranch(ctx)
 	if err != nil {
 		return errors.New("not on a branch, so there is nothing to hand over; make one with git switch -c")
@@ -42,20 +42,20 @@ func (t *Trib) Land(ctx context.Context, target, title string, wait bool, limit,
 	if err := t.checkLanding(head, ref, target); err != nil {
 		return err
 	}
-	head, err = t.submit(ctx, head, ref, branch, target, title)
+	head, err = t.submit(ctx, submission{
+		Head: git.CommitID(head), Base: git.Revision(ref),
+		Branch: git.BranchName(branch), Target: git.BranchName(target), Title: title,
+	})
 	if err != nil {
 		return err
 	}
-	if !wait {
+	if wait.NoWait {
 		fmt.Fprintln(t.out, "not waiting; to see whether it landed, run trib land again")
 		return nil
 	}
-	if limit > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, limit)
-		defer cancel()
-	}
-	return t.await(ctx, target, branch, head, every)
+	ctx, cancel := wait.context(ctx)
+	defer cancel()
+	return t.await(ctx, target, branch, head, wait.Interval)
 }
 
 func (t *Trib) checkLanding(head, ref, target string) error {

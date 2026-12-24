@@ -36,23 +36,24 @@ func (f *fixture) calls() string {
 	return strings.Join(strings.Fields(string(data)), " ")
 }
 
-func (f *fixture) landStack(preview, abort bool) error {
+func (f *fixture) landStack(action StackAction) error {
 	f.out.Reset()
-	return f.LandStack(context.Background(), "main", "", false, preview, abort, 0, time.Millisecond)
+	return f.LandStack(context.Background(), "main", "", action, WaitOptions{NoWait: true, Interval: time.Millisecond})
 }
 
 // A tool can make one pull request of the whole stack, as Stackit does.
 func TestLandingACombinedStack(t *testing.T) {
-	for _, abort := range []bool{true, false} {
+	for _, action := range []StackAction{StackAbort, StackSubmit} {
+		abort := action == StackAbort
 		t.Run(map[bool]string{true: "abort", false: "finalize"}[abort], func(t *testing.T) {
 			a, b, p, pulls := preparedStack(t)
 			ctx := context.Background()
 			c, base := p.Combined, a.remoteMain()
 			a.plans(adapter.StackPlan{Combines: true, Members: p.Members}, p)
-			if err := a.landStack(false, false); err == nil || !strings.Contains(err.Error(), combinedStacks) {
+			if err := a.landStack(StackSubmit); err == nil || !strings.Contains(err.Error(), combinedStacks) {
 				t.Fatalf("missing capability: %v", err)
 			}
-			if err := a.landStack(true, false); err != nil || !strings.Contains(a.out.String(), "not ready: update trib watch") {
+			if err := a.landStack(StackPreview); err != nil || !strings.Contains(a.out.String(), "not ready: update trib watch") {
 				t.Fatalf("%v\n%s", err, a.out)
 			}
 			data, _ := json.Marshal(Worker{Capabilities: []string{combinedStacks}, Updated: time.Now()})
@@ -60,7 +61,7 @@ func TestLandingACombinedStack(t *testing.T) {
 				t.Fatal(err)
 			}
 			for range 2 {
-				if err := a.landStack(false, false); err != nil {
+				if err := a.landStack(StackSubmit); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -69,11 +70,11 @@ func TestLandingACombinedStack(t *testing.T) {
 			fourth := *c
 			fourth.Number = 4
 			b.answers("made", asJSON(t, adapter.StackPlan{Combines: true, Combined: &fourth, Members: p.Members}))
-			if err := b.ResumeStack(ctx, "main", 4, time.Second, time.Millisecond); err == nil || !strings.Contains(err.Error(), "isn't for #4") {
+			if err := b.ResumeStack(ctx, "main", 4, WaitOptions{Timeout: time.Second, Interval: time.Millisecond}); err == nil || !strings.Contains(err.Error(), "isn't for #4") {
 				t.Fatalf("wrong PR: %v", err)
 			}
 			b.answers("made", asJSON(t, p))
-			if err := b.ResumeStack(ctx, "main", 3, 200*time.Millisecond, time.Millisecond); err != ErrWaiting {
+			if err := b.ResumeStack(ctx, "main", 3, WaitOptions{Timeout: 200 * time.Millisecond, Interval: time.Millisecond}); err != ErrWaiting {
 				t.Fatalf("resume: %v", err)
 			}
 			if !abort {
@@ -81,11 +82,11 @@ func TestLandingACombinedStack(t *testing.T) {
 				b.stackReviews(pulls)
 				b.mustTick()
 				a.wantLanded(c.Branch)
-				if err := a.landStack(false, true); err == nil || !strings.Contains(err.Error(), "already landed") {
+				if err := a.landStack(StackAbort); err == nil || !strings.Contains(err.Error(), "already landed") {
 					t.Fatalf("late abort: %v", err)
 				}
 			}
-			if err := a.landStack(false, abort); err == nil || !strings.Contains(err.Error(), "repeat the command") {
+			if err := a.landStack(action); err == nil || !strings.Contains(err.Error(), "repeat the command") {
 				t.Fatalf("cleanup failure: %v", err)
 			}
 			a.answers("finish", `{"done": true}`)
@@ -94,19 +95,19 @@ func TestLandingACombinedStack(t *testing.T) {
 			if abort {
 				want = "plan plan plan ready back back"
 			}
-			if err := a.landStack(false, abort); err != nil {
+			if err := a.landStack(action); err != nil {
 				t.Fatal(err)
 			}
 			if got := a.calls(); got != want {
 				t.Errorf("asked %q, want %q", got, want)
 			}
 			if !abort {
-				if err := b.ResumeStack(ctx, "main", 3, 0, time.Millisecond); err != nil {
+				if err := b.ResumeStack(ctx, "main", 3, WaitOptions{Interval: time.Millisecond}); err != nil {
 					t.Fatal(err)
 				}
 				return
 			}
-			if err := b.ResumeStack(ctx, "main", 3, time.Second, time.Millisecond); err == nil || !strings.Contains(err.Error(), "neither queued nor landed") {
+			if err := b.ResumeStack(ctx, "main", 3, WaitOptions{Timeout: time.Second, Interval: time.Millisecond}); err == nil || !strings.Contains(err.Error(), "neither queued nor landed") {
 				t.Fatalf("withdrawn: %v", err)
 			}
 			b.stackReviews(pulls)
@@ -150,10 +151,10 @@ func TestLandingAStackOfTheForge(t *testing.T) {
 	pulls[0].Reviews = approved(pulls[0].Head)
 	b.stackReviews(pulls)
 	b.mustTick()
-	if err := a.landStack(false, false); err == nil || !strings.Contains(err.Error(), "#2 needs a person's approval") || strings.Contains(err.Error(), "#1") {
+	if err := a.landStack(StackSubmit); err == nil || !strings.Contains(err.Error(), "#2 needs a person's approval") || strings.Contains(err.Error(), "#1") {
 		t.Fatalf("not approved: %v", err)
 	}
-	if err := a.landStack(true, false); err != nil || !strings.Contains(a.out.String(), "#2 top at") || !strings.Contains(a.out.String(), "not ready") {
+	if err := a.landStack(StackPreview); err != nil || !strings.Contains(a.out.String(), "#2 top at") || !strings.Contains(a.out.String(), "not ready") {
 		t.Fatalf("%v\n%s", err, a.out)
 	}
 	if got := a.calls(); got != "plan plan" {
@@ -162,12 +163,12 @@ func TestLandingAStackOfTheForge(t *testing.T) {
 	pulls[1].Reviews = approved(pulls[1].Head)
 	b.stackReviews(pulls)
 	b.mustTick()
-	if err := a.landStack(false, false); err != nil {
+	if err := a.landStack(StackSubmit); err != nil {
 		t.Fatal(err)
 	}
 	// Asking again doesn't put it at the end of the line, and it is still shown as a stack.
 	before := a.queued().Requests[0]
-	if err := a.landStack(false, false); err != nil {
+	if err := a.landStack(StackSubmit); err != nil {
 		t.Fatal(err)
 	}
 	after := a.queued().Requests
@@ -184,7 +185,7 @@ func TestLandingAStackOfTheForge(t *testing.T) {
 		a.git("fetch", "-q", "origin")
 		a.git("merge-base", "--is-ancestor", m.Head, "origin/main")
 	}
-	if err := a.landStack(false, false); err != nil {
+	if err := a.landStack(StackSubmit); err != nil {
 		t.Fatal(err)
 	}
 	if got := a.calls(); got != "plan plan plan ready landed" {
@@ -199,7 +200,7 @@ func TestAStackThatIsHandedBackIsAStackAgain(t *testing.T) {
 	}
 	b.stackReviews(pulls)
 	b.mustTick()
-	if err := a.landStack(false, false); err != nil {
+	if err := a.landStack(StackSubmit); err != nil {
 		t.Fatal(err)
 	}
 	b.stackReviews(flat(pulls))
@@ -212,7 +213,7 @@ func TestAStackThatIsHandedBackIsAStackAgain(t *testing.T) {
 	if err := a.repo.readReport(local, &s); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.awaitStack(ctx, "main", local, s, 0, time.Millisecond); err != ErrReturned {
+	if err := a.awaitStack(ctx, "main", local, s, WaitOptions{Interval: time.Millisecond}); err != ErrReturned {
 		t.Fatal(err)
 	}
 	if got := a.calls(); got != "plan ready back" {
@@ -235,7 +236,7 @@ func TestStacksThatCannotLand(t *testing.T) {
 	other.Members = append([]adapter.StackMember{}, good.Members...)
 	other.Members[0].Commit = a.git("rev-parse", "origin/main")
 	a.plans(other, other)
-	if err := a.landStack(false, false); err == nil || !strings.Contains(err.Error(), "bottom changed") {
+	if err := a.landStack(StackSubmit); err == nil || !strings.Contains(err.Error(), "bottom changed") {
 		t.Errorf("not what the remote has: %v", err)
 	}
 	a.git("switch", "-q", "bottom")
@@ -244,7 +245,7 @@ func TestStacksThatCannotLand(t *testing.T) {
 	other.Members[0].Commit = a.git("rev-parse", "bottom")
 	a.git("switch", "-q", "top")
 	a.plans(other, other)
-	if err := a.landStack(false, false); err == nil || !strings.Contains(err.Error(), "Restack it") {
+	if err := a.landStack(StackSubmit); err == nil || !strings.Contains(err.Error(), "Restack it") {
 		t.Errorf("top lacks what is below: %v", err)
 	}
 	if got := a.calls(); strings.Contains(got, "ready") {
