@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -635,87 +634,6 @@ func aint(n int) string {
 		return "it isn't"
 	}
 	return "they aren't"
-}
-
-// say prints a proof in a few words.
-func (p Proof) say(commit string) string {
-	switch p.By {
-	case "commit":
-		return p.Name + " passed before committing"
-	case "land":
-		return p.Name + " passed before landing"
-	case "run":
-		return p.Name + " passed"
-	case "later":
-		return p.Name + " passed later, on " + short(p.Commit)
-	}
-	if p.By == "skipped" {
-		return p.Name + " skipped"
-	}
-	return p.Name + " not proven"
-}
-
-// brief says how something was proven, taking checks that were the same way together.
-func brief(proofs []Proof, commit string) string {
-	var said []string
-	names, words := map[string][]string{}, []string{}
-	for _, p := range proofs {
-		word := strings.TrimPrefix(p.say(commit), p.Name+" ")
-		if names[word] == nil {
-			words = append(words, word)
-		}
-		names[word] = append(names[word], p.Name)
-	}
-	for _, w := range words {
-		said = append(said, strings.Join(names[w], ", ")+" "+w)
-	}
-	return strings.Join(said, "; ")
-}
-
-func (m *Manifest) say(out io.Writer) {
-	switch {
-	case m.From == "":
-		fmt.Fprintf(out, "%s would run %s %s\n", m.Stage, short(m.To.SHA), m.To.Title)
-	case m.From == m.To.SHA:
-		fmt.Fprintf(out, "%s already runs %s %s\n", m.Stage, short(m.To.SHA), m.To.Title)
-	case m.Back:
-		fmt.Fprintf(out, "%s would go back from %s to %s %s\n", m.Stage, short(m.From), short(m.To.SHA), m.To.Title)
-	default:
-		fmt.Fprintf(out, "%s would go from %s to %s %s\n", m.Stage, short(m.From), short(m.To.SHA), m.To.Title)
-	}
-	if m.Refused != "" {
-		fmt.Fprintf(out, "  it can't be promoted: %s\n", m.Refused)
-	}
-	if len(m.Changes) > 0 {
-		fmt.Fprintf(out, "  %s, %s, +%d -%d\n", plural(len(m.Changes), "change"), plural(m.Files, "file"), m.Added, m.Cut)
-	}
-	fmt.Fprintf(out, "  %s on %s: %s\n", short(m.To.SHA), m.After, m.Verification)
-	if len(m.Proof) > 0 {
-		fmt.Fprintf(out, "  %s\n", brief(m.Proof, m.To.SHA))
-	}
-	if len(m.Look) > 0 {
-		fmt.Fprint(out, "\nworth a look:\n")
-		for _, l := range m.Look {
-			fmt.Fprintf(out, "  %s\n", l)
-		}
-	}
-	if len(m.Changes) > 0 {
-		if m.Back {
-			fmt.Fprint(out, "\nit would take away:\n")
-		} else {
-			fmt.Fprint(out, "\nit would bring:\n")
-		}
-	}
-	for _, c := range m.Changes {
-		how := brief(c.Proof, c.SHA)
-		if c.Gone != "" {
-			how = c.Gone
-		}
-		if how != "" {
-			how = "\n           " + how
-		}
-		fmt.Fprintf(out, "  %s %s\n           %s, %s, +%d -%d%s\n", short(c.SHA), c.Title, strings.Join(c.Made, " with "), plural(len(c.Files), "file"), c.Added, c.Cut, how)
-	}
 }
 
 // mostDiff is how much of a diff the page shows.

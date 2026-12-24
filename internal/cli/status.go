@@ -17,12 +17,14 @@ func writeJSON(out io.Writer, value any) error {
 	return enc.Encode(value)
 }
 
-func commits(n int) string {
+func plural(n int, noun string) string {
 	if n == 1 {
-		return "1 commit"
+		return "1 " + noun
 	}
-	return fmt.Sprintf("%d commits", n)
+	return fmt.Sprintf("%d %ss", n, noun)
 }
+
+func commits(n int) string { return plural(n, "commit") }
 
 func writeStatus(w io.Writer, s *engine.Snapshot) error {
 	if len(s.Commits) == 0 {
