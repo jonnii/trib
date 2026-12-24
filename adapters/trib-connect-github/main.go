@@ -175,24 +175,13 @@ func (a app) repositories(ctx context.Context, q adapter.RepositoriesRequest) (a
 		if err := as.Send(ctx, http.MethodPost, fmt.Sprintf("/app/installations/%d/access_tokens", p.ID), map[string]any{"permissions": map[string]string{"metadata": "read"}}, &to); err != nil {
 			return answer, err
 		}
-		for page := 1; ; page++ {
-			var some struct {
-				Repositories []struct {
-					FullName string `json:"full_name"`
-					CloneURL string `json:"clone_url"`
-					Archived bool
-				}
-			}
-			if err := a.at(to.Token).Get(ctx, fmt.Sprintf("/installation/repositories?per_page=100&page=%d", page), &some); err != nil {
-				return answer, err
-			}
-			for _, r := range some.Repositories {
-				if !r.Archived {
-					answer.Repositories = append(answer.Repositories, adapter.Repository{Name: r.FullName, URL: r.CloneURL})
-				}
-			}
-			if len(some.Repositories) < 100 {
-				break
+		repos, err := a.at(to.Token).InstallationRepositories(ctx)
+		if err != nil {
+			return answer, err
+		}
+		for _, r := range repos {
+			if !r.Archived {
+				answer.Repositories = append(answer.Repositories, adapter.Repository{Name: r.FullName, URL: r.CloneURL})
 			}
 		}
 	}
