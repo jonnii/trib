@@ -36,6 +36,7 @@ type simOptions struct {
 	stacks, amends       bool
 	vanish               bool  // some clients never come back
 	outages              int   // how often checks fail on everything for a while
+	workerFaults         bool  // inject adapter and worker execution errors
 	workers              Scale // fixed if Min == Max, local checks if Max == 0
 }
 
@@ -484,6 +485,14 @@ func (b simBackend) Run(ctx context.Context, job Job, out io.Writer) (res Result
 	for try := 0; ; try++ {
 		b.mu.Lock()
 		key := job.Check + " " + job.Commit
+		if b.workerFaults && b.connected != nil && try == 0 {
+			b.nth["worker run"]++
+			if pick(b.seed, "worker run", b.nth["worker run"])%10 == 0 {
+				b.seen["worker execution errors"]++
+				b.mu.Unlock()
+				return res, errors.New("worker ran out of disk space")
+			}
+		}
 		b.nth[key]++
 		n := b.nth[key]
 		b.mu.Unlock()

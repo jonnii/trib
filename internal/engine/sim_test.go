@@ -60,6 +60,7 @@ func simulation(seed uint64) simOptions {
 	if seed > 3 && draw("workers", 2) == 0 {
 		n := 1 + draw("how many workers", 3)
 		o.workers = Scale{n, n}
+		o.workerFaults = draw("worker faults", 2) == 0
 		if draw("scale", 2) == 0 {
 			o.workers.Min = draw("minimum workers", min(n, 2))
 		}
