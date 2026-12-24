@@ -18,6 +18,7 @@ def on_files(files, config):
     readme = readme.replace("](ADAPTERS.md", "](adapters.md")
     readme = readme.replace("](doc/src/quickstart.md)", "](quickstart.md)")
     readme = readme.replace("](#asking-for", "](landing.md#asking-for")
+    readme = readme.replace("](#what-stays-between-runs)", "](checks.md#what-stays-between-runs)")
     readme = readme.replace("](AGENTS.md)", f"]({config.repo_url}/blob/main/AGENTS.md)")
     readme = readme.replace("](doc/README.md)", f"]({config.repo_url}/blob/main/doc/README.md)")
 
@@ -63,6 +64,7 @@ and `smoke` is three behind. Choose **Checks** to inspect a stage.
         "from-an-agent": "agents",
         "asking-for-a-persons-approval": "landing",
         "promoting": "stages",
+        "running-checks-on-other-machines": "monitoring",
     }.items():
         adapters = adapters.replace(f"README.md#{anchor}", f"{page}.md#{anchor}")
     add("adapters", adapters)
