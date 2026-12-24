@@ -28,6 +28,7 @@ type Config struct {
 	Adapters struct {
 		Stacks string `yaml:"stacks"` // the name in trib-stacks-<name>
 		Forge  string `yaml:"forge"`  // the name in trib-forge-<name>
+		Merge  string `yaml:"merge"`  // the name in trib-merge-<name>
 	} `yaml:"adapters"`
 	// Approval has patterns for the files that only change with a person's approval.
 	Approval []string `yaml:"approval"`
@@ -125,7 +126,7 @@ func (c *Config) validate() error {
 			return fmt.Errorf("check %q %w", name, err)
 		}
 	}
-	for _, a := range [][2]string{{"stacks", c.Adapters.Stacks}, {"the forge", c.Adapters.Forge}} {
+	for _, a := range [][2]string{{"stacks", c.Adapters.Stacks}, {"the forge", c.Adapters.Forge}, {"merging", c.Adapters.Merge}} {
 		if a[1] != "" && !validName.MatchString(a[1]) {
 			return fmt.Errorf("the adapter for %s must be a name of lowercase letters, digits, - or _, not %q", a[0], a[1])
 		}

@@ -587,18 +587,20 @@ func (f *fixture) said() string {
 	return f.out.String()
 }
 
-// watch runs Watch until the returned function is called.
+// watch runs Watch until stopped, including when a test fails early.
 func (f *fixture) watch() (stop func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error)
 	go func() { done <- f.Watch(ctx, "main", "", 20*time.Millisecond, true) }()
-	return func() {
+	stop = sync.OnceFunc(func() {
 		f.t.Helper()
 		cancel()
 		if err := <-done; err != nil {
 			f.t.Errorf("Watch returned %v", err)
 		}
-	}
+	})
+	f.t.Cleanup(stop)
+	return stop
 }
 
 func eventually(t *testing.T, what string, ok func() bool) {
@@ -953,7 +955,9 @@ func TestWatchKeepsOneSearchWhileTheCheckStaysBroken(t *testing.T) {
 	close(hold.release)
 	// The search still has to check the culprit and its parent, then both again.
 	eventually(t, "the search finishes", func() bool { return a.runs() >= runs+6 })
-	time.Sleep(300 * time.Millisecond)
+	eventually(t, "the watcher names the culprit", func() bool {
+		return strings.Contains(b.said(), "broken by "+short(hold.commit))
+	})
 	stop()
 	out := b.out.String()
 	if strings.Count(out, "finding what broke") != 1 || strings.Count(out, "broken by "+short(hold.commit)) != 1 {
@@ -1053,13 +1057,7 @@ func TestTimingsAreSharedAndOutliveTheProcess(t *testing.T) {
 	if want := []string{"commit fix passed", "run broken failed", "run first passed"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	a.out.Reset()
-	if err := a.Times(context.Background(), "main"); err != nil {
-		t.Fatal(err)
-	}
-	if out := a.out.String(); !strings.Contains(out, " failed") || !strings.Contains(out, "fixed by") || strings.Count(out, "\n") != 8 {
-		t.Errorf("got:\n%s", out)
-	}
+
 }
 
 func TestStageTimingsAreItsOwnAndRecent(t *testing.T) {

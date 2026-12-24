@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-
 	"time"
 
 	"github.com/jonnii/trib/adapter"
@@ -47,18 +46,27 @@ type Ask struct {
 	Time   time.Time `json:"time"`
 }
 
+type PromotionState string
+
+const (
+	PromotionStateDeploying PromotionState = "deploying"
+	PromotionStateDone      PromotionState = "done"
+	PromotionStateFailed    PromotionState = "failed"
+	PromotionStateRefused   PromotionState = "refused"
+)
+
 // Promotion is an Ask and what came of it.
 type Promotion struct {
 	Ask
 	ID string `json:"id"` // of the commit that holds the Ask
 	// State is deploying, done, failed or refused. Done means that it runs there, and
 	// not that it passed the stage's checks.
-	State    string     `json:"state"`
-	Why      string     `json:"why,omitempty"`
-	URL      string     `json:"url,omitempty"`     // where to follow the deployment
-	Accepted time.Time  `json:"accepted"`          // when trib saw it
-	Started  bool       `json:"started,omitempty"` // whether the adapter has begun
-	Ended    *time.Time `json:"ended,omitempty"`
+	State    PromotionState `json:"state"`
+	Why      string         `json:"why,omitempty"`
+	URL      string         `json:"url,omitempty"`     // where to follow the deployment
+	Accepted time.Time      `json:"accepted"`          // when trib saw it
+	Started  bool           `json:"started,omitempty"` // whether the adapter has begun
+	Ended    *time.Time     `json:"ended,omitempty"`
 }
 
 // PromotionReport is what the machine that deploys last said about a stage.
@@ -103,58 +111,58 @@ type PromoteOptions struct {
 	Stage  string
 	Commit string
 	From   string
-	JSON   bool
 	Wait   WaitOptions
 }
 
-// Promote shows what a promotion would change. If from is given, it also asks for it,
-// as long as that is still what runs there, and waits until it is there and was checked.
+// PromotionPreview describes what would change, and whether TRIB can
+// deploy it from this checkout. A preview never requests a deployment.
+type PromotionPreview struct {
+	*Manifest
+	Shared      bool
+	DeployError error // why there is no deploy adapter, if any
+}
+
+func (t *Trib) PreviewPromotion(ctx context.Context, opts PromoteOptions) (*PromotionPreview, error) {
+	ref, shared, err := t.sync(ctx, opts.Branch)
+	if err != nil {
+		return nil, err
+	}
+	m, err := t.Manifest(ref, opts.Stage, opts.Commit)
+	if err != nil {
+		return nil, err
+	}
+	return &PromotionPreview{Manifest: m, Shared: shared, DeployError: t.deploys(ref, opts.Stage)}, nil
+}
+
+// LastPromotion returns the most recent attempt, or nil if there was none.
+func (t *Trib) LastPromotion(stage string) (*Promotion, error) {
+	rep, err := t.repo.promotions(stage)
+	if err != nil || len(rep.Past) == 0 {
+		return nil, err
+	}
+	return &rep.Past[0], nil
+}
+
+// Promote checks what is running against From before asking the watcher
+// to deploy the requested commit. Use PreviewPromotion to inspect it first.
 func (t *Trib) Promote(ctx context.Context, opts PromoteOptions) error {
 	branch, stage, commit, from := opts.Branch, opts.Stage, opts.Commit, opts.From
 	wait := opts.Wait
-	ref, shared, err := t.sync(ctx, branch)
-	if err != nil {
-		return err
-	}
-	m, err := t.Manifest(ref, stage, commit)
-	if err != nil {
-		return err
-	}
 	if from == "" {
-		if opts.JSON {
-			enc := json.NewEncoder(t.out)
-			enc.SetIndent("", "  ")
-			return enc.Encode(m)
-		}
-		m.say(t.out)
-		rep, err := t.repo.promotions(stage)
-		if err != nil {
-			return err
-		}
-		if len(rep.Past) > 0 {
-			fmt.Fprintf(t.out, "\nlast time: %s\n", rep.Past[0])
-		}
-		switch {
-		case m.Refused != "": // which it said first
-		case m.From != m.To.SHA && t.deploys(ref, stage) != nil:
-			fmt.Fprintf(t.out, "\ndeploy %s your usual way, and trib checks it there\n", short(m.To.SHA))
-		case m.From != m.To.SHA && shared:
-			seen := "unknown"
-			if m.From != "" {
-				seen = short(m.From)
-			}
-			fmt.Fprintf(t.out, "\nto do it:\n  trib promote -from %s %s %s\nto see every line:\n  git diff %s %s\n", seen, stage, short(m.To.SHA), seen, short(m.To.SHA))
-		}
-		return nil
+		return errors.New("say what this promotion replaces with -from")
+	}
+	m, err := t.PreviewPromotion(ctx, opts)
+	if err != nil {
+		return err
 	}
 	if commit == "" {
 		return errors.New("say which commit to promote, such as trib promote -from 1a2b3c4d production 5e6f7a8b; without -from, trib promote shows what there is")
 	}
-	if !shared {
+	if !m.Shared {
 		return fmt.Errorf("promoting needs a remote named %s, where trib watch hears of it", remoteName)
 	}
-	if err := t.deploys(ref, stage); err != nil {
-		return err
+	if m.DeployError != nil {
+		return m.DeployError
 	}
 	if m.Refused != "" {
 		return errors.New(m.Refused)
@@ -179,7 +187,7 @@ func (t *Trib) Promote(ctx context.Context, opts PromoteOptions) error {
 		return err
 	} else if waiting != "" && last.Commit == asked.Commit && rep.answer(waiting).Ended == nil && time.Since(last.Time) < deployLimit {
 		id = waiting // the same command goes on waiting
-	} else if len(rep.Past) > 0 && m.From == m.To.SHA && rep.Past[0].State == "done" {
+	} else if len(rep.Past) > 0 && m.From == m.To.SHA && rep.Past[0].State == PromotionStateDone {
 		fmt.Fprintf(t.out, "%s already runs %s\n", stage, short(m.To.SHA))
 		return nil
 	} else if id, err = t.ask(ctx, stage, asked); err != nil {
@@ -237,7 +245,7 @@ func (t *Trib) deploys(ref, name string) error {
 func (t *Trib) awaitPromotion(ctx context.Context, branch, stage, commit, id string, every time.Duration) error {
 	progress := pollProgress{out: t.out}
 	for {
-		ref, shared, err := t.sync(ctx, branch)
+		ref, _, err := t.sync(ctx, branch)
 		if err == nil {
 			var rep PromotionReport
 			if rep, err = t.repo.promotions(stage); err == nil {
@@ -245,24 +253,26 @@ func (t *Trib) awaitPromotion(ctx context.Context, branch, stage, commit, id str
 				switch p.State {
 				case "":
 					progress.say("waiting for trib watch to pick it up")
-				case "deploying":
+				case PromotionStateDeploying:
 					progress.say(fmt.Sprint(p))
-				case "done":
-					s, err := t.stageNow(ref, stage, shared)
+				case PromotionStateDone:
+					s, err := t.stageNow(ref, stage)
 					switch {
 					case err != nil:
 						return err
-					case s.State == "failed":
+					case s.State == StageStateFailed:
 						fmt.Fprintf(t.out, "%s runs %s, but it fails its checks there; trib explain has the output\n", stage, short(commit))
 						if p.From != "" && p.From != commit {
 							fmt.Fprintf(t.out, "to go back:\n  trib promote -from %s %s %s\n", short(commit), stage, short(p.From))
 						}
 						return ErrChecksFailed
-					case s.State == "passed" && s.Environment.Running == commit:
+					case s.State == StageStatePassed && s.Environment.Running == commit:
 						fmt.Fprintf(t.out, "%s runs %s, and it passed there\n", stage, short(commit))
 						return nil
 					}
 					progress.say(fmt.Sprintf("%s runs %s, and trib is checking it", stage, short(commit)))
+				case PromotionStateFailed, PromotionStateRefused:
+					fallthrough
 				default:
 					fmt.Fprintln(t.out, p)
 					return ErrRefused
@@ -278,12 +288,11 @@ func (t *Trib) awaitPromotion(ctx context.Context, branch, stage, commit, id str
 				return ErrPromoting
 			}
 			return ctx.Err()
-
 		}
 	}
 }
 
-func (t *Trib) stageNow(ref, name string, shared bool) (*StageSnapshot, error) {
+func (t *Trib) stageNow(ref, name string) (*StageSnapshot, error) {
 	head, err := t.repo.commit(ref)
 	if err != nil {
 		return nil, err
@@ -304,11 +313,11 @@ func (p Promotion) String() string {
 	if p.By != "" {
 		who = ", asked by " + p.By
 	}
-	s := map[string]string{
-		"deploying": "deploying " + short(p.Commit),
-		"done":      "deployed " + short(p.Commit),
-		"failed":    "deploying " + short(p.Commit) + " failed",
-		"refused":   short(p.Commit) + " was refused",
+	s := map[PromotionState]string{
+		PromotionStateDeploying: "deploying " + short(p.Commit),
+		PromotionStateDone:      "deployed " + short(p.Commit),
+		PromotionStateFailed:    "deploying " + short(p.Commit) + " failed",
+		PromotionStateRefused:   short(p.Commit) + " was refused",
 	}[p.State]
 	s += who
 	if p.Ended != nil {
@@ -317,7 +326,7 @@ func (p Promotion) String() string {
 	if p.Why != "" {
 		s += ": " + p.Why
 	}
-	if p.URL != "" && p.State != "done" {
+	if p.URL != "" && p.State != PromotionStateDone {
 		s += "\n  " + p.URL
 	}
 	return s
@@ -424,15 +433,15 @@ func (p *promoter) advance(ctx context.Context, config *Config, ref string, stag
 	}
 	was := now
 	if now.ID == "" {
-		now = Promotion{Ask: asked, ID: id, State: "deploying", Accepted: time.Now().UTC()}
+		now = Promotion{Ask: asked, ID: id, State: PromotionStateDeploying, Accepted: time.Now().UTC()}
 		why, err := p.refuse(config, ref, stage, asked)
 		if err != nil {
 			return err
 		}
 		if why != "" {
-			now.end("refused", why)
+			now.end(PromotionStateRefused, why)
 		} else if len(rep.Past) > 0 && rep.Past[0].Ended == nil {
-			rep.Past[0].end("failed", "somebody asked for "+short(asked.Commit)+" instead")
+			rep.Past[0].end(PromotionStateFailed, "somebody asked for "+short(asked.Commit)+" instead")
 		}
 		if now.Ended == nil {
 			rep.Strays = nil // these get something else now
@@ -460,11 +469,11 @@ func (p *promoter) advance(ctx context.Context, config *Config, ref string, stag
 	case err != nil:
 		now.Why = err.Error()
 		if !now.Started && waited > silentLimit {
-			now.end("failed", now.Why)
+			now.end(PromotionStateFailed, now.Why)
 		}
 	case answer.State == adapter.Failed:
 		now.Started, now.URL = true, answer.URL
-		now.end("failed", answer.Why)
+		now.end(PromotionStateFailed, answer.Why)
 	default:
 		now.Started, now.URL, now.Why = true, answer.URL, answer.Why
 		if answer.State == adapter.Deployed {
@@ -473,12 +482,12 @@ func (p *promoter) advance(ctx context.Context, config *Config, ref string, stag
 			} else if running != now.Commit {
 				now.Why = fmt.Sprintf("%s says it is there, but the environment says that it runs %s", stage.Deploy, short(running))
 			} else {
-				now.end("done", answer.Why)
+				now.end(PromotionStateDone, answer.Why)
 			}
 		}
 	}
 	if now.Ended == nil && waited > deployLimit {
-		now.end("failed", strings.TrimSuffix(fmt.Sprintf("it took more than %s: %s", deployLimit, now.Why), ": "))
+		now.end(PromotionStateFailed, strings.TrimSuffix(fmt.Sprintf("it took more than %s: %s", deployLimit, now.Why), ": "))
 	}
 	if now == was {
 		return nil
@@ -500,8 +509,8 @@ func (p *promoter) findStrays(ctx context.Context, stage Stage) error {
 	if err != nil {
 		return err
 	}
-	last := slices.IndexFunc(rep.Past, func(o Promotion) bool { return o.State != "refused" })
-	if last < 0 || rep.Past[last].State != "done" {
+	last := slices.IndexFunc(rep.Past, func(o Promotion) bool { return o.State != PromotionStateRefused })
+	if last < 0 || rep.Past[last].State != PromotionStateDone {
 		return nil
 	}
 	if p.strayed == nil {
@@ -533,7 +542,7 @@ func (p *promoter) findStrays(ctx context.Context, stage Stage) error {
 	return p.report(ctx, stage, rep)
 }
 
-func (p *Promotion) end(state, why string) {
+func (p *Promotion) end(state PromotionState, why string) {
 	now := time.Now().UTC()
 	p.State, p.Why, p.Ended = state, why, &now
 }
@@ -597,7 +606,7 @@ type pageAsks struct {
 
 func newPageAsks(page, password string) (*pageAsks, error) {
 	u, err := url.Parse(page)
-	if err != nil || u.Host == "" || u.Scheme != "https" && !(u.Scheme == "http" && Loopback(u.Hostname())) {
+	if err != nil || u.Host == "" || u.Scheme != "https" && (u.Scheme != "http" || !Loopback(u.Hostname())) {
 		return nil, fmt.Errorf("-page needs an https address, not %q", page)
 	}
 	if password == "" {

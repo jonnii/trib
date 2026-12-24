@@ -33,7 +33,7 @@ func writeQueue(out io.Writer, q *engine.Queue) {
 		fmt.Fprint(out, "empty")
 	}
 	if len(q.Landed) > 0 {
-		fmt.Fprintf(out, ", last landed %s after %s", short(q.Landed[0].Commit), engine.DurationText(time.Duration(q.Landed[0].Waited*float64(time.Second))))
+		fmt.Fprintf(out, ", last landed %s after %s", short(q.Landed[0].Commit), seconds(q.Landed[0].Waited))
 	}
 	fmt.Fprintln(out)
 	if q.Error != "" {
@@ -54,7 +54,11 @@ func writeQueue(out io.Writer, q *engine.Queue) {
 	}
 	position := 0
 	for _, r := range q.Requests {
-		fmt.Fprintf(out, "  %-8s %s (%s)\n", r.State, r.Title, r.Branch)
+		state := r.State
+		if state == engine.QueueStateWaiting {
+			state = "queued"
+		}
+		fmt.Fprintf(out, "  %-8s %s (%s)\n", state, r.Title, r.Branch)
 		if r.State != engine.QueueStateReturned {
 			position++
 			fmt.Fprintf(out, "           %d of %d, submitted %s ago", position, total, engine.DurationText(max(0, time.Since(r.Time))))

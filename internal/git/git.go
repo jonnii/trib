@@ -48,6 +48,16 @@ func (r Repository) Input(ctx context.Context, input string, args ...string) (st
 
 // RunEnv preserves stdout even when Git exits unsuccessfully.
 func (r Repository) RunEnv(ctx context.Context, env []string, input string, args ...string) (string, error) {
+	out, err := r.output(ctx, env, input, args...)
+	return strings.TrimRight(out, "\n"), err
+}
+
+// Blob returns a file as it is, with the empty lines at its end.
+func (r Repository) Blob(ctx context.Context, id string) (string, error) {
+	return r.output(ctx, nil, "", "cat-file", "blob", id)
+}
+
+func (r Repository) output(ctx context.Context, env []string, input string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = r.Dir
 	if env != nil {
@@ -65,5 +75,5 @@ func (r Repository) RunEnv(ctx context.Context, env []string, input string, args
 	if err != nil {
 		err = fmt.Errorf("git %s: %w\n%s", args[0], err, strings.TrimSpace(stderr.String()))
 	}
-	return strings.TrimRight(stdout.String(), "\n"), err
+	return stdout.String(), err
 }

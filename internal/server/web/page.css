@@ -34,7 +34,7 @@ body {
 code, .sha { font: .8125rem/1.5 ui-monospace, monospace; }
 h1, h2, h3, p, ul { margin: 0; padding: 0; }
 ul { list-style: none; }
-header { display: flex; align-items: baseline; gap: 1rem; }
+header { display: flex; align-items: center; gap: 1rem; }
 header img { align-self: center; margin-right: -.375rem; }
 h1 { flex: 1; font-size: 1rem; }
 #hosted { display: flex; align-items: baseline; gap: .75rem; font-size: var(--small); }
@@ -101,7 +101,15 @@ h2 { font-size: 1rem; line-height: 1.4; }
 .commit.chosen { background: var(--picked); }
 .commit.spotted { box-shadow: 0 0 0 2px var(--water); }
 .commit .title { flex: 1 1 3.5rem; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.commit.at .title { padding-block: .375rem; }
+/* What a stage has got to is in words beside its label, and the commit is below that. */
+.commit.at .title { flex-basis: 100%; margin-top: -.5rem; padding-bottom: .375rem; }
+.commit .say { flex: 1 1 5rem; line-height: 1.3; }
+.commit.at:not(:has(.say)) .title { flex-basis: 3.5rem; margin-top: 0; padding-block: .375rem; }
+.commit.mine .title.title, .piece.mine > summary .title, .row.mine > .head .title { color: var(--ink); font-weight: 600; }
+.commit .detail.hotfix { flex: none; }
+#key { margin-top: .75rem; }
+#key li { padding: .1875rem 0; color: var(--quiet); font-size: var(--small); }
+#me { max-width: 11rem; min-height: 36px; padding: 0 .5rem; border: 1px solid var(--line); border-radius: var(--round); background: var(--ground); color: inherit; font: inherit; font-size: var(--small); }
 .commit:not(.at) .title { color: var(--quiet); }
 .commit .note { flex-basis: 100%; margin-top: -.375rem; padding-bottom: .5rem; }
 .commit .note + .note { margin-top: -.5rem; }
@@ -306,6 +314,7 @@ body { font-variant-numeric: tabular-nums; }
 #tracking:not(:empty) { display: flex; flex-wrap: wrap; gap: 0 1rem; align-items: center; padding: .375rem .75rem; background: var(--shoal); border-radius: var(--round); margin-top: .75rem; }
 #tracking .fold:first-child { margin-right: auto; text-align: left; overflow-wrap: anywhere; }
 .piece[open] > summary { color: var(--link); }
+#dots .mine .core { stroke: var(--ink); stroke-width: 2; }
 #dots .tracked .core { stroke: var(--ink); stroke-width: 2.5; }
 #dots .pip.pointed { opacity: 1; }
 #dots .pointed .core { stroke: var(--ink); stroke-width: 2; }

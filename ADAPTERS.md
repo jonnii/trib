@@ -17,12 +17,13 @@ can say that one branch builds on another, but not that something should land.
 | [Builds](#builds) | run this check on this commit | runs it on this machine | design |
 | [Workers](#workers) | have this many machines ready for checks | uses the ones that connect | works, on one machine; Railway tried by hand |
 | [Deployment](#deployment) | put this commit there | asks a URL what runs, and never deploys | works, with Railway |
+| [Merging](#merging) | can you merge these files, which git can't? | hands the work back | works, with Mergiraf |
 | [Manifest](#manifest) | what else should a person know before promoting this? | goes by the commits and their evidence | design |
 
 A seam is settled once two real tools use it. Until then, expect it to change.
 
 To run something of yours when main breaks or work is handed back, use a
-[hook](README.md#running-something-of-yours).
+[hook](README.md#hooks).
 
 Agents aren't a seam. trib never starts one: they use trib [through its
 commands](README.md#from-an-agent), like people do. A hook can start one, if you want that.
@@ -310,6 +311,46 @@ the workers are all new ones. Give the service a draining time as long as its sl
 
 If you write one yourself: don't commit the number as a change to the environment, as `railway
 scale` does. For a service pinned to a commit, Railway then deployed the newest one of its branch.
+
+## Merging
+
+Git finds a conflict wherever both sides changed the same lines, even if the changes have nothing
+to do with each other. A tool that knows the language can settle some of those.
+
+```yaml
+adapters:
+  merge: mergiraf
+```
+
+```json
+{"version": 1, "ask": "merge", "files": [
+  {"path": "api/user.go", "base": "…", "ours": "…", "theirs": "…"}]}
+```
+
+```json
+{"files": [{"path": "api/user.go", "merged": "…"}]}
+```
+
+`ours` is what the target has, and `theirs` comes from the work that is to land. Leave out the files
+that you can't merge for certain. If any is left out, the work is handed back as before.
+
+trib only asks if git can't merge some work, and then remembers the answer for those versions. The
+work still has to pass its checks with the merged files, and the commit that lands it names them after
+`Trib-Settled`. trib doesn't ask about, or doesn't take the answer for:
+
+- files that one side deleted, renamed or added, and those that aren't text or are over 1 MB
+- `trib.yaml`, and what [takes a person's approval](README.md#asking-for-a-persons-approval)
+- files that no check sees before the work lands
+- hotfixes, which go on top of what an environment runs
+
+If the tool fails, the work is handed back with the reason, and trib doesn't ask again for a minute.
+`trib conflicts` doesn't know about the tool, so it also shows conflicts that this would settle.
+
+**With [Mergiraf](https://mergiraf.org):** put `mergiraf` and `trib-merge-mergiraf` on the `PATH` of
+the machine that runs `trib watch -land`. trib's image has only the second. To get the other one,
+build your own image from it, or run `cargo install --locked mergiraf`. Then `trib adapter check merge mergiraf`
+says whether it works there. `go install github.com/jonnii/trib/adapters/trib-merge-mergiraf@latest`
+gets the adapter if you don't use the image.
 
 ## Deployment
 

@@ -54,6 +54,9 @@ func TestCulpritIsReverted(t *testing.T) {
 	stop()
 	landed := a.remoteMain()
 	s := a.see()
+	if len(s.Outages) != 1 {
+		t.Fatalf("outages = %+v", s.Outages)
+	}
 	o := s.Outages[0]
 	if o.Commit != a.git("rev-parse", "main") || o.Culprit != culprit || o.Reverted != landed || o.Fixed != landed || len(o.Checks) != 1 {
 		t.Errorf("outage = %+v", o)
@@ -87,7 +90,7 @@ func TestNothingIsRevertedUnasked(t *testing.T) {
 	eventually(t, "the culprit shows", func() bool { s := a.see().Searches; return len(s) == 1 && s[0].Culprit != "" })
 	time.Sleep(200 * time.Millisecond)
 	stop()
-	if a.remoteMain() != main || a.see().Searches[0].Fix != "" {
+	if searches := a.see().Searches; a.remoteMain() != main || len(searches) != 1 || searches[0].Fix != "" {
 		t.Error("reverted it anyway")
 	}
 }
@@ -103,6 +106,9 @@ func givesUp(t *testing.T, a, b *fixture, why string) {
 	time.Sleep(300 * time.Millisecond)
 	stop()
 	s := a.see()
+	if len(s.Searches) != 1 {
+		t.Fatalf("searches = %+v", s.Searches)
+	}
 	if !strings.Contains(s.Searches[0].Fix, why) {
 		t.Errorf("fix = %q, want %q", s.Searches[0].Fix, why)
 	}
@@ -188,7 +194,7 @@ func TestCulpritIsRevertedOnce(t *testing.T) {
 	a, b := healing(t, "", "broken")
 	ctx := context.Background()
 	target := a.remoteMain()
-	check := plannedCheck{name: "good", Check: Check{Run: "test ! -e broken"}}
+	check := plannedCheck{name: "good", Run: "test ! -e broken"}
 	b.git("fetch", "-q", "origin")
 	r, why, err := b.undo(ctx, "main", target, target, check)
 	if err != nil || why != "" || r.landed != "" {

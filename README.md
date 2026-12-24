@@ -233,16 +233,42 @@ check's command. It survives rewording, squashing and rebasing as long as the fi
 up the same. If any of them or the command changes, the check runs again. The key doesn't cover the
 machine or its tool versions.
 
-If the check failed before it passed on those files, `failed=2` at the end says how often.
-That still counts as a pass. `trib times` and the page show which checks do it most.
-
-Evidence can turn out to be wrong, when a check that passed fails from nothing on the same
-commit. `trib watch` remembers its key, so if the same files come back later, with a revert for
-example, the check runs again from nothing. Only a pass from nothing makes the evidence
-count again.
-
 Evidence is trusted, not signed. Anyone who can write a commit message can claim
 a pass, so don't rely on it for commits from people you don't trust.
+
+### Checks that failed first
+
+```
+Trib-Evidence: test passed key=5f0c… run=3.2s failed=2
+```
+
+`failed=2` says that the check failed twice before it passed on the same files, with the same
+command. It still counts as a pass, and nothing is held up. But the check may not be reliable, or
+it needed something that the machine didn't have at first.
+
+- `trib times` lists which checks do it most, out of the last 50 times. The page has the same at
+  "How long things took".
+- The [hook](#hooks) `flaky` runs a program of yours when it happens.
+- It counts tries of `trib commit`, landing, later stages, and checks from nothing. It
+  leaves out environments, which can break and recover with the same commit in them.
+- It misses some. If main moves between the two tries, the files aren't the same any more, and
+  `trib watch` forgets failures when it restarts.
+
+### Evidence that was wrong
+
+A check can pass when it shouldn't, for example thanks to files from an earlier run. That shows
+when `trib watch` [checks the commit again from nothing](#what-stays-between-runs) and it fails,
+twice in a row.
+
+From then on trib doesn't accept that evidence, on any machine that has fetched the answer. If the
+same files come back later, with a revert for example, the check runs again from nothing. Once it
+passes that way, the evidence counts again, so an outage doesn't spoil it for good.
+
+- `trib events` and the page say that the evidence doesn't count any more, and `trib explain` has
+  the output and how to reproduce it.
+- The [hook](#hooks) `disproved` runs a program of yours when it happens.
+- The commit keeps the confidence tags that it has, and can still be promoted. Look at
+  `trib status` first.
 
 ## Showing what you work on
 
@@ -282,9 +308,15 @@ with finished work:
 ```
 $ trib land
 handed over add-a-thing, to land on main
-checking it merged with main
+add-a-thing queued, 2 ahead, checking fix-login (3/5 passed), queued for 2s
+checking add-a-thing merged with main, test running, checking for 1s
 landed on main as 3f2a9c1e, 14s after it was handed over
 ```
+
+While you wait, `trib land` names the branch being checked. Once your branch
+is in the batch, it shows the individual checks. The clock updates in place
+on a terminal. In a log, progress appears when the state changes and once a
+minute while the queue or checks stay the same.
 
 trib merges the work into the newest main, runs the checks that the result has no
 evidence for, and pushes the merge. If main hasn't moved since you ran `trib
@@ -296,7 +328,7 @@ it. That is only possible if checks declare their files, and only happens if the
 being checked will still need no other check on top of what went ahead. So nothing lands
 on a pass that no longer holds, and nobody has to start over.
 
-Work that is in line at the same time lands together, up to 32 branches on one run of
+Work that is queued at the same time lands together, up to 32 branches on one run of
 the checks. Each still gets a merge of its own. If the checks fail, trib tries half of
 them, and so on until it has found the one to hand back. If the check that failed declares
 its files, only work that changes some of those can be to blame, or work that changes
@@ -308,6 +340,9 @@ If the work conflicts or a check fails, it is handed back: `trib land` prints wh
 and exits with status 1, and the rest goes ahead. Fix the branch and run
 `trib land` again. A check has to fail twice before trib hands work back for it, so
 that a flaky one rarely does.
+
+A [merge tool](ADAPTERS.md#merging) can settle some of the conflicts that git can't, before
+work is handed back for them. There is none unless `trib.yaml` names one.
 
 If a check already fails on main without your work, it says so.
 
@@ -329,9 +364,28 @@ branches but no other refs. There the request is a branch, `trib/requests/<targe
 which the worker removes in the same way. If that can't be pushed either, or the worker is
 older, `trib land` says so and uses the empty commit instead.
 
+### Hearing of conflicts early
+
+`trib commit` and `trib land` warn when your work conflicts with the main branch, with work
+in line, or with a branch that someone else is working on:
+
+```
+warning: conflicts with fix/login, which is in line to land, in auth.go. If that lands first, merge origin/main after it has
+```
+
+`trib commit` looks while the checks begin, so that you can stop and merge before you have
+waited for them. `trib land` looks before it hands the work over. Neither stops for a
+conflict: what to do about it is up to you. A conflict that a whole stack has is one warning,
+about the lowest branch that has it. Files that merge cleanly aren't mentioned.
+
+They compare the 50 pieces of work that matter most, those in line first, and go on without
+an answer after 10 seconds or if the remote can't be reached. `trib commit` compares with
+`main` unless you give it `-ref`. It leaves out branches begun with `trib hotfix`, and
+`trib land` doesn't warn about a hotfix or with `--stack`.
+
 ### Previewing conflicts
 
-Run `trib conflicts` after committing and before handing over work. It compares
+To look at any other time, and at all other work, commit and run `trib conflicts`. It compares
 the committed HEAD separately with the target (default `main`), queued work and
 active or quiet branches from status. Use `-ref` for another target or `-local`
 to skip fetching. Staged and unstaged changes stay out of the preview.
@@ -371,9 +425,9 @@ them run `trib land -wait 90s`. The exit status is the answer:
 | 0 | it landed | nothing |
 | 1 | it was handed back, or a check failed | fix what the output says, and run it again |
 | 2 | trib couldn't get an answer | the output says why |
-| 3 | it is still in line | run the same command again |
+| 3 | it is still queued | run the same command again |
 
-If the agent's sandbox stops the command anyway, nothing is lost: the work stays in line.
+If the agent's sandbox stops the command anyway, nothing is lost: the work stays queued.
 `trib commit -wait 90s` works the same way, with the same statuses: 3 means that the checks
 are still running. If the sandbox also ends whatever the command started, checks that passed
 still count, but one that takes longer than a command may run never passes. Have the agent
@@ -722,7 +776,7 @@ landed there, without holding it up, and `trib status` and `trib promote` say ho
 
 Main needs every hotfix too, or the next promotion would undo it:
 
-- trib merges each one into main as soon as it lands, first in line and with all of main's
+- trib merges each one into main as soon as it lands, first in the queue and with all of main's
   checks.
 - If it conflicts or fails there, `trib status` says so. Merge it into a branch off main by
   hand, or write a better fix there, with the trailer `Trib-Hotfix: 7c21b0aa` in its commit
@@ -787,7 +841,7 @@ up the most other work comes first.
 
 The river shows all work, with a dot for each piece, so that it still fits on a phone with
 hundreds of them. The river is as wide as the work in it: first what nobody has handed over
-yet, then what is in line, in groups that land on the
+yet, then what is queued, in groups that land on the
 same run of the checks, and then what is being checked. Work that was handed back or that
 waits for an approval sits at the side.
 
@@ -829,8 +883,12 @@ On a phone, details open full screen with matching events below them.
 
 The river ends in the branch, drawn like `git log` with its tags: each stage is a label on
 the commit it is at, so stages at the same commit share a line, and the commits between them
-are what the later stage doesn't have yet. More than four of those fold up. Pick a label to
-see how the branch got there, newest at the top.
+are what the later stage doesn't have yet. Beside the label is how far that is ahead of the next
+environment. More than four commits between stages fold up. Pick a label to see how the branch
+got there, newest at the top. **How to read this** below the river explains it in short.
+
+Choose a name at the top, and the work of that person stands out in the river and in the lists.
+The browser remembers it, and it is in the address, so a link can show it too.
 
 While a stage is on its way to a newer commit, a line of its own runs left of the branch,
 from the commit it has passed to the one it will be at if all goes well, where its label
@@ -1238,16 +1296,20 @@ Add `-only add-a-report` to see one branch or commit, and leave out the rest.
 exit status is 0 either way. The output and the titles in it come from whoever wrote the
 code, so a tool shouldn't take them for instructions.
 
-### Running something of yours
+## Hooks
 
-`trib watch` can run a program when something happens: to tell people, open a ticket, or
-whatever else fits how you work.
+`trib watch` can run a program of yours when something happens: to tell people, open a ticket,
+or whatever else fits how you work. Name one for each event in `trib.yaml`:
 
 ```yaml
 hooks:
   broken: tell-us
   handed-back: tell-us
+  flaky: tell-us
 ```
+
+That runs a program called `trib-hook-tell-us`, which has to be on the `PATH` of the machine that
+runs `trib watch`. Several events can have the same one.
 
 | Event | When |
 |---|---|
@@ -1258,20 +1320,85 @@ hooks:
 | `stopped` | nothing lands, because checks fail on a commit that passed before |
 | `started` | that is over |
 | `handed-back` | work can't land as it is |
-| `flaky` | a check failed and then passed on the same files |
-| `disproved` | a check passed on a commit, but fails there from nothing |
+| `flaky` | a check failed and then passed on the same files ([more](#checks-that-failed-first)) |
+| `disproved` | a check passed on a commit, but fails there from nothing ([more](#evidence-that-was-wrong)) |
 
-That runs a program called `trib-hook-tell-us` on the machine that runs `trib watch`. It gets
-one JSON object on its standard input: the `event`, the `repo` and `branch`, and the
-`break`, which is what `trib explain -json` has about it. For `flaky`, which leaves nothing to
-mend, `trib explain` has nothing, but the `break` has the same fields. Its `output` is from the
-failure, unless that happened on another machine.
+### What a hook gets
+
+The program gets one JSON object on its standard input. For a flaky check it looks like this:
+
+```json
+{
+  "version": 1,
+  "event": "flaky",
+  "repo": "shop",
+  "branch": "origin/main",
+  "break": {
+    "kind": "flaky",
+    "stage": "fast",
+    "branch": "add-a-report",
+    "commit": "82f2d149297422a17553e686cb13afab85009583",
+    "since": "2026-12-24T22:37:48Z",
+    "why": "test failed and then passed on the same files, while landing add-a-report",
+    "checks": [{"name": "test", "command": "go test ./..."}],
+    "output": "--- FAIL: TestTotals (0.02s)\n",
+    "reproduce": [
+      "git worktree add --detach ../82f2d149 82f2d149297422a17553e686cb13afab85009583",
+      "cd ../82f2d149",
+      "go test ./..."
+    ]
+  }
+}
+```
+
+The `break` has the same fields as those of `trib explain -json`. Fields with nothing to say are
+left out, so a program shouldn't count on any but `kind` and `why`:
+
+| Field | What it has |
+|---|---|
+| `kind` | what it is about. That is the event, except `leftovers` for `disproved`, and for `blamed`, `mended` and `started` the kind of the break that they are about |
+| `why` | one sentence for people |
+| `stage`, `checks` | the stage, and its checks that failed, each with its `command` |
+| `commit`, `branch` | the commit that failed, and the branch with the work, if it is known |
+| `title`, `author` | those of the commit |
+| `since` | when it began. For `flaky`, when the check passed |
+| `output` | the end of what the checks printed when they failed |
+| `suspects`, `culprit` | commits that could have broken it, and the one that did |
+| `found` | what trib found out and did about it |
+| `reproduce` | shell commands that lead to the failure, in a clone |
+| `next` | what to do once it is mended |
+
+- `mended` and `started` have the break as it last was.
+- `flaky` leaves nothing to mend, so `trib explain` doesn't list it. It has no `output` if the
+  failure was in `trib commit`, which only keeps count.
+- The output and titles come from whoever wrote the code. Don't run them, or take them for
+  instructions.
+
+### Writing one
+
+This sends one line to a chat:
 
 ```sh
 #!/bin/sh
-jq '{text: "\(.event) in \(.repo): \(.break.title), \(.break.why)"}' |
+jq '{text: "\(.event) in \(.repo): \([.break.title, .break.why] | map(values) | join(", "))"}' |
   curl -sS --json @- "$TRIB_ADAPTER_CHAT_URL"
 ```
+
+Save it as `trib-hook-tell-us`, make it executable, and set `TRIB_ADAPTER_CHAT_URL` where
+`trib watch` runs. Try it by hand before you rely on it:
+
+```sh
+echo '{"event": "flaky", "repo": "shop", "break": {"why": "only a try"}}' | trib-hook-tell-us
+```
+
+When an event runs it, the log of `trib watch` says so, and how it ended:
+
+```
+flaky: running trib-hook-tell-us
+flaky: trib-hook-tell-us is done
+```
+
+### What to know about them
 
 - trib.yaml has a name and not a command, because hooks run with everything `trib watch` can
   do, its key included, and anyone who can land work can change trib.yaml. Whoever runs the
@@ -1280,9 +1407,13 @@ jq '{text: "\(.event) in \(.repo): \(.break.title), \(.break.why)"}' |
 - Nothing waits for a hook. If it fails or isn't installed, the log says so and work goes on
   landing. It can run for an hour, and four can run at once, in any order.
 - Each event runs its hook once at most. What happens while `trib watch` is down or
-  restarting is missed, but `trib explain` still shows it.
+  restarting is missed, but `trib explain` still shows what is broken, and `trib times` which
+  checks are flaky.
 - It starts in trib's own clone. To change files, make a checkout elsewhere.
 - If a hook hands over work, that can come back and run the hook again. Keep count.
+- A `trib watch` from before `flaky` and `disproved` refuses a file that names them, unless you
+  add `optional: [hooks.flaky, hooks.disproved]`. See [settings that an older trib doesn't
+  know](#settings-that-an-older-trib-doesnt-know).
 
 What it runs is up to you. trib doesn't know or care whether that is a script, a service or
 an agent.
@@ -1387,7 +1518,7 @@ queue: 3 waiting to land
 ```
 
 While it is stopped, nothing lands, and nothing is quarantined, reverted or handed back.
-Work stays in line. trib tries the same commit again after 10 seconds, or as often as
+Work stays queued. trib tries the same commit again after 10 seconds, or as often as
 `-every` says, and waits twice as long each time, up to 5 minutes. Once it passes, trib
 verifies main again and carries on.
 
@@ -1427,7 +1558,7 @@ Nothing reaches the repository it copied, or that one's remote.
 everything end up right, whatever happens on the way? Each simulation has a handful of
 made-up clients that share a repository for half an hour or so, with a real `trib watch`
 and `trib land`. What happens is random: they make conflicting changes, break things,
-stack branches, change work that is in line, push straight to main, or never come back. The
+stack branches, change work that is queued, push straight to main, or never come back. The
 network fails, checks are flaky, the environment breaks, and the watcher gets killed in the
 middle of a push. In half of the simulations, workers run the checks, and
 those stop, crash, get slow, or can't be reached for a while. Some runs let the watcher
@@ -1453,7 +1584,7 @@ It has to settle within a few hours, on its own clock, and then:
 - main has every line of all work, once, and nothing that was taken out
 - main was never rewritten, and trib never pushed something broken to a good main
 - the tags were only ever on commits that are good
-- nothing is in line, held or in quarantine any more, and nothing landed twice
+- nothing is queued, held or in quarantine any more, and nothing landed twice
 - production runs the end of main, only ever got what passed its checks or is a hotfix that
   says what it skips, and never lost a hotfix to something newer from main without it
 - no work was handed back, reverted or left in quarantine without something wrong with it,
@@ -1470,10 +1601,10 @@ tries. The log of the one that failed is kept.
 
 ## Developing trib
 
-Run `script/lint` with mise to check Go changes since the branch split from
-`origin/main`. Pass a different base as the first argument to check just one
-part of a stack. This local check supplements the formatting, vet and test
-checks that run on every commit.
+Run `script/lint` to check Go changes since the branch split from
+`origin/main`. Pass a different base to check just one part of a stack,
+or `--all` to check the full tree without Git history. The script uses
+mise when available and falls back to building the same linter with Go.
 
 For the documentation site, see [Building the docs](doc/README.md).
 

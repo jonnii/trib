@@ -15,12 +15,12 @@ func TestConfirmMissingRequest(t *testing.T) {
 	if b.git("rev-parse", "origin/main") == request {
 		t.Fatal("need stale target")
 	}
-	done, err := b.answer(t.Context(), "main", "topic", request, func(string) {}, true)
+	done, err := b.answer(t.Context(), "main", "topic", request, newLandProgress(b.Trib.out), true)
 	if !done || err != nil {
 		t.Fatalf("landed: done=%v err=%v", done, err)
 	}
 	b.git("commit", "-q", "--allow-empty", "-m", "withdrawn")
-	_, err = b.answer(t.Context(), "main", "topic", b.git("rev-parse", "HEAD"), func(string) {}, true)
+	_, err = b.answer(t.Context(), "main", "topic", b.git("rev-parse", "HEAD"), newLandProgress(b.Trib.out), true)
 	if err == nil || !strings.Contains(err.Error(), "changed on origin") {
 		t.Fatalf("withdrawn: %v", err)
 	}

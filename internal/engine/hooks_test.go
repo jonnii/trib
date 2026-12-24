@@ -12,13 +12,13 @@ import (
 )
 
 // hooked makes main tell the test hook about every event, and returns what it was told.
-func hooked(t *testing.T, a, b *fixture, more string) (told func() []HookInput) {
+func hooked(t *testing.T, a, b *fixture) (told func() []HookInput) {
 	t.Helper()
 	config := strings.ReplaceAll(talks, "LOG", a.log) + "hooks:\n"
 	for _, event := range cfg.HookEvents {
 		config += "  " + event + ": test\n"
 	}
-	a.write("trib.yaml", config+more)
+	a.write("trib.yaml", config)
 	a.git("commit", "-q", "-am", "add hooks")
 	a.git("push", "-q", "origin", "main")
 	return func() (all []HookInput) {
@@ -44,7 +44,7 @@ func events(told []HookInput) (names []string) {
 
 func TestHooksHearWhatHappensOnce(t *testing.T) {
 	a, b := twoMachines(t)
-	told := hooked(t, a, b, "")
+	told := hooked(t, a, b)
 	stop := b.watch()
 	eventually(t, "main is verified", func() bool { return b.verified("fast") })
 	a.pushAll("x", "broken", "y")
@@ -81,7 +81,7 @@ func TestHooksHearWhatHappensOnce(t *testing.T) {
 func TestHooksHearWhatWasTakenOut(t *testing.T) {
 	a, b := twoMachines(t)
 	b.reverts = true
-	told := hooked(t, a, b, "")
+	told := hooked(t, a, b)
 	stop := b.watch()
 	defer stop()
 	eventually(t, "main is verified", func() bool { return b.verified("fast") })
@@ -91,7 +91,7 @@ func TestHooksHearWhatWasTakenOut(t *testing.T) {
 
 func TestSlowAndMissingHooksDoNotHoldUpLanding(t *testing.T) {
 	a, b := twoMachines(t)
-	hooked(t, a, b, "")
+	hooked(t, a, b)
 	config, _ := os.ReadFile(filepath.Join(a.repo.Dir, "trib.yaml"))
 	a.write("trib.yaml", strings.Replace(strings.Replace(string(config), "broken: test", "broken: absent", 1), "handed-back: test", "handed-back: stuck", 1))
 	a.git("commit", "-q", "-am", "use other hooks")

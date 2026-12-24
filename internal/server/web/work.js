@@ -89,7 +89,7 @@ const alongWith = p => p.state === "draft" ? p.above.find(moving) : null;
 // standing says in a few words how one piece of a stack is doing.
 export function standing(p) {
   const along = alongWith(p), approved = p.pull?.state === "approved";
-  return { review: { changed: "changed since it was approved", refused: "changes asked for" }[p.pull?.state] ?? "to approve", back: "handed back", checking: "being checked", ready: "in line",
+  return { review: { changed: "changed since it was approved", refused: "changes asked for" }[p.pull?.state] ?? "to approve", back: "handed back", checking: "being checked", ready: "queued",
     held: p.below ? `waits for ${nameOf(p.below)}` : "held" }[p.state] ?? (along ? `lands with ${nameOf(along)}` : p.pull?.state === "draft" ? "a draft" : approved ? "approved, not handed over" : "not handed over");
 }
 
@@ -189,7 +189,7 @@ export function stretches(data, pieces) {
     { key: "drafts", name: "In progress", pieces: drafts, blocks: [drafts], note: asleep ? `${asleep} quiet for a day` : "not handed over" },
     { key: "back", name: "Handed back", pieces: back, blocks: [back], side: true, bad: back.some(p => p.trouble), note: forgotten ? `${forgotten} not picked up` : "to whoever made it" },
     { key: "review", name: "To approve", pieces: review, stacks, singles, blocks: singles.length ? [...stacks, singles] : stacks, side: true, note: q?.forge?.error ? `can’t ask ${q.forge.from}` : over ? `${over > 1 ? "hold" : "holds"} up ${over} more` : "by a person" },
-    { key: "line", name: "In line", pieces: [...runs.flatMap(r => r.pieces), ...held], blocks: [held, ...runs.map(r => r.pieces).reverse()].filter(b => b.length),
+    { key: "line", name: "Queued", pieces: [...runs.flatMap(r => r.pieces), ...held], blocks: [held, ...runs.map(r => r.pieces).reverse()].filter(b => b.length),
       note: stuck ? "nothing can land" : held.length ? `${held.length} held` : runs[0]?.note || "next to be checked" },
     { key: "checking", name: "Checking", elapsed: checking.length ? (since(checking[0].at) < 60 ? length : age)(Math.max(1, Math.floor(since(checking[0].at)))) : "", pieces: checking, blocks: [checking], note: stuck ? "stopped" : left != null ? left < 5 ? "lands any moment" : `lands in ${about(left)}` : checking.length ? "lands if it passes" : "" },
   ];

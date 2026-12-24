@@ -2,10 +2,9 @@ package engine
 
 import (
 	"fmt"
-	"io"
+
 	"slices"
-	"strings"
-	"text/tabwriter"
+
 	"time"
 )
 
@@ -57,7 +56,7 @@ func (f *Flake) landing(message string) {
 	if values := said(message, landedTrailer); len(values) > 0 {
 		var l Landing
 		l.read(values[0])
-		f.By, f.Branch, f.Commit = "land", l.Branch, l.Request
+		f.By, f.Branch, f.Commit = "land", l.Branch, string(l.Request)
 	}
 }
 
@@ -141,7 +140,8 @@ func (t *Trib) flakes(head string, stage Stage, reported []Flake) ([]Flake, erro
 	return all[:min(len(all), keepFlakes)], nil
 }
 
-func (f Flake) where() string {
+// Where describes the operation that exposed a flaky check.
+func (f Flake) Where() string {
 	switch f.By {
 	case "land":
 		return "while landing " + f.Branch
@@ -157,31 +157,7 @@ func (f Flake) where() string {
 // work to go on, so trib explain leaves it out.
 func (f Flake) explain(stage string, config *Config) Break {
 	return Break{Kind: "flaky", Stage: stage, Branch: f.Branch, Commit: f.Commit, Since: &f.Time, Output: f.Output,
-		Why:       fmt.Sprintf("%s failed and then passed on the same files, %s", f.Check, f.where()),
+		Why:       fmt.Sprintf("%s failed and then passed on the same files, %s", f.Check, f.Where()),
 		Checks:    brokenChecks(config, []string{f.Check}),
 		Reproduce: append([]string{"git worktree add --detach ../" + short(f.Commit) + " " + f.Commit, "cd ../" + short(f.Commit)}, commandsOf(config, []string{f.Check})...)}
-}
-
-// sayFlaky lists which checks of a stage failed and then passed, the worst first.
-func sayFlaky(out io.Writer, s StageSnapshot) error {
-	if len(s.Flaky) == 0 {
-		return nil
-	}
-	by := map[string][]Flake{}
-	var names []string
-	for _, f := range s.Flaky {
-		if by[f.Check] == nil {
-			names = append(names, f.Check)
-		}
-		by[f.Check] = append(by[f.Check], f)
-	}
-	slices.SortStableFunc(names, func(a, b string) int { return len(by[b]) - len(by[a]) })
-	fmt.Fprintf(out, "%s, checks that failed and then passed on the same files\n", s.Name)
-	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "  check\ttimes\tlast\twhere")
-	for _, name := range names {
-		last := by[name][0]
-		fmt.Fprintf(w, "  %s\t%d\t%s\t%s\n", name, len(by[name]), last.Time.Local().Format("2006-01-02 15:04"), strings.TrimPrefix(last.where(), "on "))
-	}
-	return w.Flush()
 }
