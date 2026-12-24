@@ -184,6 +184,8 @@ var commands = []command{
                                          all; each has its own trib watch, and workers
                                          run the checks
       -dir trib-host                     where to keep its settings and clones
+      -connect name                      let people connect accounts on the page, with the
+                                         adapter trib-connect-<name>
 `, hostCommand},
 	{"skill", `  trib skill                             print a skill for coding agents, as SKILL.md
 `, skillCommand},

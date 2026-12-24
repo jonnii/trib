@@ -51,7 +51,7 @@ function setup(p) {
       el("pre", "", command), copy),
     el("section", "", el("h3", "", "Landing"),
       el("p", "detail", p.landing ? "trib land merges finished work into main once it passes." : "trib only checks main. If you turn landing on, trib land merges finished work into main once it passes."),
-      el("div", "line", button(p.landing ? "Turn landing off" : "Turn landing on", "", () => send("PUT", p.name, { url: p.url, landing: !p.landing })))),
+      el("div", "line", button(p.landing ? "Turn landing off" : "Turn landing on", "", () => send("PUT", p.name, { url: p.url, landing: !p.landing, connection: p.connection })))),
     el("section", "", el("h3", "", "Remove"),
       el("p", "detail", "trib stops looking after it. The repository stays as it is."),
       el("div", "line", ...(asked.has(p.name)
@@ -114,6 +114,45 @@ $("add").addEventListener("submit", async e => {
   const url = $("url").value.trim();
   if (await send("PUT", nameOf(url) || "project", { url, landing: false })) $("url").value = "";
 });
+
+// connections lists what the connected accounts have. Finding out takes a while, so it only
+// happens when the page opens and when someone comes back to it.
+async function connections() {
+  let all;
+  try {
+    const reply = await fetch("connections.json");
+    if (!reply.ok) throw new Error(await reply.text());
+    all = await reply.json();
+  } catch (err) {
+    console.warn("trib: no connections:", err);
+    return;
+  }
+  $("connect").hidden = !all.can;
+  $("connections").replaceChildren(...all.connections.map(c => {
+    const pick = el("select", ""), add = button("Add", "go", async () => {
+      const r = c.repositories.find(r => r.url === pick.value);
+      if (r) await send("PUT", nameOf(r.url) || "project", { url: r.url, landing: false, connection: c.id });
+    });
+    pick.id = `of-${c.id}`;
+    pick.append(...c.repositories.map(r => new Option(r.name, r.url)));
+    const label = el("label", "", `Repositories of ${c.name}`), manage = el("a", "", "Choose which ones trib can see");
+    label.htmlFor = pick.id;
+    manage.href = c.manage;
+    const forget = button("Disconnect", "plain", async () => {
+      try {
+        const reply = await fetch(`connections/${encodeURIComponent(c.id)}`, { method: "DELETE" });
+        say(reply.ok ? "" : await reply.text());
+        await connections();
+      } catch (err) {
+        say(`trib didn't answer: ${err.message}`);
+      }
+    });
+    return el("div", "", el("div", "line", label, c.repositories.length ? pick : null, c.repositories.length ? add : null, forget),
+      el("p", "detail", c.problem || (c.repositories.length ? "" : "It can't see any repositories yet. "), manage));
+  }));
+}
+connections();
+addEventListener("focus", connections);
 
 async function keepLooking() {
   // Not while someone selects the command.

@@ -5,8 +5,11 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 
+	"github.com/jonnii/trib/internal/config"
 	"github.com/jonnii/trib/internal/engine"
 	"github.com/jonnii/trib/internal/host"
 )
@@ -15,8 +18,9 @@ import (
 const projectsVariable = "TRIB_PROJECTS"
 
 func hostCommand(ctx context.Context, flags *flag.FlagSet, args []string) error {
-	var dir, addr string
+	var dir, addr, connect string
 	flags.StringVar(&dir, "dir", "trib-host", "")
+	flags.StringVar(&connect, "connect", "", "")
 	flags.StringVar(&addr, "addr", "127.0.0.1:7337", "")
 	if err := parse(flags, args); err != nil {
 		return err
@@ -25,7 +29,19 @@ func hostCommand(ctx context.Context, flags *flag.FlagSet, args []string) error 
 	if err != nil {
 		return err
 	}
-	h, err := host.Open(host.Options{Dir: dir, Password: os.Getenv(engine.PasswordVariable), Out: os.Stdout, Program: program})
+	connector := ""
+	if connect != "" {
+		if !config.ValidName(connect) {
+			return fmt.Errorf("-connect needs the name of an adapter, not %q", connect)
+		}
+		if connector, err = exec.LookPath("trib-connect-" + connect); err != nil {
+			return fmt.Errorf("-connect %s: %w", connect, err)
+		}
+		if connector, err = filepath.Abs(connector); err != nil {
+			return err
+		}
+	}
+	h, err := host.Open(host.Options{Connector: connector, Dir: dir, Password: os.Getenv(engine.PasswordVariable), Out: os.Stdout, Program: program})
 	if err != nil {
 		return err
 	}

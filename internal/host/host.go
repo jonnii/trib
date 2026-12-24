@@ -34,6 +34,8 @@ type Project struct {
 	URL  string `json:"url"`
 	// Landing says whether trib lands work there, or only checks what others put on main.
 	Landing bool `json:"landing"`
+	// Connection is the one that gets into the repository, or empty if git does by itself.
+	Connection string `json:"connection,omitempty"`
 }
 
 func (p Project) validate() error {
@@ -65,13 +67,16 @@ type Options struct {
 	Out      io.Writer
 	// Program is the trib to run for each project.
 	Program string
+	// Connector is the adapter that connects accounts, or empty if there is none.
+	Connector string
 }
 
 // settings is what a host remembers, in host.json.
 type settings struct {
 	// Secret is what the workers' passwords are made from.
-	Secret   string    `json:"secret"`
-	Projects []Project `json:"projects"`
+	Secret      string       `json:"secret"`
+	Projects    []Project    `json:"projects"`
+	Connections []Connection `json:"connections,omitempty"`
 }
 
 // Host looks after projects.
@@ -85,7 +90,10 @@ type Host struct {
 	mu       sync.Mutex
 	settings settings
 	running  map[string]*runner
-	ctx      context.Context // set once Run has started
+	ctx      context.Context  // set once Run has started
+	starting map[string]start // people who are connecting an account, by state
+
+	hooks chan struct{} // has a place for each one that is looked at
 }
 
 const settingsFile = "host.json"
@@ -100,7 +108,8 @@ func Open(o Options) (*Host, error) {
 		return nil, err
 	}
 	o.Dir = dir
-	h := &Host{Options: o, out: &lines{to: o.Out}, within: random(), running: map[string]*runner{}}
+	h := &Host{Options: o, out: &lines{to: o.Out}, within: random(), running: map[string]*runner{},
+		starting: map[string]start{}, hooks: make(chan struct{}, hooksAtOnce)}
 	data, err := os.ReadFile(filepath.Join(o.Dir, settingsFile))
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -129,22 +138,12 @@ func random() string {
 	return hex.EncodeToString(b[:])
 }
 
-// save writes the settings so that a crash leaves either the old or the new ones.
 func (h *Host) save(s settings) error {
 	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(h.Dir, settingsFile+".*") // which only its owner can read
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	_, err = f.Write(append(data, '\n'))
-	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), filepath.Join(h.Dir, settingsFile))
+	return replace(filepath.Join(h.Dir, settingsFile), append(data, '\n'))
 }
 
 // WorkPassword is what a project's workers need. It says nothing about another project's.
@@ -174,6 +173,9 @@ func (h *Host) Put(p Project) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	next := h.settings
+	if p.Connection != "" && !slices.ContainsFunc(next.Connections, func(c Connection) bool { return c.ID == p.Connection }) {
+		return errors.New("there is no such connection")
+	}
 	next.Projects = slices.Clone(next.Projects)
 	if i := slices.IndexFunc(next.Projects, func(o Project) bool { return o.Name == p.Name }); i >= 0 {
 		if next.Projects[i].URL != p.URL {
@@ -217,7 +219,7 @@ func (h *Host) Drop(name string) error {
 	if !config.ValidName(name) {
 		return nil // there never was one
 	}
-	return os.RemoveAll(h.clone(name))
+	return errors.Join(os.RemoveAll(h.clone(name)), os.RemoveAll(h.loginFile(name)))
 }
 
 func (h *Host) clone(name string) string { return filepath.Join(h.Dir, "projects", name) }
@@ -250,20 +252,26 @@ func (h *Host) Run(ctx context.Context) {
 }
 
 // environment is what the programs get: what this one has, but not its own passwords.
-func (h *Host) environment(p Project) []string {
-	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
-		name, _, _ := strings.Cut(kv, "=")
-		return name == "TRIB_PASSWORD" || name == "TRIB_WORK_PASSWORD"
-	})
+func (h *Host) environment(p Project, l *login) []string {
+	env := withoutPasswords()
+	if l != nil {
+		env = append(env, l.env...)
+	}
 	return append(env, "TRIB_PASSWORD="+h.within, "TRIB_WORK_PASSWORD="+h.WorkPassword(p.Name),
 		"GIT_ALLOW_PROTOCOL=https:ssh:file", "GIT_TERMINAL_PROMPT=0")
 }
 
 // get clones a project, if that hasn't been done.
-func (h *Host) get(ctx context.Context, p Project) error {
+func (h *Host) get(ctx context.Context, p Project, l *login) error {
 	dir := h.clone(p.Name)
 	if _, err := os.Stat(filepath.Join(dir, ".git", "HEAD")); err == nil {
-		return nil
+		if l == nil {
+			return nil
+		}
+		// It may have come without this connection.
+		cmd := exec.CommandContext(ctx, "git", "config", "--replace-all", "credential.helper", l.helper())
+		cmd.Dir = dir
+		return cmd.Run()
 	}
 	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
 		return err
@@ -274,8 +282,12 @@ func (h *Host) get(ctx context.Context, p Project) error {
 		return err
 	}
 	defer os.RemoveAll(part)
-	cmd := exec.CommandContext(ctx, "git", "clone", "--quiet", "--no-checkout", "--", p.URL, part)
-	cmd.Env = h.environment(p)
+	args := []string{"clone", "--quiet", "--no-checkout"}
+	if l != nil {
+		args = append(args, "--config", "credential.helper="+l.helper())
+	}
+	cmd := exec.CommandContext(ctx, "git", append(args, "--", p.URL, part)...)
+	cmd.Env = h.environment(p, l)
 	if said, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("couldn't clone %s: %s", p.URL, firstOf(strings.TrimSpace(string(said)), err.Error()))
 	}

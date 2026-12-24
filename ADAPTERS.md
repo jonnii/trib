@@ -366,6 +366,28 @@ An adapter that can't tell exits with an error, as for any question it doesn't k
 - trib's own production is deployed this way. Its page and its `trib watch` took under two
   minutes together, and `trib watch` went on with the promotion after it was replaced itself.
 
+## Connections
+
+`trib host -connect github` lets a person connect an account on the page, so that trib gets into its
+repositories without keys made by hand. It runs `trib-connect-github`, which answers five questions.
+It is only for `trib host`, so it isn't in `trib.yaml`. What the adapter needs to remember goes into
+`kept`, which can be anything. trib stores it and hands it back, and shows it to nobody.
+
+| `ask` | Asks for | Answer |
+|---|---|---|
+| `connect` | where to send the person, who comes back to `back` with `state` | `tool`, `action`, `fields`: a form that the browser posts |
+| `connected` | what to remember, given the `query` that they came back with | `name`, `manage`, `kept` |
+| `repositories` | what the connection reaches | `repositories`, each with `name` and `url` |
+| `access` | a login for the repository at `url` | `user`, `password`, `ends`, and optionally `password_file` and `env` |
+| `which` | which repository something sent to `hook` is about | `url`, or `refused` if the tool didn't send it |
+
+trib asks for `access` again before the login `ends`, and keeps the password in a file that git reads
+each time. `password_file` names a variable that tells the project's other adapters where that file
+is, and `env` has more variables for them. All begin with `TRIB_ADAPTER_`. What the tool sends goes on
+to the project's page, whose forge adapter looks at the signature again.
+
+`adapter/connect.go` has the fields, and `adapter.Connector` answers them in Go.
+
 ## Manifest
 
 What a person sees before they promote something is a manifest. `trib promote -json production`

@@ -15,8 +15,7 @@ import (
 	"github.com/jonnii/trib/adapters/internal/github"
 )
 
-// secretVariable holds what GitHub signs its webhooks with.
-const secretVariable = adapter.PrivatePrefix + "GITHUB_WEBHOOK_SECRET"
+const secretVariable = github.WebhookVariable
 
 // shortestSecret rules out ones that could be guessed from a signature.
 const shortestSecret = 20
