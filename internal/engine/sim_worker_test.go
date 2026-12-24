@@ -11,7 +11,10 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"testing"
 	"time"
+
+	"github.com/jonnii/trib/adapter"
 )
 
 // workplace is where simulated workers reach a watcher. It takes the place of the network,
@@ -54,6 +57,16 @@ func (p *workplace) call() (net.Conn, error) {
 func (w *world) employ(t *Trib) (closed func()) {
 	at := newWorkplace()
 	pool := newPool(t.repo, testPassword, countLost{t.out, w})
+	if w.workers.Min < w.workers.Max {
+		w.workerJobs.Add(1)
+		pool.scale = func(ctx context.Context) {
+			defer w.workerJobs.Done()
+			pool.keep(ctx, w.workers, func(want int) (adapter.WorkersAnswer, error) {
+				w.resize(want)
+				return adapter.WorkersAnswer{Have: want}, nil
+			})
+		}
+	}
 	t.backend = pool
 	server := &http.Server{Handler: pool, ErrorLog: log.New(io.Discard, "", 0)}
 	w.mu.Lock()
@@ -188,17 +201,43 @@ func (m *machine) cut() {
 	}
 }
 
-// worker keeps a machine working for whatever watcher there is until the simulation is over.
-// It stops, crashes, gets slow and loses its connection now and then. The first machine takes
-// all kinds of work, so that nothing waits for somebody who never comes.
-func (w *world) worker(i int) {
-	who := fmt.Sprint("worker", i)
+// resize stands in for the workers adapter. The machines outlive the watcher.
+// Give replacements fresh names and clones even if their predecessors are still exiting.
+func (w *world) resize(want int) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.ctx.Err() != nil {
+		return
+	}
+	if want > len(w.machines) && want > w.workers.Min {
+		w.seen["worker scale-ups"]++
+	} else if want < len(w.machines) {
+		w.seen["worker scale-downs"]++
+	}
+	for len(w.machines) < want {
+		ctx, stop := context.WithCancel(w.ctx)
+		w.machines = append(w.machines, stop)
+		first := len(w.machines) == 1
+		who := fmt.Sprint("worker", w.nextMachine)
+		w.nextMachine++
+		w.workerJobs.Go(func() { w.worker(ctx, who, first) })
+	}
+	for len(w.machines) > want {
+		last := len(w.machines) - 1
+		w.machines[last]()
+		w.machines = w.machines[:last]
+	}
+}
+
+// The first machine takes all kinds of work, so that nothing waits for somebody
+// who never comes. It can still crash, get slow or lose its connection.
+func (w *world) worker(lifetime context.Context, who string, first bool) {
 	take := map[string]int{Other: 1 + int(pick(w.seed, who, "other")%2)}
-	if i > 0 {
+	if !first {
 		take = []map[string]int{{"fast": 2}, {"fast": 2, "slow": 1}, take}[pick(w.seed, who, "take")%3]
 	}
 	var p *party
-	for n := 0; w.ctx.Err() == nil; n++ {
+	for n := 0; lifetime.Err() == nil; n++ {
 		if p == nil || w.chance(30, who, "new clone", n) {
 			if p != nil {
 				os.RemoveAll(p.repo.Dir)
@@ -208,7 +247,7 @@ func (w *world) worker(i int) {
 			p = &party{world: w, name: who, repo: p.repo}
 			parties.Store(p.repo.Dir, p)
 		}
-		ctx, cancel := context.WithCancel(w.ctx)
+		ctx, cancel := context.WithCancel(lifetime)
 		m := &machine{world: w, lines: map[*line]bool{}}
 		m.slow.Store(1)
 		out := &voice{world: w, who: who}
@@ -220,7 +259,7 @@ func (w *world) worker(i int) {
 		p.connected = m.connected
 		done := make(chan struct{})
 		go func() { defer close(done); shop.run(ctx) }()
-		w.trouble(p, m, n)
+		w.trouble(lifetime, p, m, n)
 		cancel()
 		m.mu.Lock()
 		if m.frozen != nil {
@@ -229,19 +268,19 @@ func (w *world) worker(i int) {
 		m.mu.Unlock()
 		<-done
 		transport.CloseIdleConnections()
-		if !w.sleep(time.Duration(pick(w.seed, who, "down", n)%uint64(4*time.Minute)), who) {
+		if !w.sleepContext(lifetime, time.Duration(pick(w.seed, who, "down", n)%uint64(4*time.Minute)), who) {
 			return
 		}
 	}
 }
 
 // trouble is what happens to a worker until it stops or crashes.
-func (w *world) trouble(p *party, m *machine, n int) {
+func (w *world) trouble(lifetime context.Context, p *party, m *machine, n int) {
 	draw := func(what string, k int, most time.Duration) time.Duration {
 		return time.Duration(pick(w.seed, p.name, n, what, k) % uint64(most))
 	}
 	for k := 0; ; k++ {
-		if !w.sleep(20*time.Second+draw("calm", k, 5*time.Minute), p.name) {
+		if !w.sleepContext(lifetime, 20*time.Second+draw("calm", k, 5*time.Minute), p.name) {
 			return
 		}
 		switch pick(w.seed, p.name, n, "trouble", k) % 6 {
@@ -255,7 +294,7 @@ func (w *world) trouble(p *party, m *machine, n int) {
 		case 2:
 			w.count("workers slowed down")
 			m.slow.Store(int32(2 + pick(w.seed, p.name, n, "slow", k)%8))
-			w.sleep(draw("slowness", k, 5*time.Minute), p.name)
+			w.sleepContext(lifetime, draw("slowness", k, 5*time.Minute), p.name)
 			m.slow.Store(1)
 		case 3:
 			w.count("workers hung up")
@@ -265,9 +304,21 @@ func (w *world) trouble(p *party, m *machine, n int) {
 			w.count("workers cut off")
 			w.say(p.name, "is cut off")
 			thaw := m.freeze()
-			w.sleep(draw("silence", k, 90*time.Second), p.name)
+			w.sleepContext(lifetime, draw("silence", k, 90*time.Second), p.name)
 			thaw()
 			w.say(p.name, "is back")
 		}
+	}
+}
+
+// With no clients, verifying the initial commit is enough to wake the workers.
+// The watcher should send them all home again once the checks have passed.
+func TestSimulatedWorkersScaleToZero(t *testing.T) {
+	w := simulate(t, simOptions{seed: 65, workers: Scale{0, 2}, declared: true})
+	for _, wrong := range w.wrong {
+		t.Error(wrong)
+	}
+	if w.seen["worker scale-ups"] == 0 || w.seen["worker scale-downs"] == 0 || len(w.machines) != 0 {
+		t.Errorf("got %d workers after %v", len(w.machines), w.seen)
 	}
 }
