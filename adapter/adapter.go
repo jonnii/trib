@@ -150,6 +150,27 @@ const (
 	Failed    = "failed"
 )
 
+// WorkersRequest asks for a number of workers, which are machines or processes that run
+// `trib work`. trib asks when the number changes, and the same again every minute, so that
+// one that died is replaced. The adapter only starts and stops what it has to, and answers
+// right away: trib sees a worker once that connects.
+type WorkersRequest struct {
+	Version int    `json:"version"`
+	Ask     string `json:"ask"` // "workers"
+	Want    int    `json:"want"`
+}
+
+// WorkersAnswer says how many there are now, those that are still starting included.
+type WorkersAnswer struct {
+	Have int    `json:"have"`
+	Why  string `json:"why,omitempty"` // why that isn't what trib wants
+}
+
+// Workers is the main function of an adapter that answers WorkersRequests.
+func Workers(answer func(context.Context, WorkersRequest) (WorkersAnswer, error)) {
+	run(func(ctx context.Context) error { return serve(ctx, os.Stdin, os.Stdout, "workers", answer) })
+}
+
 // Deploy is the main function of an adapter that answers DeployRequests.
 func Deploy(answer func(context.Context, DeployRequest) (DeployAnswer, error)) {
 	run(func(ctx context.Context) error { return serve(ctx, os.Stdin, os.Stdout, "deploy", answer) })

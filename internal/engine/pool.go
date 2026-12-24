@@ -53,6 +53,7 @@ type Pool struct {
 	out      io.Writer
 	password string
 	quiet    time.Duration
+	scale    func(context.Context) // starts and stops workers, if something can
 
 	mu      sync.Mutex
 	waiting []*task // in the order they came
@@ -60,6 +61,7 @@ type Pool struct {
 	workers map[string]*poolWorker
 	since   map[string]string // when what earlier runs of a check left was last given up, by check
 	warm    map[string]string // the worker that last ran a check
+	wanted  *int              // how many workers there should be, if that changes
 }
 
 // task is a job that somebody waits for.
@@ -511,6 +513,7 @@ func (p *Pool) serve(w http.ResponseWriter, r *http.Request) {
 // PoolStatus is what workers there are, and what waits for one.
 type PoolStatus struct {
 	Workers []WorkerStatus `json:"workers"`
+	Wanted  *int           `json:"wanted,omitempty"`   // how many there should be, if that changes
 	Waiting map[string]int `json:"waiting,omitempty"`  // jobs, by kind
 	NoTaker []string       `json:"no_taker,omitempty"` // kinds that wait and that no worker takes
 }
@@ -524,7 +527,7 @@ type WorkerStatus struct {
 func (p *Pool) status() *PoolStatus {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	s := &PoolStatus{Workers: []WorkerStatus{}}
+	s := &PoolStatus{Workers: []WorkerStatus{}, Wanted: p.wanted}
 	for _, w := range p.workers {
 		if p.here(w) {
 			running := maps.Clone(w.running)
@@ -555,6 +558,9 @@ func (s *PoolStatus) String() string {
 			fmt.Fprintf(&b, "; runs %s", counts(w.Running))
 		}
 		b.WriteString("\n")
+	}
+	if s.Wanted != nil && *s.Wanted != len(s.Workers) {
+		fmt.Fprintf(&b, "there should be %s\n", plural(*s.Wanted, "worker"))
 	}
 	if len(s.Waiting) > 0 {
 		fmt.Fprintf(&b, "waiting for a worker: %s\n", counts(s.Waiting))
