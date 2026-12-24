@@ -552,7 +552,24 @@ func (w *world) toldAll(line []string, settled bool) {
 // Check each push separately so a later correction cannot hide a stale report.
 // The remote's object store still has the intermediate report commits.
 func (w *world) checkPublications() {
-	repo := w.judge.repo
+	var commits []string
+	index := map[string]int{}
+	for _, refs := range w.publications {
+		for _, r := range refs {
+			if r.ref != eventRefs+"main" && !r.isReport() {
+				continue
+			}
+			if _, ok := index[r.commit]; !ok {
+				index[r.commit] = len(commits)
+				commits = append(commits, r.commit)
+			}
+		}
+	}
+	blobs, err := w.judge.repo.reportBlobs(commits)
+	if err != nil {
+		w.fail("reading publications: %v", err)
+		return
+	}
 	replay, published := state{}, state{}
 	var last int64
 	var recent []string
@@ -561,11 +578,7 @@ func (w *world) checkPublications() {
 		for _, r := range refs {
 			switch {
 			case r.ref == eventRefs+"main":
-				data, err := repo.git("cat-file", "blob", r.commit+":"+reportFile)
-				if err != nil {
-					w.fail("reading batch %s: %v", r.commit, err)
-					return
-				}
+				data := blobs[index[r.commit]]
 				batch, err := parseEvents([]string{data})
 				if err != nil {
 					w.fail("batch %s: %v", r.commit, err)
@@ -589,13 +602,9 @@ func (w *world) checkPublications() {
 						touched[name] = true
 					}
 				}
-			case strings.HasPrefix(r.ref, queueRefs), strings.HasPrefix(r.ref, liveRefs), strings.HasPrefix(r.ref, doneRefs):
+			case r.isReport():
 				name := strings.TrimPrefix(r.ref, tribRefs)
-				data, err := repo.git("cat-file", "blob", r.commit+":"+reportFile)
-				if err != nil {
-					w.fail("reading %s: %v", name, err)
-					return
-				}
+				data := blobs[index[r.commit]]
 				var report any
 				if err := json.Unmarshal([]byte(data), &report); err != nil {
 					w.fail("reading %s: %v", name, err)
@@ -627,4 +636,8 @@ func TestCrashAfterLandingEvent(t *testing.T) {
 	for _, wrong := range w.wrong {
 		t.Error(wrong)
 	}
+}
+
+func (r pushed) isReport() bool {
+	return strings.HasPrefix(r.ref, queueRefs) || strings.HasPrefix(r.ref, liveRefs) || strings.HasPrefix(r.ref, doneRefs)
 }
