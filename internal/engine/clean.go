@@ -54,7 +54,8 @@ func (t *Trib) checkClean(ctx context.Context, p *plan) {
 		timing := Timing{Commit: p.target, By: "clean"}
 		// One at a time, to leave room for whatever arrives in the meantime.
 		for _, c := range p.checks {
-			job := Job{Check: c.name, Command: c.Run, Commit: p.target, Env: c.Env, Kind: c.kind, Rank: c.rank, Aside: true}
+			job := c.jobFor(p.target)
+			job.Aside = true
 			var output bytes.Buffer
 			res, err := backend.Run(ctx, job, &output)
 			if err == nil && !res.Passed {
