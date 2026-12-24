@@ -106,6 +106,10 @@ func (t *Trib) StartHotfix(ctx context.Context, main, name, branch string) (base
 	if _, err := t.repo.git("switch", "--no-track", "-c", branch, base); err != nil {
 		return "", false, err
 	}
+	// It isn't meant to have what main has, so trib commit doesn't compare them.
+	if _, err := t.repo.git("config", "branch."+branch+"."+hotfixSetting, name); err != nil {
+		return "", false, err
+	}
 	return base, running != base, nil
 }
 

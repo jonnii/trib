@@ -364,9 +364,28 @@ branches but no other refs. There the request is a branch, `trib/requests/<targe
 which the worker removes in the same way. If that can't be pushed either, or the worker is
 older, `trib land` says so and uses the empty commit instead.
 
+### Hearing of conflicts early
+
+`trib commit` and `trib land` warn when your work conflicts with the main branch, with work
+in line, or with a branch that someone else is working on:
+
+```
+warning: conflicts with fix/login, which is in line to land, in auth.go. If that lands first, merge origin/main after it has
+```
+
+`trib commit` looks while the checks begin, so that you can stop and merge before you have
+waited for them. `trib land` looks before it hands the work over. Neither stops for a
+conflict: what to do about it is up to you. A conflict that a whole stack has is one warning,
+about the lowest branch that has it. Files that merge cleanly aren't mentioned.
+
+They compare the 50 pieces of work that matter most, those in line first, and go on without
+an answer after 10 seconds or if the remote can't be reached. `trib commit` compares with
+`main` unless you give it `-ref`. It leaves out branches begun with `trib hotfix`, and
+`trib land` doesn't warn about a hotfix or with `--stack`.
+
 ### Previewing conflicts
 
-Run `trib conflicts` after committing and before handing over work. It compares
+To look at any other time, and at all other work, commit and run `trib conflicts`. It compares
 the committed HEAD separately with the target (default `main`), queued work and
 active or quiet branches from status. Use `-ref` for another target or `-local`
 to skip fetching. Staged and unstaged changes stay out of the preview.

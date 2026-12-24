@@ -34,6 +34,11 @@ These exit codes apply to `trib commit` and `trib land` with `-wait`.
 | 2 | trib couldn't get an answer | read why; it may not be about your change |
 | 3 | the checks are still running, or it is still queued | run the same command again |
 
+Both warn if the work conflicts with main, or with someone else's. If it is main, merge that
+before you go on, or restack if the branch is part of a stack, since the work can't land
+otherwise and the checks have to run again after it. If it is other work, go on, and expect to
+merge once that has landed. `trib conflicts` looks again.
+
 If someone should look at the work first, open a pull request before `trib land`. trib then
 holds the work until a person approves it, and lands it after that, so say that it waits
 for them and stop. If trib says that the work needs an approval, open one too. Never
