@@ -314,6 +314,24 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 	return q, nil
 }
 
+// reconcile indexes every current attempt for reporting and returns eligible
+// work in queue order. A new handover of the same tip retires the old verdict.
+// The caller gives up the requests slice, which is reused for waiting.
+func (r *QueueReport) reconcile(requests []Request) (current map[string]Request, waiting []Request) {
+	current = make(map[string]Request, len(requests))
+	for _, q := range requests {
+		current[q.id()] = q
+	}
+	gone := func(v Verdict) bool {
+		_, ok := current[v.Request]
+		return !ok
+	}
+	r.Returned = slices.DeleteFunc(r.Returned, gone)
+	r.Held = slices.DeleteFunc(r.Held, gone)
+	// Behind is rebuilt by holdBack on each scan.
+	return current, slices.DeleteFunc(requests, r.blocked)
+}
+
 // blocked reports whether a verdict keeps this attempt out of both the
 // next batch and the work allowed to overtake it. A new request for the
 // same commit gets its own verdict.
