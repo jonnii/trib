@@ -52,7 +52,10 @@ func (f *fixture) ship(production *host, from, to string) {
 	c := &fixture{newTrib(f.repo, f.backend, new(bytes.Buffer)), f.t, new(bytes.Buffer), f.log}
 	done := make(chan error, 1)
 	go func() {
-		done <- c.Promote(context.Background(), "main", "production", to, from, false, WaitOptions{Timeout: 20 * time.Second, Interval: 20 * time.Millisecond})
+		done <- c.Promote(context.Background(), PromoteOptions{
+			Branch: "main", Stage: "production", Commit: to, From: from,
+			Wait: WaitOptions{Timeout: 20 * time.Second, Interval: 20 * time.Millisecond},
+		})
 	}()
 	eventually(f.t, "it is under way", func() bool {
 		p := f.promoted()

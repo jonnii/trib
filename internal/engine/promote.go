@@ -98,9 +98,20 @@ func (t *Trib) ask(ctx context.Context, stage string, a Ask) (string, error) {
 	return t.repo.ref(protocol.Asked + stage)
 }
 
+type PromoteOptions struct {
+	Branch string
+	Stage  string
+	Commit string
+	From   string
+	JSON   bool
+	Wait   WaitOptions
+}
+
 // Promote shows what a promotion would change. If from is given, it also asks for it,
 // as long as that is still what runs there, and waits until it is there and was checked.
-func (t *Trib) Promote(ctx context.Context, branch, stage, commit, from string, asJSON bool, wait WaitOptions) error {
+func (t *Trib) Promote(ctx context.Context, opts PromoteOptions) error {
+	branch, stage, commit, from := opts.Branch, opts.Stage, opts.Commit, opts.From
+	wait := opts.Wait
 	ref, shared, err := t.sync(ctx, branch)
 	if err != nil {
 		return err
@@ -110,7 +121,7 @@ func (t *Trib) Promote(ctx context.Context, branch, stage, commit, from string, 
 		return err
 	}
 	if from == "" {
-		if asJSON {
+		if opts.JSON {
 			enc := json.NewEncoder(t.out)
 			enc.SetIndent("", "  ")
 			return enc.Encode(m)

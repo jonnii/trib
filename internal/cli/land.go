@@ -51,7 +51,14 @@ func landCommand(ctx context.Context, flags *flag.FlagSet, args []string) error 
 		return t.ResumeStack(ctx, ref, resume, *wait)
 	}
 	if stack {
-		return t.LandStack(ctx, ref, title, preview, abort, *wait)
+		action := engine.StackSubmit
+		switch {
+		case preview:
+			action = engine.StackPreview
+		case abort:
+			action = engine.StackAbort
+		}
+		return t.LandStack(ctx, ref, title, action, *wait)
 	}
 	if hotfix != "" {
 		return t.LandHotfix(ctx, ref, hotfix, title, *wait)

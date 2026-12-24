@@ -173,7 +173,10 @@ func (c *client) operate() {
 		if from == "" {
 			from = "unknown"
 		}
-		if err := t.Promote(c.ctx, "main", "production", to, from, false, WaitOptions{Timeout: 10 * time.Minute, Interval: 20 * time.Second}); err != nil {
+		if err := t.Promote(c.ctx, PromoteOptions{
+			Branch: "main", Stage: "production", Commit: to, From: from,
+			Wait: WaitOptions{Timeout: 10 * time.Minute, Interval: 20 * time.Second},
+		}); err != nil {
 			c.say(c.name, "promoting "+short(to)+": "+err.Error())
 			continue
 		}

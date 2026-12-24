@@ -46,10 +46,22 @@ func (t *Trib) stackProgram(ref, target string) (string, error) {
 	return "trib-stacks-" + name, nil
 }
 
+type StackAction uint8
+
+const (
+	StackSubmit StackAction = iota
+	StackPreview
+	StackAbort
+)
+
 // LandStack hands over all of the current branch's stack, to land at once. The adapter for
 // stacks says what is in it and gets it ready, on this machine and with the access of whoever
 // runs this. What it says is only believed as far as the commits show it.
-func (t *Trib) LandStack(ctx context.Context, target, title string, preview, abort bool, wait WaitOptions) error {
+func (t *Trib) LandStack(ctx context.Context, target, title string, action StackAction, wait WaitOptions) error {
+	if action != StackSubmit && action != StackPreview && action != StackAbort {
+		return fmt.Errorf("unknown stack action %d", action)
+	}
+	preview, abort := action == StackPreview, action == StackAbort
 	branch, err := t.repo.commands().CurrentBranch(ctx)
 	if err != nil || branch == target {
 		return errors.New("run trib land --stack from the submitted stack tip")

@@ -31,5 +31,8 @@ func promoteCommand(ctx context.Context, flags *flag.FlagSet, args []string) err
 	if err != nil {
 		return err
 	}
-	return t.Promote(ctx, ref, flags.Arg(0), flags.Arg(1), from, asJSON, *wait)
+	return t.Promote(ctx, engine.PromoteOptions{
+		Branch: ref, Stage: flags.Arg(0), Commit: flags.Arg(1), From: from, JSON: asJSON,
+		Wait: *wait,
+	})
 }
