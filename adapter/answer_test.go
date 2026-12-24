@@ -21,6 +21,12 @@ func TestRead(t *testing.T) {
 		data   string
 		want   string // part of the error, or nothing if it is right
 	}{
+		{&MergeAnswer{}, `{"files": []}`, ""},
+		{&MergeAnswer{}, `{}`, `no "files"`},
+		{&MergeAnswer{}, `{"files": [{"path": "a", "merged": ""}]}`, ""},
+		{&MergeAnswer{}, `{"files": [{"path": "a"}]}`, "what a is once merged"},
+		{&MergeAnswer{}, `{"files": [{"merged": ""}]}`, "no path"},
+		{&MergeAnswer{}, `{"files": [{"path": "a", "merged": ""}, {"path": "a", "merged": "b"}]}`, "twice"},
 		{&PullsAnswer{}, `{"pulls": []}`, ""},
 		{&PullsAnswer{}, `{"pulls": [], "new": 1}`, ""},
 		{&PullsAnswer{}, `{}`, `no "pulls"`},

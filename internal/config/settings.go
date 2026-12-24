@@ -29,6 +29,7 @@ var settings = map[string]bool{
 	"adapters":           false,
 	"adapters.stacks":    true,
 	"adapters.forge":     false, // pull requests wait for an approval
+	"adapters.merge":     true,  // conflicts are handed back
 	"approval":           false,
 	"hooks":              true,
 	"optional":           false,
