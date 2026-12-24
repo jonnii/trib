@@ -40,6 +40,7 @@ const Other = "other"
 const (
 	workQuiet  = 30 * time.Second // how long a worker can say nothing before its job goes to another
 	workBeat   = 3 * time.Second  // how often it says that it is still there
+	workCall   = 10 * time.Second // how long it says how a job goes in one call, well below workQuiet
 	nextWait   = 25 * time.Second // how long it waits for a job before it asks again
 	mostLosses = 2                // how many workers a job may take down with it
 	mostErrors = 2                // how many times workers may fail to run it
@@ -127,6 +128,7 @@ type SentJob struct {
 	ID     string `json:"id"`
 	Since  string `json:"since,omitempty"`
 	Doubts bool   `json:"doubts,omitempty"`
+	Calls  bool   `json:"calls,omitempty"` // the worker can say how it goes in several calls
 	Job    Job    `json:"job"`
 }
 
@@ -141,6 +143,8 @@ type JobNews struct {
 	Leaves bool          `json:"leaves,omitempty"`
 	// Closing says that the worker takes no more jobs. This one goes on.
 	Closing bool `json:"closing,omitempty"`
+	// More ends this call. The rest comes in another one.
+	More bool `json:"more,omitempty"`
 }
 
 func newPool(repo Repo, password string, out io.Writer) *Pool {
@@ -545,7 +549,7 @@ func (p *Pool) next(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	sent := SentJob{ID: t.id, Since: p.since[t.job.Check], Doubts: t.job.Doubt != nil, Job: t.job}
+	sent := SentJob{ID: t.id, Since: p.since[t.job.Check], Doubts: t.job.Doubt != nil, Calls: true, Job: t.job}
 	p.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(sent) // if this fails, the job is missed soon
@@ -597,6 +601,14 @@ func (p *Pool) follow(w http.ResponseWriter, r *http.Request, id string) {
 		switch {
 		case news.Doubt != nil && t.job.Doubt != nil:
 			t.job.Doubt(news.Doubt, news.Took)
+		case news.More:
+			p.mu.Lock()
+			if t.id == id {
+				t.stop = nil // its next call finds out
+				t.silent = time.AfterFunc(p.quiet, func() { p.lose(t, id, true, "it went quiet") })
+			}
+			p.mu.Unlock()
+			return
 		case news.Leaves:
 			p.lose(t, id, false, "it is stopping")
 			return

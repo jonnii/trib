@@ -62,7 +62,7 @@ func (t *Trib) Work(ctx, closing context.Context, watcher, password string, take
 	local.numbers = &slotNumbers{}
 	// A machine that starts again is another worker, so that trib watch knows that it was gone.
 	host, _ := os.Hostname()
-	w := &workshop{Trib: t, client: workClient, password: password, base: strings.TrimSuffix(watcher, "/"),
+	w := &workshop{Trib: t, client: workClient, callFor: workCall, beat: workBeat, password: password, base: strings.TrimSuffix(watcher, "/"),
 		offer: Offer{Name: fmt.Sprintf("%s-%s", host, strings.ToLower(rand.Text()[:6])), Take: take, Most: most}}
 	limit, _ := os.ReadFile("/sys/fs/cgroup/cpu.max")
 	fmt.Fprintf(w.out, "worker %s: %d logical CPUs, GOMAXPROCS=%d, cpu.max=%q\n", w.offer.Name, runtime.NumCPU(), runtime.GOMAXPROCS(0), strings.TrimSpace(string(limit)))
@@ -116,6 +116,8 @@ type workshop struct {
 	base     string
 	password string
 	offer    Offer
+	beat     time.Duration // how often to say that a job goes on
+	callFor  time.Duration // how long to do that in one call
 	jobs     sync.WaitGroup
 
 	mu      sync.Mutex
@@ -162,8 +164,49 @@ func (w *workshop) next(ctx context.Context) (*SentJob, error) {
 	return nil, fmt.Errorf("%s: %s", res.Status, strings.TrimSpace(string(said)))
 }
 
-// do runs a job, and says how it goes on a connection that stays open. When that ends early,
-// nobody wants the answer.
+// call is one request that says how a job goes, while that happens.
+type call struct {
+	*json.Encoder
+	news   *io.PipeWriter
+	began  time.Time
+	cancel context.CancelFunc
+	over   chan struct{}
+	heard  bool // the watcher took it all in, and wants to know the rest, if there is any
+}
+
+// tell starts to say how a job goes. It outlives a worker that is told to stop, which still
+// says so. If the watcher ends it early, nobody wants the answer.
+func (w *workshop) tell(id string, nobody func()) *call {
+	ctx, cancel := context.WithCancel(context.Background())
+	body, news := io.Pipe()
+	c := &call{Encoder: json.NewEncoder(news), news: news, began: time.Now(), cancel: cancel, over: make(chan struct{})}
+	go func() {
+		defer close(c.over)
+		defer cancel()
+		res, err := w.post(ctx, JobPath+id, body)
+		if err == nil {
+			res.Body.Close()
+			c.heard = res.StatusCode == http.StatusOK
+		}
+		if !c.heard {
+			nobody()
+		}
+		body.CloseWithError(errNobody)
+	}()
+	return c
+}
+
+// end waits until the watcher has it all.
+func (c *call) end() (heard bool) {
+	c.news.Close()
+	defer time.AfterFunc(workQuiet, c.cancel).Stop()
+	<-c.over
+	return c.heard
+}
+
+// do runs a job, and says how it goes. That takes one call after the other, because what is
+// between the two machines can have a limit on how long one takes, or hold it back until the
+// end.
 func (w *workshop) do(leaving, closing context.Context, sent *SentJob) {
 	job := sent.Job
 	finish := w.measure(sent)
@@ -171,31 +214,27 @@ func (w *workshop) do(leaving, closing context.Context, sent *SentJob) {
 	fmt.Fprintf(w.out, "  run   %-12s on %s\n", job.Check, short(job.Commit))
 	ctx, stop := context.WithCancelCause(leaving)
 	defer stop(nil)
-	body, news := io.Pipe()
-	hungUp := make(chan struct{})
-	go func() {
-		defer close(hungUp)
-		// It outlives a worker that is told to stop, which still says so.
-		res, err := w.post(context.WithoutCancel(leaving), JobPath+sent.ID, body)
-		if err == nil {
-			res.Body.Close()
-		}
-		stop(errNobody)
-		body.CloseWithError(errNobody)
-	}()
+	nobody := func() { stop(errNobody) }
+	to := w.tell(sent.ID, nobody)
 	turn := make(chan struct{}, 1)
-	lines := json.NewEncoder(news)
 	say := func(n JobNews) {
 		turn <- struct{}{}
 		defer func() { <-turn }()
-		lines.Encode(n)
+		if sent.Calls && time.Since(to.began) > w.callFor {
+			to.Encode(JobNews{More: true})
+			if !to.end() {
+				return
+			}
+			to = w.tell(sent.ID, nobody)
+		}
+		to.Encode(n)
 	}
 	beating, still := context.WithCancel(context.Background())
 	defer still()
 	go func() {
 		say(JobNews{})
 		for ; ; say(JobNews{Closing: closing.Err() != nil}) {
-			pause(beating, workBeat)
+			pause(beating, w.beat)
 			if beating.Err() != nil {
 				return
 			}
@@ -241,8 +280,8 @@ func (w *workshop) do(leaving, closing context.Context, sent *SentJob) {
 		}
 		say(JobNews{Result: &res, Output: printed})
 	}
-	news.Close()
-	<-hungUp
+	turn <- struct{}{}
+	to.end()
 }
 
 // rest is how long to leave the work to others, after this machine couldn't run something.
