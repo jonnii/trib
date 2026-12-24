@@ -15,7 +15,7 @@ can say that one branch builds on another, but not that something should land.
 | [Stacks](#stacks) | what does each branch build on? | goes by the commits | works, with stackit and GitHub |
 | [Forge](#forge) | which pull requests are open, and who approved what? | shows branches; anyone who can push can land | works, with GitHub |
 | [Builds](#builds) | run this check on this commit | runs it on this machine | design |
-| [Workers](#workers) | have this many machines ready for checks | uses the ones that connect | works, on one machine; Railway not tried yet |
+| [Workers](#workers) | have this many machines ready for checks | uses the ones that connect | works, on one machine; Railway starts more, but deploys the newest commit with it |
 | [Deployment](#deployment) | put this commit there | asks a URL what runs, and never deploys | works, with Railway |
 | [Manifest](#manifest) | what else should a person know before promoting this? | goes by the commits and their evidence | design |
 
@@ -231,8 +231,11 @@ its log next to that. They go on when `trib watch` stops, and wait for the next 
 
 **With Railway:** `trib-workers-railway` changes the number of replicas of the service that runs
 `trib work`, named in `TRIB_ADAPTER_RAILWAY_WORKER`. It uses the same `TRIB_ADAPTER_RAILWAY_TOKEN` as
-[deployment](#deployment). New replicas run the image that is there, so nothing is built. The
-service has to run in one region, and Railway keeps at least one replica.
+[deployment](#deployment). The service has to run in one region, and Railway keeps at least one
+replica. Railway's docs say that new replicas run the image that is there. But when trib went from 1
+to 2 for a service pinned to a commit, Railway deployed the newest commit of its branch and stopped
+what ran. Until that is understood, have a fixed number, such as `-scale 2-2`, for a service that is
+pinned or whose checks take long.
 
 ## Deployment
 

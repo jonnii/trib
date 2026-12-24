@@ -537,3 +537,27 @@ func TestWhatHasToMakeRoom(t *testing.T) {
 		}
 	}
 }
+
+func TestHalvesOfACheckGoToDifferentWorkers(t *testing.T) {
+	p := newPool(Repo{}, testPassword, &bytes.Buffer{})
+	ask := func(name string) {
+		w := p.workers[name]
+		if w == nil {
+			w = &poolWorker{Offer: Offer{Name: name, Take: map[string]int{Other: 2}, Most: 2}, running: map[string]int{}}
+			p.workers[name] = w
+		}
+		w.asks = make(chan *task, 1)
+	}
+	one, two := &task{job: Job{Check: "one"}, ctx: context.Background()}, &task{job: Job{Check: "two"}, ctx: context.Background()}
+	p.warm["one"], p.warm["two"] = "a", "a" // from when there was only that one
+	ask("a")
+	ask("b")
+	p.put(one)
+	ask("a")
+	p.put(two)
+	defer one.silent.Stop()
+	defer two.silent.Stop()
+	if one.worker.Name != "a" || two.worker.Name != "b" {
+		t.Errorf("they run on %s and %s", one.worker.Name, two.worker.Name)
+	}
+}

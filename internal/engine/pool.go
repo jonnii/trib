@@ -342,8 +342,8 @@ func (p *Pool) put(t *task) {
 		if !p.fits(t, w) {
 			continue
 		}
-		// The one that ran it last has what that left, and otherwise the emptiest is best.
-		if best == nil || w.Name == p.warm[t.job.Check] || best.Name != p.warm[t.job.Check] && w.busy < best.busy {
+		// The emptiest is best, and among those the one that ran it last, for what that left.
+		if best == nil || w.busy < best.busy || w.busy == best.busy && w.Name == p.warm[t.job.Check] {
 			best = w
 		}
 	}
