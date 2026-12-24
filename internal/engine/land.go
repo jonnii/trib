@@ -61,6 +61,11 @@ type Request struct {
 	reverts           string // the commit that this takes out again, if trib made it to do that
 	// restores are the commits that this puts back, if trib made it to do that.
 	restores []string
+	// mends are the hotfixes that this brings to the branch in some form.
+	mends []string
+	// skipped and why are about the checks that this goes without, if it is a hotfix itself.
+	skipped []string
+	why     string
 }
 
 // Landing is work that landed.
@@ -259,6 +264,8 @@ type lander struct {
 	worker *workerReporter
 	*Trib
 	branch, stage string
+	retried       string     // the newest commit when a hotfix that was handed back last had another go
+	hotfix, main  string     // the stage this lands hotfixes for and the ref they part from, if it does that
 	later         *followers // they find commits to revert too
 	report        QueueReport
 	loaded        bool
@@ -385,6 +392,9 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	if l.back != nil {
 		requests = append([]Request{*l.back}, requests...)
 	}
+	if err := l.retryHotfix(head, requests); err != nil {
+		return false, err
+	}
 	// Forget work that has landed, or that has been changed since.
 	gone := func(request string) bool {
 		return !slices.ContainsFunc(requests, func(q Request) bool { return q.id() == request })
@@ -507,6 +517,9 @@ func (l *lander) refuse(v Verdict) error {
 		return nil
 	}
 	l.explainQuarantine(&v)
+	if q := l.about[v.Request]; isHotfixBranch(q.Branch) {
+		v.Why += q.byHand(l.branch)
+	}
 	l.handBack(v)
 	return nil
 }
@@ -611,7 +624,7 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 		a.why = err.Error()
 		return a, nil
 	}
-	stage, err := config.Stage(l.stage)
+	stage, err := l.stageOf(config, work[0].skipped)
 	if err != nil {
 		a.why = err.Error()
 		return a, nil
@@ -638,7 +651,7 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 	note := l.noteChecks(a.work, p)
 	defer l.worker.progress("", nil)
 	stop := func() string { return head }
-	if a.work[0].reverts == "" {
+	if a.work[0].reverts == "" && l.hotfix == "" {
 		stop = l.overtake(ctx, head, tip, p.checks)
 	}
 	trailers, err := l.runChecks(ctx, tip, p.checks, note)
@@ -668,7 +681,7 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 		if f != nil {
 			a.failed, a.output = f.checks, tail(f.output)
 			a.why = explain(l.branch, head, f.checks, a.before)
-			if l.report.Stopped == nil && (len(a.work) == 1 || len(a.before) > 0) {
+			if l.hotfix == "" && l.report.Stopped == nil && (len(a.work) == 1 || len(a.before) > 0) {
 				a.stopped, err = l.suspectEnvironment(ctx, head, f.checks, a.before)
 			}
 			return a, err
@@ -682,6 +695,11 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 	}
 	landing := head
 	for i, q := range a.work {
+		if l.hotfix == "" && len(q.mends) == 0 {
+			if q.mends, err = l.repo.mends(head, q.SHA); err != nil {
+				return nil, err
+			}
+		}
 		var evidence []string
 		if i == len(a.work)-1 {
 			evidence = trailers // it is only about what came of all of them
@@ -705,6 +723,11 @@ func (l *lander) push(ctx context.Context, head, commit string, work ...Request)
 	if ok, err := l.recheckStacks(ctx, head, work); !ok || err != nil {
 		return !ok, err
 	}
+	if l.hotfix != "" {
+		if moved, err := l.movedOn(ctx, head); moved || err != nil {
+			return moved, err
+		}
+	}
 	done := l.report
 	done.Checking, done.With, done.Error = nil, nil, ""
 	data, err := json.Marshal(done)
@@ -715,17 +738,21 @@ func (l *lander) push(ctx context.Context, head, commit string, work ...Request)
 	if changed || err != nil {
 		return changed, err
 	}
+	updates := fmt.Sprintf("update %s%s %s\n", branchRefs, l.branch, commit)
+	if l.hotfix == "" {
+		updates += fmt.Sprintf("update refs/remotes/%s/%s %s\n", remoteName, l.branch, commit)
+	}
 	pushErr := l.share(ctx, string(data), alongside{
 		leases: leases,
 		// This isn't forced, so it can only add to the branch.
 		refs:    append([]string{commit + ":refs/heads/" + l.branch}, deletes...),
-		updates: fmt.Sprintf("update refs/remotes/%s/%s %s\nupdate %s%s %s\n", remoteName, l.branch, commit, branchRefs, l.branch, commit),
+		updates: updates,
 	})
 	if pushErr != nil {
 		if err := l.repo.fetch(ctx, l.branch); err != nil {
 			return false, errors.Join(pushErr, err)
 		}
-		now, err := l.repo.commit(remoteName + "/" + l.branch)
+		now, err := l.repo.newest(l.branch)
 		if err != nil {
 			return false, err
 		}
@@ -755,13 +782,21 @@ func describe(work []Request) string {
 	return fmt.Sprintf("%d together (%s)", len(work), strings.Join(branches, ", "))
 }
 
+// stageOf returns the stage that work has to pass before it lands.
+func (l *lander) stageOf(config *Config, skipped []string) (Stage, error) {
+	if l.hotfix != "" {
+		return hotfixStage(config, l.hotfix, skipped)
+	}
+	return config.Stage(l.stage)
+}
+
 // passes says whether a check is known to pass on a commit of the branch.
 func (l *lander) passes(head string, c plannedCheck) bool {
 	config, err := l.repo.config(head)
 	if err != nil || !config.Checks[c.name].Equal(c.Check) {
 		return true // whatever brought the check is what fails it
 	}
-	stage, err := config.Stage(l.stage)
+	stage, err := l.stageOf(config, nil)
 	if err != nil {
 		return true
 	}
@@ -806,12 +841,15 @@ func names(checks []plannedCheck) (found []string) {
 	return found
 }
 
+// brokenAnyway is what explain says if the work isn't to blame, or not alone.
+const brokenAnyway = "fails without this work too"
+
 // explain says why failing checks stop some work from landing. When a branch is
 // already broken, that isn't the fault of the work that comes next.
 func explain(branch, head string, failed []plannedCheck, before []string) string {
 	why := fmt.Sprintf("%s failed once merged with %s at %s", strings.Join(names(failed), ", "), branch, short(head))
 	if len(before) > 0 {
-		why += fmt.Sprintf(", where %s fails without this work too", strings.Join(before, ", "))
+		why += fmt.Sprintf(", where %s %s", strings.Join(before, ", "), brokenAnyway)
 	}
 	return why
 }
@@ -909,6 +947,12 @@ func (r Repo) commitLanding(tree, head string, q Request, together int, trailers
 	}
 	for _, s := range q.restores {
 		message += backTrailer + ": " + s + "\n"
+	}
+	for _, s := range q.mends {
+		message += hotfixTrailer + ": " + s + "\n"
+	}
+	if len(q.skipped) > 0 {
+		message += skipTrailer + ": " + strings.Join(q.skipped, ", ") + "\n" + reasonTrailer + ": " + q.why + "\n"
 	}
 	for _, tr := range trailers {
 		if tr != "" {
@@ -1062,7 +1106,7 @@ const nextInLine = "next in line"
 // answer looks at how a request is doing. It is done once the work has landed or
 // was handed back.
 func (t *Trib) answer(target, branch, request string, say func(string)) (done bool, err error) {
-	head, err := t.repo.commit(remoteName + "/" + target)
+	head, err := t.repo.newest(target)
 	if err != nil {
 		return false, err
 	}
@@ -1097,7 +1141,7 @@ func (t *Trib) answer(target, branch, request string, say func(string)) (done bo
 			fmt.Fprintln(t.out, "Use trib land --stack to retry or trib land --stack --abort to withdraw before changing the stack.")
 			return true, ErrReturned
 		}
-		fmt.Fprintf(t.out, "To try again, fix it on %s and run trib land. %s/%s is up to date here if you need to merge it.\n", branch, remoteName, target)
+		fmt.Fprintf(t.out, "To try again, fix it on %s and run the same command. %s is up to date here if you need to merge it.\n", branch, t.repo.at(target))
 		return true, ErrReturned
 	case q.Error != "":
 		say("nothing can land right now: " + q.Error)

@@ -305,7 +305,7 @@ func (l *lander) approval(u *unlanded, config *Config, head string, q Request) (
 			}
 		}
 		if pull != nil {
-			if pull.Into == l.branch {
+			if pull.Into == l.branch || l.hotfix != "" {
 				return nil, nil
 			}
 			if _, ok := u.tips[pull.Into]; ok {

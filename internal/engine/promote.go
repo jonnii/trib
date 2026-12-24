@@ -39,6 +39,8 @@ const (
 	silentLimit = 5 * time.Minute
 	// keepPromotions is how many a report has.
 	keepPromotions = 50
+	// strayEvery is how often trib asks whether everything still runs what was promoted.
+	strayEvery = 2 * time.Minute
 )
 
 // Ask is what a person decided: to put this commit in place of that one.
@@ -66,6 +68,21 @@ type Promotion struct {
 // PromotionReport is what the machine that deploys last said about a stage.
 type PromotionReport struct {
 	Past []Promotion `json:"past"` // newest first
+	// Strays are the services that run something else than the last promotion put there.
+	Strays []Stray `json:"strays,omitempty"`
+}
+
+// Stray is a service that runs a commit that nobody promoted, as after a change to its
+// settings that made a tool deploy it again.
+type Stray struct {
+	Service string    `json:"service"`
+	Commit  string    `json:"commit"`
+	Wants   string    `json:"wants"` // what was promoted
+	Since   time.Time `json:"since"` // when trib noticed
+}
+
+func (s Stray) String() string {
+	return fmt.Sprintf("%s runs %s there, which nobody promoted; the last promotion was of %s", s.Service, short(s.Commit), short(s.Wants))
 }
 
 func (r Repo) promotions(stage string) (rep PromotionReport, err error) {
@@ -319,6 +336,8 @@ type promoter struct {
 
 	told      bool      // the page says that somebody asked for something
 	collected time.Time // when it last said what
+
+	strayed map[string]time.Time // when it last looked for strays, by stage
 }
 
 // startPromoting does that until ctx is cancelled. The returned function waits for the end.
@@ -375,7 +394,11 @@ func (p *promoter) round(ctx context.Context, every time.Duration) error {
 	}
 	for _, stage := range config.Stages {
 		if stage.Deploy != "" {
-			if err := p.advance(ctx, config, ref, stage); err != nil {
+			err := p.advance(ctx, config, ref, stage)
+			if err == nil {
+				err = p.findStrays(ctx, stage)
+			}
+			if err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", stage.Name, err))
 			}
 		}
@@ -408,6 +431,9 @@ func (p *promoter) advance(ctx context.Context, config *Config, ref string, stag
 			now.end("refused", why)
 		} else if len(rep.Past) > 0 && rep.Past[0].Ended == nil {
 			rep.Past[0].end("failed", "somebody asked for "+short(asked.Commit)+" instead")
+		}
+		if now.Ended == nil {
+			rep.Strays = nil // these get something else now
 		}
 		rep.Past = append([]Promotion{now}, rep.Past...)
 		rep.Past = rep.Past[:min(len(rep.Past), keepPromotions)]
@@ -465,6 +491,49 @@ func (p *promoter) advance(ctx context.Context, config *Config, ref string, stag
 	return p.report(ctx, stage, rep)
 }
 
+// findStrays asks now and then whether every service still runs what was promoted. It only
+// says so if not: somebody may have had a reason.
+func (p *promoter) findStrays(ctx context.Context, stage Stage) error {
+	if time.Since(p.strayed[stage.Name]) < strayEvery {
+		return nil
+	}
+	rep, err := p.repo.promotions(stage.Name)
+	if err != nil {
+		return err
+	}
+	last := slices.IndexFunc(rep.Past, func(o Promotion) bool { return o.State != "refused" })
+	if last < 0 || rep.Past[last].State != "done" {
+		return nil
+	}
+	if p.strayed == nil {
+		p.strayed = map[string]time.Time{}
+	}
+	p.strayed[stage.Name] = time.Now()
+	var answer adapter.RunningAnswer
+	if err := p.repo.askAdapter(ctx, "trib-deploy-"+stage.Deploy, adapter.RunningRequest{Version: adapter.Version, Ask: "running", Stage: stage.Name}, &answer); err != nil {
+		return nil // not every adapter can tell, and a promotion shows what else is wrong
+	}
+	wants := rep.Past[last].Commit
+	var strays []Stray
+	for _, s := range answer.Services {
+		if s.Commit == wants {
+			continue
+		}
+		stray := Stray{s.Name, s.Commit, wants, time.Now().UTC()}
+		if i := slices.IndexFunc(rep.Strays, func(o Stray) bool { return o.Service == s.Name && o.Commit == s.Commit && o.Wants == wants }); i >= 0 {
+			stray = rep.Strays[i]
+		} else {
+			fmt.Fprintf(p.out, "%s: %s\n", stage.Name, stray)
+		}
+		strays = append(strays, stray)
+	}
+	if slices.Equal(strays, rep.Strays) {
+		return nil
+	}
+	rep.Strays = strays
+	return p.report(ctx, stage, rep)
+}
+
 func (p *Promotion) end(state, why string) {
 	now := time.Now().UTC()
 	p.State, p.Why, p.Ended = state, why, &now
@@ -498,7 +567,11 @@ func (p *promoter) refuse(config *Config, ref string, stage Stage, a Ask) (strin
 	if err != nil {
 		return "", err
 	}
-	if why := refusal(line, before, passed, a.Commit, ref); why != "" {
+	if fix, why, err := p.refuseHotfixes(ref, stage.Name, a.From, a.Commit); err != nil || why != "" {
+		return why, err
+	} else if fix {
+		line, passed = nil, "" // the rest is about the branch
+	} else if why := refusal(line, before, passed, a.Commit, ref); why != "" {
 		return why, nil
 	}
 	_, now, err := p.repo.tag(stage.EnvironmentTag())

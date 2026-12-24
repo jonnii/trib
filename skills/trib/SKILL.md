@@ -57,6 +57,16 @@ or every member suffices, subject to drafts and change requests. Resume from
 the same branch and clone to finalize after landing. To withdraw an unlanded
 preparation, run `trib land --stack --abort`.
 
+## Fixing production in a hurry
+
+Only do this if you were asked for a hotfix. `trib hotfix production fix/name` makes a branch
+off what production runs. Commit the fix there with `trib commit`, and use `trib land -hotfix
+production` instead of `trib land`. Skip a check, with `trib commit -skip name -why "reason"`,
+only if a person said that there is no time for it. Leave promoting it to them.
+
+trib merges the hotfix into main by itself. If `trib status` says that it couldn't, land a
+version for main with the trailer `Trib-Hotfix:` and the hotfix's commit in its message.
+
 ## Mending a break
 
 1. `trib explain` lists what is broken: the output, the commits it could be, what trib did

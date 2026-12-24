@@ -31,6 +31,9 @@ func Version() string {
 // an idle queue from accumulating a permanent event every minute.
 const workerRefs = tribRefs + "workers/"
 
+// hotfixCapability says that the worker lands hotfixes.
+const hotfixCapability = "hotfixes"
+
 type Worker struct {
 	Version      string        `json:"version,omitempty"`
 	Updated      time.Time     `json:"updated"`
@@ -92,7 +95,7 @@ func (l *lander) reportWorker(ctx context.Context) func() {
 			case <-timer.C:
 			}
 			w.mu.Lock()
-			report := Worker{Version: Version(), Updated: time.Now(), Capabilities: []string{"request-refs", "request-branches", "progressive-stacks", stackCapability}, Request: w.request, Checks: w.checks}
+			report := Worker{Version: Version(), Updated: time.Now(), Capabilities: []string{"request-refs", "request-branches", "progressive-stacks", hotfixCapability, stackCapability}, Request: w.request, Checks: w.checks}
 			w.mu.Unlock()
 			if p, ok := l.backend.(*Pool); ok {
 				report.Pool = p.status()

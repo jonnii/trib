@@ -15,7 +15,7 @@ can say that one branch builds on another, but not that something should land.
 | [Stacks](#stacks) | what does each branch build on? | goes by the commits | works, with stackit and GitHub |
 | [Forge](#forge) | which pull requests are open, and who approved what? | shows branches; anyone who can push can land | works, with GitHub |
 | [Builds](#builds) | run this check on this commit | runs it on this machine | design |
-| [Workers](#workers) | have this many machines ready for checks | uses the ones that connect | works, on one machine |
+| [Workers](#workers) | have this many machines ready for checks | uses the ones that connect | works, on one machine; Railway not tried yet |
 | [Deployment](#deployment) | put this commit there | asks a URL what runs, and never deploys | works, with Railway |
 | [Manifest](#manifest) | what else should a person know before promoting this? | goes by the commits and their evidence | design |
 
@@ -230,6 +230,11 @@ set `TRIB_ADAPTER_LOCAL_WORKER` to the command for one worker. It runs each in t
 repository of its own, under `trib-workers` in the `.git` directory of the watcher's clone, with
 its log next to that. They go on when `trib watch` stops, and wait for the next one.
 
+**With Railway:** `trib-workers-railway` changes the number of replicas of the service that runs
+`trib work`, named in `TRIB_ADAPTER_RAILWAY_WORKER`. It uses the same `TRIB_ADAPTER_RAILWAY_TOKEN` as
+[deployment](#deployment). New replicas run the image that is there, so nothing is built. The
+service has to run in one region, and Railway keeps at least one replica.
+
 ## Deployment
 
 What runs somewhere needs no adapter: a stage's `environment` is a URL that answers with the
@@ -255,6 +260,18 @@ keeping the commit from running; people see it next to the promotion.
 trib decides what may be deployed, and only asks for commits that passed the stage before. It
 believes `deployed` once the environment's URL says the same. It gives up after 30 minutes,
 or after 5 if the adapter only fails.
+
+An adapter can also answer what runs there, which trib asks every two minutes. If a service
+runs something else than the last promotion put there, `trib status` says so. trib doesn't change it.
+An adapter that can't tell exits with an error, as for any question it doesn't know.
+
+```json
+{"version": 1, "ask": "running", "stage": "production"}
+```
+
+```json
+{"services": [{"name": "page", "commit": "5db743e8…"}, {"name": "watcher", "commit": "1f0aa9c2…"}]}
+```
 
 **With Railway:**
 
