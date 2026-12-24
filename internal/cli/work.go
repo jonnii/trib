@@ -8,19 +8,21 @@ import (
 	"os/signal"
 	"runtime"
 	"strconv"
+	"strings"
 	"syscall"
 
 	"github.com/jonnii/trib/internal/engine"
 )
 
 func workCommand(ctx context.Context, flags *flag.FlagSet, args []string) error {
-	var watcher, taking, checkUser string
+	var watcher, taking, checkUser, with string
 	var most int
 	jobs := runtime.NumCPU()
 	flags.StringVar(&watcher, "for", "", "")
 	flags.StringVar(&taking, "take", "", "")
 	flags.IntVar(&most, "most", 0, "")
 	flags.StringVar(&checkUser, "check-user", "", "")
+	flags.StringVar(&with, "with", "", "")
 	if err := parse(flags, args); err != nil {
 		return err
 	}
@@ -43,7 +45,7 @@ func workCommand(ctx context.Context, flags *flag.FlagSet, args []string) error 
 			most += n
 		}
 	}
-	t, err := engine.Open(".", os.Stdout, engine.Options{Jobs: jobs, CheckUser: checkUser})
+	t, err := engine.Open(".", os.Stdout, engine.Options{Jobs: jobs, CheckUser: checkUser, With: strings.Fields(with)})
 	if err != nil {
 		return err
 	}

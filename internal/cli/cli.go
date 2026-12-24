@@ -138,6 +138,8 @@ var commands = []command{
                                          other=1 is for the rest, and all if left out
       -most 5                            how many at once in all
       -check-user name                   as for trib watch
+      -with "mise exec --"               run each check through this command, which gives
+                                         it the tools that the project asks for
 `, workCommand},
 	{"status", `  trib status [-ref main] [-json]        show each stage's tag, what's missing,
                                          what is being checked, what is waiting and

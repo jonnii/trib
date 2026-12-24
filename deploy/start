@@ -17,7 +17,7 @@ else
 	: "${TRIB_DEPLOY_KEY:?set it to the private half of a deploy key, with write access if this is the watcher}"
 	mkdir -p -m 700 ~/.ssh
 	(umask 077 && printf '%s\n' "$TRIB_DEPLOY_KEY" >~/.ssh/id_ed25519)
-	git clone --quiet "${TRIB_REPO:-git@github.com:jonnii/trib.git}" repo
+	git clone --quiet "${TRIB_REPO:?set it to the address of the repository, such as git@github.com:you/project.git}" repo
 fi
 cd repo
 command=$1
@@ -34,9 +34,14 @@ watch) exec env -i PATH="$PATH" HOME="$HOME" \
 	TRIB_PASSWORD="${TRIB_PASSWORD:-}" trib watch -drain 20s -check-user checks ${TRIB_PAGE:+-page "$TRIB_PAGE"} \
 	${TRIB_WORKERS:+-workers "$TRIB_WORKERS"} \
 	${TRIB_SCALE:+-scale "$TRIB_SCALE" -scale-with railway} "$@" ;;
-work) exec env -i PATH="$PATH" HOME="$HOME" TRIB_WORK_PASSWORD="${TRIB_WORK_PASSWORD:-}" \
-	trib work -check-user checks -for "$TRIB_WATCHER" \
-	${TRIB_TAKE:+-take "$TRIB_TAKE"} ${TRIB_MOST:+-most "$TRIB_MOST"} "$@" ;;
+work)
+	set -- trib work -check-user checks -for "$TRIB_WATCHER" \
+		${TRIB_TAKE:+-take "$TRIB_TAKE"} ${TRIB_MOST:+-most "$TRIB_MOST"} ${TRIB_WITH:+-with "$TRIB_WITH"} "$@"
+	# The variables that an image's tools need, by name, such as RUSTUP_HOME.
+	for name in ${TRIB_ENV:-}; do
+		set -- "$name=$(printenv "$name")" "$@"
+	done
+	exec env -i PATH="$PATH" HOME="$HOME" TRIB_WORK_PASSWORD="${TRIB_WORK_PASSWORD:-}" "$@" ;;
 serve) exec env -i PATH="$PATH" HOME="$HOME" TRIB_PASSWORD="$TRIB_PASSWORD" \
 	TRIB_ADAPTER_GITHUB_WEBHOOK_SECRET="${TRIB_ADAPTER_GITHUB_WEBHOOK_SECRET:-}" \
 	TRIB_VERSION="${TRIB_VERSION:-${RAILWAY_GIT_COMMIT_SHA:-}}" trib serve -addr "0.0.0.0:${PORT:-8080}" "$@" ;;

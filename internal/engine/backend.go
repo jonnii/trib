@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"syscall"
@@ -84,6 +85,9 @@ type Local struct {
 	slots chan struct{}
 	trees *sync.Mutex // git can't add a checkout while it removes the last one
 	as    *account    // who checks run as, or nil for the current user
+	// with is a command that gives checks this machine's tools, and gets their shell as its
+	// arguments. It is about the machine and not the check, so no evidence has it.
+	with []string
 	// numbers tells the jobs of a worker apart. Each then also has its own directory for
 	// temporary files, because one that another job fills or cleans would be shared state.
 	numbers *slotNumbers
@@ -253,7 +257,8 @@ func (l *Local) runClean(ctx context.Context, job Job, out io.Writer, res *Resul
 // check runs a job's command in a checkout. It adds to the time in res, so that a
 // job that has to run twice says how long it really took.
 func (l *Local) check(ctx context.Context, job Job, dir, temp string, out io.Writer, res *Result) error {
-	cmd := l.command(ctx, dir, out, "sh", "-c", job.Command)
+	shell := append(slices.Clone(l.with), "sh", "-c", job.Command)
+	cmd := l.command(ctx, dir, out, shell[0], shell[1:]...)
 	if job.Env != nil {
 		cmd.Env = onlyEnv(cmd.Env, job.Env)
 	}

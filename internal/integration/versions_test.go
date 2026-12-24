@@ -6,13 +6,14 @@ import (
 	"testing"
 )
 
-// The Go version is written in three places that can't read it from each other.
+// The Go version is written in several places that can't read it from each other.
 func TestGoVersionsAgree(t *testing.T) {
 	versions := map[string]string{}
 	for file, pattern := range map[string]string{
-		"mise.toml":         `(?m)^go = "([0-9.]+)"`,
-		"go.mod":            `(?m)^go ([0-9.]+)$`,
-		"deploy/Dockerfile": `(?m)^FROM golang:([0-9.]+)`,
+		"mise.toml":                `(?m)^go = "([0-9.]+)"`,
+		"go.mod":                   `(?m)^go ([0-9.]+)$`,
+		"deploy/Dockerfile":        `(?m)^FROM golang:([0-9.]+)`,
+		"deploy/images/Dockerfile": `(?m)golang:([0-9.]+)`,
 	} {
 		data, err := os.ReadFile("../../" + file)
 		if err != nil {
