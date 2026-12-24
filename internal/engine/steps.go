@@ -164,9 +164,8 @@ func (t *Trib) CheckStaged(ctx context.Context, stageName string) error {
 			}
 		}
 	}()
-	t.out = logged{out}
-	t.failing = func(check string) { out.Encode(progress{Failed: check}) }
-	trailers, err := t.checkStaged(ctx, s)
+	onFailure := func(check string) { out.Encode(progress{Failed: check}) }
+	trailers, err := t.checkStaged(ctx, s, logged{out}, onFailure)
 	last := progress{Done: true, Trailers: trailers}
 	if errors.Is(err, ErrChecksFailed) {
 		last.Broken = true

@@ -123,3 +123,18 @@ func TestACheckGetsOnlyTheVariablesItDeclares(t *testing.T) {
 		t.Error("accepted a value in env")
 	}
 }
+
+func TestStagedChecksLeaveWatcherStateAlone(t *testing.T) {
+	f := newFixture(t)
+	f.write("new", "file")
+	live := &reporter{}
+	f.live = live
+	f.passed = map[string]time.Duration{"watcher": time.Second}
+	out := f.Trib.out
+	if err := f.CheckStaged(t.Context(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if f.live != live || f.Trib.out != out || len(f.passed) != 1 || f.passed["watcher"] != time.Second {
+		t.Fatal("commit worker changed watcher state")
+	}
+}
