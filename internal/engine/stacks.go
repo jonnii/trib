@@ -163,9 +163,9 @@ func (u *unlanded) has(work, branch string) bool {
 	return below[u.tips[branch]] || below[u.finished(branch)]
 }
 
-// inOrder puts work after what it is built on, and otherwise goes by when it was handed
-// over. Work that has been handed back since has the place that its branch had then.
-func (u *unlanded) inOrder(requests []Request, places map[string]time.Time) []Request {
+// inPlace orders work by when it was handed over. Work that has been handed back since has
+// the place that its branch had then.
+func inPlace(requests []Request, places map[string]time.Time) []Request {
 	place := func(q Request) time.Time {
 		if first, ok := places[q.Branch]; ok && first.Before(q.Time) {
 			return first
@@ -173,17 +173,12 @@ func (u *unlanded) inOrder(requests []Request, places map[string]time.Time) []Re
 		return q.Time
 	}
 	requests = slices.Clone(requests)
-	slices.SortStableFunc(requests, func(a, b Request) int {
-		if fix := len(a.mends) > 0; fix || len(b.mends) > 0 {
-			if fix && len(b.mends) > 0 {
-				return 0
-			} else if fix {
-				return -1
-			}
-			return 1
-		}
-		return place(a).Compare(place(b))
-	})
+	slices.SortStableFunc(requests, func(a, b Request) int { return place(a).Compare(place(b)) })
+	return requests
+}
+
+// inOrder puts work after what it is built on, and otherwise leaves the order alone.
+func (u *unlanded) inOrder(requests []Request) []Request {
 	var sorted []Request
 	seen := map[string]bool{}
 	var add func(q Request)
@@ -342,6 +337,9 @@ func (l *lander) holdBack(u *unlanded, head string, requests []Request) error {
 			continue
 		}
 		v, err := l.waitsFor(u, config, head, q)
+		if err == nil && v == nil {
+			v, err = l.makesWay(u, head, q)
+		}
 		if err != nil {
 			return err
 		}
@@ -352,7 +350,10 @@ func (l *lander) holdBack(u *unlanded, head string, requests []Request) error {
 				base = u.finished(v.BlockedBy)
 			}
 			joined = append(joined, Verdict{Request: q.id(), BlockedBy: v.BlockedBy, Base: base})
-			if v, err = l.approval(u, config, head, q); err != nil {
+			if v, err = l.approval(u, config, head, q); err == nil && v == nil {
+				v, err = l.makesWay(u, head, q)
+			}
+			if err != nil {
 				return err
 			}
 		} else {

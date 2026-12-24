@@ -52,11 +52,14 @@ type Request struct {
 	Ahead int    `json:"ahead,omitempty"` // how much unlanded work it is tried on top of
 	Risk  *Risk  `json:"risk,omitempty"`  // what the project's own hook makes of it
 	Pull  *Pull  `json:"pull,omitempty"`
-	Run   string `json:"run,omitempty"` // the landing run it is in, while it is being checked
+	Run   string `json:"run,omitempty"`   // the landing run it is in, while it is being checked
+	First *First `json:"first,omitempty"` // set if it goes before all other work
+	Way   *Way   `json:"way,omitempty"`   // what goes first that it conflicts with
 	Makers
 	Extent
 
 	handedBy          Makers             // who handed it over
+	asksFirst         *First             // what the request says about its priority
 	marker, markerRef string             // request ref object, separate from the work at SHA, and where it is
 	plan              *adapter.StackPlan // the stack that it was handed over with
 	email             string
@@ -123,12 +126,14 @@ type QueueReport struct {
 	Behind []Verdict       `json:"behind,omitempty"` // held for a branch below it, or for an approval
 	// Joined is work that is tried together with the branch below it. Like what is Behind,
 	// it says what that was, in case the branch changes.
-	Joined     []Verdict   `json:"joined,omitempty"`
-	Pulls      *Pulls      `json:"pulls,omitempty"`
-	Stacks     *Stacks     `json:"stacks,omitempty"`
-	Stopped    *Stop       `json:"stopped,omitempty"`
-	Quarantine *Quarantine `json:"quarantine,omitempty"`
-	Error      string      `json:"error,omitempty"`
+	Joined     []Verdict        `json:"joined,omitempty"`
+	Pulls      *Pulls           `json:"pulls,omitempty"`
+	Stacks     *Stacks          `json:"stacks,omitempty"`
+	Stopped    *Stop            `json:"stopped,omitempty"`
+	Quarantine *Quarantine      `json:"quarantine,omitempty"`
+	Error      string           `json:"error,omitempty"`
+	First      map[string]First `json:"first,omitempty"`   // the branches that were put first
+	MadeWay    []Verdict        `json:"madeWay,omitempty"` // work that was held for those; Why has their title
 }
 
 type Verdict struct {
@@ -249,9 +254,13 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 	if err := t.repo.readReport(protocol.Queue+branch, &rep); err != nil {
 		return nil, err
 	}
-	requests = u.inOrder(requests, rep.Places)
+	requests, first := rep.inLine(u, requests)
 	for i := range requests {
 		rep.applyVerdict(&requests[i])
+		if f, ok := first[requests[i].Branch]; ok {
+			f.Away = nil
+			requests[i].First = &f
+		}
 	}
 	worker := t.repo.workerStatus(branch, rep.Checking, requests...)
 	q := &Queue{Worker: worker, Stopped: rep.Stopped, Requests: requests, Error: rep.Error, Together: maxTogether, unlanded: u}
@@ -330,6 +339,9 @@ func (rep *QueueReport) applyVerdict(q *Request) {
 	id := q.id()
 	if r, ok := rep.Risks[q.SHA]; ok {
 		q.Risk = &r
+	}
+	if v := verdict(rep.MadeWay, id); v != nil && rep.blocked(*q) {
+		q.Way = &Way{Branch: v.BlockedBy, Title: v.Why}
 	}
 	if v := verdict(rep.Returned, id); v != nil {
 		q.State, q.Since, q.Why, q.Log, q.Checks = QueueStateReturned, v.Time, v.Why, v.Log, v.Checks

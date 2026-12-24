@@ -109,6 +109,13 @@ var commands = []command{
                                          into main too
       -no-wait                           don't wait for a stack or a hotfix either
 `, landCommand},
+	{"prioritize", `  trib prioritize [-ref main] [branch]   put a change before all others in the queue, only
+                                         if a person asked for that; without a branch,
+                                         it hands over the current one if needed
+      -by "Ann"                          who asked for it
+      -why "reason"                      show this with it
+      -undo                              let it wait its turn again
+`, prioritizeCommand},
 	{"hotfix", `  trib hotfix [-ref main] stage [branch] make a branch for a hotfix, off what the stage's
                                          environment runs; without a branch, show the
                                          hotfixes there and whether main has them
