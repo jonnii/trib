@@ -52,7 +52,7 @@ func (o *overtaking) tryPreview(batch string, q Request) {
 	var pick *plannedCheck
 	var duration float64
 	for i, c := range plan.checks {
-		if c.evidence != "" || o.runs[c.key] || o.live.distrusts(c.name) {
+		if c.evidence != "" || o.runs[c.key] || o.doubts(c) {
 			continue
 		}
 		d := typicalDuration(c.name, plan.timings)

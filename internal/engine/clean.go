@@ -50,6 +50,7 @@ func (t *Trib) checkClean(ctx context.Context, p *plan) {
 		defer finish()
 		result := CleanCheck{Commit: p.target, Passed: last.Passed}
 		lacking := map[string]string{} // checks that need files they don't declare, with what they ask
+		var wrong []Disproof
 		timing := Timing{Commit: p.target, By: "clean"}
 		// One at a time, to leave room for whatever arrives in the meantime.
 		for _, c := range p.checks {
@@ -60,6 +61,9 @@ func (t *Trib) checkClean(ctx context.Context, p *plan) {
 				var again Result // or it may just be flaky
 				if again, err = backend.Run(ctx, job, io.Discard); again.Passed {
 					fmt.Fprintf(t.out, "  %s: flaky, %s failed and then passed\n", c.name, short(p.target))
+					flake := t.flake(c, p.target, failures{1, tail(output.String())})
+					flake.By = "clean"
+					t.live.flaked(flake)
 					res = again
 				}
 			}
@@ -81,6 +85,7 @@ func (t *Trib) checkClean(ctx context.Context, p *plan) {
 			if !res.Passed {
 				state = "failed"
 				result.Failed = append(result.Failed, c.name)
+				wrong = append(wrong, Disproof{Check: c.name, Key: c.key, Commit: p.target, Time: time.Now()})
 				if answer != "" {
 					result.Broke = append(result.Broke, c.name+": "+answer)
 				}
@@ -93,7 +98,7 @@ func (t *Trib) checkClean(ctx context.Context, p *plan) {
 		if len(result.Failed) == 0 {
 			result.Passed = p.target
 		}
-		t.live.cleaned(result, timing, lacking)
+		t.live.cleaned(result, timing, lacking, wrong)
 		fmt.Fprintf(t.out, "%s\n", result)
 		for _, line := range result.Broke {
 			fmt.Fprintf(t.out, "  %s\n", line)
@@ -165,9 +170,10 @@ func (r *reporter) lastClean() CleanCheck {
 	return *r.report.Clean
 }
 
-func (r *reporter) cleaned(c CleanCheck, timing Timing, short map[string]string) {
+func (r *reporter) cleaned(c CleanCheck, timing Timing, short map[string]string, wrong []Disproof) {
 	r.update(func(rep *Report) {
 		rep.Clean = &c
+		rep.Disproved = disproving(rep.Disproved, wrong)
 		all := maps.Clone(rep.Short) // the old one may be on its way out
 		if all == nil {
 			all = map[string]string{}
@@ -184,11 +190,16 @@ func (r *reporter) distrusts(check string) bool {
 	return slices.Contains(r.lastClean().Failed, check)
 }
 
-// trust takes that back, now that the check has passed from nothing.
-func (r *reporter) trust(check string) {
+// trust takes that back, now that the check has passed from nothing. What was disproved on
+// other files stays that way.
+func (r *reporter) trust(check plannedCheck) {
 	r.update(func(rep *Report) {
+		rep.Disproved = slices.DeleteFunc(slices.Clone(rep.Disproved), func(d Disproof) bool { return d.Key == check.key })
+		if rep.Clean == nil {
+			return
+		}
 		c := *rep.Clean
-		c.Failed = slices.DeleteFunc(slices.Clone(c.Failed), func(name string) bool { return name == check })
+		c.Failed = slices.DeleteFunc(slices.Clone(c.Failed), func(name string) bool { return name == check.name })
 		if len(c.Failed) == 0 {
 			c.Log, c.Broke = "", nil
 		}

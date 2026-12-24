@@ -63,6 +63,7 @@ type StageSnapshot struct {
 	Waiting  string         `json:"waiting,omitempty"`
 	Clean    *CleanCheck    `json:"clean,omitempty"` // the last time a verified commit was checked from nothing
 	Short    []string       `json:"short,omitempty"` // checks that need files that they don't declare
+	Flaky    []Flake        `json:"flaky,omitempty"` // checks that failed and then passed on the same files, newest first
 	// Environment is where the stage's commits run, if its checks need them running.
 	Environment *EnvironmentSnapshot `json:"environment,omitempty"`
 }
@@ -214,6 +215,9 @@ func (t *Trib) stageSnapshot(head string, config *Config, stage Stage) (*StageSn
 		s.Outages = s.Outages[1:] // it is over, but whoever reported it hasn't noticed
 	}
 	s.Timings, s.Clean = stageTimings(p.stage, p.timings, rep.Timings), rep.Clean
+	if s.Flaky, err = t.flakes(head, stage, rep.Flaky); err != nil {
+		return nil, err
+	}
 	for _, c := range p.checks {
 		if asked, ok := rep.Short[c.name]; ok && asked == c.Asks() {
 			s.Short = append(s.Short, c.name)

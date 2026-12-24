@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -14,25 +15,35 @@ const maxRemembered = 64 << 10
 // remembered returns the checks that passed in earlier runs of trib commit in this
 // repository, and how long they took, by key. Those runs may have ended without a
 // commit to carry the evidence, because another check failed or something stopped them.
-func (r Repo) remembered() (map[string]time.Duration, error) {
+//
+// It also returns the checks that failed, by key.
+func (r Repo) remembered() (passed map[string]time.Duration, failed map[string]failures, err error) {
 	path, err := r.memory()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	data, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
-		return nil, err
+		return nil, nil, err
 	}
-	found := map[string]time.Duration{}
+	passed, failed = map[string]time.Duration{}, map[string]failures{}
 	for _, e := range parseTrailers(string(data)) {
-		found[e.key] = e.run
+		passed[e.key] = e.run
 	}
-	return found, nil
+	for line := range strings.Lines(string(data)) {
+		if key, ok := strings.CutPrefix(strings.TrimSpace(line), failedNote); ok {
+			failed[key] = failures{count: failed[key].count + 1}
+		}
+	}
+	return passed, failed, nil
 }
 
-// remember notes that a check passed, as the trailer that a commit would have. The
+// failedNote is in front of the key of a check that failed. It never gets into a commit.
+const failedNote = "failed key="
+
+// remember notes that a check passed, as the trailer that a commit would have, or that it failed. The
 // notes are in the repository's git directory, like the locks of kept checkouts.
-func (r Repo) remember(trailer string) error {
+func (r Repo) remember(note string) error {
 	path, err := r.memory()
 	if err != nil {
 		return err
@@ -65,7 +76,7 @@ func (r Repo) remember(trailer string) error {
 			return err
 		}
 	}
-	_, err = f.WriteString(trailer + "\n")
+	_, err = f.WriteString(note + "\n")
 	return err
 }
 

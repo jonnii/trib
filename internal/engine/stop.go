@@ -56,7 +56,7 @@ func (l *lander) environment(ctx context.Context, good string, only func(planned
 	}
 	want := func(c plannedCheck) bool {
 		// A check that isn't trusted may have passed when it shouldn't.
-		return !l.live.distrusts(c.name) && (only == nil || only(c))
+		return !l.doubts(c) && (only == nil || only(c))
 	}
 	failed, _, _, err := l.tryAll(ctx, good, l.stage, want)
 	if err != nil || len(failed) == 0 {

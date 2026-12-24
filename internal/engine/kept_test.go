@@ -99,6 +99,9 @@ func TestKeptFilesCantFailACheck(t *testing.T) {
 	if f.runs() != 3 {
 		t.Errorf("ran %d times, want 3", f.runs())
 	}
+	if s, err := f.snapshot("main", "main", false); err != nil || len(s.Stages[0].Flaky) != 1 || s.Stages[0].Flaky[0].Output == "" {
+		t.Errorf("doesn't record that it failed first: %+v, %v", s, err)
+	}
 	// Those files are gone now, so this starts from nothing and once is enough.
 	f.write("broken", "")
 	f.commit("break it")
@@ -256,9 +259,28 @@ func TestACleanCheckCatchesAPassThatOnlyKeptFilesExplain(t *testing.T) {
 	eventually(t, "the check is trusted again", func() bool { return len(a.see().Clean.Failed) == 0 })
 
 	// What was kept back then is gone, so it can't do that twice.
-	a.write("more", "") // or it would have the files that the evidence was for
+	a.write("more", "")
 	a.push("broken")
 	eventually(t, "the same mistake is caught at once", func() bool { return a.see().State == "failed" })
+	a.git("rm", "-q", "broken", "more")
+	a.git("commit", "-q", "-m", "fix again")
+	a.git("push", "-q", "origin", "main")
+	eventually(t, "that is verified too", func() bool { return a.sharedTag() == a.git("rev-parse", "main") })
+
+	// Exactly the files of the bad commit, with its evidence, in another process.
+	stop()
+	b.Trib = newTrib(b.repo, b.backend, b.out)
+	b.schedule.interval = time.Hour
+	stop = b.watch()
+	a.git("rm", "-q", "other")
+	a.write("broken", "")
+	key := evidenceKey(a.git("write-tree"), a.command())
+	if key != evidenceKey(a.git("rev-parse", bad+"^{tree}"), a.command()) {
+		t.Fatal("these aren't the same files")
+	}
+	a.git("commit", "-q", "-m", "the same files", "--trailer", trailer("good", key, time.Second))
+	a.git("push", "-q", "origin", "main")
+	eventually(t, "disproved evidence doesn't come back", func() bool { return a.see().State == "failed" })
 	stop()
 	if a.sharedTag() == a.git("rev-parse", "main") {
 		t.Error("it passed at first")

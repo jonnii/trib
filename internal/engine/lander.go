@@ -580,7 +580,9 @@ func (l *lander) passes(head string, c plannedCheck) bool {
 		return false
 	}
 	p, err := l.planCommit(head, config, stage)
-	return err == nil && (p.tagged == head || slices.ContainsFunc(p.checks, func(b plannedCheck) bool {
+	return err == nil && !slices.ContainsFunc(p.checks, func(b plannedCheck) bool {
+		return b.name == c.name && l.doubts(b)
+	}) && (p.tagged == head || slices.ContainsFunc(p.checks, func(b plannedCheck) bool {
 		return b.name == c.name && (b.evidence != "" || l.passed[b.key] > 0)
 	}))
 }

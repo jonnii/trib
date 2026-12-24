@@ -83,6 +83,11 @@ func (t *Trib) Times(ctx context.Context, branch string) error {
 		}
 	}
 	for _, st := range s.Stages {
+		if err := sayFlaky(t.out, st); err != nil {
+			return err
+		}
+	}
+	for _, st := range s.Stages {
 		if len(st.Outages) == 0 {
 			continue
 		}

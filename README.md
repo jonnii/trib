@@ -227,6 +227,14 @@ check's command. It survives rewording, squashing and rebasing as long as the fi
 up the same. If any of them or the command changes, the check runs again. The key doesn't cover the
 machine or its tool versions.
 
+If the check failed before it passed on those files, `failed=2` at the end says how often.
+That still counts as a pass. `trib times` and the page show which checks do it most.
+
+Evidence can turn out to be wrong, when a check that passed fails from nothing on the same
+commit. `trib watch` remembers its key, so if the same files come back later, with a revert for
+example, the check runs again from nothing. Only a pass from nothing makes the evidence
+count again.
+
 Evidence is trusted, not signed. Anyone who can write a commit message can claim
 a pass, so don't rely on it for commits from people you don't trust.
 
@@ -829,6 +837,10 @@ whatever last ran `trib run` or `trib watch`, which keeps the last 20. They are
 often different machines, so compare rows of the same kind. `clean` rows are the hourly
 checks from nothing, on the same machine as the `run` rows.
 
+Below that are the checks that failed and then passed on the same files, out of the last 50
+times that happened. Leaving out environments, that means a check that isn't reliable, or one that
+needed something a machine didn't have at first.
+
 The page changes by itself when there is something new, usually within a second or two of
 trib saying so. For that, `trib watch` needs to know the page (`-page`, as for
 [promoting](https://jonnii.github.io/trib/stages/#promoting)): it then tells the page whenever it did something. Otherwise, or if
@@ -1039,10 +1051,14 @@ hooks:
 | `stopped` | nothing lands, because checks fail on a commit that passed before |
 | `started` | that is over |
 | `handed-back` | work can't land as it is |
+| `flaky` | a check failed and then passed on the same files |
+| `disproved` | a check passed on a commit, but fails there from nothing |
 
 That runs a program called `trib-hook-tell-us` on the machine that runs `trib watch`. It gets
 one JSON object on its standard input: the `event`, the `repo` and `branch`, and the
-`break`, which is what `trib explain -json` has about it.
+`break`, which is what `trib explain -json` has about it. For `flaky`, which leaves nothing to
+mend, `trib explain` has nothing, but the `break` has the same fields. Its `output` is from the
+failure, unless that happened on another machine.
 
 ```sh
 #!/bin/sh
