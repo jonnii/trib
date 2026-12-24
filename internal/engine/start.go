@@ -99,7 +99,7 @@ func announced(commits []workCommit, branch string) (last *workCommit, began tim
 // ownBranch returns the current branch and its newest commit, if that is a branch to
 // work on, and fetches what it is meant to land on.
 func (t *Trib) ownBranch(ctx context.Context, target string) (branch, head, ref string, err error) {
-	branch, err = t.repo.git("symbolic-ref", "--quiet", "--short", "HEAD")
+	branch, err = t.repo.currentBranch()
 	if err != nil {
 		return "", "", "", errors.New("not on a branch; make one with git switch -c")
 	}

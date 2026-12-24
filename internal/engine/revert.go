@@ -30,7 +30,7 @@ func (t *Trib) undo(ctx context.Context, branch, target, culprit string, c plann
 	} else if of != "" {
 		return nil, "it is itself a revert that trib made", nil
 	}
-	landed, err := t.repo.revertOf(culprit, remoteName+"/"+branch)
+	landed, err := t.repo.revertOf(culprit, remoteBranchRef(branch))
 	if err != nil {
 		return nil, "", err
 	}

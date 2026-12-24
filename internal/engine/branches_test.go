@@ -127,3 +127,24 @@ func TestManyBranchesAllShow(t *testing.T) {
 		t.Errorf("found %d branches, want 60", len(found))
 	}
 }
+
+func TestBranchAndTagShareName(t *testing.T) {
+	a, _ := twoMachines(t)
+	old := a.git("rev-parse", "HEAD")
+	a.push("new")
+	want := a.git("rev-parse", "HEAD")
+	for _, name := range []string{"main", "origin/main"} {
+		a.git("tag", name, old)
+		a.local = name == "main"
+		if got, err := a.repo.currentBranch(); err != nil || got != "main" {
+			t.Fatalf("current branch = %q, %v", got, err)
+		}
+		s, err := a.Snapshot(t.Context(), "main")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.Branch != name || s.Commits[0].SHA != want {
+			t.Errorf("got %s at %s, want %s at %s", s.Branch, s.Commits[0].SHA, name, want)
+		}
+	}
+}

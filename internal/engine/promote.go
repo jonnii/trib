@@ -374,7 +374,7 @@ func (t *Trib) startPromoting(ctx context.Context, branch string, every time.Dur
 }
 
 func (p *promoter) round(ctx context.Context, every time.Duration) error {
-	ref := remoteName + "/" + p.branch
+	ref := remoteBranchRef(p.branch)
 	config, err := p.repo.config(ref)
 	if err != nil {
 		return err
