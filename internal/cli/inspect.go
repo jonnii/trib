@@ -44,7 +44,11 @@ func inspectCommand(ctx context.Context, flags *flag.FlagSet, args []string) err
 	}
 	switch flags.Name() {
 	case "conflicts":
-		return t.Conflicts(ctx, ref, asJSON)
+		preview, err := t.Conflicts(ctx, ref)
+		if err != nil {
+			return err
+		}
+		return writeConflicts(os.Stdout, preview, asJSON)
 	case "explain":
 		return t.Explain(ctx, ref, only, asJSON)
 	case "events":

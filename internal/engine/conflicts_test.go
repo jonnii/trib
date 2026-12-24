@@ -1,9 +1,8 @@
 package engine
 
 import (
-	"encoding/json"
 	"slices"
-	"strings"
+
 	"testing"
 )
 
@@ -29,12 +28,8 @@ func TestConflictPreview(t *testing.T) {
 	b.write(file, "active")
 	b.git("commit", "-qm", "change active")
 	b.git("push", "-q", "origin", "active")
-	a.out.Reset()
-	if err := a.Conflicts(t.Context(), "main", true); err != nil {
-		t.Fatal(err)
-	}
-	var p preview
-	if err := json.Unmarshal(a.out.Bytes(), &p); err != nil {
+	p, err := a.Conflicts(t.Context(), "main")
+	if err != nil {
 		t.Fatal(err)
 	}
 	if p.Head != head || len(p.Against) != 4 {
@@ -62,23 +57,25 @@ func TestConflictPreview(t *testing.T) {
 		t.Fatal("preview changed the index, HEAD or queue")
 	}
 	b.mustTick()
-	a.out.Reset()
-	if err := a.Conflicts(t.Context(), "main", false); err != nil {
+	p, err = a.Conflicts(t.Context(), "main")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got := a.out.String(); !strings.Contains(got, "conflict with origin/main") || !strings.Contains(got, "merges cleanly") || !strings.Contains(got, "restack") {
-		t.Fatal(got)
+	target := p.Against[0]
+	if target.Branch != "origin/main" || !slices.Contains(target.Conflicts, file) || !slices.Contains(target.Shared, "shared") {
+		t.Fatalf("target: %+v", target)
 	}
 }
 
 func TestConflictPreviewOnDetachedHead(t *testing.T) {
 	a := newFixture(t)
 	a.git("switch", "--detach", "-q")
-	if err := a.Conflicts(t.Context(), "main", false); err != nil {
+	p, err := a.Conflicts(t.Context(), "main")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(a.out.String(), "No conflicts") {
-		t.Fatal(a.out)
+	if len(p.Against) != 1 || len(p.Against[0].Conflicts) != 0 {
+		t.Fatalf("%+v", p)
 	}
 }
 
@@ -94,13 +91,12 @@ func TestConflictPreviewRecommendsRestackAfterParentMoves(t *testing.T) {
 	a.git("commit", "-qm", "extend base")
 	a.git("push", "-q", "origin", "base")
 	a.git("switch", "-q", "top")
-	a.out.Reset()
-	if err := a.Conflicts(t.Context(), "main", true); err != nil {
+	p, err := a.Conflicts(t.Context(), "main")
+	if err != nil {
 		t.Fatal(err)
 	}
-	var got preview
-	if err := json.Unmarshal(a.out.Bytes(), &got); err != nil || got.Restack != "base" {
-		t.Fatalf("%v: %+v", err, got)
+	if p.Restack != "base" {
+		t.Fatalf("%+v", p)
 	}
 }
 
@@ -112,11 +108,13 @@ func TestConflictPreviewOmitsInheritedConflicts(t *testing.T) {
 	a.git("commit", "-qm", "change on main")
 	a.git("push", "-q", "origin", "main")
 	a.onTop("mine", "main", "mine")
-	a.out.Reset()
-	if err := a.Conflicts(t.Context(), "main", false); err != nil {
+	p, err := a.Conflicts(t.Context(), "main")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got := a.out.String(); !strings.Contains(got, "No conflicts") || strings.Contains(got, "old") {
-		t.Fatal(got)
+	for _, c := range p.Against {
+		if len(c.Conflicts)+len(c.Shared) != 0 {
+			t.Fatalf("inherited change: %+v", c)
+		}
 	}
 }

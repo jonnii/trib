@@ -2,15 +2,15 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
+
 	"fmt"
 	"slices"
-	"strconv"
+
 	"strings"
 )
 
-// A comparison is between two fixed tips, independent of queue order.
-type comparison struct {
+// A ConflictComparison is between two fixed tips, independent of queue order.
+type ConflictComparison struct {
 	Branch    string   `json:"branch"`
 	SHA       string   `json:"sha"`
 	State     string   `json:"state"`
@@ -19,27 +19,28 @@ type comparison struct {
 	Unrelated bool     `json:"unrelated,omitempty"`
 }
 
-type preview struct {
-	Restack string       `json:"restack,omitempty"` // parent missing from HEAD
-	Head    string       `json:"head"`
-	Against []comparison `json:"against"`
+// ConflictPreview lists the target first, followed by other active tips.
+type ConflictPreview struct {
+	Restack string               `json:"restack,omitempty"` // parent missing from HEAD
+	Head    string               `json:"head"`
+	Against []ConflictComparison `json:"against"`
 }
 
 // Conflicts previews committed work without changing the index or asking to land.
-func (t *Trib) Conflicts(ctx context.Context, branch string, asJSON bool) error {
+func (t *Trib) Conflicts(ctx context.Context, branch string) (*ConflictPreview, error) {
 	s, err := t.Snapshot(ctx, branch)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	head, err := t.repo.commit("HEAD")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	current, err := t.repo.commands().CurrentBranch(ctx)
 	if err != nil && exitCode(err) != 1 {
-		return err
+		return nil, err
 	}
-	p := preview{Head: head, Against: []comparison{{Branch: s.Branch, SHA: s.Commits[0].SHA, State: "target"}}}
+	p := ConflictPreview{Head: head, Against: []ConflictComparison{{Branch: s.Branch, SHA: s.Commits[0].SHA, State: "target"}}}
 	parent := ""
 	if s.Queue != nil {
 		for _, q := range s.Queue.Requests {
@@ -49,14 +50,14 @@ func (t *Trib) Conflicts(ctx context.Context, branch string, asJSON bool) error 
 					p.Restack = q.BlockedBy
 				}
 			} else {
-				p.Against = append(p.Against, comparison{Branch: q.Branch, SHA: q.SHA, State: q.State})
+				p.Against = append(p.Against, ConflictComparison{Branch: q.Branch, SHA: q.SHA, State: q.State})
 			}
 		}
 		for _, b := range s.Queue.Branches {
 			if b.Name == current {
 				parent = b.On
 			} else if b.State != "dormant" && !b.Pull.over() {
-				p.Against = append(p.Against, comparison{Branch: b.Name, SHA: b.SHA, State: b.State})
+				p.Against = append(p.Against, ConflictComparison{Branch: b.Name, SHA: b.SHA, State: b.State})
 			}
 		}
 	}
@@ -67,7 +68,7 @@ func (t *Trib) Conflicts(ctx context.Context, branch string, asJSON bool) error 
 			if exitCode(err) == 1 {
 				p.Restack = parent
 			} else if err != nil {
-				return err
+				return nil, err
 			}
 		}
 	}
@@ -76,7 +77,7 @@ func (t *Trib) Conflicts(ctx context.Context, branch string, asJSON bool) error 
 	for i := range p.Against {
 		c := &p.Against[i]
 		if err := c.compare(ctx, t.repo, head); err != nil {
-			return fmt.Errorf("comparing with %s: %w", c.Branch, err)
+			return nil, fmt.Errorf("comparing with %s: %w", c.Branch, err)
 		}
 		if i == 0 || p.Against[0].Unrelated || len(c.Conflicts)+len(c.Shared) == 0 {
 			continue
@@ -87,7 +88,7 @@ func (t *Trib) Conflicts(ctx context.Context, branch string, asJSON bool) error 
 		if own == nil {
 			paths, err := t.repo.commands().Run(ctx, "diff", "--name-only", "--no-renames", "-z", target+"..."+head)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			own = map[string]bool{}
 			for file := range strings.SplitSeq(paths, "\x00") {
@@ -97,45 +98,17 @@ func (t *Trib) Conflicts(ctx context.Context, branch string, asJSON bool) error 
 		inherited := func(file string) bool { return !own[file] }
 		c.Shared = slices.DeleteFunc(c.Shared, inherited)
 		if slices.ContainsFunc(c.Conflicts, inherited) {
-			baseline := comparison{SHA: c.SHA}
+			baseline := ConflictComparison{SHA: c.SHA}
 			if err := baseline.compare(ctx, t.repo, target); err != nil {
-				return err
+				return nil, err
 			}
 			c.Conflicts = slices.DeleteFunc(c.Conflicts, func(file string) bool { return inherited(file) && slices.Contains(baseline.Conflicts, file) })
 		}
 	}
-	if asJSON {
-		return json.NewEncoder(t.out).Encode(p)
-	}
-	fmt.Fprintf(t.out, "Compared committed HEAD %s with %d tips, including %s.\n", short(head), len(p.Against), s.Branch)
-	if p.Restack != "" {
-		fmt.Fprintf(t.out, "Parent %s changed. Restack with your stacking tool and check again before submitting.\n", p.Restack)
-	}
-	found := false
-	for _, c := range p.Against {
-		if c.Unrelated {
-			fmt.Fprintf(t.out, "%s shares no history with HEAD. Skipped.\n", c.Branch)
-			continue
-		}
-		for _, file := range c.Conflicts {
-			found = true
-			fmt.Fprintf(t.out, "conflict with %s (%s) in %s\n", c.Branch, c.State, strconv.Quote(file))
-		}
-		for _, file := range c.Shared {
-			fmt.Fprintf(t.out, "shared with %s (%s), merges cleanly in %s\n", c.Branch, c.State, strconv.Quote(file))
-		}
-	}
-	if !found {
-		fmt.Fprintln(t.out, "No conflicts in the comparisons Git could make.")
-	} else if len(p.Against[0].Conflicts) > 0 {
-		fmt.Fprintln(t.out, "Resolve conflicts with the target before landing. If a parent changed, restack with your stacking tool and check again.")
-	} else {
-		fmt.Fprintln(t.out, "Coordinate with the other branches before landing. Check again when the target changes.")
-	}
-	return nil
+	return &p, nil
 }
 
-func (c *comparison) compare(ctx context.Context, r Repo, head string) error {
+func (c *ConflictComparison) compare(ctx context.Context, r Repo, head string) error {
 	base, err := r.commands().Run(ctx, "merge-base", c.SHA, head)
 	if exitCode(err) == 1 {
 		c.Unrelated = true
