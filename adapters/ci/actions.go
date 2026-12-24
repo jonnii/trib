@@ -3,6 +3,7 @@ package ci
 import (
 	"fmt"
 	"io/fs"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -65,6 +66,8 @@ type step struct {
 func (w workflow) checksChanges() bool {
 	on := &w.On
 	switch on.Kind {
+	case yaml.DocumentNode, yaml.AliasNode:
+		return false
 	case yaml.ScalarNode:
 		return on.Value == "push" || on.Value == "pull_request"
 	case yaml.SequenceNode:
@@ -166,9 +169,7 @@ func (w workflow) read(file string, d *setup.Draft) {
 func (s step) environment(outer ...map[string]string) (prefix, values string) {
 	all := map[string]string{}
 	for _, vars := range append(outer, s.Env) {
-		for k, v := range vars {
-			all[k] = v
-		}
+		maps.Copy(all, vars)
 	}
 	for _, k := range sorted(all) {
 		prefix += fmt.Sprintf("export %s='%s'; ", k, strings.ReplaceAll(all[k], "'", `'\''`))
