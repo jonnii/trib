@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -74,7 +75,7 @@ func TestLandingACombinedStack(t *testing.T) {
 				t.Fatalf("wrong PR: %v", err)
 			}
 			b.answers("made", asJSON(t, p))
-			if err := b.ResumeStack(ctx, "main", 3, WaitOptions{Timeout: 200 * time.Millisecond, Interval: time.Millisecond}); err != ErrWaiting {
+			if err := b.ResumeStack(ctx, "main", 3, WaitOptions{Timeout: 200 * time.Millisecond, Interval: time.Millisecond}); !errors.Is(err, ErrWaiting) {
 				t.Fatalf("resume: %v", err)
 			}
 			if !abort {
@@ -213,7 +214,7 @@ func TestAStackThatIsHandedBackIsAStackAgain(t *testing.T) {
 	if err := a.repo.readReport(local, &s); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.awaitStack(ctx, "main", local, s, WaitOptions{Interval: time.Millisecond}); err != ErrReturned {
+	if err := a.awaitStack(ctx, "main", local, s, WaitOptions{Interval: time.Millisecond}); !errors.Is(err, ErrReturned) {
 		t.Fatal(err)
 	}
 	if got := a.calls(); got != "plan ready back" {
