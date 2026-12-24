@@ -438,12 +438,15 @@ func (l *eventLog) batch(events []Event) (batch []Event, now state, err error) {
 // shorten returns what the log starts again with: the last events, and then all that the
 // reports say. It needs mu.
 func (l *eventLog) shorten(batch []Event, now state) (kept []Event) {
-	for _, e := range slices.Concat(l.events, batch) {
-		if e.Kind != Noted {
-			kept = append(kept, e.plain())
+	kept = make([]Event, 0, keepEvents+1)
+	for _, list := range [][]Event{batch, l.events} {
+		for i := len(list) - 1; i >= 0 && len(kept) < keepEvents; i-- {
+			if list[i].Kind != Noted {
+				kept = append(kept, list[i].plain())
+			}
 		}
 	}
-	kept = slices.Clone(kept[max(0, len(kept)-keepEvents):])
+	slices.Reverse(kept)
 	last := batch[len(batch)-1]
 	all := Event{N: last.N + 1, Time: last.Time, Kind: Noted, Changes: map[string][]edit{}}
 	for name, report := range now {

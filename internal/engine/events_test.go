@@ -284,3 +284,18 @@ func TestReadersAcrossCompactions(t *testing.T) {
 		t.Fatalf("want seven updates and two snapshots, got %d", writer.last)
 	}
 }
+
+func TestShortenKeepsNewestVisibleEvents(t *testing.T) {
+	log := newEventLog(Repo{}, "main")
+	log.events = []Event{{N: 1, Kind: WorkLanded}}
+	batch := make([]Event, keepEvents+1)
+	for i := range batch {
+		batch[i] = Event{N: int64(i + 2), Kind: WorkLanded}
+	}
+	batch[1].Kind = Noted
+	batch[len(batch)-1].Kind = Noted
+	got := log.shorten(batch, state{})
+	if len(got) != keepEvents+1 || got[0].N != 1 || got[1].N != 2 || got[2].N != 4 || got[keepEvents-1].N != keepEvents+1 || got[keepEvents].Kind != Noted || got[keepEvents].N != keepEvents+3 {
+		t.Fatal("lost or reordered events at the batch boundary")
+	}
+}
