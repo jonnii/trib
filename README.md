@@ -933,3 +933,20 @@ Use `script/trib` in place of `trib`. It builds the version at
 Work on trib goes through its own queue. Commit with `script/trib commit`, then run
 `script/trib land` on your branch. Run `git fetch origin tag confidence/fast --force`
 first if your clone doesn't have the newest version.
+
+### Measuring verification cost
+
+Run these from the repository root. The first measures JSON encoding, decoding
+and replay, and log compaction in memory. The second runs real agents and a
+watcher in a temporary copy with simulated checks and network delay.
+
+```sh
+go test ./internal/engine -run '^$' -bench '^BenchmarkEvents$' -benchmem -count 5
+go run ./load -agents 5 -each 4 -seed 1 -check 1s -latency 50ms
+```
+
+Compare revisions on the same idle machine with the same Go version, seed and
+flags. Record the commit and keep the raw output for each run. Compare repeated
+runs before interpreting a change. The load command includes time spent mending
+work in its wait percentiles. With fewer than 100 landings p99 is the longest
+wait. Simulation minutes use a virtual clock and do not measure throughput.

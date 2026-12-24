@@ -619,16 +619,11 @@ func (l *load) report(ctx context.Context, all []*work, took time.Duration, runs
 	}
 
 	slices.Sort(waits)
-	at := func(share float64) time.Duration {
-		if len(waits) == 0 {
-			return 0
-		}
-		return waits[int(share*float64(len(waits)-1))].Round(time.Second)
-	}
+	at := func(percent int) time.Duration { return percentile(waits, percent).Round(time.Millisecond) }
 	fmt.Println()
 	out := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintf(out, "landed\t%d of %d in %s, %.1f a minute\n", len(waits), len(all), took.Round(time.Second), float64(len(waits))/took.Minutes())
-	fmt.Fprintf(out, "waited\thalf up to %s, 9 in 10 up to %s, longest %s, mending included\n", at(0.5), at(0.9), at(1))
+	fmt.Fprintf(out, "waited\tp50 %s, p90 %s, p95 %s, p99 %s, longest %s, mending included\n", at(50), at(90), at(95), at(99), at(100))
 	fmt.Fprintf(out, "check runs\t%d, %.2f for each branch\n", runs, float64(runs)/float64(max(1, len(waits))))
 	if l.evidence {
 		fmt.Fprintf(out, "\t%d more by the agents, before they handed over\n", l.runs("agents-runs"))
@@ -703,4 +698,12 @@ func sleep(ctx context.Context, d time.Duration) {
 	case <-ctx.Done():
 	case <-time.After(d):
 	}
+}
+
+// percentile uses nearest rank on sorted samples for percentages from 1 to 100.
+func percentile(sorted []time.Duration, percent int) time.Duration {
+	if len(sorted) == 0 {
+		return 0
+	}
+	return sorted[(percent*len(sorted)-1)/100]
 }
