@@ -45,8 +45,7 @@ type Trib struct {
 	schedule cleanSchedule
 	retry    verificationRetry
 
-	passed   map[string]time.Duration // how long checks this process has seen pass took, by key
-	failed   map[string]failures      // the checks it has seen fail, by key
+	history  checkHistory
 	searches searches
 	live     *reporter
 	events   *recorder // nil if nobody else would see them
@@ -482,7 +481,7 @@ func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) 
 		moved := stillRunning(ctx, p.stage, p.running)
 		if errors.Is(moved, errMoved) {
 			fmt.Fprintf(t.out, "%s changed during the checks, starting again\n", p.stage.Name)
-			clear(t.passed)
+			t.history.forgetPasses()
 			t.live.reset()
 			return nil
 		}
@@ -497,8 +496,8 @@ func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) 
 			t.live.state("failed")
 			t.live.broke(p.target, f.checks, f.output)
 			if p.stage.Environment != "" {
-				clear(t.passed) // the environment may have changed by the next try
-				return err      // running the check on other commits says nothing about this
+				t.history.forgetPasses() // the environment may have changed by the next try
+				return err               // running the check on other commits says nothing about this
 			}
 			if err := t.blame(ctx, branch, p, f.checks); err != nil {
 				fmt.Fprintf(t.out, "couldn't look for what broke: %v\n", err)

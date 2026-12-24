@@ -78,7 +78,7 @@ func TestInterruptedEvidenceScope(t *testing.T) {
 		}
 		l.report.Interrupted = saved
 		l.recoverChecks(&attempt{tree: "tree", work: []Request{{marker: "request"}}}, checks)
-		if len(l.passed) > 0 {
+		if len(l.history.passed) > 0 {
 			t.Errorf("reused %s", bad)
 		}
 	}

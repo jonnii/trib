@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
-	"time"
 )
 
 // maxRemembered is how much of the notes of passed checks is kept, newest last.
@@ -17,25 +16,25 @@ const maxRemembered = 64 << 10
 // commit to carry the evidence, because another check failed or something stopped them.
 //
 // It also returns the checks that failed, by key.
-func (r Repo) remembered() (passed map[string]time.Duration, failed map[string]failures, err error) {
+func (r Repo) remembered() (checkHistory, error) {
 	path, err := r.memory()
 	if err != nil {
-		return nil, nil, err
+		return checkHistory{}, err
 	}
 	data, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
-		return nil, nil, err
+		return checkHistory{}, err
 	}
-	passed, failed = map[string]time.Duration{}, map[string]failures{}
+	var history checkHistory
 	for _, e := range parseTrailers(string(data)) {
-		passed[e.key] = e.run
+		history.recordPass(e.key, e.run)
 	}
 	for line := range strings.Lines(string(data)) {
 		if key, ok := strings.CutPrefix(strings.TrimSpace(line), failedNote); ok {
-			failed[key] = failures{count: failed[key].count + 1}
+			history.recordFailure(plannedCheck{key: key}, "")
 		}
 	}
-	return passed, failed, nil
+	return history, nil
 }
 
 // failedNote is in front of the key of a check that failed. It never gets into a commit.

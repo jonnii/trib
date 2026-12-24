@@ -37,7 +37,7 @@ func writeStatus(w io.Writer, s *engine.Snapshot) error {
 	for _, st := range s.Stages {
 		writeStage(out, st)
 	}
-	s.Queue.WriteStatus(out)
+	writeQueue(out, s.Queue)
 	return out.Flush()
 }
 
@@ -136,11 +136,13 @@ func writeEnvironment(out io.Writer, s engine.StageSnapshot) {
 		fmt.Fprintf(out, "  %s needn't go there, since it only changes files that never need a build\n", short(e.Same))
 	}
 	if e.Hotfix != nil {
-		e.Hotfix.WriteStatus(out, s.Name)
+		writeHotfixes(out, s.Name, e.Hotfix)
 	}
 	if e.Ready != "" && e.Running != "" {
 		fmt.Fprintf(out, "  %s passed %s and is %s newer\n", short(e.Ready), e.After, commits(e.Newer))
-		if e.Deploys {
+		if e.Refused != "" {
+			fmt.Fprintf(out, "  it can't be promoted: %s\n", e.Refused)
+		} else if e.Deploys {
 			fmt.Fprintf(out, "  see what that would change with trib promote %s\n", s.Name)
 		}
 	}

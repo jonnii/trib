@@ -43,25 +43,6 @@ const (
 	flakeOutputs = 3
 )
 
-// failures is how often a check failed with one evidence key, in this process or in
-// earlier tries to commit the same files.
-type failures struct {
-	count  int
-	output string // the end of what it printed the last time
-}
-
-// hasFailed counts a failure. An environment can break and recover with the same commit
-// in it, which says nothing about the check.
-func (t *Trib) hasFailed(c plannedCheck, output string) {
-	if c.outside {
-		return
-	}
-	if t.failed == nil {
-		t.failed = map[string]failures{}
-	}
-	t.failed[c.key] = failures{t.failed[c.key].count + 1, tail(output)}
-}
-
 // flake describes a check that passed on a commit after it had failed.
 func (t *Trib) flake(c plannedCheck, commit string, before failures) Flake {
 	f := Flake{Check: c.name, Key: c.key, Commit: commit, By: "run", Time: time.Now(), Failed: before.count, Output: before.output}

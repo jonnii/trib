@@ -65,7 +65,7 @@ func TestIgnoredFilesNeedNoDeployment(t *testing.T) {
 	documents := a.git("rev-parse", "main")
 	staging.sick.Store(true)
 	production.sick.Store(true)
-	b.passed = nil
+	b.history.forgetPasses()
 	for _, stage := range []string{"", "staging", "production"} {
 		if err := b.Run(context.Background(), "main", stage); err != nil {
 			t.Fatal(err)

@@ -236,7 +236,7 @@ func TestAFailureCountsAfterOtherWorkLanded(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	g.passed = nil // as if trib had been restarted since
+	g.history.passed = nil // as if trib had been restarted since
 	if err := g.start(m); err != nil {
 		t.Fatal(err)
 	}

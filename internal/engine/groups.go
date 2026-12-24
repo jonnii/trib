@@ -429,12 +429,13 @@ func (g *groups) start(m merging) error {
 func (g *groups) begin(m merging, why *failure, run Run) error {
 	r := &group{attempt: &attempt{run: run, head: m.head, work: m.work, tree: m.tree()}, trees: m.trees, why: why, began: time.Now(), done: make(chan struct{})}
 	t := newTrib(g.repo, g.backend, g.out)
-	t.clean, t.live, t.inputs, t.failed = g.clean, g.live, g.inputs, maps.Clone(g.Trib.failed)
+	t.clean, t.live, t.inputs, t.history = g.clean, g.live, g.inputs, g.history.forGroup()
 	r.trib = t
 	commit := m.tip
 	var note func(int, func(*CheckStatus))
 	if why != nil {
 		commit, r.checks = m.head, slices.Clone(why.checks)
+		t.history.passed = nil // it has to run
 		for i := range r.checks {
 			in, err := g.input(r.checks[i], commit)
 			if err != nil {
@@ -443,7 +444,6 @@ func (g *groups) begin(m merging, why *failure, run Run) error {
 			r.checks[i].key, r.checks[i].evidence, r.checks[i].once = in.key(r.checks[i]), "", false
 		}
 	} else {
-		t.passed = maps.Clone(g.passed)
 		config, err := g.repo.config(r.tree)
 		var stage Stage
 		if err == nil {
@@ -532,20 +532,10 @@ func (g *groups) collect(waiting []Request) error {
 }
 
 func (g *groups) take(r *group) error {
-	if g.passed == nil {
-		g.passed = map[string]time.Duration{}
+	if r.why != nil {
+		r.trib.history.passed = nil // what passed there says nothing new
 	}
-	if r.why == nil {
-		maps.Copy(g.passed, r.trib.passed)
-	}
-	for key, f := range r.trib.failed {
-		if g.Trib.failed == nil {
-			g.Trib.failed = map[string]failures{}
-		}
-		if f.count > g.Trib.failed[key].count {
-			g.Trib.failed[key] = f
-		}
-	}
+	g.history.learn(r.trib.history)
 	var f *failure
 	switch {
 	case errors.Is(r.err, context.Canceled):
@@ -593,7 +583,7 @@ func (g *groups) take(r *group) error {
 	m := merging{lander: g.lander, head: r.head, work: r.work, trees: r.trees, tip: r.head}
 	if !f.twice {
 		// Nobody should have to look into a fluke, so see whether that happens again.
-		if slices.ContainsFunc(f.checks, func(c plannedCheck) bool { return r.trib.failed[c.key].count < 2 }) {
+		if slices.ContainsFunc(f.checks, func(c plannedCheck) bool { return r.trib.history.failed[c.key].count < 2 }) {
 			fmt.Fprintf(g.out, "%s failed, making sure\n", short(r.work[0].SHA))
 			g.split = append(g.split, []string{r.work[0].SHA})
 			g.end(r, RunPostponed, strings.Join(names(f.checks), ", ")+" failed, and is tried again to make sure")

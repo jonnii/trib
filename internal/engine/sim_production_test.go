@@ -214,7 +214,10 @@ func (w *work) title(s string) string {
 }
 
 func (c *client) hotfix(id string) {
-	for c.trib().Hotfix(c.ctx, "main", "production", id) != nil {
+	for {
+		if _, _, err := c.trib().StartHotfix(c.ctx, "main", "production", id); err == nil {
+			break
+		}
 		if !c.sleep(30*time.Second, c.name) {
 			return
 		}
@@ -343,10 +346,11 @@ func (c *client) bring(w *work) {
 		return
 	}
 	if live {
-		if c.trib().Hotfix(c.ctx, "main", "production", "") != nil {
+		_, line, err := c.trib().HotfixStatus(c.ctx, "main", "production")
+		if err != nil {
 			return
 		}
-		if !strings.Contains(c.out.all.String(), "needs it before the next promotion") {
+		if line == nil || line.Merge == nil || !strings.Contains(line.Merge.Why, "needs it before the next promotion") {
 			if w.pending > 80 {
 				c.fail("trib doesn't bring %s to main, and doesn't say why", w.id)
 			}

@@ -1289,6 +1289,41 @@ jq '{text: "\(.event) in \(.repo): \(.break.title), \(.break.why)"}' |
 What it runs is up to you. trib doesn't know or care whether that is a script, a service or
 an agent.
 
+### Saying how risky work is
+
+What makes a change risky is different for every team, so trib doesn't judge that. A program
+of yours can:
+
+```yaml
+hooks:
+  risk: rubric
+```
+
+trib then asks `trib-hook-rubric` about work that is handed over, once for each commit. Unlike
+the other hooks, this one has to answer. It gets one JSON object on its standard input, with
+up to 100 pieces of work, and starts in a clone that has the commits:
+
+```json
+{"version": 1, "event": "risk", "repo": "shop", "branch": "main", "head": "4f1c…",
+ "work": [{"commit": "9ab2…", "branch": "faster-checkout", "title": "Retry failed payments",
+           "author": "Kim", "files": ["payments/retry.go"]}]}
+```
+
+It prints what it makes of them:
+
+```json
+{"work": [{"commit": "9ab2…", "level": "high", "reason": "changes payments", "alone": true}]}
+```
+
+- `level` can be any short text, and `reason` is optional. `trib status` and the page show
+  them, and nothing else depends on them.
+- With `alone`, the work is tested by itself, so that it can't sink a batch of safer work if
+  it fails. It still lands by the same rules, and at the same place in line. With `-groups`
+  it can land along with others that passed, after the checks ran on all of that.
+- Work waits up to 10 seconds for its answer, and is then tested as usual. If the program
+  fails, isn't installed, takes over 2 minutes or leaves a commit out, that is what happens
+  too. After a failure trib says so in the log and asks again 5 minutes later.
+
 ## Fixing what broke
 
 With `trib watch -land -revert`, trib also takes the culprit out again:
@@ -1494,6 +1529,12 @@ see [AGENTS.md](AGENTS.md).
 
 Use `script/trib` in place of `trib`. It builds the version at
 `confidence/fast`, the last one to pass, so a broken change can't approve itself.
+
+The launcher needs Python 3. It shares the CLI and adapters across worktrees in
+`$XDG_CACHE_HOME/trib/bin/<commit>` (by default `~/.cache/trib/bin/<commit>`).
+Each run removes versions unused for seven days. Older checkouts may still
+use their own ignored `.bin` directory. Go manages its module and build caches
+separately.
 
 Work on trib goes through its own queue. Commit with `script/trib commit`, then run
 `script/trib land` on your branch. Run `git fetch origin tag confidence/fast --force`

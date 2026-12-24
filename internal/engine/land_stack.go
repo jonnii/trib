@@ -268,7 +268,7 @@ func (t *Trib) stackMayLand(ref, target string, plan adapter.StackPlan) error {
 		}
 		if pull == nil {
 			missing = append(missing, fmt.Sprintf("trib watch -land hasn't seen pull request #%d yet: %s", m.Number, m.URL))
-		} else if why := pull.why(); why != "" {
+		} else if why := pull.ApprovalReason(); why != "" {
 			missing = append(missing, why)
 		}
 	}

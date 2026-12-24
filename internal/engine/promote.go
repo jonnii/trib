@@ -93,7 +93,7 @@ func (t *Trib) ask(ctx context.Context, stage string, a Ask) (string, error) {
 		return "", err
 	}
 	if err := t.repo.publish(ctx, protocol.Asked+stage, string(data), true); err != nil {
-		return "", err
+		return "", fmt.Errorf("couldn't ask for it, so nothing was promoted. If only branches can be pushed from here, promote it on trib's page: %w", err)
 	}
 	return t.repo.ref(protocol.Asked + stage)
 }
@@ -135,8 +135,7 @@ func (t *Trib) Promote(ctx context.Context, opts PromoteOptions) error {
 			fmt.Fprintf(t.out, "\nlast time: %s\n", rep.Past[0])
 		}
 		switch {
-		case m.Refused != "":
-			fmt.Fprintf(t.out, "\nit can't be promoted: %s\n", m.Refused)
+		case m.Refused != "": // which it said first
 		case m.From != m.To.SHA && t.deploys(ref, stage) != nil:
 			fmt.Fprintf(t.out, "\ndeploy %s your usual way, and trib checks it there\n", short(m.To.SHA))
 		case m.From != m.To.SHA && shared:

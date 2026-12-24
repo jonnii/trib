@@ -78,6 +78,7 @@ type EnvironmentSnapshot struct {
 	After   string `json:"after"`             // the stage that commits pass before they come here
 	Ready   string `json:"ready,omitempty"`   // the newest commit that passed it, if that is newer
 	Newer   int    `json:"newer,omitempty"`   // how many commits newer
+	Refused string `json:"refused,omitempty"` // why Ready can't come here, if it can't
 	// Same is the newest commit that needn't be put here, because all since Running only
 	// changed ignored files. It is empty if there is none.
 	Same string `json:"same,omitempty"`
@@ -191,6 +192,9 @@ func (t *Trib) environmentSnapshot(head string, config *Config, stage Stage) (*E
 	}
 	if e.Same != passed {
 		e.Ready, e.Newer = passed, newer
+		if _, e.Refused, err = t.refuseHotfixes(head, stage.Name, e.Running, passed); err != nil {
+			return nil, err
+		}
 	}
 	return e, nil
 }

@@ -1,19 +1,59 @@
-#!/bin/sh
-# Runs the last version of trib that passed its own checks, so that a broken
-# change can't approve itself. Until a first version has passed, it builds the
-# current commit.
-set -eu
-root=$(git rev-parse --show-toplevel)
-version=$(git rev-parse --verify --quiet 'refs/tags/confidence/fast^{commit}' || git rev-parse HEAD)
-bin="$root/.bin/$version"
-if [ ! -x "$bin/trib" ]; then
-	src=$(mktemp -d)
-	trap 'rm -rf "$src"' EXIT
-	git -C "$root" archive "$version" | tar -x -C "$src"
-	mkdir -p "$root/.bin"
-	# With its adapters, because trib land --stack runs the one for stacks on this machine.
-	(cd "$src" && mkdir "$bin.$$" && go build -o "$bin.$$" ./apps/trib ./adapters/...)
-	mv "$bin.$$" "$bin" 2>/dev/null || rm -rf "$bin.$$"
-	rm -rf "$src"
-fi
-PATH="$bin:$PATH" exec "$bin/trib" "$@"
+#!/usr/bin/env python3
+"""Run the last version that passed its own checks, falling back to HEAD."""
+import fcntl
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def build(cache, version):
+    # Publish the CLI and its adapters together, on the same filesystem.
+    root = subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip()
+    with tempfile.TemporaryDirectory(dir=cache) as tmp:
+        src = Path(tmp) / "src"
+        src.mkdir()
+        archive = Path(tmp) / "src.tar"
+        subprocess.run(["git", "archive", "-o", archive, version], cwd=root, check=True)
+        subprocess.run(["tar", "-xf", archive, "-C", src], check=True)
+        out = Path(tmp) / "bin"
+        out.mkdir()
+        subprocess.run(["go", "build", "-trimpath", "-o", out, "./apps/trib", "./adapters/..."],
+                       cwd=src, check=True)
+        out.rename(cache / version)
+
+
+def main():
+    tag = subprocess.run(["git", "rev-parse", "--verify", "--quiet", "refs/tags/confidence/fast^{commit}"],
+                         stdout=subprocess.PIPE, text=True)
+    version = tag.stdout.strip() if not tag.returncode else subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], text=True).strip()
+    base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    cache = (base if base.is_absolute() else Path.home() / ".cache") / "trib/bin"
+    cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+    directory = cache / version
+    # Serialize builds and expiry across worktrees. Release before running trib.
+    with (cache / ".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not os.access(directory / "trib", os.X_OK):
+            build(cache, version)
+        os.utime(directory)
+        cutoff = time.time() - 7 * 86400
+        for old in cache.iterdir():
+            if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", old.name):
+                continue
+            if old.is_dir() and not old.is_symlink() and old.stat().st_mtime < cutoff:
+                shutil.rmtree(old, ignore_errors=True)
+    os.environ["PATH"] = os.pathsep.join([str(directory), os.environ["PATH"]])
+    os.execv(directory / "trib", [str(directory / "trib"), *sys.argv[1:]])
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except subprocess.CalledProcessError as error:
+        sys.exit(error.returncode)
