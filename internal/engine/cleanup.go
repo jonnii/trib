@@ -102,7 +102,7 @@ func (l *lander) oldBranches(head string, by time.Time) (old []landedBranch, err
 		from.read(trailer)
 		line[commit] = from.Request != ""
 		if line[commit] {
-			landed[landedBranch{from.Branch, from.Request}] = true
+			landed[landedBranch{from.Branch, string(from.Request)}] = true
 		}
 	}
 	events, err := l.happened()
