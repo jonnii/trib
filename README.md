@@ -1582,10 +1582,10 @@ tries. The log of the one that failed is kept.
 
 ## Developing trib
 
-Run `script/lint` with mise to check Go changes since the branch split from
-`origin/main`. Pass a different base as the first argument to check just one
-part of a stack. This local check supplements the formatting, vet and test
-checks that run on every commit.
+Run `script/lint` to check Go changes since the branch split from
+`origin/main`. Pass a different base to check just one part of a stack,
+or `--all` to check the full tree without Git history. The script uses
+mise when available and falls back to building the same linter with Go.
 
 For the documentation site, see [Building the docs](doc/README.md).
 
