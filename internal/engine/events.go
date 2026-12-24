@@ -33,11 +33,14 @@ const (
 	maxPending = 2000
 )
 
+// EventKind identifies a recorded action. Readers may encounter new kinds.
+type EventKind string
+
 // Event is something that happened. It never changes afterwards.
 type Event struct {
 	N    int64     `json:"n"` // its place among the events of the branch; later ones have higher numbers
 	Time time.Time `json:"time"`
-	Kind string    `json:"kind"`
+	Kind EventKind `json:"kind"`
 	// The rest depends on the kind.
 	Branch   string   `json:"branch,omitempty"` // the work it is about
 	Commit   string   `json:"commit,omitempty"`
@@ -692,7 +695,7 @@ func (e Event) String() string {
 	case SettingsKnown:
 		said = "no settings are skipped any more"
 	default:
-		said = strings.TrimSpace(e.Kind + " " + work)
+		said = strings.TrimSpace(string(e.Kind) + " " + work)
 	}
 	if e.Why != "" {
 		said += ": " + strings.Join(strings.Fields(e.Why), " ")

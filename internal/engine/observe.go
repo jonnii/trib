@@ -409,7 +409,7 @@ func checkEvent(was, now CheckStatus) (e Event, ok bool) {
 
 // queueEvents says what happened to the queue between two reports about it. about returns
 // an event with what is known about the work in a request.
-func queueEvents(was, now *QueueReport, about func(kind string, request RequestID) Event) (events []Event) {
+func queueEvents(was, now *QueueReport, about func(kind EventKind, request RequestID) Event) (events []Event) {
 	checking := func(r *QueueReport) []RequestID {
 		if r.Checking == nil {
 			return nil
