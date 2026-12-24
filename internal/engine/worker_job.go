@@ -15,7 +15,7 @@ type SentJob struct {
 
 func (j Job) wire() protocol.WorkerJob {
 	return protocol.WorkerJob{
-		Check:   j.Check,
+		Check:   string(j.Check),
 		Command: j.Command,
 		Commit:  j.Commit,
 		Files:   j.Files,
@@ -23,7 +23,7 @@ func (j Job) wire() protocol.WorkerJob {
 		Once:    j.Once,
 		Forget:  j.Forget,
 		Env:     j.Env,
-		Kind:    j.Kind,
+		Kind:    string(j.Kind),
 		Rank:    j.Rank,
 		Aside:   j.Aside,
 	}
@@ -32,7 +32,7 @@ func (j Job) wire() protocol.WorkerJob {
 func (sent SentJob) execution() Job {
 	j := sent.Job
 	return Job{
-		Check:   j.Check,
+		Check:   CheckName(j.Check),
 		Command: j.Command,
 		Commit:  j.Commit,
 		Files:   j.Files,
@@ -40,7 +40,7 @@ func (sent SentJob) execution() Job {
 		Once:    j.Once,
 		Forget:  j.Forget,
 		Env:     j.Env,
-		Kind:    j.Kind,
+		Kind:    StageName(j.Kind),
 		Rank:    j.Rank, Aside: j.Aside,
 		Since: sent.Since,
 	}

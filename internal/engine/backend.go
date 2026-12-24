@@ -21,10 +21,16 @@ import (
 	"github.com/jonnii/trib/internal/engine/scheduler"
 )
 
+// CheckName identifies a check and its reusable working directory.
+type CheckName string
+
+// StageName selects the workers eligible to run a job.
+type StageName string
+
 // Job is one check to run against one commit.
 type Job struct {
 	scheduler.Priority
-	Check   string
+	Check   CheckName
 	Command string
 	Commit  string
 	// Files are the patterns that chose what is in the commit, if it isn't everything.
@@ -40,7 +46,7 @@ type Job struct {
 	// Env names the only variables that the command gets, besides the ones that nearly
 	// everything needs. Without it, it gets them all.
 	Env  []string
-	Kind string // stage that the check is for
+	Kind StageName // stage that the check is for
 	// Since changes when what earlier runs left can't be trusted any more, on any machine.
 	Since string
 	// Turn, if there is one, hears when a job that gives way to others or needs a worker gets
