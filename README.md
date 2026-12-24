@@ -61,6 +61,49 @@ trib serve                     # show the same on a web page
 Each check runs in its own checkout, so files that you haven't committed aren't
 there, including ignored ones such as your `node_modules`.
 
+### Projects using mise
+
+If the project already has a task that checks everything, use `trib init -mise check`.
+This picks the task directly, even when there are GitHub Actions workflows. It writes
+the names you give it without running mise or checking that the tasks exist.
+
+To split the work across workers, repeat `-mise`. For example, a Go project with a
+web app and recorded demos can use
+
+```sh
+trib init -mise check:go -mise web:install,check:web -mise check:vhs
+```
+
+```yaml
+checks:
+  check-go:
+    mise: check:go
+  check-web:
+    mise: ["web:install", "check:web"]
+  check-vhs:
+    mise: check:vhs
+stages:
+  - name: fast
+    checks: [check-go, check-web, check-vhs]
+```
+
+A list runs in order in one checkout. The web check can use the packages installed
+by its first task. If installation fails, the check stops there. Separate checks can
+run at the same time, so avoid also running an aggregate task that repeats them.
+
+Use either `mise` or `run` in a check. Use literal task names, with `run` for shell
+commands or arguments. The usual `files` and `env` settings apply. Include the mise
+configuration, lockfiles, task scripts and their inputs when restricting files.
+Mise can set additional variables from the checkout.
+
+Install mise on each machine that runs checks. TRIB runs `mise run --force` for each
+task so a kept checkout's timestamps cannot skip it. It sets
+`MISE_TRUSTED_CONFIG_PATHS` to the checkout for those commands only. Review the
+configuration as executable code. Update the watcher and clients before using
+`checks.mise` in a shared repository.
+
+### Running checks
+
 As many checks run at once as the machine has cores. If your checks use all cores by
 themselves, as most test suites do, that can make them slow enough to time out. Then pass
 `-jobs 2` or so to `trib commit`, `trib run` and `trib watch`.
@@ -1100,7 +1143,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends postgresql
 
 Checks run as the user `checks`, without root. They don't get the container's variables. If
 your tools need some, name them in `TRIB_ENV`, such as `TRIB_ENV="RUSTUP_HOME CARGO_HOME"`.
-`TRIB_WITH` is the command that each check runs through, `mise exec --` in this image.
+`TRIB_WITH` wraps shell checks with `mise exec --` in this image. A `mise:` check
+already loads the tools and environment, so the worker skips that exact wrapper.
+Custom wrappers still run. Workers receive the expanded command over the existing
+protocol. Older workers with the default wrapper may load mise twice.
+
+Allow for tool downloads on a cold worker. Mise can install the whole tool list,
+including development tools. A project with a Cargo-backed tool may need Cargo in
+its worker image. The checks user can reuse installed tools on the same worker.
+Each worker needs its own tools and each check must prepare its own project dependencies.
 
 ### The image for trib itself
 

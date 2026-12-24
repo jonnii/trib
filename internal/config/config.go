@@ -222,7 +222,8 @@ var HookEvents = []string{"broken", "blamed", "mended", "stopped", "started", "t
 // Check is a shell command and the files that its answer depends on. In trib.yaml it
 // is only the command if it doesn't declare any.
 type Check struct {
-	Run string
+	Run  string
+	Mise []string // tasks run in order, expanded into Run when decoding
 	// Files are patterns for the only files that the command gets to see, so that a
 	// pass can't depend on any others. Without them it sees all.
 	Files []string
@@ -235,12 +236,21 @@ func (c *Check) UnmarshalYAML(node *yaml.Node) error {
 	if node.Kind != yaml.MappingNode {
 		return node.Decode(&c.Run)
 	}
+	var hasCommand bool
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		key, value := node.Content[i], node.Content[i+1]
 		var err error
 		switch key.Value {
-		case "run":
-			err = value.Decode(&c.Run)
+		case "run", "mise":
+			if hasCommand {
+				return fmt.Errorf("line %d: specify only one command per check (run or mise)", key.Line)
+			}
+			hasCommand = true
+			if key.Value == "run" {
+				err = value.Decode(&c.Run)
+			} else {
+				c.Mise, c.Run, err = decodeMise(resolve(value))
+			}
 		case "files":
 			if err = value.Decode(&c.Files); err == nil && len(c.Files) == 0 {
 				err = fmt.Errorf("line %d: files is empty; leave it out if the check needs all of them", key.Line)
