@@ -1,0 +1,33 @@
+package engine
+
+import "testing"
+
+func TestBatchPolicy(t *testing.T) {
+	var b batchPolicy
+	waiting := []Request{{SHA: "a"}, {SHA: "b"}, {SHA: "c"}, {SHA: "d"}}
+	a := &attempt{head: "base", tree: "merged", work: waiting, failed: make([]plannedCheck, 1)}
+	if b.retry(a) {
+		t.Fatal("expected bisection")
+	}
+	first := b.choose("base", waiting)
+	if len(first) != 2 || first[0].SHA != "a" || first[1].SHA != "b" || waiting[2].SHA != "c" {
+		t.Fatal("wrong half or mutated queue")
+	}
+	b.accept(first)
+	b.retain(waiting[3:])
+	if next := b.choose("base", waiting[3:]); len(next) != 1 || next[0].SHA != "d" {
+		t.Fatal("withdrawn request blocked remaining work")
+	}
+	b.reject(true)
+	if b.limit != 4 || b.landed != 0 {
+		t.Fatalf("after rejection: %+v", b)
+	}
+	b.accept(first)
+	if b.limit != 8 {
+		t.Fatalf("limit = %d", b.limit)
+	}
+	a.before = []string{"test"}
+	if !b.retry(a) || len(b.choose("base", waiting)) != 1 || len(b.choose("fixed", waiting)) != 4 {
+		t.Fatal("isolation should end when the target moves")
+	}
+}
