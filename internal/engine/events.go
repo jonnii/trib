@@ -271,7 +271,7 @@ func (r Repo) reportBlobs(commits []string) ([]string, error) {
 	for _, commit := range commits {
 		fmt.Fprintf(&ask, "%s:%s\n", commit, reportFile)
 	}
-	out, err := r.gitInput(context.Background(), ask.String(), "cat-file", "--batch")
+	out, err := r.commands().Input(context.Background(), ask.String(), "cat-file", "--batch")
 	if err != nil {
 		return nil, err
 	}
@@ -373,7 +373,7 @@ func (l *eventLog) add(ctx context.Context, events []Event, with alongside) erro
 		if len(with.refs) > 0 {
 			unlock = l.repo.lockRefs() // git also updates its own copy of a branch
 		}
-		_, pushErr := l.repo.remoteGit(ctx, slices.Concat(push, []string{remoteName}, refs)...)
+		_, pushErr := l.repo.commands().Remote(ctx, slices.Concat(push, []string{remoteName}, refs)...)
 		unlock()
 		if pushErr != nil {
 			if err := l.repo.fetchEvents(ctx, l.ref); err != nil {
@@ -457,14 +457,14 @@ func (l *eventLog) shorten(batch []Event, now state) (kept []Event) {
 
 func (r Repo) fetchEvents(ctx context.Context, ref string) error {
 	defer r.lockRefs()()
-	_, err := r.remoteGit(ctx, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", remoteName, "+"+ref+":"+ref)
+	_, err := r.commands().Remote(ctx, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", remoteName, "+"+ref+":"+ref)
 	return err
 }
 
 // updateRefs does what git update-ref --stdin takes.
 func (r Repo) updateRefs(updates string) error {
 	defer r.lockRefs()()
-	_, err := r.gitInput(context.Background(), updates, "update-ref", "--stdin")
+	_, err := r.commands().Input(context.Background(), updates, "update-ref", "--stdin")
 	return err
 }
 

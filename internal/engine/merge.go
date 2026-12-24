@@ -60,7 +60,7 @@ func (r Repo) commitLanding(tree, head string, q Request, together int, trailers
 	if author == "" || email == "" {
 		author, email = "trib", "trib@localhost"
 	}
-	return r.gitInput(context.Background(), message, "-c", "commit.gpgSign=false",
+	return r.commands().Input(context.Background(), message, "-c", "commit.gpgSign=false",
 		"-c", "author.name="+author, "-c", "author.email="+email,
 		"-c", "committer.name=trib", "-c", "committer.email=trib@localhost",
 		"commit-tree", tree, "-p", head, "-p", q.SHA)

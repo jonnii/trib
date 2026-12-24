@@ -28,35 +28,18 @@ func (r Repo) git(args ...string) (string, error) {
 }
 
 func (r Repo) run(args ...string) (string, error) {
-	return r.gitContext(context.Background(), args...)
+	return r.commands().Run(context.Background(), args...)
 }
 
-// remoteGit is git for commands that use the network, which can hang.
-func (r Repo) remoteGit(ctx context.Context, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	return r.gitContext(ctx, args...)
-}
-
-func (r Repo) gitContext(ctx context.Context, args ...string) (string, error) {
-	return r.gitInput(ctx, "", args...)
-}
-
-// runGit runs a git command. Tests put themselves in between.
+// Tests intercept Git commands for simulations and profiling.
 var runGit = (*exec.Cmd).Run
 
-// gitInput is git for commands that read something. Some print an answer even when
-// they fail, so it returns the output either way.
-func (r Repo) gitInput(ctx context.Context, input string, args ...string) (string, error) {
-	return r.gitEnv(ctx, nil, input, args...)
-}
-
-func (r Repo) gitEnv(ctx context.Context, env []string, input string, args ...string) (string, error) {
-	return git.Run(ctx, r.Dir, env, input, runGit, args...)
+func (r Repo) commands() git.Repository {
+	return git.Repository{Dir: r.Dir, Exec: runGit}
 }
 
 func openRepo(dir string) (Repo, error) {
-	top, err := Repo{Dir: dir}.git("rev-parse", "--show-toplevel")
+	top, err := Repo{Dir: dir}.commands().TopLevel(context.Background())
 	return Repo{Dir: top}, err
 }
 
@@ -154,12 +137,6 @@ func (r Repo) localRevision(name string) string {
 	return name
 }
 
-func (r Repo) currentBranch() (string, error) {
-	// --short can return heads/name when a tag also has this name.
-	ref, err := r.git("symbolic-ref", "--quiet", "HEAD")
-	return strings.TrimPrefix(ref, "refs/heads/"), err
-}
-
 func (r Repo) hasRemote() (bool, error) {
 	if config, ok := r.shared("config"); ok && strings.Contains(config, "\n[remote \""+remoteName+"\"]\n") {
 		return true, nil
@@ -186,7 +163,7 @@ func (r Repo) fetch(ctx context.Context, branch string) error {
 	if !isHotfixBranch(branch) { // which may not be there, and comes with the copies below
 		args = append(args, "+refs/heads/"+branch+":"+remoteBranchRef(branch))
 	}
-	_, err := r.remoteGit(ctx, append(args,
+	_, err := r.commands().Remote(ctx, append(args,
 		"+refs/tags/confidence/*:refs/tags/confidence/*",
 		"+refs/tags/env/*:refs/tags/env/*",
 		"+"+passRefs+"*:"+passRefs+"*",
@@ -216,7 +193,7 @@ func (r Repo) fetchedWithin(d time.Duration) bool {
 // first. An empty old means the tag must not exist yet.
 func (r Repo) pushTag(ctx context.Context, name, commit, old string) error {
 	ref := "refs/tags/" + name
-	_, err := r.remoteGit(ctx, "push", "--quiet", "--no-verify",
+	_, err := r.commands().Remote(ctx, "push", "--quiet", "--no-verify",
 		"--force-with-lease="+ref+":"+old, remoteName, commit+":"+ref)
 	return err
 }

@@ -481,7 +481,7 @@ func (r Repo) replay(ctx context.Context, commit, onto string) (replayed, confli
 		return "", "", err
 	}
 	name, email, _ := strings.Cut(author, "\n")
-	replayed, err = r.gitInput(ctx, fmt.Sprintf("%s\n\nThis is %s again, which trib had quarantined.\n", r.title(commit), commit),
+	replayed, err = r.commands().Input(ctx, fmt.Sprintf("%s\n\nThis is %s again, which trib had quarantined.\n", r.title(commit), commit),
 		"-c", "commit.gpgSign=false", "-c", "author.name="+name, "-c", "author.email="+email,
 		"-c", "committer.name=trib", "-c", "committer.email=trib@localhost", "commit-tree", tree, "-p", onto)
 	return replayed, "", err

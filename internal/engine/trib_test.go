@@ -240,7 +240,7 @@ func toFetch(r Repo, args []string) (reports map[string]string, remote Repo, ok 
 	prune, tags := false, true
 	for len(args) > 0 && args[0] != "origin" {
 		switch args[0] {
-		case "-q", "--quiet":
+		case "-q", "--quiet", "--no-write-fetch-head":
 		case "--no-tags":
 			tags = false
 		case "--prune":
@@ -1217,5 +1217,22 @@ func TestSnapshotPreservesFetchHead(t *testing.T) {
 	}
 	if got := b.git("rev-parse", "FETCH_HEAD"); got != before {
 		t.Errorf("snapshot changed FETCH_HEAD from %s to %s", before, got)
+	}
+}
+
+func TestUnchangedFetchNeedsNoTransport(t *testing.T) {
+	a, b := twoMachines(t)
+	if err := b.repo.fetch(t.Context(), "main"); err != nil {
+		t.Fatal(err)
+	}
+	// Observe the actual arguments to the fixture shortcut without replacing
+	// the package-wide Git runner while other tests are running.
+	args := []string{"--quiet", "--no-tags", "--no-write-fetch-head", "--prune", "origin", "+refs/heads/main:refs/remotes/origin/main"}
+	if reports, _, ok := toFetch(b.repo, args); !ok || len(reports) != 0 {
+		t.Fatal("unchanged fetch went to Git")
+	}
+	a.push("new")
+	if _, _, ok := toFetch(b.repo, args); ok {
+		t.Fatal("missed a new commit")
 	}
 }
