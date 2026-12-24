@@ -35,7 +35,7 @@ type Manifest struct {
 	Added int      `json:"added"` // lines
 	Cut   int      `json:"cut"`
 	// Verification is the preceding stage's verdict for To and each preview candidate.
-	Verification string `json:"verification"`
+	Verification Verification `json:"verification"`
 	// Choices include skipped commits so they can be inspected.
 	Choices []Choice `json:"choices"`
 	// Refused says why To can't go there, if it can't.
@@ -48,7 +48,7 @@ type Manifest struct {
 
 type Choice struct {
 	Commit
-	Verification string `json:"verification"`
+	Verification Verification `json:"verification"`
 }
 
 // Change is one piece of work that reaches an environment.
@@ -74,7 +74,7 @@ type Proof struct {
 	//   later   it only passed on a later commit, with this one in it
 	//   skipped a hotfix went without it
 	//   none    nothing says that it passed
-	By     string     `json:"by"`
+	By     ProofKind  `json:"by"`
 	Commit string     `json:"commit,omitempty"` // where it passed
 	Time   *time.Time `json:"time,omitempty"`
 }
@@ -169,7 +169,7 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 	m := &Manifest{Version: 1, Stage: stage.Name, After: before.Name, From: from, Changes: []Change{}, Look: []string{}}
 	m.Verification = passes.verdict(line, to)
 	if fix {
-		m.Verification = "hotfix"
+		m.Verification = VerificationHotfix
 	}
 	if m.Hotfix, m.Refused = fix, why; !fix && why == "" {
 		m.Refused = passes.refusal(line, before, to, ref)
@@ -199,7 +199,7 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 	if fixes != nil {
 		var also []Choice
 		for _, f := range fixes.Fixes {
-			also = append(also, Choice{f.Commit, "hotfix"})
+			also = append(also, Choice{f.Commit, VerificationHotfix})
 		}
 		m.Choices = append(also, m.Choices...)
 	}
@@ -285,14 +285,14 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 	return m, nil
 }
 
-func (v stagePasses) verdict(line []string, commit string) string {
+func (v stagePasses) verdict(line []string, commit string) Verification {
 	if v.verified(commit) {
-		return "verified"
+		return VerificationVerified
 	}
 	if good := slices.Index(line, v.latest); good >= 0 && slices.Index(line, commit) > good {
-		return "superseded"
+		return VerificationSuperseded
 	}
-	return "unverified"
+	return VerificationUnverified
 }
 
 // refusal says why a commit can't go to a stage, if it can't. The line is where the branch
@@ -343,14 +343,17 @@ func (t *Trib) proofs(config *Config, until Stage, line []string, commit string,
 		verdict := passes.verdict(line, commit)
 		ran, here := runs[s.Name+" "+commit]
 		if s.Environment != "" {
-			p := Proof{Name: s.Name, By: "none"}
-			if verdict == "verified" {
-				p.By, p.Commit = "run", commit
+			p := Proof{Name: s.Name, By: ProofNone}
+			switch verdict {
+			case VerificationVerified:
+				p.By, p.Commit = ProofRun, commit
 				if here {
 					p.Time = &ran.Time
 				}
-			} else if verdict == "superseded" {
-				p.By, p.Commit = "later", tagged
+			case VerificationSuperseded:
+				p.By, p.Commit = ProofLater, tagged
+			case VerificationUnverified, VerificationHotfix:
+				// No recorded environment pass.
 			}
 			proofs = append(proofs, p)
 			continue
@@ -360,27 +363,27 @@ func (t *Trib) proofs(config *Config, until Stage, line []string, commit string,
 			return nil, err
 		}
 		for _, c := range checks {
-			p := Proof{Name: c.name, By: "none"}
+			p := Proof{Name: c.name, By: ProofNone}
 			i := slices.IndexFunc(ran.Checks, func(r CheckTime) bool { return r.Name == c.name })
 			switch {
 			case c.evidence != "":
-				p.By, p.Commit = "commit", c.evidence
+				p.By, p.Commit = ProofCommit, c.evidence
 				if landed, err := t.repo.landed(c.evidence); err != nil {
 					return nil, err
 				} else if landed {
-					p.By = "land"
+					p.By = ProofLand
 				}
 			case i >= 0:
-				p.By, p.Commit, p.Time = "run", commit, &ran.Time
-			case verdict == "verified":
-				p.By, p.Commit = "run", commit
-			case verdict == "superseded":
-				p.By, p.Commit = "later", tagged
+				p.By, p.Commit, p.Time = ProofRun, commit, &ran.Time
+			case verdict == VerificationVerified:
+				p.By, p.Commit = ProofRun, commit
+			case verdict == VerificationSuperseded:
+				p.By, p.Commit = ProofLater, tagged
 			}
-			if p.By == "none" && slices.Contains(skipped, c.name) {
-				p.By = "skipped"
+			if p.By == ProofNone && slices.Contains(skipped, c.name) {
+				p.By = ProofSkipped
 				if run := since.run(commit); run != nil && slices.ContainsFunc(run.Checks, func(r CheckStatus) bool { return r.Name == c.name && r.State == "passed" }) {
-					p.By, p.Commit, p.Time = "run", commit, run.Ended
+					p.By, p.Commit, p.Time = ProofRun, commit, run.Ended
 				}
 			}
 			proofs = append(proofs, p)
@@ -578,7 +581,7 @@ func (t *Trib) lookFor(m *Manifest, config *Config, stage Stage, from, to string
 	}
 	var unproven, gone int
 	for _, c := range m.Changes {
-		if slices.ContainsFunc(c.Proof, func(p Proof) bool { return p.By == "none" }) {
+		if slices.ContainsFunc(c.Proof, func(p Proof) bool { return p.By == ProofNone }) {
 			unproven++
 		}
 		if c.Gone != "" {
@@ -592,7 +595,7 @@ func (t *Trib) lookFor(m *Manifest, config *Config, stage Stage, from, to string
 		say("%s in this range %s taken out again, so %s in it.", plural(gone, "change"), was(gone), aint(gone))
 	}
 	for _, p := range m.Proof {
-		if p.By == "later" {
+		if p.By == ProofLater {
 			say("%s has no recorded pass on this commit. It passed on %s, which has more in it.", p.Name, short(p.Commit))
 		}
 	}
