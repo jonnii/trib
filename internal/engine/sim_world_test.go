@@ -48,21 +48,22 @@ type world struct {
 	start time.Time
 	judge *party
 
-	mu       sync.Mutex
-	log      []string
-	wrong    []string
-	seen     map[string]int // how often things happened, to know what a run covered
-	nth      map[string]int
-	codes    map[string]code
-	moves    []move
-	extra    []*work // what nobody looks after yet, as after a push right before the watcher's
-	busy     atomic.Int32
-	racing   int
-	sorting  bool // a quarantine is open
-	stopped  bool // the line is
-	outage   []outage
-	returned map[string]Verdict // work that was handed back
-	out      map[string]stays   // commits that stay in quarantine
+	mu           sync.Mutex
+	log          []string
+	wrong        []string
+	seen         map[string]int // how often things happened, to know what a run covered
+	nth          map[string]int
+	codes        map[string]code
+	moves        []move
+	publications [][]pushed
+	extra        []*work // what nobody looks after yet, as after a push right before the watcher's
+	busy         atomic.Int32
+	racing       int
+	sorting      bool // a quarantine is open
+	stopped      bool // the line is
+	outage       []outage
+	returned     map[string]Verdict // work that was handed back
+	out          map[string]stays   // commits that stay in quarantine
 }
 
 // stays is why a commit stays in quarantine, and what main was when trib decided that.
@@ -173,6 +174,10 @@ func (p *party) run(cmd *exec.Cmd) error {
 type pushed struct{ commit, ref string }
 
 func (p *party) arrived(kind string, refs []pushed) {
+	// Preserve the atomic boundary even when the acknowledgement was lost.
+	p.mu.Lock()
+	p.publications = append(p.publications, refs)
+	p.mu.Unlock()
 	for _, r := range refs {
 		if strings.HasPrefix(r.ref, queueRefs) {
 			p.moved("queue", r.ref, r.commit)
