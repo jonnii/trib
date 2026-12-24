@@ -444,6 +444,7 @@ what work has to pass to land. Each later stage only takes commits that passed t
 one before it, so it can be slower. `trib watch` follows them all, and the later
 ones never hold up landing: checks on this machine run one at a time, and give way to work
 that wants to land. After giving way for 10 minutes, a check runs next to it.
+[Workers](#running-checks-on-other-machines) don't share a machine between the two either.
 
 A stage can check a commit where it runs, instead of its files. Give it an
 `environment`: a URL that answers with the full hash of the commit running there.
@@ -819,6 +820,14 @@ stands for the stages that it doesn't name. Without `-take`, a worker takes ever
 at once as the machine has cores. When there is a choice, checks that somebody waits for go
 first, and those of earlier stages before later ones. A soak that is under way isn't stopped for
 that, so leave room: with the numbers above, two places are never taken by soaks.
+
+**Slow checks and landing.** While a worker runs checks that work has to pass to land, it gets
+none of a later stage, since those would slow each other down. If all workers are busy with later
+stages, one of them stops that, and it starts over when there is room. Work that nobody waits for,
+such as checking again from nothing, also makes room for any other check, and later stages make room
+for the checks of an [environment](#stages-and-environments). After 10 minutes of giving way, a check
+runs next to the others. With two workers, both kinds go on at once. Checks of an environment are
+short, so it is best if they never wait for a slow one: `-take fast=2,soak=1,other=1 -most 3`.
 
 **What the jobs on a worker share.** They have one clone, one home directory and so the caches of
 the build tools. Each has its own checkout and its own `TMPDIR`. `TRIB_SLOT` is a number from 0 that no

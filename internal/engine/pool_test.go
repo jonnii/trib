@@ -397,3 +397,143 @@ func TestParseTake(t *testing.T) {
 		}
 	}
 }
+
+func TestLandingAndSlowChecksDontShareAWorker(t *testing.T) {
+	a, b := twoMachines(t)
+	p, address := pooled(t, b)
+	dir := t.TempDir()
+	at := func(name string) string { return filepath.Join(dir, name) }
+	starts := func(name string) int { data, _ := os.ReadFile(at(name)); return bytes.Count(data, []byte("x")) }
+	turns := make(chan bool, 10)
+	run := func(name, kind string, rank int, backend Backend) chan bool {
+		done := make(chan bool, 1)
+		job := b.unpushed("echo x >> "+at(name)+"; until test -e "+at(name+"-ends")+"; do sleep 0.02; done", kind)
+		job.Check, job.Rank = name, rank
+		if name == "soak" {
+			job.Turn = func(running bool) { turns <- running }
+		}
+		go func() {
+			res, err := backend.Run(context.Background(), job, &bytes.Buffer{})
+			if err != nil || !res.Passed {
+				t.Errorf("%s: %+v, %v", name, res, err)
+			}
+			done <- true
+		}()
+		return done
+	}
+	end := func(name string, done chan bool) {
+		t.Helper()
+		if err := os.WriteFile(at(name+"-ends"), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		<-done
+	}
+
+	worker(t, a, address, "fast=2,other=1", 2)
+	soak := run("soak", "soak", 1, behindOf(p))
+	eventually(t, "the soak runs", func() bool { return starts("soak") == 1 })
+	test := run("test", "fast", 0, p)
+	eventually(t, "landing took its place", func() bool { return starts("test") == 1 })
+	vet := run("vet", "fast", 0, p)
+	eventually(t, "both run", func() bool { return starts("vet") == 1 })
+	end("vet", vet)
+	time.Sleep(200 * time.Millisecond)
+	if starts("soak") != 1 {
+		t.Error("the soak ran next to landing")
+	}
+
+	// Another worker has room for it, and then nothing has to stop.
+	worker(t, a, address, "fast=2,other=1", 2)
+	eventually(t, "the soak runs elsewhere", func() bool { return starts("soak") == 2 })
+	var more []chan bool
+	for _, name := range []string{"one", "two"} {
+		more = append(more, run(name, "fast", 0, p))
+	}
+	eventually(t, "one runs next to the test", func() bool { return starts("one")+starts("two") == 1 })
+	time.Sleep(200 * time.Millisecond)
+	if starts("soak") != 2 || starts("one")+starts("two") != 1 {
+		t.Errorf("the soak started %d times, and %d more run", starts("soak"), starts("one")+starts("two"))
+	}
+	os.WriteFile(at("one-ends"), nil, 0o644)
+	end("two", more[1])
+	<-more[0]
+
+	// It doesn't give way forever.
+	end("soak", soak)
+	for _, want := range []bool{true, false, true} {
+		if got := <-turns; got != want {
+			t.Errorf("it said %v, want %v", got, want)
+		}
+	}
+	end("test", test)
+}
+
+func TestASlowCheckDoesntGiveWayForever(t *testing.T) {
+	a, b := twoMachines(t)
+	p, address := pooled(t, b)
+	p.patience = 300 * time.Millisecond
+	worker(t, a, address, "fast=2,other=1", 2)
+	dir := t.TempDir()
+	landed := make(chan error, 1)
+	go func() {
+		_, err := p.Run(context.Background(), b.unpushed("touch "+dir+"/runs; until test -e "+dir+"/go; do sleep 0.02; done", "fast"), &bytes.Buffer{})
+		landed <- err
+	}()
+	eventually(t, "it runs", func() bool { _, err := os.Stat(dir + "/runs"); return err == nil })
+	job := b.unpushed("true", "soak")
+	job.Rank = 1
+	if res, err := behindOf(p).Run(context.Background(), job, &bytes.Buffer{}); err != nil || !res.Passed || res.Queue < p.patience {
+		t.Errorf("%+v, %v", res, err)
+	}
+	os.WriteFile(dir+"/go", nil, 0o644)
+	if err := <-landed; err != nil {
+		t.Error(err)
+	}
+}
+
+func TestWhatHasToMakeRoom(t *testing.T) {
+	soak := Job{Check: "soak", Kind: "soak", Rank: 1, Behind: true}
+	background := Job{Check: "background", Kind: "soak", Rank: 1, Behind: true, Aside: true}
+	page := Job{Check: "page", Kind: "staging", Rank: 2}
+	test := Job{Check: "test", Kind: "fast"}
+	for _, c := range []struct {
+		name    string
+		running []Job
+		comes   Job
+		ages    time.Duration // of what runs
+		want    string        // what runs after that
+	}{
+		{"an environment before the background", []Job{background}, page, 0, "page"},
+		{"an environment before a slow check", []Job{soak}, page, 0, "page"},
+		{"a slow check before the background", []Job{background}, soak, 0, "soak"},
+		{"the background waits", []Job{soak}, background, 0, "soak"},
+		{"one slow check waits for another", []Job{soak}, Job{Check: "next", Kind: "soak", Rank: 1, Behind: true}, 0, "soak"},
+		{"landing goes on", []Job{test}, page, 0, "page test"},
+		{"stopping landing's neighbour is enough", []Job{background, page}, test, 0, "page test"},
+		{"it has waited for long enough", []Job{background}, page, maxBehind, "background"},
+	} {
+		p := newPool(Repo{}, testPassword, &bytes.Buffer{})
+		w := &poolWorker{Offer: Offer{Name: "w", Take: map[string]int{"fast": 2, Other: 1}, Most: 2}, running: map[string]int{}}
+		if len(c.running) == 2 {
+			w.Take[Other] = 2
+		}
+		p.workers["w"] = w
+		put := func(job Job, age time.Duration) {
+			w.asks = make(chan *task, 1)
+			p.put(&task{job: job, ctx: context.Background(), came: time.Now().Add(-age)})
+		}
+		for _, job := range c.running {
+			put(job, c.ages)
+		}
+		put(c.comes, 0)
+		var got []string
+		for _, r := range p.running {
+			r.silent.Stop()
+			got = append(got, r.job.Check)
+		}
+		slices.Sort(got)
+		if strings.Join(got, " ") != c.want || len(p.waiting)+len(got) != len(c.running)+1 {
+			t.Errorf("%s: runs %v, and %d wait", c.name, got, len(p.waiting))
+		}
+	}
+}
