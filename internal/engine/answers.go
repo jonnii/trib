@@ -466,6 +466,29 @@ func (r Repo) listRefs(under ...string) (string, error) {
 
 // ref returns what a ref holds, by its full name. It is empty if there is no such ref.
 func (r Repo) ref(name string) (string, error) {
+	// A loose ref wins over a packed one. Read packed-refs second, since
+	// Git packs a ref before removing its loose file. Leave symbolic refs
+	// and other storage formats to the usual resolver.
+	if strings.HasPrefix(name, "refs/") && fs.ValidPath(name) && !strings.Contains(name, "\\") {
+		if dirs, ok := r.gitDirs(); ok {
+			if _, err := os.Lstat(filepath.Join(dirs[1], "reftable")); errors.Is(err, fs.ErrNotExist) {
+				data, err := os.ReadFile(filepath.Join(dirs[1], name))
+				if id := strings.TrimSpace(string(data)); err == nil && isID(id) {
+					return id, nil
+				}
+				if errors.Is(err, fs.ErrNotExist) {
+					if packed, ok := r.shared("packed-refs"); ok {
+						for line := range strings.Lines(packed) {
+							if id, ref, ok := strings.Cut(strings.TrimSuffix(line, "\n"), " "); ok && ref == name && isID(id) {
+								return id, nil
+							}
+						}
+						return "", nil
+					}
+				}
+			}
+		}
+	}
 	out, err := r.listRefs(name)
 	for line := range strings.Lines(out) {
 		if id, found, _ := strings.Cut(strings.TrimSuffix(line, "\n"), " "); found == name {
