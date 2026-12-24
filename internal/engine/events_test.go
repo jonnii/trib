@@ -307,7 +307,7 @@ func TestLocalMirrors(t *testing.T) {
 		{Mode: git.FastForward, Ref: "refs/heads/main", New: "merge"},
 		{Ref: requestRefs + "main/topic", Old: "marker"},
 		{Ref: "refs/heads/" + requestBranches + "main/other", Old: "marker"},
-		{Ref: "refs/heads/" + hotfixBranch("prod"), Old: "tip"},
+		{Ref: git.Branch(hotfixBranch("prod")), Old: "tip"},
 		{Ref: eventRefs + "main", Old: "last", New: "next"},
 	}
 	want := "update refs/trib/branches/main merge\nupdate refs/remotes/origin/main merge\ndelete refs/trib/branches/trib/hotfix/prod\nupdate refs/trib/events/main next\n"

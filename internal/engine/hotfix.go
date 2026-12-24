@@ -699,7 +699,7 @@ func (s *hotfixing) track(ctx context.Context, ref, tip, running string) (gone b
 		return false, s.keep(ctx, next, nil)
 	}
 	next.Runs = nil
-	name := "refs/heads/" + s.branch
+	name := git.Branch(s.branch)
 	with := git.Transaction{{Ref: name, Old: tip}}
 	if err := s.keep(ctx, next, with); err != nil {
 		return false, err

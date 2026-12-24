@@ -469,7 +469,7 @@ func (l *lander) push(ctx context.Context, head, commit string, work ...Request)
 	if changed || err != nil {
 		return changed, err
 	}
-	tx := git.Transaction{{Mode: git.FastForward, Ref: "refs/heads/" + l.branch, New: commit}}
+	tx := git.Transaction{{Mode: git.FastForward, Ref: git.Branch(l.branch), New: commit}}
 	pushErr := l.share(ctx, string(data), append(tx, deletes...))
 	if pushErr != nil {
 		if err := l.repo.fetch(ctx, l.branch); err != nil {

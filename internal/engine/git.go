@@ -53,7 +53,7 @@ func (r Repo) commit(ref string) (string, error) {
 			return ref, nil
 		}
 	}
-	return r.git("rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
+	return r.git(git.Revision(ref).VerifyCommit()...)
 }
 
 func (r Repo) tree(commit string) (string, error) {
@@ -62,13 +62,13 @@ func (r Repo) tree(commit string) (string, error) {
 			return past[0].tree, nil
 		}
 	}
-	return r.git("rev-parse", "--verify", commit+"^{tree}")
+	return r.git(git.Revision(commit).VerifyTree()...)
 }
 
 // tag returns what the tag ref holds and the commit it leads to. They differ
 // only for annotated tags. Both are empty if the tag doesn't exist.
 func (r Repo) tag(name string) (raw, commit string, err error) {
-	raw, err = r.ref("refs/tags/" + name)
+	raw, err = r.ref(git.Tag(name).String())
 	if err != nil || raw == "" {
 		return "", "", err
 	}
@@ -78,7 +78,7 @@ func (r Repo) tag(name string) (raw, commit string, err error) {
 
 // moveTag points the tag at commit, unless someone moved it from old first.
 func (r Repo) moveTag(name, commit, old string) error {
-	_, err := r.git("update-ref", "refs/tags/"+name, commit, old)
+	_, err := r.git("update-ref", git.Tag(name).String(), commit, old)
 	return err
 }
 
@@ -124,13 +124,13 @@ func (r Repo) count(from, to string) (n int, err error) {
 const remoteName = "origin"
 
 func remoteBranchRef(branch string) string {
-	return "refs/remotes/" + remoteName + "/" + branch
+	return git.RemoteBranch(remoteName, branch).String()
 }
 
 // Prefer a local branch to a tag of the same name. Keep accepting other
 // revisions (such as HEAD~1) for offline commands.
 func (r Repo) localRevision(name string) string {
-	ref := "refs/heads/" + name
+	ref := git.Branch(name).String()
 	if id, _ := r.ref(ref); id != "" {
 		return ref
 	}
@@ -192,7 +192,7 @@ func (r Repo) fetchedWithin(d time.Duration) bool {
 // pushTag points the remote's tag at commit, unless someone moved it from old
 // first. An empty old means the tag must not exist yet.
 func (r Repo) pushTag(ctx context.Context, name, commit, old string) error {
-	ref := "refs/tags/" + name
+	ref := git.Tag(name).String()
 	_, err := r.commands().Remote(ctx, "push", "--quiet", "--no-verify",
 		"--force-with-lease="+ref+":"+old, remoteName, commit+":"+ref)
 	return err

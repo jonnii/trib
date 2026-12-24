@@ -17,7 +17,7 @@ const (
 // RefUpdate describes one remote ref change. Empty New deletes the ref.
 type RefUpdate struct {
 	Mode PushMode
-	Ref  string
+	Ref  Ref
 	Old  string
 	New  string
 }
@@ -33,12 +33,12 @@ func (tx Transaction) PushArgs(remote string) []string {
 	}
 	for _, u := range tx {
 		if u.Mode == WithLease {
-			args = append(args, "--force-with-lease="+u.Ref+":"+u.Old)
+			args = append(args, "--force-with-lease="+u.Ref.String()+":"+u.Old)
 		}
 	}
 	args = append(args, remote)
 	for _, u := range tx {
-		spec := u.New + ":" + u.Ref
+		spec := u.New + ":" + u.Ref.String()
 		if u.Mode == Force {
 			spec = "+" + spec
 		}
