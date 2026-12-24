@@ -46,3 +46,40 @@ func TestCommandOutputOnFailure(t *testing.T) {
 		t.Fatalf("got %q, %v", got, err)
 	}
 }
+
+func TestRemoteMatches(t *testing.T) {
+	r := Repository{Dir: t.TempDir()}
+	ctx := t.Context()
+	if ok, err := r.RemoteMatches(ctx, "missing", nil); !ok || err != nil {
+		t.Fatalf("empty: %v %v", ok, err)
+	}
+	if _, err := r.Run(ctx, "init", "-q", "-b", "topic/sub"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Run(ctx, "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "one", "--allow-empty"); err != nil {
+		t.Fatal(err)
+	}
+	tip, err := r.Run(ctx, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker := Ref("refs/trib/requests/main/topic/sub")
+	want := map[Ref]CommitID{Branch("topic/sub"): CommitID(tip), marker: CommitID(tip)}
+	check := func(expected bool) {
+		t.Helper()
+		got, err := r.RemoteMatches(ctx, ".", want)
+		if err != nil || got != expected || len(want) != 2 {
+			t.Fatalf("match=%v, err=%v, expected=%v, refs=%v", got, err, expected, want)
+		}
+	}
+	check(false)
+	if _, err := r.Run(ctx, "update-ref", marker.String(), tip); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+	want[marker] = "different"
+	check(false)
+	if _, err := r.RemoteMatches(ctx, "./missing", want); err == nil {
+		t.Fatal("missing remote treated as a changed tip")
+	}
+}
