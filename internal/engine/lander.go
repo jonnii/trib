@@ -161,10 +161,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	for _, q := range requests {
 		l.about[q.id()] = q
 	}
-	waiting := slices.DeleteFunc(requests, func(q Request) bool {
-		return verdict(l.report.Returned, q.id()) != nil || verdict(l.report.Held, q.id()) != nil ||
-			verdict(l.report.Behind, q.id()) != nil
-	})
+	waiting := slices.DeleteFunc(requests, l.report.blocked)
 	// A previously suspected child may now be waiting for its parent.
 	// It must not keep the parent out of the next batch.
 	l.batch.retain(waiting)
