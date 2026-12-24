@@ -41,8 +41,8 @@ func TestQueueStackMembers(t *testing.T) {
 		Requests: []engine.Request{
 			{State: engine.QueueStateReturned, Branch: "base", Next: "trib explain -only base"},
 			{State: engine.QueueStateWaiting, Branch: "top", On: "middle", OnSource: "git", Time: ended,
-				Extent: engine.Extent{Passed: []string{"good"}, Evidence: map[string]string{"good": "123456789"}},
-				Stack:  &engine.StackSummary{Members: []engine.StackPull{{Branch: "base", SHA: "abc", PR: 1}, {Branch: "asks", SHA: "old", PR: 2}}}},
+				Passed: []string{"good"}, Evidence: map[string]string{"good": "123456789"},
+				Stack: &engine.StackSummary{Members: []engine.StackPull{{Branch: "base", SHA: "abc", PR: 1}, {Branch: "asks", SHA: "old", PR: 2}}}},
 		},
 	}
 	var out strings.Builder

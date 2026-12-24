@@ -27,7 +27,7 @@ func TestSkillIsOneThatAgentsCanRead(t *testing.T) {
 		if m[1] != "help" && !strings.Contains(usage, "\n  trib "+m[1]+" ") {
 			t.Errorf("trib %s isn't in the help", m[1])
 		}
-		for _, flag := range strings.Fields(m[2]) {
+		for flag := range strings.FieldsSeq(m[2]) {
 			if !strings.Contains(usage, flag+" ") && !strings.Contains(usage, flag+"]") {
 				t.Errorf("trib %s has no %s in the help", m[1], flag)
 			}
