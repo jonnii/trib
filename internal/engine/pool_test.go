@@ -150,6 +150,15 @@ func TestWorkersKeepToTheirLimits(t *testing.T) {
 	if s := p.status().String(); !strings.Contains(s, "no worker takes gpu") {
 		t.Errorf("doesn't say that nobody takes some:\n%s", s)
 	}
+	s := p.status()
+	if len(s.Workers) != 1 || len(s.Workers[0].Jobs) != 3 || len(s.Next) != 6 {
+		t.Fatalf("want 3 jobs that run and 6 that wait, got %+v", s)
+	}
+	for _, j := range append(s.Workers[0].Jobs, s.Next...) {
+		if j.Check == "" || j.Kind == "" || j.Commit == "" || j.Since.IsZero() {
+			t.Errorf("doesn't say all about a job: %+v", j)
+		}
+	}
 	os.WriteFile(dir+"/go", nil, 0o644)
 	for range 6 {
 		if err := <-results; err != nil {

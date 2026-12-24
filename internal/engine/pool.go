@@ -61,6 +61,7 @@ type Pool struct {
 	workers map[string]*poolWorker
 	since   map[string]string // when what earlier runs of a check left was last given up, by check
 	warm    map[string]string // the worker that last ran a check
+	news    chan struct{}     // has something when status says something else than before
 	wanted  *int              // how many workers there should be, if that changes
 }
 
@@ -70,6 +71,7 @@ type task struct {
 	ctx    context.Context
 	ended  chan outcome
 	queued time.Time
+	given  time.Time     // to its worker
 	took   time.Duration // to find a worker
 
 	id     string // of this attempt
@@ -138,7 +140,7 @@ type JobNews struct {
 func newPool(repo Repo, password string, out io.Writer) *Pool {
 	return &Pool{repo: repo, password: password, out: out, quiet: workQuiet,
 		running: map[string]*task{}, workers: map[string]*poolWorker{}, since: map[string]string{},
-		warm: map[string]string{}}
+		warm: map[string]string{}, news: make(chan struct{}, 1)}
 }
 
 // Workers has checks run on workers that connect to addr, instead of on this machine.
@@ -217,6 +219,14 @@ func (p *Pool) here(w *poolWorker) bool {
 
 // The functions from here to give need the lock.
 
+// tell lets whoever reports the status know that it changed.
+func (p *Pool) tell() {
+	select {
+	case p.news <- struct{}{}:
+	default:
+	}
+}
+
 // put gives a job to a worker that waits for one, or else keeps it until one has room.
 func (p *Pool) put(t *task) {
 	var best *poolWorker
@@ -231,6 +241,7 @@ func (p *Pool) put(t *task) {
 	}
 	if best == nil {
 		p.waiting = append(p.waiting, t)
+		p.tell()
 		return
 	}
 	p.give(t, best)
@@ -264,7 +275,8 @@ func before(a, b Job) bool {
 }
 
 func (p *Pool) give(t *task, w *poolWorker) {
-	t.id, t.worker = rand.Text(), w
+	t.id, t.worker, t.given = rand.Text(), w, time.Now()
+	p.tell()
 	t.took += time.Since(t.queued)
 	t.lane, _ = w.lane(t.job.Kind)
 	w.busy++
@@ -285,6 +297,7 @@ func (p *Pool) free(t *task) {
 	}
 	w := t.worker
 	t.silent.Stop()
+	p.tell()
 	delete(p.running, t.id)
 	w.busy--
 	w.running[t.lane]--
@@ -363,6 +376,7 @@ func (p *Pool) next(w http.ResponseWriter, r *http.Request) {
 	if worker == nil {
 		worker = &poolWorker{running: map[string]int{}}
 		p.workers[offer.Name] = worker
+		p.tell()
 		fmt.Fprintf(p.out, "worker %s takes %s\n", offer.Name, offer)
 	}
 	worker.Offer, worker.seen, worker.asks = offer, time.Now(), asks
@@ -516,27 +530,57 @@ type PoolStatus struct {
 	Wanted  *int           `json:"wanted,omitempty"`   // how many there should be, if that changes
 	Waiting map[string]int `json:"waiting,omitempty"`  // jobs, by kind
 	NoTaker []string       `json:"no_taker,omitempty"` // kinds that wait and that no worker takes
+	Next    []PoolJob      `json:"next,omitempty"`     // the jobs that wait, in the order they came, but not all of many
+}
+
+// PoolJob is a job that runs on a worker or waits for one.
+type PoolJob struct {
+	Check  string    `json:"check"`
+	Kind   string    `json:"kind"`
+	Commit string    `json:"commit,omitempty"` // unless the check only gets some of its files
+	Aside  bool      `json:"aside,omitempty"`  // nobody waits for the answer
+	Since  time.Time `json:"since"`            // when it started, or began to wait
+}
+
+// mostNext is how many of the jobs that wait the status names.
+const mostNext = 20
+
+func (t *task) status(since time.Time) PoolJob {
+	j := PoolJob{Check: t.job.Check, Kind: t.job.Kind, Commit: t.job.Commit, Aside: t.job.Aside, Since: since}
+	if t.job.Files != nil {
+		j.Commit = ""
+	}
+	return j
 }
 
 // WorkerStatus is one of them.
 type WorkerStatus struct {
 	Offer
 	Running map[string]int `json:"running,omitempty"`
+	Jobs    []PoolJob      `json:"jobs,omitempty"` // the same ones, longest first
 }
 
 func (p *Pool) status() *PoolStatus {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	s := &PoolStatus{Workers: []WorkerStatus{}, Wanted: p.wanted}
+	jobs := map[*poolWorker][]PoolJob{}
+	for _, t := range p.running {
+		jobs[t.worker] = append(jobs[t.worker], t.status(t.given))
+	}
 	for _, w := range p.workers {
 		if p.here(w) {
+			slices.SortFunc(jobs[w], func(a, b PoolJob) int { return a.Since.Compare(b.Since) })
 			running := maps.Clone(w.running)
 			maps.DeleteFunc(running, func(_ string, n int) bool { return n == 0 })
-			s.Workers = append(s.Workers, WorkerStatus{w.Offer, running})
+			s.Workers = append(s.Workers, WorkerStatus{w.Offer, running, jobs[w]})
 		}
 	}
 	slices.SortFunc(s.Workers, func(a, b WorkerStatus) int { return cmp.Compare(a.Name, b.Name) })
 	for _, t := range p.waiting {
+		if len(s.Next) < mostNext {
+			s.Next = append(s.Next, t.status(t.queued))
+		}
 		if s.Waiting == nil {
 			s.Waiting = map[string]int{}
 		}

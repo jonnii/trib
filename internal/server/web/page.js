@@ -6,6 +6,7 @@ import { isWeb, listMatches, listStretch, matcher, more, overview } from "./list
 import { act, open as openPromotion, ready, shownCommit, underWay, view as viewPromotion } from "./promote.js";
 import { lanesOf } from "./lanes.js";
 import { logLine, logOf, shows } from "./log.js";
+import { summary as workers, view as viewWorkers } from "./workers.js";
 import { colorLevels, drawRiver } from "./river.js";
 import { gateOf, headline, rows, troubled } from "./rows.js";
 import { go, read, save, start, view } from "./view.js";
@@ -271,12 +272,13 @@ function drawWork(bad) {
   // What people look at stays, whatever happens in it.
   if (!view.show) start(bad ? "main" : "events");
   follow(upper);
-  if (!["promote", "events"].includes(view.show) && !upper.some(b => b.key === view.show) && !shows(log, view.show) && !data.commits.some(c => view.show === `commit ${c.sha}`)) view.show = "main";
+  if (!["promote", "events", "workers"].includes(view.show) && !upper.some(b => b.key === view.show) && !shows(log, view.show) && !data.commits.some(c => view.show === `commit ${c.sha}`)) view.show = "main";
   put($("tracking"), tracking(upper));
   const counts = upper.filter(b => b.pieces.length).map(b => `${b.pieces.length} ${b.name.toLowerCase()}`);
   $("counts").textContent = counts.join(" · ");
   const gate = gateOf(data);
   put($("stages"), data.stages.map(s => s.name === gate?.name ? stageButton(gate, true) : stageButton(s, false)));
+  put($("workers"), workers(data, view.show === "workers" && !matcher(view.find)));
   $("work").hidden = false;
   put($("asks"), asks([...ready(data), ...needs(data, pieces)]));
 
@@ -299,7 +301,7 @@ function drawWork(bad) {
   else if (!$("tip").hidden && !$("flow").matches(":hover")) tip();
 
   const promoting = !matches && view.show === "promote";
-  const nothing = !matches && view.show === "events";
+  const nothing = !matches && view.show === "events", machines = !matches && view.show === "workers";
   $("work").classList.toggle("picked", !nothing);
   $("pane").hidden = nothing && !wide.matches;
   $("tools").hidden = nothing;
@@ -308,10 +310,10 @@ function drawWork(bad) {
   put($("happened"), events.draw(spot));
   $("raise").textContent = view.open.has("events") ? "Show less" : "Show more";
   document.documentElement.classList.toggle("raised", view.open.has("events"));
-  const content = promoting ? viewPromotion(data) : matches ? listMatches(upper, matches, view.by)
+  const content = promoting ? viewPromotion(data) : machines ? viewWorkers(data) : matches ? listMatches(upper, matches, view.by)
     : stretch ? listStretch(data, stretch, pieces, view.by) : nothing && wide.matches ? overview(data, upper) : [];
   put($("list"), content);
-  const history = !matches && !stretch && !promoting && !nothing;
+  const history = !matches && !stretch && !promoting && !nothing && !machines;
   $("river").hidden = !history;
   drawn = history ? rows(data, view.unfold) : [];
   if (!history) return;
@@ -423,6 +425,10 @@ $("stages").addEventListener("click", e => {
   const key = e.target.closest("button")?.dataset.show;
   if (!key) return;
   show(key === view.show && !view.find ? "events" : key);
+  revealRow();
+});
+$("workers").addEventListener("click", () => {
+  show(view.show === "workers" && !view.find ? "events" : "workers");
   revealRow();
 });
 $("tracking").addEventListener("click", e => {
