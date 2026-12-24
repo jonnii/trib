@@ -74,7 +74,7 @@ export const numbered = n => events?.find(e => e.n === n);
 // more than once, so it is the first after that.
 export const landing = e => e.branch && events.findLast(l => l.kind === "work-landed" && l.branch === e.branch && l.n >= e.n)?.commit;
 
-const bad = new Set(["work-returned", "check-failed", "stage-failed", "stage-stuck", "landing-stuck", "line-stopped", "commit-reverted", "commits-quarantined"]);
+const bad = new Set(["work-returned", "check-failed", "stage-failed", "stage-stuck", "landing-stuck", "line-stopped", "commit-reverted", "commits-quarantined", "evidence-disproved"]);
 const good = new Set(["work-landed", "stage-passed", "environment-changed", "line-started", "landing-unstuck", "stage-unstuck"]);
 
 const isBad = e => bad.has(e.kind) || e.kind === "promotion-changed" && ["failed", "refused"].includes(e.state);

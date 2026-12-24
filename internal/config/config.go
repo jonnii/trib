@@ -215,7 +215,9 @@ func (c *Config) Stage(name string) (Stage, error) {
 //	started      that is over
 //	taken-out    trib took a commit out, and somebody has to mend it
 //	handed-back  work can't land as it is
-var HookEvents = []string{"broken", "blamed", "mended", "stopped", "started", "taken-out", "handed-back"}
+//	flaky        a check failed and then passed on the same files
+//	disproved    a check passed, but fails from nothing on the same commit
+var HookEvents = []string{"broken", "blamed", "mended", "stopped", "started", "taken-out", "handed-back", "flaky", "disproved"}
 
 // Check is a shell command and the files that its answer depends on. In trib.yaml it
 // is only the command if it doesn't declare any.

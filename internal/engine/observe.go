@@ -360,6 +360,11 @@ func stageEvents(stage string, was, now *Report) (events []Event) {
 			add(Event{Kind: SettingsKnown, Why: strings.Join(was.Skipped, ", ")})
 		}
 	}
+	for _, d := range now.Disproved {
+		if !slices.Contains(was.Disproved, d) {
+			add(Event{Kind: EvidenceDisproved, Check: d.Check, Commit: d.Commit})
+		}
+	}
 	for _, s := range now.Searches {
 		i := slices.IndexFunc(was.Searches, func(o SearchStatus) bool { return o.Command == s.Command })
 		var o SearchStatus

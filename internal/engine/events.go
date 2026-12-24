@@ -109,6 +109,7 @@ const (
 	StageFailed        = "stage-failed"
 	StageStuck         = "stage-stuck"
 	StageUnstuck       = "stage-unstuck"
+	EvidenceDisproved  = "evidence-disproved" // Check passed on Commit, but not from nothing
 	SearchStarted      = "search-started"
 	SearchAnswered     = "search-answered"
 	EnvironmentChanged = "environment-changed"
@@ -765,6 +766,8 @@ func (e Event) String() string {
 		said = e.Stage + ": can't be checked"
 	case StageUnstuck:
 		said = e.Stage + ": can be checked again"
+	case EvidenceDisproved:
+		said = fmt.Sprintf("%s: %s passed on %s, but not from nothing, so that evidence doesn't count any more", e.Stage, e.Check, short(e.Commit))
 	case SearchStarted:
 		said = fmt.Sprintf("%s: looking for what broke %s among %s", e.Stage, e.Check, commits(e.Among))
 	case SearchAnswered:

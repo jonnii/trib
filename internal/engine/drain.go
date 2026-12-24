@@ -57,7 +57,7 @@ func (l *lander) saveChecks(a *attempt, checks []plannedCheck) {
 	}
 	saved := &interruptedBatch{At: time.Now(), Tree: a.tree, Requests: batchIDs(a.work), Passed: map[string]time.Duration{}}
 	for _, c := range checks {
-		if took, ok := l.passed[c.key]; ok && !l.live.distrusts(c.name) {
+		if took, ok := l.passed[c.key]; ok && !l.doubts(c) {
 			saved.Passed[c.key] = took
 		}
 	}
@@ -76,7 +76,7 @@ func (l *lander) recoverChecks(a *attempt, checks []plannedCheck) {
 		return
 	}
 	for _, c := range checks {
-		if took, ok := saved.Passed[c.key]; ok && took >= 0 && !l.live.distrusts(c.name) {
+		if took, ok := saved.Passed[c.key]; ok && took >= 0 && !l.doubts(c) {
 			if l.passed == nil {
 				l.passed = map[string]time.Duration{}
 			}

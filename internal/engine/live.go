@@ -50,6 +50,10 @@ type Report struct {
 	// Short has the checks that turned out to need files they don't declare, with what
 	// they asked then. They get all files until that changes.
 	Short map[string]string `json:"short,omitempty"`
+	// Disproved has passes that were wrong, newest first, and Flaky the checks that failed
+	// before they passed.
+	Disproved []Disproof `json:"disproved,omitempty"`
+	Flaky     []Flake    `json:"flaky,omitempty"`
 	// Skipped has the settings in trib.yaml that whatever checks the first stage doesn't
 	// know and goes without.
 	Skipped []string `json:"skipped,omitempty"`
@@ -135,6 +139,7 @@ func (r *reporter) open(repo Repo, stage string, shared bool) {
 	r.stage, r.shared = stage, shared
 	r.report.Timings, r.report.Outages, r.report.Error = last.Timings, last.Outages, last.Error
 	r.report.Clean, r.report.Short, r.report.Skipped = last.Clean, last.Short, last.Skipped
+	r.report.Disproved, r.report.Flaky = last.Disproved, last.Flaky
 }
 
 // begin starts a report on a new commit. Searches outlive the commit that
@@ -194,7 +199,7 @@ func (r *reporter) timed(commit string) {
 // reset takes back what was said about the commit being checked.
 func (r *reporter) reset() {
 	r.update(func(rep *Report) {
-		*rep = Report{Timings: rep.Timings, Outages: rep.Outages, Clean: rep.Clean, Short: rep.Short, Skipped: rep.Skipped}
+		*rep = Report{Timings: rep.Timings, Outages: rep.Outages, Clean: rep.Clean, Short: rep.Short, Skipped: rep.Skipped, Disproved: rep.Disproved, Flaky: rep.Flaky}
 	})
 }
 

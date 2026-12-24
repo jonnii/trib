@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -62,6 +63,7 @@ type Job struct {
 type Result struct {
 	Passed bool
 	Twice  bool          // it failed, and then failed again from nothing
+	First  string        // the end of what it printed when it failed, if it then passed from nothing
 	Note   string        // anything odd about how the answer came about
 	Queue  time.Duration // waiting for somewhere to run
 	Setup  time.Duration // preparing the files
@@ -205,6 +207,7 @@ func (l *Local) runKept(ctx context.Context, job Job, k *kept, out io.Writer, re
 	}
 	if res.Passed {
 		res.Note = "failed with files kept from earlier runs, and passed without them"
+		res.First = cmp.Or(tail(output.String()), "It printed nothing.")
 	}
 	reusable, res.Twice = !res.Passed, !res.Passed
 	return nil

@@ -35,7 +35,7 @@ func (l *lander) overtake(ctx context.Context, head, batch string, checks []plan
 	declared := false
 	for _, c := range checks {
 		declared = declared || len(c.Files) > 0 && !c.all
-		if c.evidence == "" || l.live.distrusts(c.name) {
+		if c.evidence == "" || l.doubts(c) {
 			o.runs[c.key] = true
 		}
 	}
@@ -221,7 +221,7 @@ func (o *overtaking) with(commit string, q Request, running map[string]bool) (me
 		return "", "", err
 	}
 	if slices.ContainsFunc(p.checks, func(c plannedCheck) bool {
-		return !running[c.key] && (c.evidence == "" || o.live.distrusts(c.name))
+		return !running[c.key] && (c.evidence == "" || o.doubts(c))
 	}) {
 		return "", "", nil
 	}

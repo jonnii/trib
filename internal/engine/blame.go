@@ -211,7 +211,8 @@ func (t *Trib) blameOne(ctx context.Context, batch []string, c plannedCheck, fou
 		if err != nil {
 			return "", "", false, err
 		}
-		ok := found[in.key(c)] != "" && !t.live.distrusts(c.name)
+		key := in.key(c)
+		ok := found[key] != "" && !t.live.distrusts(c.name) && !t.disproved(c.kind, key)
 		if !ok {
 			if ok, err = passes(batch[mid]); err != nil {
 				return "", "", false, err

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -24,10 +25,19 @@ func trailer(check, key string, run time.Duration) string {
 	return fmt.Sprintf("%s: %s passed key=%s run=%s", trailerName, check, key, round(run))
 }
 
+// afterFailures adds to a trailer how often the check failed first, with the same key.
+func afterFailures(trailer string, failed int) string {
+	if failed == 0 {
+		return trailer
+	}
+	return fmt.Sprintf("%s failed=%d", trailer, failed)
+}
+
 // evidence is what one trailer says.
 type evidence struct {
 	check, key string
 	run        time.Duration // zero if the trailer doesn't say
+	failed     int           // how often it failed before that
 }
 
 // parseTrailers returns the passing evidence in a commit message.
@@ -51,6 +61,8 @@ func parseTrailers(message string) []evidence {
 				e.key = value
 			case "run":
 				e.run, _ = time.ParseDuration(value)
+			case "failed":
+				e.failed, _ = strconv.Atoi(value)
 			}
 		}
 		if e.key != "" {

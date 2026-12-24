@@ -114,6 +114,13 @@ func (h *hooks) compare(ctx context.Context, config *Config, branch, ref string,
 			see("stopped", b.Since.Format(time.RFC3339Nano), b)
 		case "taken-out", "handed-back":
 			see(b.Kind, b.Commit, b)
+		case "leftovers":
+			see("disproved", b.Stage+" "+b.Since.Format(time.RFC3339Nano), b)
+		}
+	}
+	for _, st := range s.Stages {
+		for _, f := range st.Flaky {
+			see("flaky", st.Name+" "+f.Key, f.explain(st.Name, config))
 		}
 	}
 	for key, b := range h.known {

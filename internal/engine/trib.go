@@ -52,6 +52,7 @@ type Trib struct {
 	skipWhy string
 
 	passed   map[string]time.Duration // how long checks this process has seen pass took, by key
+	failed   map[string]failures      // the checks it has seen fail, by key
 	searches searches
 	live     *reporter
 	events   *recorder // nil if nobody else would see them
@@ -143,6 +144,7 @@ type plannedCheck struct {
 	keep     bool   // whether it may start from what earlier runs left
 	once     bool   // whether to believe it if that fails
 	kind     string // the stage it is for
+	outside  bool   // whether it is about an environment, which can change by itself
 	rank     int    // that stage's place
 }
 
@@ -218,7 +220,7 @@ func (t *Trib) planChecks(config *Config, stage Stage, commit string, found map[
 	var checks []plannedCheck
 	rank := slices.IndexFunc(config.Stages, func(s Stage) bool { return s.Name == stage.Name })
 	for _, name := range stage.Checks {
-		c := plannedCheck{name: name, Check: config.Checks[name], keep: stage.Environment == "", kind: stage.Name, rank: rank}
+		c := plannedCheck{name: name, Check: config.Checks[name], keep: stage.Environment == "", kind: stage.Name, rank: rank, outside: stage.Environment != ""}
 		if t.live.short(name, c.Check) {
 			c.all, c.note = true, "it needs files that it doesn't declare, so it got all of them"
 		}
@@ -236,7 +238,9 @@ func (t *Trib) planChecks(config *Config, stage Stage, commit string, found map[
 				c.note = in.note
 			}
 		}
-		c.evidence = found[c.key]
+		if sha := found[c.key]; sha != "" && !t.disproved(stage.Name, c.key) {
+			c.evidence = sha
+		}
 		checks = append(checks, c)
 	}
 	return checks, nil
@@ -660,7 +664,7 @@ func (engine *Trib) checkStaged(ctx context.Context, s *staged, out io.Writer, o
 	}
 	// An earlier try may have got some of the way with the same files.
 	if !t.clean {
-		if t.passed, err = t.repo.remembered(); err != nil {
+		if t.passed, t.failed, err = t.repo.remembered(); err != nil {
 			return nil, err
 		}
 	}
