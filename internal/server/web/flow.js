@@ -5,7 +5,7 @@
 // around it fills up with the checks that passed. Red with a cross is work that failed or
 // that conflicts, and nothing else is red.
 // Dots are as close as rings allow.
-const step = 18, sizes = [3, 4.25, 5.5], ring = 2.25, thick = 1.5, gap = 8, trunk = 4, laneAt = 15, apart = 14;
+const step = 18, sizes = [3, 4.25, 5.5], ring = 2.25, thick = 1.5, gap = 8, trunk = 4, laneAt = 15, apart = 14, stacked = 28;
 // Changes of up to this many lines are small, and up to that many middling.
 const small = 50, middling = 400;
 const inks = { draft: ["--hollow"], review: ["--ink", true], back: ["--ink", true], held: ["--water"], ready: ["--water", true], checking: ["--deep", true] };
@@ -60,9 +60,20 @@ function banks({ bands, middle: x, height }) {
 
 const drawn = new WeakMap(); // the dots of each river, by piece
 
+// inOrder says which line runs where, from the left. The higher up a stage leaves the branch,
+// the closer to it its line runs, so none cross. Lines that end at the same commit end below
+// each other, so that each has room for its label.
+export function inOrder(lanes) {
+  const from = l => l.from ?? Infinity, sorted = lanes.toSorted((a, b) => from(b) - from(a));
+  return sorted.map((lane, out) => ({ ...lane, out, down: sorted.slice(out + 1).filter(l => l.to === lane.to).length }));
+}
+
+// reach says how far the label of a line can go to the right before the log needs a gutter.
+export const reach = lane => laneAt + apart * lane.out - 9;
+
 // branchOf says where the branch runs. The lines of stages that are under way are left of it,
 // and there is always room for one, so that the page rarely moves.
-const branchOf = plan => laneAt + 16 + apart * Math.max(0, plan.lanes.length - 1);
+const branchOf = plan => plan.gutter + laneAt + 16 + apart * Math.max(0, plan.lanes.length - 1);
 
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -89,9 +100,7 @@ export function drawFlow(svg, plan, lit, track) {
     flow(`M${branchAt} ${head}C${branchAt} ${spot(l) - 8} ${sideAt} ${head + 12} ${sideAt} ${spot(l)}`, "var(--bad)", 3);
     water.push(svgNode("circle", { cx: sideAt, cy: spot(l), r: 5, fill: "var(--ground)", stroke: "var(--bad)", "stroke-width": 2.5 }));
   }
-  // The higher up a stage leaves the branch, the closer to it its line runs, so none cross.
-  const from = l => l.from ?? Infinity;
-  plan.lanes.toSorted((a, b) => from(a) - from(b)).forEach((lane, i) => water.push(...laneNodes(lane, branchAt - 16 - i * apart, branchAt, commits, spot)));
+  for (const lane of plan.lanes) water.push(...laneNodes(lane, plan.gutter + laneAt + apart * lane.out, branchAt, commits, spot));
   for (const l of commits) {
     if (l.more) flow(`M${branchAt} ${spot(l) - 7}v14`, "var(--ground)", 3, { "stroke-dasharray": "3 2.5" });
     else water.push(svgNode("circle", { cx: branchAt, cy: spot(l), r: l.labels ? 7 : 4.5, fill: "var(--ground)", stroke: colorOf(l), "stroke-width": l.labels ? 3 : 2 }));
@@ -139,8 +148,8 @@ export function drawFlow(svg, plan, lit, track) {
 // laneNodes draws the line of a stage that is under way, from where it leaves the branch to a
 // stop beside the commit that it is on its way to. Only what is running now is hatched,
 // and the hatching moves the way that the stage does.
-function laneNodes({ level, from, to, how }, x, branchAt, commits, spot) {
-  const at = i => spot(commits.find(l => i >= l.from && i <= l.to)), end = at(to), color = how === "failed" ? "var(--bad)" : `var(--level-${level})`;
+function laneNodes({ level, from, to, how, down }, x, branchAt, commits, spot) {
+  const at = i => spot(commits.find(l => i >= l.from && i <= l.to)), end = at(to) + stacked * down, color = how === "failed" ? "var(--bad)" : `var(--level-${level})`;
   const start = from == null ? end + 24 : at(from), up = Math.sign(end - start);
   const d = from == null ? `M${x} ${start}V${end}` : `M${branchAt} ${start}C${branchAt} ${start + 13 * up} ${x} ${start + 9 * up} ${x} ${start + 24 * up}V${end}`;
   const line = (stroke, width, more) => svgNode("path", { d, fill: "none", stroke, "stroke-width": width, ...more });

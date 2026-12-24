@@ -63,8 +63,9 @@ const keysOf = line => line.side ? ["quarantine"] : [...(line.labels ?? []).map(
 export const shows = (lines, key) => key !== "" && key !== "gate" && lines.some(l => keysOf(l).includes(key));
 
 // logLine draws one. Choosing a label shows what happened there, and the rest of the line
-// is about its commit. Spotted is whether an event points here.
-export function logLine(line, chosen, spotted) {
+// is about its commit. Spotted is whether an event points here. The label of a stage that is
+// on its way is at the end of its line, one of lanes, and the others are right of the branch.
+export function logLine(line, chosen, spotted, lanes) {
   const label = l => {
     const b = el("button", `label${l.bad ? " bad" : ""}${l.next ? ` next ${l.next}` : ""}`, el("b", "", l.name));
     b.type = "button";
@@ -72,19 +73,28 @@ export function logLine(line, chosen, spotted) {
     b.dataset.show = l.show ?? l.key;
     b.style.setProperty("--level", `var(--level-${l.level})`);
     b.setAttribute("aria-pressed", String((l.next && l.show !== "main" ? l.show : l.key) === chosen));
-    if (l.next) b.setAttribute("aria-label", l.note);
+    if (l.next) {
+      const at = lanes.findIndex(o => l.key === `next ${o.name}`);
+      b.setAttribute("aria-label", l.note);
+      b.dataset.lane = at;
+      b.style.setProperty("--out", lanes[at].out);
+      b.style.setProperty("--down", lanes[at].down);
+    }
     return b;
   };
   const labels = (line.side ? [{ key: "quarantine", name: `${line.count} in quarantine`, bad: true, note: line.note }] : line.labels ?? []).map(l => [l, label(l)]);
+  const coming = labels.filter(([l]) => l.next), there = labels.filter(([l]) => !l.next);
   const offers = labels.map(([l]) => l.offer).filter(Boolean);
   const notes = labels.map(([l]) => l.note).filter(Boolean);
   const node = el("div", `commit${labels.length ? " at" : ""}${keysOf(line).includes(chosen) ? " chosen" : ""}${spotted ? " spotted" : ""}`,
-    labels.length ? el("span", "labels", ...labels.map(([, b]) => b)) : null,
+    coming.length ? el("span", "coming", ...coming.map(([, b]) => b)) : null,
+    there.length ? el("span", "labels", ...there.map(([, b]) => b)) : null,
     line.title ? title(line) : null,
     line.behind && !labels.some(([l]) => l.next) ? el("span", "detail", `${line.behind} behind`) : null,
     ...offers.map(promote),
     notes.length ? el("span", `detail note${labels.some(([l]) => l.bad) ? " bad" : ""}`, notes.join(" · ")) : null,
     ...offers.filter(o => o.note).map(o => el("span", "detail note", `${o.stage}: ${o.note}`)));
+  if (coming.length > 1) node.style.minHeight = `${16 + 28 * coming.length}px`;
   node.dataset.show = line.sha ? `commit ${line.sha}` : labels.length ? labels[0][0].show ?? labels[0][0].key : "main";
   return node;
 }
