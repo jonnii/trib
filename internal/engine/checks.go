@@ -6,11 +6,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 )
+
+// A queued backend closes queued as soon as it has accepted a job. That
+// lets the next check start without waiting for this one to finish.
+type queuedBackend interface {
+	runQueued(context.Context, Job, io.Writer, chan<- struct{}) (Result, error)
+}
 
 // runChecks runs the checks that have no evidence, all at once, and returns a
 // trailer for each. note hears how each one is getting on, unless it is nil. It lets every check finish, so one run reports every failure.
@@ -39,12 +46,12 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 	if note == nil {
 		note = func(int, func(*CheckStatus)) {}
 	}
-	pool, _ := t.backend.(*Pool)
+	queue, _ := t.backend.(queuedBackend)
 	order := make([]int, len(checks))
 	for i := range order {
 		order[i] = i
 	}
-	if pool != nil {
+	if queue != nil {
 		// Keep progress and trailers in configuration order.
 		slices.SortStableFunc(order, func(i, j int) int { return cmp.Compare(checks[j].typical, checks[i].typical) })
 	}
@@ -89,7 +96,7 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 		// Wait only for submission, never for a result. Launch order alone
 		// cannot ensure that the longest job reaches an idle worker first.
 		var queued chan struct{}
-		if pool != nil && c.typical > 0 {
+		if queue != nil && c.typical > 0 {
 			queued = make(chan struct{})
 		}
 		wg.Go(func() {
@@ -112,7 +119,7 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 			if err == nil {
 				if queued != nil {
 					job.typical = c.typical
-					res, err = pool.run(ctx, job, &output, queued)
+					res, err = queue.runQueued(ctx, job, &output, queued)
 				} else {
 					res, err = t.backend.Run(ctx, job, &output)
 				}
