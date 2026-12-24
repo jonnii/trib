@@ -308,6 +308,25 @@ branches but no other refs. There the request is a branch, `trib/requests/<targe
 which the worker removes in the same way. If that can't be pushed either, or the worker is
 older, `trib land` says so and uses the empty commit instead.
 
+### Previewing conflicts
+
+Run `trib conflicts` after committing and before handing over work. It compares
+the committed HEAD separately with the target (default `main`), queued work and
+active or quiet branches from status. Use `-ref` for another target or `-local`
+to skip fetching. Staged and unstaged changes stay out of the preview.
+
+Git tries each merge without changing your checkout. The report separates
+conflicts from files both sides changed cleanly since their common ancestor.
+For other branches, it omits overlaps inherited from the target and conflicts
+already present there on paths your branch left alone.
+If the reported parent changed, restack with your stacking tool and check again.
+A clean preview can change as branches move or multiple changes land together.
+
+`trib conflicts -json` includes the head SHA, each compared tip in `against`,
+and the parent in `restack` when needed. A comparison can list `conflicts` or
+`shared` paths, or flag unrelated history with `unrelated`. Findings are advisory
+and exit successfully. This command never submits work or changes the queue.
+
 ### From an agent
 
 Any agent that can run shell commands can use trib, and `trib help` is all it needs to read.

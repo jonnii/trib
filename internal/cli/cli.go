@@ -72,6 +72,8 @@ To get work onto main, make a branch and stage your changes, then run
   trib status [-ref main] [-json]        show each stage's tag, what's missing,
                                          what is being checked, what is waiting and
                                          what is being worked on
+  trib conflicts [-ref main] [-json]     preview HEAD against the target and other
+                                         branches, showing conflicts and shared files
   trib events [-ref main] [-json]        show what happened, oldest first: work, checks,
                                          landings, tags and promotions
       -n 50                              how many of the last ones
@@ -186,7 +188,7 @@ func run(ctx context.Context, args []string) error {
 		flags.StringVar(&ref, "ref", "main", "")
 		flags.StringVar(&stage, "stage", "", "")
 		flags.BoolVar(&local, "local", false, "")
-	case "status", "explain", "times", "serve", "events":
+	case "status", "conflicts", "explain", "times", "serve", "events":
 		switch args[0] {
 		case "serve":
 			flags.StringVar(&addr, "addr", "127.0.0.1:7337", "")
@@ -194,7 +196,7 @@ func run(ctx context.Context, args []string) error {
 			flags.BoolVar(&asJSON, "json", false, "")
 			flags.BoolVar(&follow, "follow", false, "")
 			flags.IntVar(&last, "n", 50, "")
-		case "status", "explain":
+		case "status", "conflicts", "explain":
 			flags.BoolVar(&asJSON, "json", false, "")
 			if args[0] == "explain" {
 				flags.StringVar(&only, "only", "", "")
@@ -329,6 +331,8 @@ func run(ctx context.Context, args []string) error {
 		return t.Work(ctx, watcher, os.Getenv(engine.WorkPasswordVariable), take, most)
 	case "watch":
 		return t.Watch(ctx, ref, stage, every, landing)
+	case "conflicts":
+		return t.Conflicts(ctx, ref, asJSON)
 	case "explain":
 		return t.Explain(ctx, ref, only, asJSON)
 	case "events":
