@@ -220,7 +220,10 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 		} else if requests[i].State != "held" && requests[i].State != "returned" {
 			continue
 		}
-		if requests[i].Pull, err = t.repo.pull(rep.Pulls, requests[i].Branch, requests[i].SHA); err != nil {
+		if requests[i].Pull, err = t.repo.pull(rep.Pulls, requests[i].Branch, requests[i].SHA); err == nil && requests[i].Pull == nil {
+			requests[i].Pull, err = t.repo.closed(rep.Pulls, requests[i].Branch, requests[i].SHA)
+		}
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -244,7 +247,10 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 	for i := range q.Branches {
 		q.Branches[i].On, q.Branches[i].OnSource = u.on(q.Branches[i].Name, rep.Stacks)
 		if q.Branches[i].Pull, err = t.repo.pull(rep.Pulls, q.Branches[i].Name, q.Branches[i].SHA); err == nil && q.Branches[i].Pull == nil {
-			q.Branches[i].Pull, err = t.repo.closed(rep.Pulls, q.Branches[i])
+			q.Branches[i].Pull, err = t.repo.closed(rep.Pulls, q.Branches[i].Name, q.Branches[i].SHA)
+			if b := q.Branches[i]; b.Pull != nil && b.Started != nil && b.Started.After(*b.Pull.Ended) {
+				q.Branches[i].Pull = nil // somebody has begun again
+			}
 		}
 		if err != nil {
 			return nil, err
@@ -735,7 +741,7 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 // push moves the branch on from head to a commit that follows it, unless someone else
 // moved it first. The report that this ends the checking goes along with it.
 func (l *lander) push(ctx context.Context, head, commit string, work ...Request) (moved bool, err error) {
-	if ok, err := l.recheckStacks(ctx, head, work); !ok || err != nil {
+	if ok, err := l.recheck(ctx, head, work); !ok || err != nil {
 		return !ok, err
 	}
 	if l.hotfix != "" {

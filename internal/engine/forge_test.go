@@ -343,7 +343,7 @@ func TestAClosedPullRequestEndsTheWork(t *testing.T) {
 		t.Errorf("open again: %q", got)
 	}
 
-	// A new commit brings it back, and it can land like any other work.
+	// A new commit brings it back, and as it was merged, that can land like any other work.
 	b.closes(last)
 	a.write("two", "")
 	a.git("commit", "-q", "-m", "add two")
@@ -396,4 +396,76 @@ func TestPullRequestsAreFollowedWhileChecksRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.wantLanded("work")
+}
+
+func TestClosingAPullRequestStopsTheWork(t *testing.T) {
+	a, b := withForge(t, "")
+	a.onTop("work", "origin/main", "one")
+	last := adapter.Pull{Branch: "work", Head: a.git("rev-parse", "work"), Number: 1, Ended: time.Now()}
+	a.handOver()
+	b.closes(last)
+	b.mustTick()
+	a.wantState("returned", "pull request #1 was closed without merging")
+	if p := a.queued().Requests[0].Pull; p == nil || p.State != "closed" {
+		t.Errorf("pull = %+v", p)
+	}
+	if err := a.land(); !errors.Is(err, ErrReturned) {
+		t.Errorf("err = %v", err)
+	}
+
+	// Going on with it doesn't get round that.
+	a.write("two", "")
+	a.git("commit", "-q", "-m", "add two")
+	a.handOver()
+	b.mustTick()
+	a.wantState("returned", "pull request #1 was closed without merging")
+	b.pulls(adapter.Pull{Branch: "work", Reviews: approved(a.git("rev-parse", "work"))})
+	b.mustTick()
+	a.wantLanded("work")
+}
+
+func TestAnotherPullRequestTakesOverClosedWork(t *testing.T) {
+	a, b := withForge(t, "")
+	a.onTop("work", "origin/main", "one")
+	last := adapter.Pull{Branch: "work", Head: a.git("rev-parse", "work"), Number: 7, Ended: time.Now()}
+	a.onTop("better", "work", "two")
+	better := a.git("rev-parse", "better")
+	a.handOver()
+	b.closes(last)
+	b.mustTick()
+	a.wantLanded("")
+	data, _ := json.Marshal(adapter.PullsAnswer{Closed: []adapter.Pull{last},
+		Pulls: []adapter.Pull{{Branch: "better", Into: "main", Number: 8, Reviews: approved(better)}}})
+	b.answers("pulls", string(data))
+	b.mustTick()
+	a.wantLanded("better")
+}
+
+func TestClosingAPullRequestWhileChecksRun(t *testing.T) {
+	a, b := withForge(t, "")
+	started, release := filepath.Join(t.TempDir(), "started"), filepath.Join(t.TempDir(), "go")
+	a.git("switch", "-q", "main")
+	a.write("trib.yaml", "checks:\n  good: touch "+started+"; until test -e "+release+"; do sleep 0.05; done\nstages:\n  - name: fast\n    checks: [good]\nadapters:\n  forge: test\n")
+	a.git("commit", "-q", "-m", "make the check wait")
+	a.git("push", "-q", "origin", "main")
+	a.onTop("work", "origin/main", "one")
+	head := a.git("rev-parse", "work")
+	b.pulls(adapter.Pull{Branch: "work", Reviews: approved(head)})
+	a.handOver()
+	trib := newTrib(b.repo, b.backend, b.out)
+	trib.page = &pageLink{}
+	done := make(chan error, 1)
+	go func() { done <- tickWith(trib) }()
+	eventually(t, "the check runs", func() bool { _, err := os.Stat(started); return err == nil })
+	b.closes(adapter.Pull{Branch: "work", Head: head, Number: 1, Ended: time.Now()})
+	trib.page.mu.Lock()
+	trib.page.pulls.hear("work")
+	trib.page.mu.Unlock()
+	os.WriteFile(release, nil, 0o644)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	a.wantLanded("")
+	b.mustTick()
+	a.wantState("returned", "pull request #1 was closed without merging")
 }

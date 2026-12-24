@@ -66,7 +66,7 @@ type PullsRequest struct {
 type PullsAnswer struct {
 	Pulls []Pull `json:"pulls"`
 	// Closed has the newest pull request of branches without an open one, as far as that is
-	// easy to find out. trib only uses it to say that nobody works on them any more.
+	// easy to find out. Unless it was merged, trib doesn't land its commits.
 	Closed []Pull `json:"closed,omitempty"`
 }
 

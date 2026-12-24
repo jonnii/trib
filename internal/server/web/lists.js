@@ -35,9 +35,9 @@ function brief(p) {
 }
 
 function progress(p) {
+  if (p.state === "closed") return p.handed ? "handed over, but doesn’t land" : "its branch is still there";
   if (p.handed) return { back: `handed back ${age(since(p.at))} ago`, held: `held for ${age(since(p.at))}`, checking: `being checked for ${length(Math.max(1, Math.floor(since(p.at))))}`,
     review: "lands once it is approved" }[p.state] ?? `waiting for ${age(since(p.at))}`;
-  if (p.state === "closed") return "its branch is still there";
   return [p.started ? `started ${age(since(p.started))} ago` : "", p.commits ? plural(p.commits) : "no commits yet",
     p.quiet || p.dormant ? `no activity for ${age(since(p.at))}` : p.commits || !p.started ? `last active ${age(since(p.at))} ago` : ""].filter(Boolean).join(" · ");
 }

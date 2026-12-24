@@ -23,7 +23,7 @@ type Pulls struct {
 	ForgeSource
 	Open map[string]adapter.Pull `json:"open,omitempty"` // by branch
 	Seen map[string]seenWork     `json:"seen,omitempty"` // what is on those branches
-	// Closed has the last one of branches that have no open one and haven't changed since.
+	// Closed has the last one of branches that have no open one and still have its commits.
 	Closed map[string]adapter.Pull `json:"closed,omitempty"`
 }
 
@@ -120,9 +120,8 @@ func (l *lander) learnPulls(ctx context.Context, config *Config, u *unlanded, re
 				}
 			}
 			for _, a := range answer.Closed {
-				same, err := l.repo.sameWork(u.tips[a.Branch])
-				if u.tips[a.Branch] == "" || err != nil || !slices.Contains(same, a.Head) {
-					continue // it has landed, or somebody went on with it
+				if !u.reach(u.tips[a.Branch])[a.Head] {
+					continue // it has landed, or the branch is about something else now
 				}
 				if p.Closed == nil {
 					p.Closed = map[string]adapter.Pull{}
@@ -238,16 +237,16 @@ func (r Repo) pull(p *Pulls, branch, commit string) (*Pull, error) {
 }
 
 // closed says how the pull request of a branch ended if nobody has gone on with the work
-// since, or returns nil. It says nothing about whether that work may land.
-func (r Repo) closed(p *Pulls, b Branch) (*Pull, error) {
+// since, or returns nil.
+func (r Repo) closed(p *Pulls, branch, commit string) (*Pull, error) {
 	if p == nil {
 		return nil, nil
 	}
-	last, ok := p.Closed[b.Name]
-	if !ok || b.Started != nil && b.Started.After(last.Ended) {
+	last, ok := p.Closed[branch]
+	if !ok {
 		return nil, nil
 	}
-	same, err := r.sameWork(b.SHA)
+	same, err := r.sameWork(commit)
 	if err != nil || !slices.Contains(same, last.Head) {
 		return nil, err
 	}
@@ -357,6 +356,17 @@ func (l *lander) approval(u *unlanded, config *Config, head string, q Request) (
 			// afterwards it is too late to change the base.
 			return &Verdict{Why: fmt.Sprintf("%s%s goes into %s. Change its base to %s, or it would stay open after this lands: %s",
 				about, pull, pull.Into, l.branch, pull.URL)}, nil
+		}
+		// Somebody who closes a pull request doesn't want the work, unless it is in another one.
+		for _, name := range slices.Sorted(maps.Keys(p.Closed)) {
+			last := p.Closed[name]
+			if last.Merged || !u.reach(commit)[last.Head] || slices.ContainsFunc(below, func(b string) bool { return u.reach(b)[last.Head] }) {
+				continue
+			}
+			if name != branch {
+				about = "it includes " + name + ", and "
+			}
+			return &Verdict{Why: fmt.Sprintf("%spull request #%d was closed without merging. Reopen it or open another one to land this: %s", about, last.Number, last.URL), Refused: true}, nil
 		}
 		file, err := l.repo.guarded(config, l.branch, head, commit, below)
 		if err != nil || file == "" {
