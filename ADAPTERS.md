@@ -383,3 +383,7 @@ would run where the page or the command runs, because a person waits for the ans
 The program itself assumes only git, with a remote called `origin`. `deploy/` assumes
 GitHub and Railway, because it is how trib runs for its own repository. It has the adapters
 for the forge and for deploying, and passes only their settings on.
+
+`trib init` drafts checks from GitHub Actions, the only CI it can read. That is in `adapters/ci` and
+part of the program, so that a new project needs only one install. For another CI, add a function
+like it there and name it in `ci.go`.
