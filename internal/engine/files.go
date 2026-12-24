@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/jonnii/trib/internal/engine/scheduler"
 )
 
 // input is what a check gets to see of a commit.
@@ -70,7 +72,7 @@ func (t *Trib) checkInput(c plannedCheck, commit string, checkout bool) (input, 
 // job prepares a check to run on a commit.
 func (t *Trib) job(c plannedCheck, commit string) (Job, error) {
 	in, err := t.checkInput(c, commit, true)
-	job := Job{Check: c.name, Command: c.Run, Commit: in.commit, Env: c.Env, Kind: c.kind, Rank: c.rank}
+	job := Job{Check: c.name, Command: c.Run, Commit: in.commit, Env: c.Env, Kind: c.kind, Priority: scheduler.Priority{Rank: c.rank}}
 	if in.only {
 		job.Files = c.Files
 	}

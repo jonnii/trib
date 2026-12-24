@@ -118,7 +118,7 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 			var res Result
 			if err == nil {
 				if queued != nil {
-					job.typical = c.typical
+					job.TypicalSeconds = c.typical
 					res, err = queue.runQueued(ctx, job, &output, queued)
 				} else {
 					res, err = t.backend.Run(ctx, job, &output)

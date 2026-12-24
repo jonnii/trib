@@ -17,15 +17,16 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/jonnii/trib/internal/engine/scheduler"
 )
 
 // Job is one check to run against one commit.
 type Job struct {
-	typical     float64 // scheduling hint for the pool only
-	speculative bool    // expendable work, only on an idle worker
-	Check       string
-	Command     string
-	Commit      string
+	scheduler.Priority
+	Check   string
+	Command string
+	Commit  string
 	// Files are the patterns that chose what is in the commit, if it isn't everything.
 	Files []string
 	// Keep lets the job start from what earlier runs of the check left behind, if
@@ -38,16 +39,8 @@ type Job struct {
 	Forget bool
 	// Env names the only variables that the command gets, besides the ones that nearly
 	// everything needs. Without it, it gets them all.
-	Env []string
-	// Kind is the stage that the check is for, Rank how early that comes, and Aside says that
-	// nobody waits for the answer, as in the search for what broke. With workers, that decides
-	// where the job runs and which one goes first.
-	Kind  string
-	Rank  int
-	Aside bool
-	// Behind says that it gives way to what has to pass to land, and to the checks of an
-	// environment. Workers don't get to know.
-	Behind bool
+	Env  []string
+	Kind string // stage that the check is for
 	// Since changes when what earlier runs left can't be trusted any more, on any machine.
 	Since string
 	// Turn, if there is one, hears when a job that gives way to others or needs a worker gets

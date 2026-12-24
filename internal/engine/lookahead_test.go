@@ -5,6 +5,8 @@ import (
 	"io"
 	"testing"
 	"time"
+
+	"github.com/jonnii/trib/internal/engine/scheduler"
 )
 
 func TestIdleWorkerPreview(t *testing.T) {
@@ -70,7 +72,7 @@ func TestPreviewNeverQueues(t *testing.T) {
 	pool := newPool(Repo{}, testPassword, io.Discard)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	_, err := pool.Run(ctx, Job{Aside: true, speculative: true}, io.Discard)
+	_, err := pool.Run(ctx, Job{Priority: scheduler.Priority{Aside: true, Speculative: true}}, io.Discard)
 	if err != context.Canceled || len(pool.waiting) != 0 {
 		t.Fatalf("idle-only job queued: %v", err)
 	}
@@ -80,7 +82,7 @@ func TestRealWorkPreemptsPreview(t *testing.T) {
 	p := newPool(Repo{}, testPassword, io.Discard)
 	w := &poolWorker{Offer: Offer{Name: "idle", Take: map[string]int{Other: 1}, Most: 1}, seen: time.Now(), asks: make(chan *task, 1), running: map[string]int{}}
 	p.workers[w.Name] = w
-	preview := &task{ctx: context.Background(), job: Job{Aside: true, speculative: true}, ended: make(chan outcome, 1)}
+	preview := &task{ctx: context.Background(), job: Job{Priority: scheduler.Priority{Aside: true, Speculative: true}}, ended: make(chan outcome, 1)}
 	p.put(preview)
 	if preview.worker != w {
 		t.Fatal("no preview")
