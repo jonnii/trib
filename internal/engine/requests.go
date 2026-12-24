@@ -16,13 +16,16 @@ import (
 // Each request ref points at a disposable commit whose sole parent is the
 // submitted tip. Only the parent goes into the merge.
 
+// RequestID distinguishes separate handovers of the same commit.
+type RequestID string
+
 // id identifies an attempt, even when the same work is handed over again.
 // Older clients pushed the request itself as the tip of the branch.
-func (q Request) id() string {
+func (q Request) id() RequestID {
 	if q.marker != "" {
-		return q.marker
+		return RequestID(q.marker)
 	}
-	return q.SHA
+	return RequestID(q.SHA)
 }
 
 type marker struct {
@@ -102,7 +105,7 @@ func (r Repo) pending(target, branch string, work []workCommit) (marker, bool, e
 	if err := r.readReport(protocol.Queue+target, &rep); err != nil {
 		return m, false, err
 	}
-	return m, verdict(rep.Returned, m.id) == nil, nil
+	return m, verdict(rep.Returned, RequestID(m.id)) == nil, nil
 }
 
 // understood says which kinds of requests the worker knows.
@@ -142,6 +145,7 @@ type submission struct {
 	Base           git.Revision
 	Branch, Target git.BranchName
 	Title          string
+	Warn           bool // about conflicts, before handing it over
 }
 
 // submit returns the tip to watch, which includes the request commit
@@ -191,6 +195,9 @@ func (t *Trib) submit(ctx context.Context, s submission, trailers ...string) (st
 		}
 	}
 	title = strings.Join(strings.Fields(title), " ")
+	if s.Warn {
+		t.warnOfConflicts(ctx, target, ref, head, branch)
+	}
 	// The checked client can advance before the machine running watch.
 	// Only use the old protocol for an existing, pre-upgrade queue.
 	refs, branches, err := t.repo.understood(target)

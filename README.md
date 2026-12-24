@@ -308,9 +308,15 @@ with finished work:
 ```
 $ trib land
 handed over add-a-thing, to land on main
-checking it merged with main
+add-a-thing queued, 2 ahead, checking fix-login (3/5 passed), queued for 2s
+checking add-a-thing merged with main, test running, checking for 1s
 landed on main as 3f2a9c1e, 14s after it was handed over
 ```
+
+While you wait, `trib land` names the branch being checked. Once your branch
+is in the batch, it shows the individual checks. The clock updates in place
+on a terminal. In a log, progress appears when the state changes and once a
+minute while the queue or checks stay the same.
 
 trib merges the work into the newest main, runs the checks that the result has no
 evidence for, and pushes the merge. If main hasn't moved since you ran `trib
@@ -334,6 +340,9 @@ If the work conflicts or a check fails, it is handed back: `trib land` prints wh
 and exits with status 1, and the rest goes ahead. Fix the branch and run
 `trib land` again. A check has to fail twice before trib hands work back for it, so
 that a flaky one rarely does.
+
+A [merge tool](ADAPTERS.md#merging) can settle some of the conflicts that git can't, before
+work is handed back for them. There is none unless `trib.yaml` names one.
 
 If a check already fails on main without your work, it says so.
 
@@ -410,9 +419,28 @@ It works with any version that runs `trib watch`, so you can look before you upd
 
 trib looks every 5 minutes and deletes at most 50 at a time, so the first time can take a while.
 
+### Hearing of conflicts early
+
+`trib commit` and `trib land` warn when your work conflicts with the main branch, with work
+in line, or with a branch that someone else is working on:
+
+```
+warning: conflicts with fix/login, which is in line to land, in auth.go. If that lands first, merge origin/main after it has
+```
+
+`trib commit` looks while the checks begin, so that you can stop and merge before you have
+waited for them. `trib land` looks before it hands the work over. Neither stops for a
+conflict: what to do about it is up to you. A conflict that a whole stack has is one warning,
+about the lowest branch that has it. Files that merge cleanly aren't mentioned.
+
+They compare the 50 pieces of work that matter most, those in line first, and go on without
+an answer after 10 seconds or if the remote can't be reached. `trib commit` compares with
+`main` unless you give it `-ref`. It leaves out branches begun with `trib hotfix`, and
+`trib land` doesn't warn about a hotfix or with `--stack`.
+
 ### Previewing conflicts
 
-Run `trib conflicts` after committing and before handing over work. It compares
+To look at any other time, and at all other work, commit and run `trib conflicts`. It compares
 the committed HEAD separately with the target (default `main`), queued work and
 active or quiet branches from status. Use `-ref` for another target or `-local`
 to skip fetching. Staged and unstaged changes stay out of the preview.
@@ -1628,10 +1656,10 @@ tries. The log of the one that failed is kept.
 
 ## Developing trib
 
-Run `script/lint` with mise to check Go changes since the branch split from
-`origin/main`. Pass a different base as the first argument to check just one
-part of a stack. This local check supplements the formatting, vet and test
-checks that run on every commit.
+Run `script/lint` to check Go changes since the branch split from
+`origin/main`. Pass a different base to check just one part of a stack,
+or `--all` to check the full tree without Git history. The script uses
+mise when available and falls back to building the same linter with Go.
 
 For the documentation site, see [Building the docs](doc/README.md).
 

@@ -80,6 +80,8 @@ var commands = []command{
 	{"commit", `  trib commit [-stage name] -m message   check the staged files, then commit
                                          them with the evidence attached; stops at the
                                          first failure, and run again shows the rest
+      -ref main                          the branch the work is for, to warn about
+                                         conflicts with it and with others' work
       -wait 90s                          stop waiting after this long, with exit
                                          status 3; the checks go on, and the same
                                          command waits for them and commits

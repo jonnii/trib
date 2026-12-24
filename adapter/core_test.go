@@ -11,7 +11,7 @@ import (
 
 // Which tools a team uses is only known to the adapters. trib itself can't depend on one.
 func TestTheCoreNamesNoTool(t *testing.T) {
-	tools := regexp.MustCompile(`(?i)stackit|github|gitlab|railway|octopus|refs/pull/`)
+	tools := regexp.MustCompile(`(?i)stackit|github|gitlab|railway|octopus|mergiraf|refs/pull/`)
 	allowed := []string{
 		"github.com/jonnii/trib",          // where trib is
 		"trib adapter check forge github", // an example of a command

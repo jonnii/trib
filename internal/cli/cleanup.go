@@ -43,7 +43,7 @@ func writeCleanup(out io.Writer, p *engine.CleanupPreview, ref string, asJSON bo
 		return json.NewEncoder(out).Encode(p)
 	}
 	w := bufio.NewWriter(out)
-	after := brief(p.After)
+	after := tidyDuration(p.After)
 	if p.Off {
 		fmt.Fprintf(w, "Cleanup is off in trib.yaml, so trib deletes no branches. With cleanup: %s it would do this.\n", after)
 	} else {
@@ -81,7 +81,7 @@ func writeCleanup(out io.Writer, p *engine.CleanupPreview, ref string, asJSON bo
 	}
 	list("Due now", due, func(engine.LandedBranch) string { return "" })
 	list("Due later", later, func(b engine.LandedBranch) string {
-		return "in " + brief(b.Due.Sub(now).Round(time.Minute).String())
+		return "in " + tidyDuration(b.Due.Sub(now).Round(time.Minute).String())
 	})
 	list("Stay, though "+ref+" has all of them", kept, func(b engine.LandedBranch) string { return b.Kept })
 	if len(p.Branches) == 0 {
@@ -90,8 +90,8 @@ func writeCleanup(out io.Writer, p *engine.CleanupPreview, ref string, asJSON bo
 	return w.Flush()
 }
 
-// brief leaves out the zeros at the end of a duration, such as in 1h0m0s.
-func brief(duration string) string {
+// tidyDuration leaves out the zeros at the end of a duration, such as in 1h0m0s.
+func tidyDuration(duration string) string {
 	if short, ok := strings.CutSuffix(duration, "m0s"); ok {
 		duration = short + "m"
 	}

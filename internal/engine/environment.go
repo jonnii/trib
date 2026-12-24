@@ -164,7 +164,7 @@ func (t *Trib) sameAs(config *Config, running, upTo string) (string, error) {
 
 // passedThere marks the checks that passed in an environment on an earlier commit that is
 // the same there, so a commit that only changes ignored files needs none of them again.
-func (t *Trib) passedThere(p *plan, config *Config) error {
+func (t *Trib) passedThere(p *plan) error {
 	if p.tagged == "" || p.running == p.target || p.pending == 0 {
 		return nil
 	}

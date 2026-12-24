@@ -111,58 +111,58 @@ type PromoteOptions struct {
 	Stage  string
 	Commit string
 	From   string
-	JSON   bool
 	Wait   WaitOptions
 }
 
-// Promote shows what a promotion would change. If from is given, it also asks for it,
-// as long as that is still what runs there, and waits until it is there and was checked.
+// PromotionPreview describes what would change, and whether TRIB can
+// deploy it from this checkout. A preview never requests a deployment.
+type PromotionPreview struct {
+	*Manifest
+	Shared      bool
+	DeployError error // why there is no deploy adapter, if any
+}
+
+func (t *Trib) PreviewPromotion(ctx context.Context, opts PromoteOptions) (*PromotionPreview, error) {
+	ref, shared, err := t.sync(ctx, opts.Branch)
+	if err != nil {
+		return nil, err
+	}
+	m, err := t.Manifest(ref, opts.Stage, opts.Commit)
+	if err != nil {
+		return nil, err
+	}
+	return &PromotionPreview{Manifest: m, Shared: shared, DeployError: t.deploys(ref, opts.Stage)}, nil
+}
+
+// LastPromotion returns the most recent attempt, or nil if there was none.
+func (t *Trib) LastPromotion(stage string) (*Promotion, error) {
+	rep, err := t.repo.promotions(stage)
+	if err != nil || len(rep.Past) == 0 {
+		return nil, err
+	}
+	return &rep.Past[0], nil
+}
+
+// Promote checks what is running against From before asking the watcher
+// to deploy the requested commit. Use PreviewPromotion to inspect it first.
 func (t *Trib) Promote(ctx context.Context, opts PromoteOptions) error {
 	branch, stage, commit, from := opts.Branch, opts.Stage, opts.Commit, opts.From
 	wait := opts.Wait
-	ref, shared, err := t.sync(ctx, branch)
-	if err != nil {
-		return err
-	}
-	m, err := t.Manifest(ref, stage, commit)
-	if err != nil {
-		return err
-	}
 	if from == "" {
-		if opts.JSON {
-			enc := json.NewEncoder(t.out)
-			enc.SetIndent("", "  ")
-			return enc.Encode(m)
-		}
-		m.say(t.out)
-		rep, err := t.repo.promotions(stage)
-		if err != nil {
-			return err
-		}
-		if len(rep.Past) > 0 {
-			fmt.Fprintf(t.out, "\nlast time: %s\n", rep.Past[0])
-		}
-		switch {
-		case m.Refused != "": // which it said first
-		case m.From != m.To.SHA && t.deploys(ref, stage) != nil:
-			fmt.Fprintf(t.out, "\ndeploy %s your usual way, and trib checks it there\n", short(m.To.SHA))
-		case m.From != m.To.SHA && shared:
-			seen := "unknown"
-			if m.From != "" {
-				seen = short(m.From)
-			}
-			fmt.Fprintf(t.out, "\nto do it:\n  trib promote -from %s %s %s\nto see every line:\n  git diff %s %s\n", seen, stage, short(m.To.SHA), seen, short(m.To.SHA))
-		}
-		return nil
+		return errors.New("say what this promotion replaces with -from")
+	}
+	m, err := t.PreviewPromotion(ctx, opts)
+	if err != nil {
+		return err
 	}
 	if commit == "" {
 		return errors.New("say which commit to promote, such as trib promote -from 1a2b3c4d production 5e6f7a8b; without -from, trib promote shows what there is")
 	}
-	if !shared {
+	if !m.Shared {
 		return fmt.Errorf("promoting needs a remote named %s, where trib watch hears of it", remoteName)
 	}
-	if err := t.deploys(ref, stage); err != nil {
-		return err
+	if m.DeployError != nil {
+		return m.DeployError
 	}
 	if m.Refused != "" {
 		return errors.New(m.Refused)

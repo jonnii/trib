@@ -106,6 +106,38 @@ const (
 	Changes  = "changes" // they asked for some
 )
 
+// MergeRequest asks for files that git can't merge because both sides changed the same
+// lines. The adapter should only settle what is certain, since no person looks at it.
+type MergeRequest struct {
+	Version int            `json:"version"`
+	Ask     string         `json:"ask"` // "merge"
+	Files   []ConflictFile `json:"files"`
+}
+
+// ConflictFile has all three versions of a file, which are always text.
+type ConflictFile struct {
+	Path   string `json:"path"`
+	Base   string `json:"base"`   // what both sides started from
+	Ours   string `json:"ours"`   // on the target
+	Theirs string `json:"theirs"` // of the work that is to land
+}
+
+// MergeAnswer has the files that could be merged. Leave out the others.
+type MergeAnswer struct {
+	Files []MergedFile `json:"files"`
+}
+
+// MergedFile is the whole file, without any conflict left in it.
+type MergedFile struct {
+	Path   string  `json:"path"`
+	Merged *string `json:"merged"`
+}
+
+// Merge is the main function of an adapter that answers MergeRequests.
+func Merge(answer func(context.Context, MergeRequest) (MergeAnswer, error)) {
+	run(func(ctx context.Context) error { return serve(ctx, os.Stdin, os.Stdout, "merge", answer) })
+}
+
 // NewsRequest is what someone sent to the page's /hooks/forge. Anyone can do that, so the
 // first thing to find out is whether it does come from the forge.
 type NewsRequest struct {

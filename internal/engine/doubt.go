@@ -56,7 +56,7 @@ func (f *Flake) landing(message string) {
 	if values := said(message, landedTrailer); len(values) > 0 {
 		var l Landing
 		l.read(values[0])
-		f.By, f.Branch, f.Commit = "land", l.Branch, l.Request
+		f.By, f.Branch, f.Commit = "land", l.Branch, string(l.Request)
 	}
 }
 
