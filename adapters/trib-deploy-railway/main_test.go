@@ -216,3 +216,20 @@ func TestWhatRuns(t *testing.T) {
 		t.Error("it answers for another environment")
 	}
 }
+
+func TestResumeWatcherDeployment(t *testing.T) {
+	f := newFake(t)
+	now := time.Now()
+	req := adapter.DeployRequest{Stage: "production", Commit: "new", Since: now}
+	f.add("s-page", "new", "SUCCESS", now.Add(-time.Hour))
+	for _, status := range []string{"QUEUED", "BUILDING", "DEPLOYING", "FAILED"} {
+		f.add("s-watcher", "new", status, now.Add(-time.Minute))
+		a, err := f.deploy(t.Context(), req, []string{"page", "watcher"})
+		if err != nil || a.State != adapter.Deploying || (status != "FAILED" && len(f.started) > 0) {
+			t.Fatalf("%s: %+v, %v, started %v", status, a, err, f.started)
+		}
+	}
+	if len(f.started) != 1 || f.started[0] != "s-watcher" {
+		t.Fatalf("retry: %v", f.started)
+	}
+}

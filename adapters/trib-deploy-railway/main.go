@@ -253,10 +253,16 @@ func judge(all api.List[deployment], req adapter.DeployRequest) (state string, d
 		}
 		return adapter.Deploying, d
 	}
-	// Nothing was started for this, but it may run there anyway.
+	// A previous request may already have started this rollout. Only
+	// the newest deployment counts, and an old failure is retryable.
 	if len(all.Edges) > 0 {
-		if d = all.Edges[0].Node; d.Meta.CommitHash == req.Commit && (d.Status == "SUCCESS" || d.Status == "SLEEPING") {
-			return adapter.Deployed, d
+		if d = all.Edges[0].Node; d.Meta.CommitHash == req.Commit {
+			switch d.Status {
+			case "SUCCESS", "SLEEPING":
+				return adapter.Deployed, d
+			case "QUEUED", "BUILDING", "DEPLOYING":
+				return adapter.Deploying, d
+			}
 		}
 	}
 	return "", deployment{}
