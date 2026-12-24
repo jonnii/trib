@@ -8,13 +8,18 @@ checks:
     run: files=$(gofmt -l .); echo "$files"; test -z "$files"
   vet:
     run: go vet ./...
-  # More at once than there are cores, because the tests also wait a lot. The check
-  # above has vetted everything. They are in two halves by name, so that two workers can
-  # share them.
+  # Engine tests use the server in external tests and exercise the Stackit
+  # adapter when installed. Keep both shards on the same set of inputs.
   test:
-    run: go test -vet=off -parallel 4 -run '^Test[A-H]' ./...
+    run: script/test-engine -run
+    files: &engine [go.mod, go.sum, mise.toml, script/test-engine, adapter, adapters/trib-stacks-stackit, internal/config, internal/engine, internal/git, internal/server]
   test-rest:
-    run: go test -vet=off -parallel 4 -skip '^Test[A-H]' ./...
+    run: script/test-engine -skip
+    files: *engine
+  test-packages:
+    run: |
+      packages=$(go list -f '{{if ne .ImportPath "github.com/jonnii/trib/internal/engine"}}{{.ImportPath}}{{end}}' ./...) &&
+      test -n "$packages" && go test -vet=off $packages
   # A minute of simulations, other ones each hour. It gives way to checks of new work, and
   # can take many times as long while there are some. So it does one at a time, and has a
   # limit of its own for simulations that are stuck rather than slow.
@@ -32,7 +37,7 @@ checks:
 
 stages:
   - name: fast
-    checks: [format, vet, test, test-rest]
+    checks: [format, vet, test, test-rest, test-packages]
   - name: soak
     checks: [soak]
   - name: staging
