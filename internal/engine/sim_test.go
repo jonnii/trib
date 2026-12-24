@@ -352,7 +352,9 @@ func (w *world) rightly(v Verdict) {
 	p := w.judge
 	if m[2] != "" {
 		w.count("handed back because main was broken")
-		if w.quarantines {
+		if w.quarantines && !w.hasPassed(v.Time) {
+			w.count("handed back because main never passed")
+		} else if w.quarantines {
 			w.unfair("%.8s was handed back because main was broken, in spite of the quarantine: %s", v.Request, v.Why)
 		}
 		return
