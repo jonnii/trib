@@ -43,6 +43,9 @@ To get work onto main, make a branch and stage your changes, then run
       -wait 90s                          stop waiting after this long, with exit
                                          status 3; the work stays in line, and trib
                                          land goes on waiting for it
+      --stack                            prepare a Stackit consolidation and land it
+      --stack --dry-run                  show members without opening a PR
+      --stack --abort                    withdraw and abandon the prepared PR
       -no-wait                           hand it over and leave, with status 0
       -hotfix production                 put it on top of what that stage runs, instead of
                                          on main; trib then merges it into main too
@@ -156,6 +159,7 @@ func run(ctx context.Context, args []string) error {
 	var title, only, from, page, hotfix, skip, why string
 	var follow bool
 	var last int
+	var stack, preview, abort bool
 	var local, asJSON, landing, reverting, quarantining, noWait, clean, worker bool
 	var every, cleanEvery, limit time.Duration
 	var msgs messages
@@ -175,6 +179,9 @@ func run(ctx context.Context, args []string) error {
 	case "hotfix":
 		flags.StringVar(&ref, "ref", "main", "")
 	case "land":
+		flags.BoolVar(&stack, "stack", false, "")
+		flags.BoolVar(&preview, "dry-run", false, "")
+		flags.BoolVar(&abort, "abort", false, "")
 		flags.StringVar(&ref, "ref", "main", "")
 		flags.StringVar(&hotfix, "hotfix", "", "")
 		flags.StringVar(&title, "m", "", "")
@@ -254,6 +261,12 @@ func run(ctx context.Context, args []string) error {
 		return nil
 	}
 
+	if stack && hotfix != "" {
+		return errors.New("choose either --stack or --hotfix")
+	}
+	if (preview || abort) && !stack || preview && abort {
+		return errors.New("use --dry-run or --abort with land --stack")
+	}
 	if last < 0 {
 		return errors.New("-n can't be less than zero")
 	}
@@ -360,6 +373,9 @@ func run(ctx context.Context, args []string) error {
 	case "hotfix":
 		return t.Hotfix(ctx, ref, flags.Arg(0), flags.Arg(1))
 	case "land":
+		if stack {
+			return t.LandStack(ctx, ref, title, !noWait, preview, abort, limit, 3*time.Second)
+		}
 		if hotfix != "" {
 			return t.LandHotfix(ctx, ref, hotfix, title, !noWait, limit, 3*time.Second)
 		}

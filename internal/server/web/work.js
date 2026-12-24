@@ -32,7 +32,7 @@ export function piecesOf(data) {
   if (!q) return [];
   const pieces = (q.requests ?? []).map(r => {
     const state = r.state === "held" && asks(r.pull) && aboutPull(r) ? "review" : { returned: "back", held: "held", checking: "checking" }[r.state] ?? "ready";
-    return { ...r, state, handed: true, name: r.branch, at: state === "ready" ? r.time : r.since, why: aboutPull(r) ? "" : r.why };
+    return { ...r, state, handed: true, name: r.branch, at: state === "ready" ? r.time : r.since, why: aboutPull(r) && !r.branch.startsWith("stack-merge-external-") ? "" : r.why };
   });
   for (const b of q.branches ?? []) {
     pieces.push({ ...b, state: asks(b.pull) ? "review" : "draft", title: asks(b.pull) ? b.pull.title : b.title, at: b.time,
