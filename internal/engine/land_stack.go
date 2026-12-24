@@ -387,7 +387,8 @@ func (t *Trib) handOverCombined(ctx context.Context, ref, target, title string, 
 	if err != nil {
 		return err
 	}
-	if _, err = t.repo.commands().Remote(ctx, "push", "--quiet", "--no-verify", "--force-with-lease="+name+":"+old, remoteName, id+":"+name); err != nil {
+	tx := git.Transaction{{Ref: git.Ref(name), Old: old, New: id}}
+	if err := t.repo.commands().Push(ctx, remoteName, tx); err != nil {
 		return err
 	}
 	fmt.Fprintf(t.out, "handed over #%d to land on %s\n", c.Number, target)
@@ -431,7 +432,8 @@ func (t *Trib) finishStack(ctx context.Context, target, local string, s localSta
 				}
 				continue
 			}
-			if _, err := t.repo.commands().Remote(ctx, "push", "--quiet", "--no-verify", "--force-with-lease="+m.ref+":"+m.id, remoteName, ":"+m.ref); err != nil {
+			tx := git.Transaction{{Ref: git.Ref(m.ref), Old: m.id}}
+			if err := t.repo.commands().Push(ctx, remoteName, tx); err != nil {
 				if s.Plan.Combines {
 					return err
 				}
