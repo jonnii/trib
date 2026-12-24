@@ -30,6 +30,7 @@ type marker struct {
 	branch          string // the work it hands over
 	ref             string // where the remote has it
 	when            time.Time
+	by              Makers
 	stack           *adapter.StackPlan // what it says about a stack, if it lands a whole one
 }
 
@@ -39,7 +40,8 @@ const stackTrailer = "Trib-Stack"
 // markers lists the requests to land on a branch, newest first.
 func (r Repo) markers(target string) ([]marker, error) {
 	refs, branches := protocol.RequestPrefix(target), protocol.Branches+protocol.RequestBranchPrefix(target)
-	out, err := r.git("for-each-ref", "--sort=-committerdate", "--format=%(refname)%00%(objectname)%00%(parent)%00%(committerdate:iso-strict)%00%(contents:subject)%00%(contents:trailers:key="+stackTrailer+",valueonly,separator=%0a)%01", refs, branches)
+	// It asks for the whole text, because git mixes up the trailers if a format has several.
+	out, err := r.git("for-each-ref", "--sort=-committerdate", "--format=%(refname)%00%(objectname)%00%(parent)%00%(committerdate:iso-strict)%00%(contents:subject)%00%(contents:body)%01", refs, branches)
 	if err != nil {
 		return nil, err
 	}
@@ -53,14 +55,15 @@ func (r Repo) markers(target string) ([]marker, error) {
 		if err != nil {
 			return nil, err
 		}
-		m := marker{id: f[1], head: f[2], title: f[4], ref: f[0], when: when}
+		m := marker{id: f[1], head: f[2], title: f[4], ref: f[0], when: when,
+			by: readMakers(said(f[5], agentTrailer), said(f[5], personTrailer))}
 		if branch, ok := strings.CutPrefix(f[0], branches); ok {
 			m.branch, m.ref = branch, "refs/heads/"+strings.TrimPrefix(f[0], protocol.Branches)
 		} else {
 			m.branch = strings.TrimPrefix(f[0], refs)
 		}
 		var plan adapter.StackPlan
-		if f[5] != "" && adapter.Read([]byte(f[5]), &plan) == nil {
+		if stack := said(f[5], stackTrailer); len(stack) > 0 && adapter.Read([]byte(stack[0]), &plan) == nil {
 			m.stack = &plan
 		}
 		found = append(found, m)
@@ -199,7 +202,7 @@ func (t *Trib) submit(ctx context.Context, s submission, trailers ...string) (st
 		return t.submitCommit(ctx, head, s.Branch, target, title)
 	}
 	// A retry in the same second must not inherit the previous verdict.
-	id, err := t.repo.emptyCommit(ctx, head, fmt.Sprintf("%s\n\nSubmitted: %d\n%s", title, time.Now().UnixNano(), strings.Join(trailers, "")))
+	id, err := t.repo.emptyCommit(ctx, head, t.by.message(fmt.Sprintf("%s\n\nSubmitted: %d\n%s", title, time.Now().UnixNano(), strings.Join(trailers, ""))))
 	if err != nil {
 		return "", err
 	}
@@ -256,7 +259,7 @@ func (r Repo) pushTip(ctx context.Context, branch git.BranchName, head git.Commi
 
 // submitCommit hands work over with an empty commit on its branch.
 func (t *Trib) submitCommit(ctx context.Context, head string, branch git.BranchName, target, title string) (string, error) {
-	id, err := t.repo.emptyCommit(ctx, head, fmt.Sprintf("%s\n\n%s: %s\n", title, requestTrailer, target))
+	id, err := t.repo.emptyCommit(ctx, head, t.by.message(fmt.Sprintf("%s\n\n%s: %s\n", title, requestTrailer, target)))
 	if err != nil {
 		return "", err
 	}
@@ -305,6 +308,7 @@ func (r Repo) scan(target, head string) (found []Request, stale []marker, err er
 		q := Request{SHA: tip.sha, Branch: tip.branch, Author: tip.author, email: tip.email, Time: tip.time, Title: tip.title, State: QueueStateWaiting}
 		if ok {
 			q.marker, q.markerRef, q.Time, q.Title = m.id, m.ref, m.when, m.title
+			q.handedBy = m.by
 			q.plan, q.Combines = m.stack, m.stack != nil && m.stack.Combines
 			used[m.ref] = true
 		} else if tip.lands != target {

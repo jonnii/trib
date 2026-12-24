@@ -383,7 +383,7 @@ func (t *Trib) handOverCombined(ctx context.Context, ref, target, title string, 
 	if err != nil {
 		return err
 	}
-	id, err := t.repo.emptyCommit(ctx, c.Commit, fmt.Sprintf("%s\n\nSubmitted: %d\n%s", strings.Join(strings.Fields(title), " "), time.Now().UnixNano(), trailer))
+	id, err := t.repo.emptyCommit(ctx, c.Commit, t.by.message(fmt.Sprintf("%s\n\nSubmitted: %d\n%s", strings.Join(strings.Fields(title), " "), time.Now().UnixNano(), trailer)))
 	if err != nil {
 		return err
 	}

@@ -47,8 +47,10 @@ type Request struct {
 	// Checks are the ones that failed, if it was handed back for that.
 	Checks []string `json:"checks,omitempty"`
 	Pull   *Pull    `json:"pull,omitempty"`
+	Makers
 	Extent
 
+	handedBy          Makers             // who handed it over
 	marker, markerRef string             // request ref object, separate from the work at SHA, and where it is
 	plan              *adapter.StackPlan // the stack that it was handed over with
 	email             string
@@ -237,6 +239,7 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 	for i := range requests {
 		if details {
 			requests[i].On, requests[i].OnSource = u.on(requests[i].Branch, rep.Stacks)
+			requests[i].Makers = madeBy(u.own(requests[i].SHA, requests[i].On), requests[i].handedBy).or(requests[i].Author)
 		} else if requests[i].State != QueueStateHeld && requests[i].State != QueueStateReturned {
 			continue
 		}
@@ -279,6 +282,7 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 	}
 	for i := range q.Branches {
 		q.Branches[i].On, q.Branches[i].OnSource = u.on(q.Branches[i].Name, rep.Stacks)
+		q.Branches[i].Makers = madeBy(u.own(q.Branches[i].SHA, q.Branches[i].On), Makers{}).or(q.Branches[i].Author)
 		if q.Branches[i].Pull, err = t.repo.pull(rep.Pulls, q.Branches[i].Name, q.Branches[i].SHA); err == nil && q.Branches[i].Pull == nil {
 			q.Branches[i].Pull, err = t.repo.closed(rep.Pulls, q.Branches[i].Name, q.Branches[i].SHA)
 			if b := q.Branches[i]; b.Pull != nil && b.Started != nil && b.Started.After(*b.Pull.Ended) {
