@@ -65,7 +65,7 @@ func (l *lander) learnStacks(ctx context.Context, config *Config, u *unlanded, r
 	if l.report.Stacks != nil && l.report.Stacks.From == name && !l.askStacks.due(requests, askAgain) {
 		return
 	}
-	s := &Stacks{StackSource: StackSource{From: name}}
+	s := &Stacks{From: name}
 	if len(u.tips) > 0 {
 		branches := slices.Sorted(maps.Keys(u.tips))
 		var err error

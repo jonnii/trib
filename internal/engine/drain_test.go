@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"io"
 	"testing"
 	"time"
@@ -100,7 +101,7 @@ func TestDrainFinishesActiveLanding(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.wantLanded("feature")
-	if _, err = l.turn(ctx, ref); err != context.Canceled {
+	if _, err = l.turn(ctx, ref); !errors.Is(err, context.Canceled) {
 		t.Fatalf("started new work during drain: %v", err)
 	}
 }

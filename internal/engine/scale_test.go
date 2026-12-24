@@ -68,7 +68,7 @@ func TestWorkersComeAndGo(t *testing.T) {
 				clear(p.workers)
 				for i := range want {
 					name := string(rune('a' + i))
-					p.workers[name] = &poolWorker{Offer: Offer{Name: name, Take: map[string]int{Other: 1}, Most: 1},
+					p.workers[name] = &poolWorker{Name: name, Take: map[string]int{Other: 1}, Most: 1,
 						seen: time.Now().Add(24 * time.Hour), running: map[string]int{}}
 				}
 				return adapter.WorkersAnswer{Have: want}, nil

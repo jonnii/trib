@@ -110,7 +110,7 @@ func (o *observer) look(ctx context.Context, every time.Duration) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	// The rest of Watch fetches too, unless it is busy with something.
-	if !o.repo.fetchedWithin(2*every) && !(o.page.quiet() && o.repo.fetchedWithin(catchUp)) || o.page.unread() {
+	if !o.page.recentFetch(o.repo, every) || o.page.unread() {
 		o.page.looking()
 		if err := o.repo.fetch(ctx, o.branch); err != nil {
 			return err

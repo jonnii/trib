@@ -335,3 +335,9 @@ func (l *pageLink) hear(n PageNews) {
 func newPageLink(asks *pageAsks) *pageLink {
 	return &pageLink{pageAsks: asks, news: make(bell, 1), asked: make(bell, 1), pushed: make(bell, 1), seen: make(bell, 1)}
 }
+
+// recentFetch lets background polls share Watch's last fetch. While the
+// page is reporting changes, a periodic catch-up is enough.
+func (l *pageLink) recentFetch(repo Repo, every time.Duration) bool {
+	return repo.fetchedWithin(2*every) || l.quiet() && repo.fetchedWithin(catchUp)
+}
