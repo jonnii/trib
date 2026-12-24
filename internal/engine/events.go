@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jonnii/trib/internal/git"
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // Whatever happens to a branch is written down as a series of events. Like all that trib
@@ -24,12 +25,6 @@ import (
 // The state of the queue and of the stages follows from them: each event also has what it
 // changed in those reports. The refs that hold the reports are there so that nobody has to
 // go through all events to know how things are, and get there in the same push.
-
-// tribRefs is where trib keeps what it shares.
-const tribRefs = "refs/trib/"
-
-// eventRefs holds the events of each branch that work lands on.
-const eventRefs = "refs/trib/events/"
 
 const (
 	// keepEvents is how many are kept at least. Once there are twice as many, the older
@@ -151,7 +146,7 @@ func (s state) take(e Event) error {
 }
 
 func newEventLog(repo Repo, branch string) *eventLog {
-	return &eventLog{repo: repo, ref: eventRefs + branch, state: state{}}
+	return &eventLog{repo: repo, ref: protocol.Events + branch, state: state{}}
 }
 
 // read takes in what was fetched since the last time, and returns all there is. Nobody may
@@ -346,7 +341,7 @@ func (l *eventLog) add(ctx context.Context, events []Event, with git.Transaction
 			if e.about == "" {
 				continue
 			}
-			ref := tribRefs + e.about
+			ref := protocol.Root + e.about
 			if reports[ref] == "" {
 				data, err := json.Marshal(now[e.about])
 				if err != nil {
@@ -459,12 +454,12 @@ func (r Repo) fetchEvents(ctx context.Context, ref string) error {
 func localMirrors(tx git.Transaction) git.Transaction {
 	var local git.Transaction
 	for _, u := range tx {
-		if strings.HasPrefix(u.Ref.String(), requestRefs) || strings.HasPrefix(u.Ref.String(), "refs/heads/"+requestBranches) {
+		if strings.HasPrefix(u.Ref.String(), protocol.Requests) || strings.HasPrefix(u.Ref.String(), "refs/heads/"+protocol.RequestBranches) {
 			continue
 		}
 		mirror := func(ref string) { local = append(local, git.RefUpdate{Mode: git.Force, Ref: git.Ref(ref), New: u.New}) }
 		if branch, ok := u.Ref.BranchName(); ok {
-			mirror(branchRefs + branch)
+			mirror(protocol.Branches + branch)
 			if !isHotfixBranch(branch) {
 				mirror(remoteBranchRef(branch))
 			}
@@ -620,7 +615,7 @@ func (r *recorder) poke() {
 func (t *Trib) Events(branch string) ([]Event, error) {
 	t.reading.mu.Lock()
 	defer t.reading.mu.Unlock()
-	if t.reading.log == nil || t.reading.log.ref != eventRefs+branch {
+	if t.reading.log == nil || t.reading.log.ref != protocol.Events+branch {
 		t.reading.log = newEventLog(t.repo, branch)
 	}
 	return t.reading.log.read()
@@ -640,7 +635,7 @@ func (t *Trib) SayEvents(ctx context.Context, branch string, n int, asJSON, foll
 			if _, _, err := t.sync(ctx, branch); err != nil {
 				return err
 			}
-		} else if err := t.repo.fetchEvents(ctx, eventRefs+branch); err != nil && ctx.Err() == nil {
+		} else if err := t.repo.fetchEvents(ctx, protocol.Events+branch); err != nil && ctx.Err() == nil {
 			return err
 		}
 		events, err := t.Events(branch)

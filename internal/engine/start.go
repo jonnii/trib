@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // Work is announced, and given up, by putting an empty commit with one of these
@@ -191,7 +193,7 @@ func (t *Trib) Drop(ctx context.Context, target string) error {
 // shown returns the newest commit that the remote has on a branch, and when that was
 // made. It is empty if the remote doesn't have the branch.
 func (r Repo) shown(branch string) (commit string, when time.Time, err error) {
-	out, err := r.git("for-each-ref", "--format=%(objectname) %(committerdate:iso-strict)", branchRefs+branch)
+	out, err := r.git("for-each-ref", "--format=%(objectname) %(committerdate:iso-strict)", protocol.Branches+branch)
 	if err != nil || out == "" {
 		return "", time.Time{}, err
 	}

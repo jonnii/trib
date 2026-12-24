@@ -1,6 +1,10 @@
 package engine
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/jonnii/trib/internal/protocol"
+)
 
 func TestHotfixDeploymentDirection(t *testing.T) {
 	fixes := []string{"latest", "first"}
@@ -42,7 +46,7 @@ func TestLateSkippedResultAfterRollback(t *testing.T) {
 	if gone, err := s.track(t.Context(), "main", tip, base); err != nil || !gone {
 		t.Fatalf("rollback: gone=%v, err=%v", gone, err)
 	}
-	ref := hotfixRefs + "production"
+	ref := protocol.Hotfixes + "production"
 	before := a.git("rev-parse", ref)
 	s.runSkipped(t.Context(), a.Trib, tip, nil)
 	if s.busy || len(s.kept.Runs) != 0 || a.git("rev-parse", ref) != before {

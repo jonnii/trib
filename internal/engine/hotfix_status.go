@@ -5,6 +5,8 @@ import (
 	"io"
 	"slices"
 	"strings"
+
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // hotfixes returns the hotfixes that a stage runs or that wait to go there, as far as the
@@ -15,7 +17,7 @@ func (t *Trib) hotfixes(ref, stage, tip string) (line *HotfixLine, err error) {
 		return nil, err
 	}
 	var rep hotfixReport
-	if err := t.repo.readReport(hotfixRefs+stage, &rep); err != nil {
+	if err := t.repo.readReport(protocol.Hotfixes+stage, &rep); err != nil {
 		return nil, err
 	}
 	_, running, err := t.repo.tag(Stage{Name: stage}.EnvironmentTag())

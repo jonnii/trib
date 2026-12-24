@@ -14,6 +14,7 @@ import (
 	"github.com/jonnii/trib/adapter"
 	"github.com/jonnii/trib/internal/config"
 	"github.com/jonnii/trib/internal/git"
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // Repo runs the real git program in a repository.
@@ -163,18 +164,7 @@ func (r Repo) fetch(ctx context.Context, branch string) error {
 	if !isHotfixBranch(branch) { // which may not be there, and comes with the copies below
 		args = append(args, "+refs/heads/"+branch+":"+remoteBranchRef(branch))
 	}
-	_, err := r.commands().Remote(ctx, append(args,
-		"+refs/tags/confidence/*:refs/tags/confidence/*",
-		"+refs/tags/env/*:refs/tags/env/*",
-		"+"+passRefs+"*:"+passRefs+"*",
-		"+"+liveRefs+"*:"+liveRefs+"*",
-		"+"+workerRefs+"*:"+workerRefs+"*",
-		"+"+requestRefs+"*:"+requestRefs+"*",
-		"+"+queueRefs+"*:"+queueRefs+"*",
-		"+"+eventRefs+"*:"+eventRefs+"*",
-		"+"+promoteRefs+"*:"+promoteRefs+"*",
-		"+"+hotfixRefs+"*:"+hotfixRefs+"*",
-		"+refs/heads/*:"+branchRefs+"*")...)
+	_, err := r.commands().Remote(ctx, append(args, protocol.FetchRefspecs()...)...)
 	if err == nil {
 		fetched.Store(r.Dir, time.Now())
 	}

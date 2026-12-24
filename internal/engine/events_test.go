@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jonnii/trib/internal/git"
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // happened lists the events that everybody can see, in short.
@@ -120,7 +121,7 @@ func TestEventsAreCutShort(t *testing.T) {
 	}
 	read := func() []Event {
 		t.Helper()
-		if err := b.repo.fetchEvents(ctx, eventRefs+"main"); err != nil {
+		if err := b.repo.fetchEvents(ctx, protocol.Events+"main"); err != nil {
 			t.Fatal(err)
 		}
 		events, err := reader.read()
@@ -235,7 +236,7 @@ func TestReportsFollowFromEvents(t *testing.T) {
 	}
 	check()
 	var queue any
-	if err := b.repo.readReport(queueRefs+"main", &queue); err != nil || !reflect.DeepEqual(queue, log.state["queue/main"]) {
+	if err := b.repo.readReport(protocol.Queue+"main", &queue); err != nil || !reflect.DeepEqual(queue, log.state["queue/main"]) {
 		t.Errorf("the report says %v: %v", queue, err)
 	}
 	// They still do once the older ones are gone, to those who read them before and to others.
@@ -264,7 +265,7 @@ func TestReadersAcrossCompactions(t *testing.T) {
 		if err := writer.add(ctx, events, nil); err != nil {
 			t.Fatal(err)
 		}
-		if err := b.repo.fetchEvents(ctx, eventRefs+"main"); err != nil {
+		if err := b.repo.fetchEvents(ctx, protocol.Events+"main"); err != nil {
 			t.Fatal(err)
 		}
 		readers := []*eventLog{live, newEventLog(b.repo, "main")}
@@ -305,10 +306,10 @@ func TestShortenKeepsNewestVisibleEvents(t *testing.T) {
 func TestLocalMirrors(t *testing.T) {
 	tx := git.Transaction{
 		{Mode: git.FastForward, Ref: "refs/heads/main", New: "merge"},
-		{Ref: requestRefs + "main/topic", Old: "marker"},
-		{Ref: "refs/heads/" + requestBranches + "main/other", Old: "marker"},
+		{Ref: protocol.Requests + "main/topic", Old: "marker"},
+		{Ref: "refs/heads/" + protocol.RequestBranches + "main/other", Old: "marker"},
 		{Ref: git.Branch(hotfixBranch("prod")), Old: "tip"},
-		{Ref: eventRefs + "main", Old: "last", New: "next"},
+		{Ref: protocol.Events + "main", Old: "last", New: "next"},
 	}
 	want := "update refs/trib/branches/main merge\nupdate refs/remotes/origin/main merge\ndelete refs/trib/branches/trib/hotfix/prod\nupdate refs/trib/events/main next\n"
 	if got := localMirrors(tx).UpdateRefInput(); got != want {

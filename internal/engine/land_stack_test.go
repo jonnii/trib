@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jonnii/trib/adapter"
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // plans sets what the adapter for stacks says before and after it made one ready.
@@ -55,7 +56,7 @@ func TestLandingACombinedStack(t *testing.T) {
 				t.Fatalf("%v\n%s", err, a.out)
 			}
 			data, _ := json.Marshal(Worker{Capabilities: []string{combinedStacks}, Updated: time.Now()})
-			if err := b.repo.publish(ctx, workerRefs+"main", string(data), true); err != nil {
+			if err := b.repo.publish(ctx, protocol.Workers+"main", string(data), true); err != nil {
 				t.Fatal(err)
 			}
 			for range 2 {
@@ -110,7 +111,7 @@ func TestLandingACombinedStack(t *testing.T) {
 			}
 			b.stackReviews(pulls)
 			b.mustTick()
-			if a.remoteMain() != base || a.git("ls-remote", "origin", requestPrefix("main")+c.Branch) != "" {
+			if a.remoteMain() != base || a.git("ls-remote", "origin", protocol.RequestPrefix("main")+c.Branch) != "" {
 				t.Fatal("withdrawal left a request or landed")
 			}
 		})

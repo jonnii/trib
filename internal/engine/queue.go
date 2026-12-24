@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jonnii/trib/adapter"
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // Older clients hand work over with a trailer on the branch tip.
@@ -17,14 +18,6 @@ const requestTrailer = "Trib-Land"
 // landedTrailer is in the merge that landed some work. It says which request that
 // was and how long it waited.
 const landedTrailer = "Trib-Landed"
-
-const (
-	// branchRefs is where trib keeps its copy of the remote's branches, so that
-	// it leaves the ones people see alone.
-	branchRefs = tribRefs + "branches/"
-	// queueRefs holds one QueueReport for each branch that work lands on.
-	queueRefs = tribRefs + "queue/"
-)
 
 var (
 	ErrReturned = errors.New("the work was handed back")
@@ -196,7 +189,7 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 	}
 	requests = u.inOrder(requests)
 	var rep QueueReport
-	if err := t.repo.readReport(queueRefs+branch, &rep); err != nil {
+	if err := t.repo.readReport(protocol.Queue+branch, &rep); err != nil {
 		return nil, err
 	}
 	for i := range requests {

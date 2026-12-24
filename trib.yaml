@@ -12,7 +12,7 @@ checks:
   # adapter when installed. Keep both shards on the same set of inputs.
   test:
     run: script/test-engine -run
-    files: &engine [go.mod, go.sum, mise.toml, script/test-engine, adapter, adapters/trib-stacks-stackit, internal/config, internal/engine, internal/git, internal/server]
+    files: &engine [go.mod, go.sum, mise.toml, script/test-engine, adapter, adapters/trib-stacks-stackit, internal/config, internal/engine, internal/git, internal/protocol, internal/server]
   test-rest:
     run: script/test-engine -skip
     files: *engine

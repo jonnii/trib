@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jonnii/trib/adapter"
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // The page has an address, and trib watch has none. So trib watch tells the page when there
@@ -321,7 +322,7 @@ func (l *pageLink) hear(n PageNews) {
 		l.asked.ring()
 		return
 	case NewsPushed:
-		l.pushes.hear(requested(n.Branch))
+		l.pushes.hear(protocol.RequestedBranch(n.Branch))
 	case NewsPull:
 		l.pulls.hear(n.Branch)
 	default:

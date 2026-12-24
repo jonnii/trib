@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jonnii/trib/adapter"
+	"github.com/jonnii/trib/internal/protocol"
 
 	cfg "github.com/jonnii/trib/internal/config"
 )
@@ -23,11 +24,6 @@ import (
 // an Ask under a ref, and the machine that runs trib watch has an adapter deploy it. So
 // deciding takes no access to that machine or to where things run, and what came of it
 // is there even if trib deploys itself and starts again halfway.
-const (
-	promoteRefs = tribRefs + "promote/"
-	askRefs     = promoteRefs + "asked/" // holds the last Ask for each stage
-	doneRefs    = promoteRefs + "done/"  // holds a PromotionReport for each stage
-)
 
 const (
 	// AskFresh is how old a promotion can be when trib first sees it. Nobody expects one
@@ -86,7 +82,7 @@ func (s Stray) String() string {
 }
 
 func (r Repo) promotions(stage string) (rep PromotionReport, err error) {
-	err = r.readReport(doneRefs+stage, &rep)
+	err = r.readReport(protocol.Done+stage, &rep)
 	return rep, err
 }
 
@@ -96,10 +92,10 @@ func (t *Trib) ask(ctx context.Context, stage string, a Ask) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := t.repo.publish(ctx, askRefs+stage, string(data), true); err != nil {
+	if err := t.repo.publish(ctx, protocol.Asked+stage, string(data), true); err != nil {
 		return "", err
 	}
-	return t.repo.ref(askRefs + stage)
+	return t.repo.ref(protocol.Asked + stage)
 }
 
 // Promote shows what a promotion would change. If from is given, it also asks for it,
@@ -201,10 +197,10 @@ var (
 
 // asked returns the last Ask for a stage, and its ID.
 func (t *Trib) asked(stage string) (id string, a Ask, err error) {
-	if id, err = t.repo.ref(askRefs + stage); err != nil || id == "" {
+	if id, err = t.repo.ref(protocol.Asked + stage); err != nil || id == "" {
 		return "", a, err
 	}
-	return id, a, t.repo.readReport(askRefs+stage, &a)
+	return id, a, t.repo.readReport(protocol.Asked+stage, &a)
 }
 
 // answer returns what came of an Ask, which is empty if nothing did yet.
@@ -546,7 +542,7 @@ func (p *promoter) report(ctx context.Context, stage Stage, rep PromotionReport)
 	if err != nil {
 		return err
 	}
-	err = p.events.flush(ctx, nil, changing(nil, strings.TrimPrefix(doneRefs, tribRefs)+stage.Name, data)...)
+	err = p.events.flush(ctx, nil, changing(nil, strings.TrimPrefix(protocol.Done, protocol.Root)+stage.Name, data)...)
 	p.page.tell()
 	return err
 }

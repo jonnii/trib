@@ -1,0 +1,54 @@
+// Package protocol defines the Git names shared by TRIB clients and watchers.
+package protocol
+
+import (
+	"net/url"
+	"strings"
+)
+
+const (
+	Root     = "refs/trib/"
+	Branches = Root + "branches/" // private local copies of remote branches
+	Events   = Root + "events/"   // one log per target branch
+	Queue    = Root + "queue/"    // one queue report per target branch
+	Live     = Root + "live/"     // current checks per stage
+	Workers  = Root + "workers/"  // disposable heartbeats
+	Passes   = Root + "passes/"   // history of confidence tags per stage
+	Hotfixes = Root + "hotfixes/" // one report per stage
+	Promote  = Root + "promote/"
+	Asked    = Promote + "asked/" // latest promotion request per stage
+	Done     = Promote + "done/"  // promotion results per stage
+
+	Requests        = Root + "requests/"
+	RequestBranches = "trib/requests/" // for clients that can only push branches
+	HotfixBranches  = "trib/hotfix/"
+)
+
+// FetchRefspecs mirrors shared refs in place and keeps remote heads separate
+// from local work. Fetch only known namespaces so pruning spares local refs.
+func FetchRefspecs() []string {
+	var specs []string
+	for _, prefix := range []string{
+		"refs/tags/confidence/", "refs/tags/env/", Passes, Live, Workers,
+		Requests, Queue, Events, Promote, Hotfixes,
+	} {
+		specs = append(specs, "+"+prefix+"*:"+prefix+"*")
+	}
+	return append(specs, "+refs/heads/*:"+Branches+"*")
+}
+
+// RequestPrefix escapes slashes so release and release/next cannot overlap.
+func RequestPrefix(target string) string { return Requests + url.PathEscape(target) + "/" }
+
+// RequestBranchPrefix is the branch-only counterpart of RequestPrefix.
+func RequestBranchPrefix(target string) string { return RequestBranches + url.PathEscape(target) + "/" }
+
+// RequestedBranch maps a push of a request marker back to the work it names.
+func RequestedBranch(pushed string) string {
+	if rest, ok := strings.CutPrefix(pushed, RequestBranches); ok {
+		if _, branch, ok := strings.Cut(rest, "/"); ok {
+			return branch
+		}
+	}
+	return pushed
+}

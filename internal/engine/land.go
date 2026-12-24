@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // Land hands over the current branch, to be merged into the target branch by
@@ -67,7 +69,7 @@ func (t *Trib) checkLanding(head, ref, target string) error {
 		return err
 	} else if s != "" {
 		var rep QueueReport
-		if err := t.repo.readReport(queueRefs+target, &rep); err != nil {
+		if err := t.repo.readReport(protocol.Queue+target, &rep); err != nil {
 			return err
 		}
 		if rep.Quarantine.open() && !rep.Quarantine.keeps(s) {

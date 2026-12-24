@@ -19,6 +19,7 @@ import (
 	"time"
 
 	cfg "github.com/jonnii/trib/internal/config"
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // simOptions says what happens in a simulation. Zero values are a quiet one.
@@ -167,7 +168,7 @@ func (p *party) run(cmd *exec.Cmd) error {
 			refs = append(refs, pushed{commit, ref})
 		}
 		commit, ref = refs[0].commit, refs[0].ref // the others only go along
-		if strings.HasPrefix(ref, eventRefs) && len(refs) > 1 {
+		if strings.HasPrefix(ref, protocol.Events) && len(refs) > 1 {
 			commit, ref = refs[1].commit, refs[1].ref // it is about how this changed
 		}
 	}
@@ -216,7 +217,7 @@ func (p *party) run(cmd *exec.Cmd) error {
 // published inspects the successful push before its caller gets an answer.
 func (p *party) published(refs []pushed, kind string) bool {
 	for _, r := range refs {
-		if r.ref != eventRefs+"main" {
+		if r.ref != protocol.Events+"main" {
 			continue
 		}
 		data, err := p.repo.git("cat-file", "blob", r.commit+":"+reportFile)
@@ -243,7 +244,7 @@ func (p *party) arrived(kind string, refs []pushed) {
 	p.publications = append(p.publications, refs)
 	p.mu.Unlock()
 	for _, r := range refs {
-		if strings.HasPrefix(r.ref, queueRefs) {
+		if strings.HasPrefix(r.ref, protocol.Queue) {
 			p.moved("queue", r.ref, r.commit)
 			p.look(r.ref, r.commit)
 		} else if r.ref == "refs/heads/main" {
@@ -292,7 +293,7 @@ func (p *party) kind(ref, commit string) string {
 		return "main"
 	case strings.HasPrefix(ref, "refs/tags/"):
 		return "tag"
-	case ref == queueRefs+"main":
+	case ref == protocol.Queue+"main":
 		return "queue"
 	}
 	return ref
@@ -349,7 +350,7 @@ func (p *party) look(ref, commit string) {
 	for _, v := range rep.Returned {
 		p.returned[v.Request] = v
 	}
-	if ref != queueRefs+"main" {
+	if ref != protocol.Queue+"main" {
 		return // the rest is about main
 	}
 	if stopped := rep.Stopped != nil; stopped != p.stopped {
@@ -642,7 +643,7 @@ func readCode(dir string) (code, error) {
 func (w *world) watch() {
 	kinds := []string{"", "main", "tag", "queue", "quarantine", "put back", "revert", "after quarantine"}
 	if w.fixes > 0 {
-		kinds = append(kinds, "refs/heads/"+hotfixBranch("production"), queueRefs+hotfixBranch("production"), hotfixRefs+"production", doneRefs+"production")
+		kinds = append(kinds, "refs/heads/"+hotfixBranch("production"), protocol.Queue+hotfixBranch("production"), protocol.Hotfixes+"production", protocol.Done+"production")
 	}
 	var p *party
 	for n := 0; w.ctx.Err() == nil; n++ {
@@ -733,7 +734,7 @@ func (p *party) awaitQuarantine(ctx context.Context) {
 
 // queue returns what the watcher last said about the work waiting to land.
 func (p *party) queue() (rep QueueReport) {
-	if err := p.repo.readReport(queueRefs+"main", &rep); err != nil {
+	if err := p.repo.readReport(protocol.Queue+"main", &rep); err != nil {
 		p.fail("reading the queue: %v", err)
 	}
 	return rep
@@ -741,7 +742,7 @@ func (p *party) queue() (rep QueueReport) {
 
 func TestQuarantineOnlyMovesMainOutOfLine(t *testing.T) {
 	p := party{world: &world{seen: map[string]int{}}, name: "watcher"}
-	p.arrived("quarantine", []pushed{{"rollback", "refs/heads/main"}, {"event", eventRefs + "main"}, {"report", liveRefs + "fast"}})
+	p.arrived("quarantine", []pushed{{"rollback", "refs/heads/main"}, {"event", protocol.Events + "main"}, {"report", protocol.Live + "fast"}})
 	var quarantined []string
 	for _, m := range p.moves {
 		if m.kind == "quarantine" {

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jonnii/trib/adapter"
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // CheckNewsThroughThePage makes sure that work lands as soon as the forge says that there is
@@ -121,7 +122,7 @@ func TestTheForgeStopsTelling(t *testing.T) {
 	if l.quiet() {
 		t.Error("relies on the forge, which didn't tell about a branch")
 	}
-	l.hear(PageNews{Kind: adapter.Pushed, Branch: requestBranchPrefix("release/next") + "team/b"})
+	l.hear(PageNews{Kind: adapter.Pushed, Branch: protocol.RequestBranchPrefix("release/next") + "team/b"})
 	l.looking()
 	l.found([]Event{{Kind: WorkHandedOver, Branch: "team/b"}})
 	if !l.quiet() {

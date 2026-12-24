@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 func TestWorkerReportsBuild(t *testing.T) {
@@ -46,7 +48,7 @@ func TestWorkerHeartbeat(t *testing.T) {
 func TestQuietWorker(t *testing.T) {
 	a, b := twoMachines(t)
 	data, _ := json.Marshal(Worker{Version: "123456789", Updated: time.Now().Add(-quietAfter), Checks: []CheckStatus{{State: "running"}}})
-	if err := b.repo.publish(context.Background(), workerRefs+"main", string(data), true); err != nil {
+	if err := b.repo.publish(context.Background(), protocol.Workers+"main", string(data), true); err != nil {
 		t.Fatal(err)
 	}
 	w := a.queued().Worker
@@ -80,7 +82,7 @@ func TestQueueRecoversActiveAttempt(t *testing.T) {
 		{q.id(), 0, "checking"}, {"previous", 0, "waiting"}, {q.id(), quietAfter, "waiting"},
 	} {
 		data, _ := json.Marshal(Worker{Updated: now.Add(-tc.age), Request: tc.id, Checks: []CheckStatus{{Name: "test", State: "running", Started: &now}}})
-		if err := b.repo.publish(context.Background(), workerRefs+"main", string(data), true); err != nil {
+		if err := b.repo.publish(context.Background(), protocol.Workers+"main", string(data), true); err != nil {
 			t.Fatal(err)
 		}
 		got := a.queued()

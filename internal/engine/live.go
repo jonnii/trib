@@ -18,12 +18,12 @@ import (
 	"time"
 
 	"github.com/jonnii/trib/internal/config"
+	"github.com/jonnii/trib/internal/protocol"
 )
 
-// liveRefs holds one ref for each stage, saying what is being checked now. It
+// protocol.Live holds one ref for each stage, saying what is being checked now. It
 // travels through the repository like the tags do, so that watching the work
 // needs access to the repository and never to the machine doing it.
-const liveRefs = tribRefs + "live/"
 
 // beat is how often a report is repeated while checks run. A reader can take one
 // that stops for longer than quietAfter to mean that whatever sent it has gone.
@@ -102,7 +102,7 @@ func (r *reporter) update(change func(*Report)) {
 	events := stageEvents(r.stage, &was, &r.report)
 	if r.recorded() {
 		if data, err := json.Marshal(r.report); err == nil {
-			events = changing(events, strings.TrimPrefix(liveRefs, tribRefs)+r.stage, data)
+			events = changing(events, strings.TrimPrefix(protocol.Live, protocol.Root)+r.stage, data)
 		}
 	}
 	r.events.record(events...)
@@ -269,7 +269,7 @@ func (t *Trib) startReporting(ctx context.Context) (stop func()) {
 			return
 		}
 		if err == nil {
-			err = t.repo.publish(ctx, liveRefs+stage, string(data), shared)
+			err = t.repo.publish(ctx, protocol.Live+stage, string(data), shared)
 			t.page.tell()
 		}
 		if err != nil && ctx.Err() == nil && !complained {
@@ -403,7 +403,7 @@ var usesSHA256 = regexp.MustCompile(`(?i)objectformat\s*=\s*sha256`)
 
 // report returns what was last published about a stage, or an empty report.
 func (r Repo) report(stage string) (rep Report, err error) {
-	err = r.readReport(liveRefs+stage, &rep)
+	err = r.readReport(protocol.Live+stage, &rep)
 	return rep, err
 }
 

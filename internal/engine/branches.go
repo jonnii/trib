@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // Branch is work that nobody has handed over yet.
@@ -79,7 +81,7 @@ type tip struct {
 func (r Repo) tips(head string) ([]tip, error) {
 	out, err := r.git("for-each-ref", "--no-merged="+head, "--sort=refname", "--sort=committerdate",
 		"--format=%(objectname)%00%(refname)%00%(committerdate:iso-strict)%00%(authorname)%00%(authoremail:trim)%00"+
-			"%(contents:trailers:key="+requestTrailer+",valueonly,separator=%x2C)%00%(contents:subject)", branchRefs)
+			"%(contents:trailers:key="+requestTrailer+",valueonly,separator=%x2C)%00%(contents:subject)", protocol.Branches)
 	if err != nil {
 		return nil, err
 	}
@@ -89,14 +91,14 @@ func (r Repo) tips(head string) ([]tip, error) {
 		if len(f) != 7 {
 			return nil, fmt.Errorf("unexpected output from git for-each-ref: %q", line)
 		}
-		if strings.HasPrefix(f[1], branchRefs+requestBranches) {
+		if strings.HasPrefix(f[1], protocol.Branches+protocol.RequestBranches) {
 			continue
 		}
 		when, err := time.Parse(time.RFC3339, f[2])
 		if err != nil {
 			return nil, err
 		}
-		found = append(found, tip{sha: f[0], branch: strings.TrimPrefix(f[1], branchRefs), time: when,
+		found = append(found, tip{sha: f[0], branch: strings.TrimPrefix(f[1], protocol.Branches), time: when,
 			author: f[3], email: f[4], lands: f[5], title: f[6]})
 	}
 	return found, nil

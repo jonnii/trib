@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/jonnii/trib/adapter"
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 func TestMain(m *testing.M) {
@@ -159,7 +160,7 @@ func toPush(r Repo, args []string) (reports map[string]string, there Repo, ok bo
 }
 
 func isReport(ref string) bool {
-	return strings.HasPrefix(ref, workerRefs) || strings.HasPrefix(ref, liveRefs) || strings.HasPrefix(ref, queueRefs) || strings.HasPrefix(ref, eventRefs) || strings.HasPrefix(ref, promoteRefs)
+	return strings.HasPrefix(ref, protocol.Workers) || strings.HasPrefix(ref, protocol.Live) || strings.HasPrefix(ref, protocol.Queue) || strings.HasPrefix(ref, protocol.Events) || strings.HasPrefix(ref, protocol.Promote)
 }
 
 // copyReports does what git would to bring reports to another repository. It reports false
@@ -1106,7 +1107,7 @@ func TestReportsThatStopOrGoOutOfDate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := f.repo.publish(context.Background(), liveRefs+"fast", string(data), false); err != nil {
+		if err := f.repo.publish(context.Background(), protocol.Live+"fast", string(data), false); err != nil {
 			t.Fatal(err)
 		}
 	}

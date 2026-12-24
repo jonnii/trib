@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // quarantining is healing, but the second machine quarantines commits instead.
@@ -21,8 +23,8 @@ func quarantining(t *testing.T, config string, files ...string) (a, b *fixture) 
 
 func (f *fixture) quarantineOver() bool {
 	var rep QueueReport
-	f.git("fetch", "-q", "origin", "+"+queueRefs+"*:"+queueRefs+"*")
-	if err := f.repo.readReport(queueRefs+"main", &rep); err != nil {
+	f.git("fetch", "-q", "origin", "+"+protocol.Queue+"*:"+protocol.Queue+"*")
+	if err := f.repo.readReport(protocol.Queue+"main", &rep); err != nil {
 		f.t.Fatal(err)
 	}
 	return rep.Quarantine != nil && !rep.Quarantine.open()
@@ -276,7 +278,7 @@ func TestBrokenWorkIsHandedBackAfterACheckFromNothingFailed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := b.repo.publish(context.Background(), liveRefs+"fast", string(data), true); err != nil {
+	if err := b.repo.publish(context.Background(), protocol.Live+"fast", string(data), true); err != nil {
 		t.Fatal(err)
 	}
 	a.work("work", "broken", "")

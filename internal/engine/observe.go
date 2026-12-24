@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jonnii/trib/adapter"
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // observer writes down what others do: it looks at the repository, and at how that differs
@@ -116,7 +117,7 @@ func (o *observer) look(ctx context.Context, every time.Duration) error {
 		}
 	}
 	refs, err := o.repo.git("for-each-ref", "--format=%(objectname) %(refname)", "refs/remotes/"+remoteName+"/"+o.branch,
-		"refs/tags/confidence", "refs/tags/env", doneRefs, branchRefs, requestPrefix(o.branch))
+		"refs/tags/confidence", "refs/tags/env", protocol.Done, protocol.Branches, protocol.RequestPrefix(o.branch))
 	if err != nil || refs == o.looked {
 		return err
 	}
@@ -307,7 +308,7 @@ func (o *observer) changed(before, handed map[string]string, head string, first 
 	}
 	for _, name := range slices.Sorted(maps.Keys(gone)) {
 		e := Event{Kind: WorkGone, Branch: name, Commit: gone[name], Why: "the branch was deleted"}
-		if there, err := o.repo.ref(branchRefs + name); err != nil {
+		if there, err := o.repo.ref(protocol.Branches + name); err != nil {
 			return nil, err
 		} else if there != "" {
 			e.Why = o.branch + " has all of it"
