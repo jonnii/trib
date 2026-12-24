@@ -42,7 +42,7 @@ func (r Repo) log(head string, tips []string, args ...string) (string, error) {
 		return r.git(append(args, revisions...)...)
 	}
 	// That could be too much for a command line.
-	return r.gitInput(context.Background(), strings.Join(revisions, "\n")+"\n", append(args, "--stdin")...)
+	return r.commands().Input(context.Background(), strings.Join(revisions, "\n")+"\n", append(args, "--stdin")...)
 }
 
 // work lists the commits that lead to some others and that head doesn't have. A commit
@@ -99,7 +99,7 @@ func announced(commits []workCommit, branch string) (last *workCommit, began tim
 // ownBranch returns the current branch and its newest commit, if that is a branch to
 // work on, and fetches what it is meant to land on.
 func (t *Trib) ownBranch(ctx context.Context, target string) (branch, head, ref string, err error) {
-	branch, err = t.repo.currentBranch()
+	branch, err = t.repo.commands().CurrentBranch(ctx)
 	if err != nil {
 		return "", "", "", errors.New("not on a branch; make one with git switch -c")
 	}
@@ -202,12 +202,12 @@ func (r Repo) shown(branch string) (commit string, when time.Time, err error) {
 
 // tell puts an empty commit about a branch on top of it, here and on the remote.
 func (t *Trib) tell(ctx context.Context, branch, head, title, trailer string) error {
-	commit, err := t.repo.gitInput(ctx, fmt.Sprintf("%s\n\n%s: %s\n", title, trailer, branch),
+	commit, err := t.repo.commands().Input(ctx, fmt.Sprintf("%s\n\n%s: %s\n", title, trailer, branch),
 		"-c", "commit.gpgSign=false", "commit-tree", head+"^{tree}", "-p", head)
 	if err != nil {
 		return err
 	}
-	if _, err := t.repo.remoteGit(ctx, "push", "--quiet", "--no-verify", remoteName, commit+":refs/heads/"+branch); err != nil {
+	if _, err := t.repo.commands().Remote(ctx, "push", "--quiet", "--no-verify", remoteName, commit+":refs/heads/"+branch); err != nil {
 		return err
 	}
 	// It has the same files, so the checkout and staged files still fit.

@@ -1,8 +1,6 @@
 package engine
 
 import (
-	"bytes"
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -57,12 +55,6 @@ type Trib struct {
 	// skip has checks that trib commit leaves out, for a hotfix that can't wait for them.
 	skip    []string
 	skipWhy string
-
-	// remembers makes checks that pass count for later runs of trib commit too.
-	remembers bool
-	// failing hears of a check as soon as it has failed, even if what earlier runs left
-	// could be why and it is about to run again from nothing.
-	failing func(check string)
 
 	passed map[string]time.Duration // how long checks this process has seen pass took, by key
 	failed string                   // the last commit this process saw fail
@@ -593,162 +585,6 @@ func (t *Trib) share(ctx context.Context, branch string, p *plan) error {
 	}
 }
 
-// runChecks runs the checks that have no evidence, all at once, and returns a
-// trailer for each. note hears how each one is getting on, unless it is nil. It lets every check finish, so one run reports every failure.
-func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedCheck, note func(int, func(*CheckStatus))) ([]string, error) {
-	var (
-		wg       sync.WaitGroup
-		mu       sync.Mutex // guards t.out and errs
-		errs     []error
-		failed   []plannedCheck
-		twice    = true
-		printed  strings.Builder
-		trailers = make([]string, len(checks))
-	)
-	if note == nil {
-		note = func(int, func(*CheckStatus)) {}
-	}
-	pool, _ := t.backend.(*Pool)
-	order := make([]int, len(checks))
-	for i := range order {
-		order[i] = i
-	}
-	if pool != nil {
-		// Keep progress and trailers in configuration order.
-		slices.SortStableFunc(order, func(i, j int) int { return cmp.Compare(checks[j].typical, checks[i].typical) })
-	}
-	for _, i := range order {
-		c := checks[i]
-		// A pass is remembered so that retrying a refused push doesn't repeat it.
-		mu.Lock()
-		took, seen := t.passed[c.key]
-		mu.Unlock()
-		// Unless it turned out that this check can pass when it shouldn't.
-		distrusted := t.live.distrusts(c.name)
-		if seen && !distrusted {
-			note(i, func(s *CheckStatus) { s.State = "passed" })
-			if c.evidence == "" {
-				trailers[i] = trailer(c.name, c.key, took)
-			}
-			if t.remembers {
-				mu.Lock()
-				fmt.Fprintf(t.out, "  skip  %-12s already passed here, in %s\n", c.name, round(took))
-				mu.Unlock()
-			}
-			continue
-		}
-		if c.evidence != "" && !distrusted {
-			mu.Lock()
-			fmt.Fprintf(t.out, "  skip  %-12s already passed, evidence in %s\n", c.name, short(c.evidence))
-			mu.Unlock()
-			continue
-		}
-		t.giveWay()
-		turn := func(running bool) {
-			state, started := "waiting", (*time.Time)(nil)
-			if running {
-				now := time.Now()
-				state, started = "running", &now
-			}
-			note(i, func(s *CheckStatus) { s.State, s.Started, s.Evidence = state, started, "" })
-		}
-		turn(!saysTurns(t.backend))
-		// Wait only for submission, never for a result. Launch order alone
-		// cannot ensure that the longest job reaches an idle worker first.
-		var queued chan struct{}
-		if pool != nil && c.typical > 0 {
-			queued = make(chan struct{})
-		}
-		wg.Go(func() {
-			var output bytes.Buffer
-			job, err := t.job(c, commit)
-			job.Turn = turn
-			job.Keep, job.Once, job.Forget = c.keep && !t.clean && !distrusted, c.once, distrusted
-			doubted := false
-			if t.failing != nil {
-				job.Doubt = func(output []byte, took time.Duration) {
-					mu.Lock()
-					defer mu.Unlock()
-					doubted = true
-					fmt.Fprintf(t.out, "  FAIL  %-12s run %s\n%s        making sure: running %s again without files kept from earlier runs\n",
-						c.name, round(took), output, c.name)
-					t.failing(c.name)
-				}
-			}
-			var res Result
-			if err == nil {
-				if queued != nil {
-					job.typical = c.typical
-					res, err = pool.run(ctx, job, &output, queued)
-				} else {
-					res, err = t.backend.Run(ctx, job, &output)
-				}
-			} else if queued != nil {
-				close(queued)
-			}
-			mu.Lock()
-			defer mu.Unlock()
-			if err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", c.name, err))
-				note(i, func(s *CheckStatus) { s.State, s.Started = "waiting", nil })
-				return
-			}
-			word, state := "pass", "passed"
-			if !res.Passed {
-				word, state, failed = "FAIL", "failed", append(failed, c)
-				twice = twice && res.Twice
-			}
-			note(i, func(s *CheckStatus) { s.State, s.Seconds = state, res.Run.Seconds() })
-			if res.Passed {
-				output.Reset() // only failures are worth reading
-			}
-			fmt.Fprintf(t.out, "  %s  %-12s run %s, setup %s, queue %s\n",
-				word, c.name, round(res.Run), round(res.Setup), round(res.Queue))
-			for _, note := range []string{c.note, res.Note} {
-				if note != "" {
-					fmt.Fprintf(t.out, "        %s\n", note)
-				}
-			}
-			if doubted && !res.Passed {
-				fmt.Fprintf(t.out, "        it failed again from nothing, so files kept from earlier runs aren't why\n")
-			} else {
-				t.out.Write(output.Bytes())
-			}
-			if !res.Passed && t.failing != nil {
-				t.failing(c.name)
-			}
-			if !res.Passed {
-				fmt.Fprintf(&printed, "%s:\n%s\n", c.name, output.Bytes())
-				return
-			}
-			if distrusted {
-				t.live.trust(c.name)
-			}
-			if t.passed == nil {
-				t.passed = map[string]time.Duration{}
-			}
-			t.passed[c.key] = res.Run
-			trailers[i] = trailer(c.name, c.key, res.Run)
-			if t.remembers {
-				if err := t.repo.remember(trailers[i]); err != nil {
-					fmt.Fprintf(t.out, "        couldn't note that it passed: %v\n", err)
-				}
-			}
-		})
-		if queued != nil {
-			<-queued
-		}
-	}
-	wg.Wait()
-	if len(errs) > 0 {
-		return nil, errors.Join(errs...)
-	}
-	if len(failed) > 0 {
-		return nil, &failure{failed, printed.String(), twice}
-	}
-	return trailers, nil
-}
-
 // staged is what is about to be committed, and the stage it has to pass.
 type staged struct {
 	tree, head string
@@ -766,7 +602,7 @@ func (t *Trib) Skip(checks, why string) error {
 }
 
 func (t *Trib) staging(name string) (*staged, error) {
-	tree, err := t.repo.git("write-tree")
+	tree, err := t.repo.commands().WriteTree(context.Background())
 	if err != nil {
 		return nil, err
 	}
@@ -810,7 +646,7 @@ func (t *Trib) Commit(ctx context.Context, stageName string, gitArgs []string) e
 	if err != nil {
 		return err
 	}
-	trailers, err := t.checkStaged(ctx, s)
+	trailers, err := t.checkStaged(ctx, s, t.out, nil)
 	if err != nil {
 		return err
 	}
@@ -818,7 +654,11 @@ func (t *Trib) Commit(ctx context.Context, stageName string, gitArgs []string) e
 }
 
 // checkStaged runs the checks, and returns the evidence.
-func (t *Trib) checkStaged(ctx context.Context, s *staged) ([]string, error) {
+func (engine *Trib) checkStaged(ctx context.Context, s *staged, out io.Writer, onFailure func(string)) ([]string, error) {
+	// The index snapshot shares the repository and backend with its caller.
+	// Its reporter, output and remembered passes live only for this attempt.
+	t := newTrib(engine.repo, engine.backend, out)
+	t.clean = engine.clean
 	// Backends run commits, so wrap the staged files in one no branch points to.
 	candidate, err := t.repo.git("-c", "commit.gpgSign=false", "commit-tree", s.tree, "-p", s.head, "-m", "trib: staged files")
 	if err != nil {
@@ -842,13 +682,13 @@ func (t *Trib) checkStaged(ctx context.Context, s *staged) ([]string, error) {
 		return nil, err
 	}
 	// An earlier try may have got some of the way with the same files.
-	t.remembers = true
 	if !t.clean {
 		if t.passed, err = t.repo.remembered(); err != nil {
 			return nil, err
 		}
 	}
-	trailers, err := t.runChecks(ctx, candidate, checks, nil)
+	run := checkRun{Trib: t, persist: true, onFailure: onFailure}
+	trailers, err := run.execute(ctx, candidate, checks, nil)
 	if ctx.Err() != nil {
 		return nil, errors.New("stopped before every check had an answer, so nothing was committed; run it again to go on with the rest")
 	}
@@ -857,7 +697,7 @@ func (t *Trib) checkStaged(ctx context.Context, s *staged) ([]string, error) {
 
 // commitStaged commits the staged files, if they are still what was checked.
 func (t *Trib) commitStaged(s *staged, trailers, gitArgs []string) error {
-	if now, err := t.repo.git("write-tree"); err != nil {
+	if now, err := t.repo.commands().WriteTree(context.Background()); err != nil {
 		return err
 	} else if now != s.tree {
 		return errors.New("staged files changed while the checks ran, so nothing was committed")

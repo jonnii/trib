@@ -90,6 +90,10 @@ func pathspecs(patterns []string) (specs []string) {
 // says what is wrong with the patterns. What git needs to treat the files the same way
 // comes along: the .gitignore and .gitattributes in the directories that lead to them.
 func (r Repo) only(tree string, patterns []string) (subset, unmatched string, err error) {
+	return r.selectFiles(tree, patterns, literalPaths(patterns))
+}
+
+func (r Repo) selectFiles(tree string, patterns []string, literal bool) (subset, unmatched string, err error) {
 	tmp, err := os.MkdirTemp("", "trib-index-")
 	if err != nil {
 		return "", "", err
@@ -97,7 +101,14 @@ func (r Repo) only(tree string, patterns []string) (subset, unmatched string, er
 	defer os.RemoveAll(tmp)
 	env := []string{"GIT_INDEX_FILE=" + filepath.Join(tmp, "index")}
 	git := func(input string, args ...string) (string, error) {
-		return r.gitEnv(context.Background(), env, input, args...)
+		return r.commands().RunEnv(context.Background(), env, input, args...)
+	}
+	if literal {
+		entries, why, err := r.literalEntries(tree, patterns)
+		if err != nil || why != "" {
+			return "", why, err
+		}
+		return writeSubset(git, entries)
 	}
 	if _, err := git("", "read-tree", tree); err != nil {
 		return "", "", err
@@ -141,9 +152,13 @@ func (r Repo) only(tree string, patterns []string) (subset, unmatched string, er
 	if err := os.Remove(filepath.Join(tmp, "index")); err != nil {
 		return "", "", err
 	}
-	if _, err := git(entries.String(), "update-index", "-z", "--index-info"); err != nil {
+	return writeSubset(git, entries.String())
+}
+
+func writeSubset(git func(string, ...string) (string, error), entries string) (string, string, error) {
+	if _, err := git(entries, "update-index", "-z", "--index-info"); err != nil {
 		return "", "", err
 	}
-	subset, err = git("", "write-tree")
+	subset, err := git("", "write-tree")
 	return subset, "", err
 }

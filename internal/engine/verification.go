@@ -59,7 +59,7 @@ func (r Repo) advanceConfidence(ctx context.Context, stage Stage, target, old st
 // The first update is the authoritative ref for this verification.
 func (r Repo) publishVerification(ctx context.Context, tx git.Transaction, shared bool) error {
 	if shared {
-		if _, err := r.remoteGit(ctx, tx.PushArgs(remoteName)...); err != nil {
+		if _, err := r.commands().Remote(ctx, tx.PushArgs(remoteName)...); err != nil {
 			return err
 		}
 	}
@@ -72,7 +72,7 @@ func (r Repo) publishVerification(ctx context.Context, tx git.Transaction, share
 		}
 	}
 	// Let Git finish the local transaction even when a watcher stops mid-update.
-	_, err := r.gitInput(context.Background(), tx.UpdateRefInput(), "update-ref", "--stdin")
+	_, err := r.commands().Input(context.Background(), tx.UpdateRefInput(), "update-ref", "--stdin")
 	return err
 }
 

@@ -945,7 +945,7 @@ func (q Request) byHand(branch string) string {
 
 // LandHotfix is Land for work that goes on top of what a stage's environment runs.
 func (t *Trib) LandHotfix(ctx context.Context, main, stage, title string, wait bool, limit, every time.Duration) error {
-	branch, err := t.repo.currentBranch()
+	branch, err := t.repo.commands().CurrentBranch(ctx)
 	if err != nil || branch == main {
 		return fmt.Errorf("a hotfix needs a branch of its own; make one with trib hotfix %s fix/something", stage)
 	}
