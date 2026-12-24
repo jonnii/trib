@@ -581,6 +581,10 @@ Opening a branch highlights its dependencies and the work that builds on it. Pic
 **Follow branch** to keep its position above the river while you look at other work.
 The link remembers the branch and shows where it landed while it is in the recent history.
 
+If [workers](#running-checks-on-other-machines) run the checks, a line under the stages has a
+place for each check that they can run at once, hatched where one runs. Pick it to see what
+each worker runs, for how long, and what waits for one.
+
 On wide screens the right column shows work and recent landings until you select something.
 On a phone, details open full screen with matching events below them.
 
