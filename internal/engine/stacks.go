@@ -91,7 +91,7 @@ func (l *lander) learnStacks(ctx context.Context, config *Config, u *unlanded, r
 type unlanded struct {
 	target  string
 	tips    map[string]string          // the newest commit of each branch
-	asks    map[string]string          // request ID by submitted commit
+	asks    map[string]RequestID       // request ID by submitted commit
 	work    []workCommit               // a commit comes before its parents
 	commits map[string]workCommit      // the same by commit
 	parents map[string][]string        // of each commit
@@ -103,7 +103,7 @@ func (r Repo) unlanded(target, head string, requests []Request) (*unlanded, erro
 	if err != nil {
 		return nil, err
 	}
-	u := &unlanded{target: target, tips: map[string]string{}, asks: map[string]string{}, commits: map[string]workCommit{}, parents: map[string][]string{}, below: map[string]map[string]bool{}}
+	u := &unlanded{target: target, tips: map[string]string{}, asks: map[string]RequestID{}, commits: map[string]workCommit{}, parents: map[string][]string{}, below: map[string]map[string]bool{}}
 	for _, tip := range tips {
 		if tip.branch != target {
 			u.tips[tip.branch] = tip.sha
@@ -255,7 +255,7 @@ func (l *lander) holdBack(u *unlanded, head string, requests []Request) error {
 		config = &Config{} // whoever needs it says so, and what mends it can land
 	}
 	var behind []Verdict
-	gateWait := map[string]time.Duration{}
+	gateWait := map[RequestID]time.Duration{}
 	for _, q := range requests {
 		if verdict(l.report.Returned, q.id()) != nil {
 			continue

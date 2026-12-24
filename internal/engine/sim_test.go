@@ -397,7 +397,7 @@ func (w *world) rightly(v Verdict) {
 		}
 		return
 	}
-	tree := strings.Fields(w.setUp(p.repo.Dir, "merge-tree", "--write-tree", "--no-messages", m[2], v.Request))[0]
+	tree := strings.Fields(w.setUp(p.repo.Dir, "merge-tree", "--write-tree", "--no-messages", m[2], string(v.Request)))[0]
 	for _, check := range v.Checks {
 		if p.read(tree).fails(check) == "" {
 			if (w.workers.Max > 0 || m[1] == hotfixBranch("production")) && w.ended(v.Time) {

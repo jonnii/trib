@@ -57,7 +57,7 @@ type Pull struct {
 // asking is when an adapter last had to answer, and the requests there were then.
 type asking struct {
 	at    time.Time
-	about map[string]bool
+	about map[RequestID]bool
 }
 
 // due says whether to ask again: the last answer is old, or it doesn't cover some work.
@@ -66,7 +66,7 @@ func (a *asking) due(requests []Request, after time.Duration) bool {
 }
 
 func (a *asking) asked(requests []Request) {
-	a.at, a.about = time.Now(), map[string]bool{}
+	a.at, a.about = time.Now(), map[RequestID]bool{}
 	for _, q := range requests {
 		a.about[q.id()] = true
 	}
