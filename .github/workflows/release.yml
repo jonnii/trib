@@ -106,4 +106,9 @@ jobs:
             tar -C out -czf "dist/trib-$VERSION-$os-$arch.tar.gz" .
           done
           (cd dist && sha256sum -- *.tar.gz > checksums.txt)
-          gh release create "v$VERSION" dist/* --target "$SHA" --title "v$VERSION" --generate-notes
+          # What people have to know, from all versions that aren't out yet. GitHub adds the rest.
+          while IFS= read -r line; do
+            case $line in "## "*) gh release view "v${line#"## "}" </dev/null >/dev/null 2>&1 && break; continue ;; "# "*) continue ;; esac
+            printf '%s\n' "$line"
+          done < RELEASES.md > out-notes.md
+          gh release create "v$VERSION" dist/* --target "$SHA" --title "v$VERSION" --notes-file out-notes.md --generate-notes

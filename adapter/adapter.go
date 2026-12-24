@@ -57,7 +57,8 @@ type PullsRequest struct {
 	Ask     string `json:"ask"`    // "pulls"
 	Remote  string `json:"remote"` // git's name for where the branches are, such as origin
 	Target  string `json:"target"` // the branch that work lands on, such as main
-	// Branches are the ones on the remote that haven't landed.
+	// Branches are the ones on the remote that haven't landed, and now and then those that
+	// have and that trib is about to delete.
 	Branches []string `json:"branches"`
 }
 
