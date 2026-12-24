@@ -35,9 +35,19 @@ type Job struct {
 	// Env names the only variables that the command gets, besides the ones that nearly
 	// everything needs. Without it, it gets them all.
 	Env []string
+	// Kind is the stage that the check is for, Rank how early that comes, and Aside says that
+	// nobody waits for the answer, as in the search for what broke. With workers, that decides
+	// where the job runs and which one goes first.
+	Kind  string
+	Rank  int
+	Aside bool
+	// Since changes when what earlier runs left can't be trusted any more, on any machine.
+	Since string `json:"-"`
 	// Doubt, if there is one, hears what the job printed when it failed in a way that
 	// earlier runs could be the reason for, before it runs again from nothing.
-	Doubt func(output []byte, took time.Duration)
+	Doubt func(output []byte, took time.Duration) `json:"-"`
+
+	slot string // which of the jobs at once it is, on a worker
 }
 
 // Result is the answer to a job, and where the time went.
@@ -64,6 +74,9 @@ type Local struct {
 	slots chan struct{}
 	trees *sync.Mutex // git can't add a checkout while it removes the last one
 	as    *account    // who checks run as, or nil for the current user
+	// numbers tells the jobs of a worker apart. Each then also has its own directory for
+	// temporary files, because one that another job fills or cleans would be shared state.
+	numbers *slotNumbers
 }
 
 func newLocal(repo Repo, parallel int) *Local {
@@ -130,6 +143,11 @@ func (l *Local) Run(ctx context.Context, job Job, out io.Writer) (res Result, er
 		return res, ctx.Err()
 	}
 	res.Queue = time.Since(start)
+	if l.numbers != nil {
+		n := l.numbers.take()
+		defer l.numbers.back(n)
+		job.slot = fmt.Sprint(n)
+	}
 
 	if job.Forget {
 		if err := l.forget(job.Check); err != nil {
@@ -159,7 +177,7 @@ func (l *Local) runKept(ctx context.Context, job Job, k *kept, out io.Writer, re
 	reusable := false
 	defer func() { k.release(reusable) }()
 	var output bytes.Buffer
-	if err := l.check(ctx, job, k.dir, &output, res); err != nil {
+	if err := l.check(ctx, job, k.dir, k.temp(), &output, res); err != nil {
 		return err
 	}
 	if res.Passed || k.fresh || job.Once {
@@ -204,21 +222,28 @@ func (l *Local) runClean(ctx context.Context, job Job, out io.Writer, res *Resul
 		defer l.trees.Unlock()
 		l.repo.git("worktree", "remove", "--force", dir)
 	}()
+	temp := filepath.Join(tmp, "tmp")
+	if err := os.Mkdir(temp, 0o700); err != nil {
+		return err
+	}
 	if l.as != nil {
 		if err := l.as.give(tmp); err != nil {
 			return err
 		}
 	}
 	res.Setup += time.Since(start)
-	return l.check(ctx, job, dir, out, res)
+	return l.check(ctx, job, dir, temp, out, res)
 }
 
 // check runs a job's command in a checkout. It adds to the time in res, so that a
 // job that has to run twice says how long it really took.
-func (l *Local) check(ctx context.Context, job Job, dir string, out io.Writer, res *Result) error {
+func (l *Local) check(ctx context.Context, job Job, dir, temp string, out io.Writer, res *Result) error {
 	cmd := l.command(ctx, dir, out, "sh", "-c", job.Command)
 	if job.Env != nil {
 		cmd.Env = onlyEnv(cmd.Env, job.Env)
+	}
+	if l.numbers != nil {
+		cmd.Env = append(cmd.Env, SlotVariable+"="+job.slot, "TMPDIR="+temp)
 	}
 	took, err := finish(ctx, cmd)
 	res.Run += took

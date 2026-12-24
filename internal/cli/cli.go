@@ -58,8 +58,17 @@ To get work onto main, make a branch and stage your changes, then run
                                          needs its password in TRIB_PASSWORD
       -check-user name                   run the checks as another user, who
                                          can't read your credentials; needs root
+      -workers :7338                     run the checks on the workers that connect to that
+                                         address, and none here; they need the same
+                                         TRIB_WORK_PASSWORD
       -clean-every 1h                    how often to check from nothing what has
                                          already passed; 0 for never
+  trib work -for http://...:7338         run checks for the trib watch at that address, in a
+                                         clone of its own; the remote can be read-only
+      -take fast=4,soak=3                how many checks of which stages to run at once;
+                                         other=1 is for the rest, and all if left out
+      -most 5                            how many at once in all
+      -check-user name                   as for trib watch
   trib status [-ref main] [-json]        show each stage's tag, what's missing,
                                          what is being checked, what is waiting and
                                          what is being worked on
@@ -129,6 +138,8 @@ func run(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	flags.Usage = func() { fmt.Fprint(flags.Output(), usage) }
 	var ref, stage, checkUser string
+	var workers, watcher, taking string
+	var most int
 	var addr string
 	var title, only, from, page string
 	var follow bool
@@ -168,6 +179,7 @@ func run(ctx context.Context, args []string) error {
 			flags.BoolVar(&quarantining, "quarantine", false, "")
 			flags.StringVar(&checkUser, "check-user", "", "")
 			flags.StringVar(&page, "page", "", "")
+			flags.StringVar(&workers, "workers", "", "")
 		}
 		flags.BoolVar(&clean, "clean", false, "")
 		flags.IntVar(&jobs, "jobs", jobs, "")
@@ -190,6 +202,11 @@ func run(ctx context.Context, args []string) error {
 		}
 		flags.StringVar(&ref, "ref", "main", "")
 		flags.BoolVar(&local, "local", false, "")
+	case "work":
+		flags.StringVar(&watcher, "for", "", "")
+		flags.StringVar(&taking, "take", "", "")
+		flags.IntVar(&most, "most", 0, "")
+		flags.StringVar(&checkUser, "check-user", "", "")
 	case "skill":
 	default:
 		return fmt.Errorf("unknown command %q, see trib help", args[0])
@@ -237,12 +254,39 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("-quarantine needs -land")
 	}
 
+	var take map[string]int
+	if args[0] == "work" {
+		if most < 0 {
+			return errors.New("-most must be at least 1")
+		}
+		if taking == "" {
+			taking = engine.Other + "=" + strconv.Itoa(max(most, 1))
+			if most == 0 {
+				taking = engine.Other + "=" + strconv.Itoa(jobs)
+			}
+		}
+		var err error
+		if take, err = engine.ParseTake(taking); err != nil {
+			return err
+		}
+		if most == 0 {
+			for _, n := range take {
+				most += n
+			}
+		}
+	}
+
 	t, err := engine.Open(".", os.Stdout, engine.Options{
 		Jobs: jobs, CheckUser: checkUser, Local: local, Revert: reverting,
 		Quarantine: quarantining, Clean: clean, CleanEvery: cleanEvery,
 	})
 	if err != nil {
 		return err
+	}
+	if workers != "" {
+		if err := t.Workers(workers, os.Getenv(engine.WorkPasswordVariable)); err != nil {
+			return err
+		}
 	}
 	if page != "" {
 		if local || stage != "" {
@@ -281,6 +325,8 @@ func run(ctx context.Context, args []string) error {
 		return t.Promote(ctx, ref, flags.Arg(0), flags.Arg(1), from, asJSON, !noWait, limit, 3*time.Second)
 	case "run":
 		return t.Run(ctx, ref, stage)
+	case "work":
+		return t.Work(ctx, watcher, os.Getenv(engine.WorkPasswordVariable), take, most)
 	case "watch":
 		return t.Watch(ctx, ref, stage, every, landing)
 	case "explain":

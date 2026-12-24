@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -146,6 +147,8 @@ type plannedCheck struct {
 	evidence string // commit holding passing evidence, or empty
 	keep     bool   // whether it may start from what earlier runs left
 	once     bool   // whether to believe it if that fails
+	kind     string // the stage it is for
+	rank     int    // that stage's place
 }
 
 // plan looks at the newest commit that has reached a stage. The config on the
@@ -205,8 +208,9 @@ func (t *Trib) planCommit(target string, config *Config, stage Stage) (*plan, er
 
 func (t *Trib) planChecks(config *Config, stage Stage, commit string, found map[string]string) ([]plannedCheck, error) {
 	var checks []plannedCheck
+	rank := slices.IndexFunc(config.Stages, func(s Stage) bool { return s.Name == stage.Name })
 	for _, name := range stage.Checks {
-		c := plannedCheck{name: name, Check: config.Checks[name], keep: stage.Environment == ""}
+		c := plannedCheck{name: name, Check: config.Checks[name], keep: stage.Environment == "", kind: stage.Name, rank: rank}
 		if t.live.short(name, c.Check) {
 			c.all, c.note = true, "it needs files that it doesn't declare, so it got all of them"
 		}
@@ -272,6 +276,9 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 	remote, err := t.repo.hasRemote()
 	remote = remote && err == nil && !t.local
 	defer t.page.start(ctx)()
+	if p, ok := t.backend.(*Pool); ok {
+		p.begin(ctx, branch)
+	}
 	var seen *observer
 	if remote {
 		defer t.startRecording(ctx, branch)()

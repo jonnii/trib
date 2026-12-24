@@ -644,7 +644,8 @@ the repository. If it was built without git's information, put the commit in
 
 `deploy/Dockerfile` keeps `trib watch` running on this repository. It needs one
 variable, `TRIB_DEPLOY_KEY`: the private half of a GitHub deploy key with write
-access, which reaches this repository and nothing else. It listens on no ports.
+access, which reaches this repository and nothing else. It listens on no ports, unless you set
+`TRIB_WORKERS`.
 
 Checks run whatever is on main, so the container runs them as a separate user
 with `-check-user`. They can't read the key, but they can read the repository and
@@ -693,6 +694,49 @@ The same image shows the page if you start it with `tini -- trib-start serve`. I
 listens on `PORT`, or 8080, and also needs `TRIB_PASSWORD`. Run it as a separate
 container from the watcher. It never writes to the repository, so give it a
 read-only deploy key.
+
+It is also a [worker](#running-checks-on-other-machines) if you start it with `tini -- trib-start
+work`. That needs a read-only deploy key too, `TRIB_WATCHER` for the address, and
+`TRIB_WORK_PASSWORD`. `TRIB_TAKE` and `TRIB_MOST` say what it takes. Set `TRIB_WORKERS` on the
+watcher to the address to listen on, such as `:7338`, and the same password.
+
+## Running checks on other machines
+
+By default checks run where `trib watch` runs, and for a small project that is enough. With
+workers, `trib watch` only coordinates: it merges, keeps the queue and moves tags, and every
+command in `trib.yaml` runs elsewhere, including the runs that look for what broke.
+
+```sh
+# Both need the same password, of at least 20 characters.
+export TRIB_WORK_PASSWORD=...
+trib watch -land -workers :7338                                  # needs a key that can push
+trib work -for http://watcher.internal:7338 -take fast=2,soak=1  # in a clone of its own
+```
+
+**What a worker takes.** The kind of a check is the stage it is for. `-take fast=4,soak=3 -most 5`
+runs up to four checks of `fast` and three of `soak`, and never more than five in all. `other=1`
+stands for the stages that it doesn't name. Without `-take`, a worker takes everything, as many
+at once as the machine has cores. When there is a choice, checks that somebody waits for go
+first, and those of earlier stages before later ones. A soak that is under way isn't stopped for
+that, so leave room: with the numbers above, two places are never taken by soaks.
+
+**What the jobs on a worker share.** They have one clone, one home directory and so the caches of
+the build tools. Each has its own checkout and its own `TMPDIR`. `TRIB_SLOT` is a number from 0 that no
+other job on the worker has at the time, for checks that need a port or a database.
+[What stays between runs](#what-stays-between-runs) stays on each worker, and a check goes back to
+the worker that ran it last if that has room.
+
+**What it needs.** Workers connect to `trib watch`, so they can come and go. They fetch from the
+remote, and a key that can only read will do. A merge that is being checked is on no branch
+yet, so `trib watch` pushes it to `refs/trib/jobs/` and deletes it a minute after the last check.
+The connection isn't encrypted. Keep it on a private network, or put something in front
+that speaks HTTPS. Use `-check-user` on workers for the reasons [above](#watching-from-a-server).
+Whoever has the password can say that a check passed, so checks don't get to see it.
+
+**When a worker goes away,** or says nothing for 30 seconds, another one gets its job. A job
+that did that to two workers counts as failed, since it may be why. If no worker takes a kind of
+work, it waits, and `trib watch` never runs it itself. `trib status` shows the workers, what they
+run and what waits, and so does `queue.worker.pool` in `trib status -json`.
 
 ## Finding what broke
 

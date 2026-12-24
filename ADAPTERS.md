@@ -186,6 +186,10 @@ A build takes minutes, so the rules above need two additions:
 - If trib no longer wants the answer, it sends SIGTERM. The adapter then stops what it
   started, and exits.
 
+Machines that run `trib work` need no adapter, see [Running checks on other
+machines](README.md#running-checks-on-other-machines). This is for a build system that a team
+already has.
+
 What trib keeps between runs, and running a failed check again from nothing, belong to the
 local backend. Another one brings its own.
 
