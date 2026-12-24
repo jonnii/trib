@@ -22,9 +22,9 @@ type Timing struct {
 }
 
 type CheckTime struct {
-	Name    string  `json:"name"`
-	State   string  `json:"state"` // passed or failed
-	Seconds float64 `json:"seconds"`
+	Name    string     `json:"name"`
+	State   CheckState `json:"state"` // passed or failed
+	Seconds float64    `json:"seconds"`
 }
 
 // newest drops all but the first few timings.
@@ -118,7 +118,7 @@ func (t Timing) cell(check string) string {
 	for _, c := range t.Checks {
 		if c.Name == check {
 			took := round(time.Duration(c.Seconds * float64(time.Second))).String()
-			if c.State == "failed" {
+			if c.State == CheckStateFailed {
 				took += " failed"
 			}
 			return took

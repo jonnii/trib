@@ -81,7 +81,7 @@ func (t *Trib) checkClean(ctx context.Context, p *plan) {
 				fmt.Fprintf(t.out, "couldn't check %s from nothing: %s: %v\n", short(p.target), c.name, err)
 				return
 			}
-			state := "passed"
+			state := CheckStatePassed
 			if !res.Passed {
 				state = "failed"
 				result.Failed = append(result.Failed, c.name)

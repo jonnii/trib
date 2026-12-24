@@ -49,7 +49,7 @@ type StageSnapshot struct {
 	//   failed    Target failed, so the tag can't move until something newer passes
 	//   stuck     Error says why the checks can't give an answer
 	//   quiet     Target was being checked, but the reports stopped
-	State    string         `json:"state"`
+	State    StageState     `json:"state"`
 	Tagged   string         `json:"tagged,omitempty"` // the newest verified commit
 	Behind   int            `json:"behind"`           // commits on the branch past it
 	Since    *time.Time     `json:"since,omitempty"`  // when the oldest of those was committed
@@ -197,7 +197,7 @@ func (t *Trib) stageSnapshot(head string, config *Config, stage Stage) (*StageSn
 	if err != nil {
 		return nil, err
 	}
-	s := &StageSnapshot{Name: stage.Name, State: "passed", Tagged: p.tagged, Target: p.target, Waiting: p.waiting, Checks: checkStatuses(p.checks)}
+	s := &StageSnapshot{Name: stage.Name, State: StageStatePassed, Tagged: p.tagged, Target: p.target, Waiting: p.waiting, Checks: checkStatuses(p.checks)}
 	if s.Behind, err = t.repo.count(p.tagged, head); err != nil {
 		return nil, err
 	}
@@ -225,12 +225,12 @@ func (t *Trib) stageSnapshot(head string, config *Config, stage Stage) (*StageSn
 	}
 	if stage.Environment != "" && rep.Error != "" {
 		// Without an answer, not even the tags are sure to be right.
-		s.State, s.Error, s.Updated = "stuck", rep.Error, &rep.Updated
+		s.State, s.Error, s.Updated = StageStateStuck, rep.Error, &rep.Updated
 		s.Checks = []CheckStatus{}
 		return s, nil
 	}
 	if p.waiting != "" {
-		s.State = "waiting"
+		s.State = StageStateWaiting
 		return s, nil
 	}
 	if p.pending == 0 {
@@ -240,7 +240,7 @@ func (t *Trib) stageSnapshot(head string, config *Config, stage Stage) (*StageSn
 		}
 		return s, nil
 	}
-	s.State = "waiting"
+	s.State = StageStateWaiting
 	if p.tagged != "" {
 		oldest, err := t.repo.history(p.target, p.pending-1, 1)
 		if err != nil {
@@ -264,13 +264,13 @@ func (t *Trib) stageSnapshot(head string, config *Config, stage Stage) (*StageSn
 	s.Target, s.Checks, s.Searches, s.Error, s.Updated = rep.Target, rep.Checks, rep.Searches, rep.Error, &rep.Updated
 	switch {
 	case rep.Error != "":
-		s.State = "stuck"
+		s.State = StageStateStuck
 	case rep.State == "failed":
-		s.State = "failed"
+		s.State = StageStateFailed
 	case time.Since(rep.Updated) > quietAfter:
-		s.State = "quiet"
+		s.State = StageStateQuiet
 	default:
-		s.State = "checking"
+		s.State = StageStateChecking
 	}
 	return s, nil
 }

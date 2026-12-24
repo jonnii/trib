@@ -278,12 +278,12 @@ func (r Repo) scan(target, head string) (found []Request, stale []marker, err er
 			}
 			if len(fixes) > 0 {
 				hotfixes = append(hotfixes, Request{SHA: tip.sha, Branch: tip.branch, Author: tip.author, email: tip.email, Time: tip.time,
-					Since: tip.time, State: "waiting", mends: fixes, Title: r.hotfixTitle(tip.sha, fixes)})
+					Since: tip.time, State: QueueStateWaiting, mends: fixes, Title: r.hotfixTitle(tip.sha, fixes)})
 			}
 			continue
 		}
 		m, ok := requestFor(markers, tip.branch, tip.sha)
-		q := Request{SHA: tip.sha, Branch: tip.branch, Author: tip.author, email: tip.email, Time: tip.time, Title: tip.title, State: "waiting"}
+		q := Request{SHA: tip.sha, Branch: tip.branch, Author: tip.author, email: tip.email, Time: tip.time, Title: tip.title, State: QueueStateWaiting}
 		if ok {
 			q.marker, q.markerRef, q.Time, q.Title = m.id, m.ref, m.when, m.title
 			q.plan, q.Combines = m.stack, m.stack != nil && m.stack.Combines

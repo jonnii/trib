@@ -50,7 +50,7 @@ func (t *Trib) Conflicts(ctx context.Context, branch string) (*ConflictPreview, 
 					p.Restack = q.BlockedBy
 				}
 			} else {
-				p.Against = append(p.Against, ConflictComparison{Branch: q.Branch, SHA: q.SHA, State: q.State})
+				p.Against = append(p.Against, ConflictComparison{Branch: q.Branch, SHA: q.SHA, State: string(q.State)})
 			}
 		}
 		for _, b := range s.Queue.Branches {

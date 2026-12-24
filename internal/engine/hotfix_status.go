@@ -133,12 +133,12 @@ func (h *HotfixLine) say(out io.Writer, stage string) {
 
 // since says how the skipped checks did afterwards.
 func (f Hotfix) since() string {
-	by := map[string][]string{}
+	by := map[CheckState][]string{}
 	for _, c := range f.Checks {
 		by[c.State] = append(by[c.State], c.Name)
 	}
 	said := ""
-	for _, state := range []string{"failed", "passed"} {
+	for _, state := range []CheckState{CheckStateFailed, CheckStatePassed} {
 		if len(by[state]) > 0 {
 			said += fmt.Sprintf("; %s %s since", strings.Join(by[state], ", "), state)
 		}
