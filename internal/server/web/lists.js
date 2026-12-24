@@ -32,6 +32,7 @@ const apart = group => group.every(p => p.state === "draft" && !p.pull);
 function brief(p) {
   if (p.madeWay || p.putFirst) return [p.mends, p.madeWay || p.putFirst, p.madeWay ? "" : p.trouble].filter(Boolean).join(" · ");
   if (p.mends) return [p.mends, p.trouble || p.why || (p.state === "draft" ? p.commits ? plural(p.commits) : "no commits yet" : "")].filter(Boolean).join(" · ");
+  if (p.state === "checking" && p.trouble) return p.failed ? `${p.trouble}, ruling out other causes` : p.trouble;
   if (p.restack) return "needs restacking";
   if (p.group && !p.trouble && !apart(p.group)) return [p.pull ? `#${p.pull.number}` : "", standing(p)].filter(Boolean).join(" · ");
   if (p.blockedBy) return `waits for ${p.blockedBy}`;
@@ -44,7 +45,7 @@ function brief(p) {
 
 function progress(p) {
   if (p.state === "closed") return p.handed ? "handed over, but doesn’t land" : "its branch is still there";
-  if (p.handed) return { back: `handed back ${age(since(p.at))} ago`, held: `held for ${age(since(p.at))}`, checking: `being checked for ${length(Math.max(1, Math.floor(since(p.at))))}`,
+  if (p.handed) return { back: `handed back ${age(since(p.at))} ago`, held: `held for ${age(since(p.at))}`, checking: p.failed ? `failed ${age(since(p.at))} ago` : `being checked for ${length(Math.max(1, Math.floor(since(p.at))))}`,
     review: "lands once it is approved" }[p.state] ?? `waiting for ${age(since(p.at))}`;
   return [p.started ? `started ${age(since(p.started))} ago` : "", p.commits ? plural(p.commits) : "no commits yet",
     p.quiet || p.dormant ? `no activity for ${age(since(p.at))}` : p.commits || !p.started ? `last active ${age(since(p.at))} ago` : ""].filter(Boolean).join(" · ");
