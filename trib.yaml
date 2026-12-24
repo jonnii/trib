@@ -13,9 +13,8 @@ checks:
   test:
     run: go test -vet=off -parallel 4 ./...
   # A minute of simulations, other ones each day. It gives way to checks of new work.
-  # Run one seed at a time so two Git-heavy simulations do not compete on the worker.
   soak:
-    run: nice go test ./internal/engine -count=1 -run '^TestSimulation$' -parallel 1 -v -sim.for 1m -sim.from "$(date -u +%Y%m%d)000"
+    run: nice go test ./internal/engine -count=1 -run '^TestSimulation$' -parallel 2 -v -sim.for 1m -sim.from "$(date -u +%Y%m%d)000"
   # The page is up, can read the repository, and keeps strangers out.
   staging-page: |
     url=https://staging-page-staging.up.railway.app
