@@ -1,0 +1,61 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"os"
+	"runtime"
+	"time"
+
+	"github.com/jonnii/trib/internal/engine"
+	"github.com/jonnii/trib/internal/server"
+)
+
+func inspectCommand(ctx context.Context, flags *flag.FlagSet, args []string) error {
+	var ref, addr, only string
+	var local, asJSON, follow bool
+	var last int
+	switch flags.Name() {
+	case "serve":
+		flags.StringVar(&addr, "addr", "127.0.0.1:7337", "")
+	case "events":
+		flags.BoolVar(&asJSON, "json", false, "")
+		flags.BoolVar(&follow, "follow", false, "")
+		flags.IntVar(&last, "n", 50, "")
+	case "status", "conflicts", "explain":
+		flags.BoolVar(&asJSON, "json", false, "")
+		if flags.Name() == "explain" {
+			flags.StringVar(&only, "only", "", "")
+		}
+	}
+	flags.StringVar(&ref, "ref", "main", "")
+	flags.BoolVar(&local, "local", false, "")
+	if err := parse(flags, args); err != nil {
+		return err
+	}
+	if last < 0 {
+		return errors.New("-n can't be less than zero")
+	}
+	t, err := engine.Open(".", os.Stdout, engine.Options{Jobs: runtime.NumCPU(), Local: local})
+	if err != nil {
+		return err
+	}
+	switch flags.Name() {
+	case "conflicts":
+		return t.Conflicts(ctx, ref, asJSON)
+	case "explain":
+		return t.Explain(ctx, ref, only, asJSON)
+	case "events":
+		return t.SayEvents(ctx, ref, last, asJSON, follow, 3*time.Second)
+	case "times":
+		return t.Times(ctx, ref)
+	case "serve":
+		return server.Serve(ctx, t, os.Stdout, ref, addr, os.Getenv(engine.PasswordVariable))
+	default:
+		if asJSON {
+			return t.StatusJSON(ctx, ref)
+		}
+		return t.Status(ctx, ref)
+	}
+}
