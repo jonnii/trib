@@ -1724,6 +1724,25 @@ tries. The log of the one that failed is kept.
 
 ## Developing trib
 
+Install [mise](https://mise.jdx.dev), review and trust this checkout with
+`mise trust`, then run `mise install` for the pinned Go and golangci-lint.
+Run `mise tasks` to list the tasks. Use `mise run check` to check your working
+tree before staging. Keep using `script/trib commit` to verify the staged files
+and record evidence.
+
+| Command | What it does |
+| --- | --- |
+| `mise run build` | Build the CLI and adapters in `.bin/` |
+| `mise run compile` | Compile all packages without writing binaries |
+| `mise run fmt` / `mise run fmt:check` | Format Go files or list those that need formatting |
+| `mise run vet` / `mise run lint` | Vet or lint the full tree |
+| `mise run lint:changed` | Lint changes since the branch split from `origin/main` |
+| `mise run test` | Run all Go tests |
+| `mise run test:engine:2` | Run just the second engine shard (1 through 4) |
+| `mise run test:packages` | Run Go tests outside the engine package |
+| `mise run test:scripts` | Run the Python tests for repository scripts |
+| `mise run soak` | Run a minute of simulations with the current hour's seed |
+
 Run `script/lint` to check Go changes since the branch split from
 `origin/main`. Pass a different base to check just one part of a stack,
 or `--all` to check the full tree without Git history. The script uses
@@ -1731,9 +1750,10 @@ mise when available and falls back to building the same linter with Go.
 
 For the documentation site, see [Building the docs](doc/README.md).
 
-Install [mise](https://mise.jdx.dev) and run `mise install` to get the right
-version of Go. To change it, edit `mise.toml`, `go.mod` and `deploy/Dockerfile`
-together. A test fails if they differ.
+TRIB's worker image links its bundled tools into mise for the `checks` user.
+When updating Go, change `mise.toml`, `go.mod` and both Dockerfiles under
+`deploy/` together. Keep golangci-lint in sync in `mise.toml`, `script/lint`
+and `deploy/Dockerfile` so workers can start without downloading tools.
 
 Build the current checkout with `go build ./apps/trib`. The module root also
 runs the same CLI so existing install commands keep working. Command parsing
