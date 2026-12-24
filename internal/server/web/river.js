@@ -54,6 +54,14 @@ export function drawRiver(svg, box, rows) {
     flow(`${start}V${open ? sorting.y : first.y}`, "var(--bad)", thin, open);
   }
 
+  // Hotfixes leave the branch where the environment was, and come back to it if something brought them.
+  const fixes = points.filter(p => p.lane === 2);
+  for (const base of new Set(fixes.map(p => p.hotfix.base))) {
+    const line = fixes.filter(p => p.hotfix.base === base), from = main.find(p => p.key === base).y, to = main.find(p => p.key === line[0].hotfix.to);
+    flow(`M${branchAt} ${from}${curve(branchAt, from, sideAt, line.at(-1).y + 9)}V${line[0].y}`, "var(--hotfix)", thin);
+    if (to) flow(`M${sideAt} ${line[0].y}V${to.y + 28}${curve(sideAt, to.y + 28, branchAt, to.y)}`, "var(--hotfix)", thin);
+  }
+
   const size = count => Math.max(11, 6 + 4 * String(count).length);
   const dot = (x, y, r, stroke, text, ink = "var(--ink)") => {
     dots.push(shape("circle", { cx: x, cy: y, r, fill: "var(--ground)", stroke, "stroke-width": 2.5 }));
@@ -63,6 +71,7 @@ export function drawRiver(svg, box, rows) {
     if (p.lane == null) return;
     const x = p.lane ? sideAt : branchAt, bad = p.bad || p.water && p.water !== "moving";
     if (p.mark) return dot(x, p.y, 9, "var(--bad)", p.mark, p.mark === "↻" ? "var(--ink)" : "var(--bad)");
+    if (p.lane === 2) return dot(x, p.y, 5.5, bad ? "var(--bad)" : "var(--hotfix)");
     const home = p.lane === 1 ? main.find(m => m.home === p.quarantine) : null;
     const text = p.count > 1 ? p.count : "";
     dot(x, p.y, text ? size(text) : 5.5, bad ? "var(--bad)" : color(home?.level ?? p.level ?? -1), text);

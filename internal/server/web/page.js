@@ -12,7 +12,7 @@ import { colorLevels, drawRiver } from "./river.js";
 import { headline, rows, troubled } from "./rows.js";
 import { go, read, save, start, view } from "./view.js";
 import { closedOf, holder, needs, piecesOf, sizeOf, stretches } from "./work.js";
-import { age, clock, el, length, plural, short, since } from "./words.js";
+import { age, clock, el, length, personOf, plural, short, since } from "./words.js";
 
 const $ = id => document.getElementById(id);
 const marks = { passed: "✓", failed: "✕", running: "●", waiting: "○" };
@@ -48,6 +48,7 @@ function offered(o) {
   const other = press("fold", "Other versions", o.runs, "other");
   return el("section", "offer",
     el("div", "top", el("h2", "", `Promote to ${o.stage}`, el("span", "detail", o.runs ? ` now ${short(o.runs)}` : "")), other),
+    o.on ? el("p", "detail", o.on) : null,
     o.news ? el("p", o.bad ? "why trouble" : "detail", o.news) : null,
     o.from.length ? el("ul", "", ...o.from.map(f => {
       const go = press("go", `Promote ${f.name}`, f.commit, f.name), label = el("span", `label${f.hotfix ? " hotfix" : ""}`, el("b", "", f.name));
@@ -96,7 +97,7 @@ function row(r) {
   const several = commits.length > 1, first = commits[0], picked = Boolean(commit || stage);
   const title = first && r.lane != null ? pick("button", "title", `commit ${(commit ?? first).sha}`, r.title) : el("span", "title", r.title);
   if (first) title.dataset.key = `row ${r.key}`;
-  return el("div", `row${r.bad ? " bad" : ""}${picked ? " picked" : ""}${several ? " several" : ""}`,
+  return el("div", `row${r.bad ? " bad" : ""}${picked ? " picked" : ""}${several ? " several" : ""}${view.me && !several && first && personOf(first) === view.me ? " mine" : ""}`,
     el("div", "head", stages.length ? el("span", "labels", ...stages.map(stageLabel)) : null, title,
       r.note || first && !several ? el("span", "by detail", r.note ?? first.author) : null, r.time ? el("span", "time", r.time) : null),
     ...r.meta.filter(Boolean).map(m => el("p", "detail", m)),
@@ -291,13 +292,23 @@ function tracking(upper) {
   return [link, stop];
 }
 
+// drawNames lets people choose whose work stands out, from all who have some on the page.
+function drawNames(pieces) {
+  const names = [...new Set([...pieces, ...data.commits].map(personOf).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  if (view.me && !names.includes(view.me)) names.unshift(view.me);
+  const all = ["", ...names], select = $("me");
+  if (document.activeElement !== select && all.join("\n") !== [...select.options].map(o => o.value).join("\n"))
+    select.replaceChildren(new Option("Highlight my work", ""), ...names.map(n => new Option(`Highlight ${n}`, n)));
+  select.value = view.me;
+}
+
 const stackOf = piece => p => p === piece || piece.group != null && p.group === piece.group;
 
 // drawWork draws the river of all work and the list beside it.
 function drawWork(bad) {
   const pieces = piecesOf(data);
   // Where work stops is only there if some did, or if people were looking at it.
-  const upper = data.queue ? stretches(data, pieces).filter(s => !s.side || s.pieces.length || s.key === view.show) : [], log = logOf(data);
+  const upper = data.queue ? stretches(data, pieces).filter(s => !s.side || s.pieces.length || s.key === view.show) : [], log = logOf(data, view.me);
   // The workers run the checks, so they are shown with them.
   const checking = upper.find(s => s.key === "checking"), machines = checking && places(data);
   if (machines) Object.assign(checking, { places: machines, least: 46 + 18 * (machines.filter(Boolean).length + (checking.note ? 1 : 0)) });
@@ -330,7 +341,8 @@ function drawWork(bad) {
   // How high a line is depends on its text.
   plan.log = log.map((line, i) => ({ ...line, y: $("log").offsetTop + $("log").children[i].offsetTop, height: $("log").children[i].offsetHeight }));
   const selected = pieces.find(p => p.name === about.work);
-  drawFlow($("dots"), plan, spot?.piece ? p => p === spot.piece : selected ? stackOf(selected) : matches, view.track);
+  drawFlow($("dots"), plan, spot?.piece ? p => p === spot.piece : selected ? stackOf(selected) : matches, view.track, view.me);
+  drawNames(pieces);
   if (cursor) tip(plan.dots.find(d => d.piece.name === cursor && d.band === document.activeElement.dataset.show));
   else if (!$("tip").hidden && !$("flow").matches(":hover")) tip();
 
@@ -352,7 +364,7 @@ function drawWork(bad) {
   $("river").hidden = !history;
   drawn = history ? rows(data, view.unfold) : [];
   if (!history) return;
-  $("river").classList.toggle("beside", drawn.some(r => r.lane === 1 || r.shape === "quarantine"));
+  $("river").classList.toggle("beside", drawn.some(r => r.lane > 0 || r.shape === "quarantine"));
   put($("rows"), drawn.map(row));
   drawRiver($("water"), $("rows"), drawn);
 }
@@ -437,6 +449,7 @@ function fill() {
   $("by").value = view.by;
   if ($("by").selectedIndex < 0) $("by").value = view.by = "";
   $("more").open = view.open.has("times");
+  $("key").open = view.open.has("key");
 }
 
 // reveal opens a piece of work in the list, and all that it is in. It says whether it is there.
@@ -571,6 +584,12 @@ $("find").addEventListener("input", () => {
   const step = !view.find;
   view.find = $("find").value;
   save(step);
+  draw();
+});
+$("me").addEventListener("change", () => {
+  view.me = $("me").value;
+  localStorage.setItem("me", view.me);
+  save(true);
   draw();
 });
 $("by").addEventListener("change", () => {

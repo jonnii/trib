@@ -803,8 +803,12 @@ On a phone, details open full screen with matching events below them.
 
 The river ends in the branch, drawn like `git log` with its tags: each stage is a label on
 the commit it is at, so stages at the same commit share a line, and the commits between them
-are what the later stage doesn't have yet. More than four of those fold up. Pick a label to
-see how the branch got there, newest at the top.
+are what the later stage doesn't have yet. Beside the label is how far that is ahead of the next
+environment. More than four commits between stages fold up. Pick a label to see how the branch
+got there, newest at the top. **How to read this** below the river explains it in short.
+
+Choose a name at the top, and the work of that person stands out in the river and in the lists.
+The browser remembers it, and it is in the address, so a link can show it too.
 
 While a stage is on its way to a newer commit, a line of its own runs left of the branch,
 from the commit it has passed to the one it will be at if all goes well, where its label
