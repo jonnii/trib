@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -58,6 +59,8 @@ func TestMain(m *testing.M) {
 	os.Setenv("PATH", testAdapter(cache)+":"+os.Getenv("PATH"))
 	os.Setenv(adapter.PrivatePrefix+"SECRET", "hush")
 	runGit = simulated(skipFetches(testGit))
+	runProgram = simulatedPrograms(runProgram)
+	environmentClient.Transport = simulatedSites{http.DefaultTransport}
 	debug.SetGCPercent(400) // there is little to collect, and the processors have enough to do
 	code := m.Run()
 	reportGitCosts()

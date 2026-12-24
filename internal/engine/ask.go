@@ -21,6 +21,9 @@ const adapterTimeout = 30 * time.Second
 // errNotInstalled comes after the name of a program.
 var errNotInstalled = errors.New("isn't installed on this machine")
 
+// runProgram runs an adapter. The simulator puts its own ones in here.
+var runProgram = (*exec.Cmd).Run
+
 // askAdapter runs one of a project's adapters. trib.yaml only has its name: which
 // program that is depends on the machine, because it can hold credentials that
 // whoever changes trib.yaml shouldn't get. env is what this one gets besides that.
@@ -55,7 +58,7 @@ func (r Repo) runAdapter(ctx context.Context, limit time.Duration, program strin
 	cmd.WaitDelay = time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runProgram(cmd); err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
 			return nil, fmt.Errorf("%s %w", program, errNotInstalled)
 		}

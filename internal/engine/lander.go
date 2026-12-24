@@ -522,7 +522,15 @@ func (l *lander) push(ctx context.Context, head, commit string, work ...Request)
 	if changed || err != nil {
 		return changed, err
 	}
-	tx := git.Transaction{{Mode: git.FastForward, Ref: git.Branch(l.branch), New: commit}}
+	// The work can have commits that someone pushed to the branch meanwhile. Git would take
+	// that for a fast-forward, but then the branch's first parents would pass those by.
+	old := head
+	if l.hotfix != "" {
+		if old, err = l.repo.ref(l.repo.at(l.branch)); err != nil {
+			return false, err
+		}
+	}
+	tx := git.Transaction{{Ref: git.Branch(l.branch), Old: old, New: commit}}
 	pushErr := l.share(ctx, string(data), append(tx, deletes...))
 	if pushErr != nil {
 		if err := l.repo.fetch(ctx, l.branch); err != nil {
@@ -591,7 +599,9 @@ func (l *lander) passes(head string, c plannedCheck) bool {
 // that was merged into it.
 func (l *lander) failBefore(ctx context.Context, head string, failed []plannedCheck) (before []string, err error) {
 	for _, c := range failed {
-		if l.passes(head, c) {
+		// Nothing stops the line for hotfixes if the environment is down, so for those this
+		// has to tell, whatever passed before.
+		if l.hotfix == "" && l.passes(head, c) {
 			continue
 		}
 		if !l.knownBroken(head, []plannedCheck{c}) {

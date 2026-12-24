@@ -240,6 +240,9 @@ func (t *Trib) submit(ctx context.Context, head, ref, branch, target, title stri
 		}
 		err = cmp.Or(err, pushErr)
 	}
+	if err != nil && isHotfixBranch(target) {
+		return "", err // who lands those knows requests, and doesn't look for commits that ask
+	}
 	if err != nil {
 		id, commitErr := t.submitCommit(ctx, head, branch, target, title)
 		if commitErr != nil {
