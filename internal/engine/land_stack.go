@@ -176,9 +176,13 @@ func (t stackClient) landStack(ctx context.Context, target, title string, wait, 
 		return err
 	}
 	if !wait {
-		fmt.Fprintln(t.out, "run trib land --stack again from this branch to finish Stackit cleanup after landing")
+		fmt.Fprintf(t.out, "resume from any clone with trib land --stack --resume %d -ref %s\n", c.PR, target)
 		return nil
 	}
+	return t.awaitStack(ctx, target, local, c, limit, every)
+}
+
+func (t stackClient) awaitStack(ctx context.Context, target, local string, c stackCandidate, limit, every time.Duration) error {
 	waiting := ctx
 	if limit > 0 {
 		var cancel context.CancelFunc
@@ -186,6 +190,9 @@ func (t stackClient) landStack(ctx context.Context, target, title string, wait, 
 		defer cancel()
 	}
 	if err := t.await(waiting, target, c.Branch, c.SHA, every); err != nil {
+		if errors.Is(err, ErrWaiting) {
+			fmt.Fprintf(t.out, "resume from any clone with trib land --stack --resume %d -ref %s\n", c.PR, target)
+		}
 		return err
 	}
 	return t.finishStack(ctx, target, local, c, false)
@@ -254,6 +261,65 @@ func (t stackClient) finishStack(ctx context.Context, target, local string, c st
 		return errors.New("Stackit reported cleanup of a different preparation")
 	}
 	fmt.Fprintf(t.out, "Stackit PR #%d %s\n", c.PR, state)
+	if local == "" {
+		return nil
+	}
 	_, err := t.repo.git("update-ref", "-d", local)
 	return err
+}
+
+// ResumeStack follows an existing request or finalizes a landing. It never
+// prepares, submits or withdraws work. GitHub retains refs/pull after closure.
+func (t *Trib) ResumeStack(ctx context.Context, target string, pr int, limit, every time.Duration) error {
+	return (stackClient{t, "stackit"}).resume(ctx, target, pr, limit, every)
+}
+
+func (t stackClient) resume(ctx context.Context, target string, pr int, limit, every time.Duration) error {
+	if pr <= 0 {
+		return errors.New("expected a positive consolidation PR number")
+	}
+	ref, shared, err := t.sync(ctx, target)
+	if err != nil {
+		return err
+	}
+	if !shared {
+		return errors.New("stack recovery needs origin")
+	}
+	name := fmt.Sprintf("refs/pull/%d/head", pr)
+	line, err := t.repo.remoteGit(ctx, "ls-remote", "--refs", remoteName, name)
+	if err != nil {
+		return err
+	}
+	sha, got, _ := strings.Cut(strings.TrimSpace(line), "\t")
+	if got != name || !isID(sha) {
+		return fmt.Errorf("cannot resolve %s on origin", name)
+	}
+	// The sync above fetched the candidate as either a branch or part of trunk.
+	p, err := t.repo.preparation("", sha, target, ref)
+	if err != nil {
+		return fmt.Errorf("cannot verify Stackit PR #%d: %w", pr, err)
+	}
+	c := stackCandidate{stackRevision: stackRevision{p.branch(), sha}, PR: pr}
+	fmt.Fprintf(t.out, "Resuming Stackit PR #%d at %s on %s\n", pr, sha, target)
+	if landed, err := t.repo.contains(ref, sha); err != nil {
+		return err
+	} else if landed {
+		return t.finishStack(ctx, target, "", c, false)
+	}
+	markers, err := t.repo.markers(target)
+	if err != nil {
+		return err
+	}
+	m, ok := requestFor(markers, c.Branch, sha)
+	if !ok {
+		return fmt.Errorf("PR #%d is neither queued nor landed on %s", pr, target)
+	}
+	pinned, err := t.repo.git("show", "-s", "--format=%(trailers:key=Trib-Stackit-PR,valueonly)", m.id)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(pinned) != fmt.Sprint(pr) {
+		return errors.New("the queue request names a different Stackit PR")
+	}
+	return t.awaitStack(ctx, target, "", c, limit, every)
 }

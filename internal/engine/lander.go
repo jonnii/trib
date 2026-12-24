@@ -395,6 +395,7 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 	for i := range p.checks {
 		p.checks[i].once = len(a.work) > 1 // nothing is handed back for that yet
 	}
+	l.recoverChecks(a, p.checks)
 	if slices.ContainsFunc(p.checks, func(c plannedCheck) bool { return c.evidence == "" }) {
 		l.report.Checking, l.report.With = &Verdict{Request: a.work[0].id(), Time: time.Now()}, nil
 		for _, q := range a.work[1:] {
@@ -412,6 +413,9 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 	}
 	trailers, err := l.runChecks(ctx, tip, p.checks, note)
 	a.head = stop()
+	if ctx.Err() != nil {
+		l.saveChecks(a, p.checks)
+	}
 	var f *failure
 	// A revert has already got its own check to pass. If others were failing before
 	// it, they have their own culprits.
@@ -485,7 +489,11 @@ func (l *lander) push(ctx context.Context, head, commit string, work ...Request)
 		}
 	}
 	done := l.report
-	done.Checking, done.With, done.Error = nil, nil, ""
+	// An overtaking push lands unrelated work while this batch still runs.
+	if done.Checking == nil || slices.ContainsFunc(work, func(q Request) bool { return q.id() == done.Checking.Request }) {
+		done.Checking, done.With = nil, nil
+	}
+	done.Error = ""
 	data, err := json.Marshal(done)
 	if err != nil {
 		return false, err

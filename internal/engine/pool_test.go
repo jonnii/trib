@@ -31,6 +31,12 @@ func pooled(t *testing.T, f *fixture) (p *Pool, address string) {
 // called or the test ends.
 func worker(t *testing.T, a *fixture, address, take string, most int) (stop func()) {
 	t.Helper()
+	return closingWorker(t, a, context.Background(), address, take, most)
+}
+
+// closingWorker takes no more work once closing is cancelled.
+func closingWorker(t *testing.T, a *fixture, closing context.Context, address, take string, most int) (stop func()) {
+	t.Helper()
 	dir := t.TempDir()
 	if _, err := (Repo{dir}).run("clone", "-q", a.git("remote", "get-url", "origin"), "."); err != nil {
 		t.Fatal(err)
@@ -47,7 +53,7 @@ func worker(t *testing.T, a *fixture, address, take string, most int) (stop func
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- w.Work(ctx, address, testPassword, limits, most) }()
+	go func() { done <- w.Work(ctx, closing, address, testPassword, limits, most) }()
 	stopped := false
 	stop = func() {
 		if stopped {
@@ -560,4 +566,42 @@ func TestHalvesOfACheckGoToDifferentWorkers(t *testing.T) {
 	if one.worker.Name != "a" || two.worker.Name != "b" {
 		t.Errorf("they run on %s and %s", one.worker.Name, two.worker.Name)
 	}
+}
+
+func TestAWorkerFinishesWhatItHas(t *testing.T) {
+	a, b := twoMachines(t)
+	p, address := pooled(t, b)
+	dir := t.TempDir()
+	closing, last := context.WithCancel(context.Background())
+	defer last()
+	first := closingWorker(t, a, closing, address, "fast=2", 2)
+	ended := make(chan bool, 1)
+	go func() {
+		res, err := p.Run(context.Background(), b.unpushed("echo x >> "+dir+"/ran; until test -e "+dir+"/go; do sleep 0.02; done", "fast"), &bytes.Buffer{})
+		ended <- err == nil && res.Passed
+	}()
+	eventually(t, "it runs", func() bool { _, err := os.Stat(dir + "/ran"); return err == nil })
+	last()
+	eventually(t, "it takes no more", func() bool { return p.load().workers == 0 })
+	next := make(chan bool, 1)
+	go func() {
+		res, err := p.Run(context.Background(), b.unpushed("true", "fast"), &bytes.Buffer{})
+		next <- err == nil && res.Passed
+	}()
+	time.Sleep(200 * time.Millisecond)
+	if len(next) > 0 {
+		t.Error("it took another job")
+	}
+	worker(t, a, address, "fast=2", 2)
+	if !<-next {
+		t.Error("the other worker didn't do it")
+	}
+	os.WriteFile(dir+"/go", nil, 0o644)
+	if !<-ended {
+		t.Error("it didn't finish")
+	}
+	if data, _ := os.ReadFile(dir + "/ran"); string(data) != "x\n" {
+		t.Errorf("it ran again: %q", data)
+	}
+	first()
 }

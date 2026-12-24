@@ -31,15 +31,16 @@ var (
 
 // Request is work that was handed over and hasn't landed.
 type Request struct {
-	OnSource  string    `json:"onSource,omitempty"`
-	Next      string    `json:"next,omitempty"`      // how to unblock this request
-	BlockedBy string    `json:"blockedBy,omitempty"` // parent preventing this request from landing
-	Restack   bool      `json:"restack,omitempty"`   // request still includes a superseded parent
-	SHA       string    `json:"sha"`
-	Branch    string    `json:"branch"`
-	Title     string    `json:"title"`
-	Author    string    `json:"author"`
-	Time      time.Time `json:"time"` // when it was handed over
+	Stack     *StackSummary `json:"stack,omitempty"`
+	OnSource  string        `json:"onSource,omitempty"`
+	Next      string        `json:"next,omitempty"`      // how to unblock this request
+	BlockedBy string        `json:"blockedBy,omitempty"` // parent preventing this request from landing
+	Restack   bool          `json:"restack,omitempty"`   // request still includes a superseded parent
+	SHA       string        `json:"sha"`
+	Branch    string        `json:"branch"`
+	Title     string        `json:"title"`
+	Author    string        `json:"author"`
+	Time      time.Time     `json:"time"` // when it was handed over
 	// State is waiting, checking, held or returned. Held work waits for something it
 	// builds on: a branch, or commits that trib hasn't decided about. Returned work is no longer in line.
 	State string    `json:"state"`
@@ -97,18 +98,19 @@ type Queue struct {
 // QueueReport is what the machine landing work last said about it. Work is known
 // by its request, so handing it over again starts afresh.
 type QueueReport struct {
-	RequestRefs     bool        `json:"request_refs,omitempty"`     // the worker understands request refs
-	RequestBranches bool        `json:"request_branches,omitempty"` // and the ones that are branches
-	Checking        *Verdict    `json:"checking,omitempty"`         // the first of the work being checked
-	With            []string    `json:"with,omitempty"`             // the requests being checked along with it
-	Returned        []Verdict   `json:"returned,omitempty"`
-	Held            []Verdict   `json:"held,omitempty"`
-	Behind          []Verdict   `json:"behind,omitempty"` // held for a branch below it, or for an approval
-	Pulls           *Pulls      `json:"pulls,omitempty"`
-	Stacks          *Stacks     `json:"stacks,omitempty"`
-	Stopped         *Stop       `json:"stopped,omitempty"`
-	Quarantine      *Quarantine `json:"quarantine,omitempty"`
-	Error           string      `json:"error,omitempty"`
+	Interrupted     *interruptedBatch `json:"interrupted,omitempty"`
+	RequestRefs     bool              `json:"request_refs,omitempty"`     // the worker understands request refs
+	RequestBranches bool              `json:"request_branches,omitempty"` // and the ones that are branches
+	Checking        *Verdict          `json:"checking,omitempty"`         // the first of the work being checked
+	With            []string          `json:"with,omitempty"`             // the requests being checked along with it
+	Returned        []Verdict         `json:"returned,omitempty"`
+	Held            []Verdict         `json:"held,omitempty"`
+	Behind          []Verdict         `json:"behind,omitempty"` // held for a branch below it, or for an approval
+	Pulls           *Pulls            `json:"pulls,omitempty"`
+	Stacks          *Stacks           `json:"stacks,omitempty"`
+	Stopped         *Stop             `json:"stopped,omitempty"`
+	Quarantine      *Quarantine       `json:"quarantine,omitempty"`
+	Error           string            `json:"error,omitempty"`
 }
 
 type Verdict struct {
@@ -209,7 +211,8 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 			q.State, q.Since = "checking", rep.Checking.Time
 		}
 	}
-	q := &Queue{Worker: t.repo.workerStatus(branch, rep.Checking), Stopped: rep.Stopped, Requests: requests, Error: rep.Error, Together: maxTogether, unlanded: u}
+	worker := t.repo.workerStatus(branch, rep.Checking, requests...)
+	q := &Queue{Worker: worker, Stopped: rep.Stopped, Requests: requests, Error: rep.Error, Together: maxTogether, unlanded: u}
 	for i := range requests {
 		if details {
 			requests[i].On, requests[i].OnSource = u.on(requests[i].Branch, rep.Stacks)
@@ -223,6 +226,16 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 	q.nextSteps(branch)
 	if !details {
 		return q, nil
+	}
+	observer := lander{Trib: t, branch: branch, report: rep}
+	for i, r := range requests {
+		if !r.consolidated() {
+			continue
+		}
+		var summary StackSummary
+		if _, err := observer.inspectStack(u, head, r, &summary); err == nil && len(summary.Members) > 0 {
+			requests[i].Stack = &summary
+		}
 	}
 	if q.Landed, err = t.repo.landings(head, "", keepTimings); err != nil {
 		return nil, err

@@ -45,6 +45,7 @@ To get work onto main, make a branch and stage your changes, then run
                                          land goes on waiting for it
       --stack                            prepare a Stackit consolidation and land it
       --stack --dry-run                  show members without opening a PR
+      --stack --resume PR                resume a queued or landed PR from any clone
       --stack --abort                    withdraw and abandon the prepared PR
       -no-wait                           hand it over and leave, with status 0
       -hotfix production                 put it on top of what that stage runs, instead of
@@ -59,6 +60,8 @@ To get work onto main, make a branch and stage your changes, then run
                                          -stage, it follows every stage
       -land                              also land the work handed over by trib
                                          land, together if they pass together
+      -lookahead                         try one check of the next merge on an idle worker
+      -drain 20s                         finish the active landing for up to 20s on shutdown
       -revert                            also take out commits that break a check;
                                          needs -land
       -quarantine                        also keep work landing when a check breaks,
@@ -122,7 +125,12 @@ are still running or work is still in line.
 `
 
 func Main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// A worker that is told to stop finishes what it has first, see closing.
+	signals := []os.Signal{os.Interrupt}
+	if len(os.Args) < 2 || os.Args[1] != "work" {
+		signals = append(signals, syscall.SIGTERM)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), signals...)
 	defer stop()
 	err := run(ctx, os.Args[1:])
 	switch {
@@ -159,9 +167,10 @@ func run(ctx context.Context, args []string) error {
 	var title, only, from, page, hotfix, skip, why string
 	var follow bool
 	var last int
-	var stack, preview, abort bool
+	var stack, preview, abort, lookahead bool
+	var resume int
 	var local, asJSON, landing, reverting, quarantining, noWait, clean, worker bool
-	var every, cleanEvery, limit time.Duration
+	var every, cleanEvery, limit, drain time.Duration
 	var msgs messages
 	jobs := runtime.NumCPU()
 	switch args[0] {
@@ -179,6 +188,7 @@ func run(ctx context.Context, args []string) error {
 	case "hotfix":
 		flags.StringVar(&ref, "ref", "main", "")
 	case "land":
+		flags.IntVar(&resume, "resume", 0, "")
 		flags.BoolVar(&stack, "stack", false, "")
 		flags.BoolVar(&preview, "dry-run", false, "")
 		flags.BoolVar(&abort, "abort", false, "")
@@ -197,6 +207,8 @@ func run(ctx context.Context, args []string) error {
 	case "run", "watch":
 		if args[0] == "watch" {
 			flags.DurationVar(&every, "every", 10*time.Second, "")
+			flags.BoolVar(&lookahead, "lookahead", false, "")
+			flags.DurationVar(&drain, "drain", 0, "")
 			flags.DurationVar(&cleanEvery, "clean-every", time.Hour, "")
 			flags.BoolVar(&landing, "land", false, "")
 			flags.BoolVar(&reverting, "revert", false, "")
@@ -261,6 +273,15 @@ func run(ctx context.Context, args []string) error {
 		return nil
 	}
 
+	resumeSet := false
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "resume" {
+			resumeSet = true
+		}
+	})
+	if resumeSet && (!stack || resume <= 0 || preview || abort || noWait || title != "") {
+		return errors.New("use land --stack --resume PR with a positive PR number and optionally -ref or -wait")
+	}
 	if stack && hotfix != "" {
 		return errors.New("choose either --stack or --hotfix")
 	}
@@ -283,6 +304,12 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("-land needs a remote, so it can't go with -local")
 	}
 
+	if lookahead && (!landing || workers == "") {
+		return errors.New("-lookahead needs -land and -workers")
+	}
+	if drain < 0 {
+		return errors.New("-drain needs a nonnegative duration")
+	}
 	if reverting && !landing {
 		return errors.New("-revert needs -land")
 	}
@@ -314,7 +341,7 @@ func run(ctx context.Context, args []string) error {
 
 	t, err := engine.Open(".", os.Stdout, engine.Options{
 		Jobs: jobs, CheckUser: checkUser, Local: local, Revert: reverting,
-		Quarantine: quarantining, Clean: clean, CleanEvery: cleanEvery,
+		Quarantine: quarantining, Clean: clean, CleanEvery: cleanEvery, Drain: drain, Lookahead: lookahead,
 	})
 	if err != nil {
 		return err
@@ -373,6 +400,9 @@ func run(ctx context.Context, args []string) error {
 	case "hotfix":
 		return t.Hotfix(ctx, ref, flags.Arg(0), flags.Arg(1))
 	case "land":
+		if resumeSet {
+			return t.ResumeStack(ctx, ref, resume, limit, 3*time.Second)
+		}
 		if stack {
 			return t.LandStack(ctx, ref, title, !noWait, preview, abort, limit, 3*time.Second)
 		}
@@ -385,7 +415,8 @@ func run(ctx context.Context, args []string) error {
 	case "run":
 		return t.Run(ctx, ref, stage)
 	case "work":
-		return t.Work(ctx, watcher, os.Getenv(engine.WorkPasswordVariable), take, most)
+		ctx, closing := closing(ctx)
+		return t.Work(ctx, closing, watcher, os.Getenv(engine.WorkPasswordVariable), take, most)
 	case "watch":
 		return t.Watch(ctx, ref, stage, every, landing)
 	case "conflicts":
@@ -404,4 +435,20 @@ func run(ctx context.Context, args []string) error {
 		}
 		return t.Status(ctx, ref)
 	}
+}
+
+// closing returns a context that is cancelled when somebody asks this program to stop, and one
+// that is cancelled when they ask again, or when ctx is.
+func closing(ctx context.Context) (now, soon context.Context) {
+	now, stopNow := context.WithCancel(ctx)
+	soon, stopSoon := context.WithCancel(now)
+	asked := make(chan os.Signal, 2)
+	signal.Notify(asked, syscall.SIGTERM)
+	go func() {
+		<-asked
+		stopSoon()
+		<-asked
+		stopNow()
+	}()
+	return now, soon
 }

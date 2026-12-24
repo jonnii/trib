@@ -457,7 +457,7 @@ func (l *eventLog) shorten(batch []Event, now state) (kept []Event) {
 
 func (r Repo) fetchEvents(ctx context.Context, ref string) error {
 	defer r.lockRefs()()
-	_, err := r.remoteGit(ctx, "fetch", "--quiet", "--no-tags", remoteName, "+"+ref+":"+ref)
+	_, err := r.remoteGit(ctx, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", remoteName, "+"+ref+":"+ref)
 	return err
 }
 

@@ -179,7 +179,7 @@ func (r Repo) lockRefs() (unlock func()) {
 // because git otherwise refuses to move a tag it already has.
 func (r Repo) fetch(ctx context.Context, branch string) error {
 	defer r.lockRefs()()
-	args := []string{"fetch", "--quiet", "--no-tags", "--prune", remoteName}
+	args := []string{"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--prune", remoteName}
 	if !isHotfixBranch(branch) { // which may not be there, and comes with the copies below
 		args = append(args, "+refs/heads/"+branch+":"+remoteBranchRef(branch))
 	}

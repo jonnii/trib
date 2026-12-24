@@ -379,6 +379,35 @@ report, status shows `quiet`. A network outage can also interrupt reports.
 During landing, `trib land` and `trib status` show elapsed check times and the median
 of recent successful runs when at least three timings are available.
 
+### Trying a check ahead of time
+
+With a worker pool, `trib watch -land -workers ADDR -lookahead` can try one
+check for another eligible request while a batch runs. This is opt-in for
+repositories whose checks can safely run ahead of time. It uses the existing
+overtaking pass for checks with declared file inputs. TRIB plans against
+the combined tree, skips changes to the check configuration and takes only an
+idle machine. The preview yields to ordinary jobs. A failure never sends
+work back. A pass saves a run only if the normal landing plan produces the
+same evidence key. Every request still goes through the queue.
+
+### Replacing a landing worker
+
+`trib watch -land -drain 20s` gives the active landing up to 20 seconds to finish
+on shutdown. The CLI defaults to immediate cancellation. The deployment script
+uses 20 seconds. Allow additional time for the final queue report before
+forcing the process to exit.
+
+If checks are interrupted, the watcher records completed passes in the shared
+queue report. A replacement can reuse them for 30 minutes when the request IDs,
+merge tree and check inputs still match. It checks approvals again. Clean runs
+and distrusted checks skip this recovery. Running checks restart. A hard kill
+before publication can lose this progress.
+
+During a landing, `trib status` shows queue position, time since submission and
+time checking. The estimate uses the slowest remaining parallel check. It is
+omitted while jobs are waiting, when history is insufficient or when a running
+check is already past its median.
+
 ### Landing a stack together
 
 With Stackit 0.32 or later, submit the member PRs with Stackit and run these
@@ -400,7 +429,17 @@ shown. A draft or request for changes on any of them blocks both paths.
 TRIB checks the merge tree, member heads, bases and reviews again before
 landing. A changed member requires a new preparation.
 
-After a timeout or `-no-wait`, run `trib land --stack` again on the same
+The page groups matching member branches under the queued consolidation.
+Expand it for the individual links and approvals, or search for a member PR.
+In `trib status -json`, the request's `stack.approval` is `pending`,
+`consolidated` or `individual`. If the member tips or forge records no longer
+match, the individual branches reappear.
+
+After a timeout or `-no-wait`, run `trib land --stack --resume 27` from any
+Stackit-enabled clone with the same GitHub origin, using your consolidation
+PR number. This checks the GitHub pull ref and preparation, follows an existing
+request, and finalizes after landing. It never resubmits withdrawn work.
+Alternatively, run `trib land --stack` again on the same
 branch in the same clone. It resumes the request or asks Stackit to finalize
 the landed PR and clean up. Retry the same command if cleanup fails. To
 withdraw before landing, use `trib land --stack --abort` from that branch.
@@ -912,6 +951,10 @@ that speaks HTTPS. Use `-check-user` on workers for the reasons [above](#watchin
 Whoever has the password can read the repository and say that a check passed, so checks don't
 get to see it.
 
+**Stopping a worker.** On SIGTERM it takes no more work and stops when it has finished what it runs.
+A second SIGTERM, or Ctrl-C, stops it at once, and then another worker gets its jobs. Whatever runs
+it should wait for that: on Railway, set the service's draining time, such as 600 seconds.
+
 **When a worker goes away,** or says nothing for 30 seconds, another one gets its job. A job
 that did that to two workers counts as failed, since it may be why. If no worker takes a kind of
 work, it waits, and `trib watch` never runs it itself. `trib status` shows the workers, what they
@@ -1164,9 +1207,13 @@ network fails, checks are flaky, the environment breaks, and the watcher gets ki
 middle of a push. In half of the simulations, workers run the checks, and
 those stop, crash, get slow, or can't be reached for a while. Some runs let the watcher
 start more workers when checks wait and stop them again after five idle minutes. The
-minimum can be zero, so the next check has to wake the workers up again.
+minimum can be zero, so the next check has to wake the workers up again. A request to
+change the number of workers can fail, be refused, or lose its reply after it succeeds.
+Workers can take several minutes to start or run out of disk space during a check.
 
 ```
+go test ./internal/engine -run '^TestStackitSimulation$' -v    # six stack landing schedules
+go test ./internal/engine -run '^TestStackitSimulation$' -sim.seed 3 # replay a conflicting push
 go test ./internal/engine -run TestSimulation -v                # a few, as part of the tests
 go test ./internal/engine -run TestSimulation -v -sim.for 10m   # as many as fit in 10 minutes
 go test ./internal/engine -run TestSimulation -sim.seed 7       # one, and all that happened in it
@@ -1211,6 +1258,63 @@ Use `script/trib` in place of `trib`. It builds the version at
 Work on trib goes through its own queue. Commit with `script/trib commit`, then run
 `script/trib land` on your branch. Run `git fetch origin tag confidence/fast --force`
 first if your clone doesn't have the newest version.
+
+### The Git protocol
+
+Run `trib status` to refresh a clone, then inspect the local copies with Git.
+For a repository with a queue on `main` and a stage called `fast`, try
+
+```sh
+git for-each-ref --format='%(refname) %(objectname:short)' refs/trib
+git show refs/trib/queue/main:report.json
+git log -1 --format=%B refs/remotes/origin/main
+git log --first-parent --format=%s refs/trib/passes/fast
+```
+
+A ref may be absent until its first update. A report is a commit with a
+single file, `report.json`. Read the tip for the latest state. Only the
+event log and pass history below need a walk through earlier commits.
+
+| Ref | Who writes it and what it points to |
+| --- | --- |
+| `refs/tags/confidence/<stage>` | The verifier marks the commit that passed the stage. |
+| `refs/tags/env/<stage>` | The watcher records the commit it observed running. |
+| `refs/trib/passes/<stage>` | The verifier records earlier passes as commit IDs in commit subjects. |
+| `refs/trib/branches/<branch>` | Each clone mirrors a remote branch here on fetch. These copies stay local. |
+| `refs/trib/requests/<target>/<branch>` | The client submits a marker commit whose only parent is the requested tip. |
+| `refs/trib/queue/<target>` | The watcher reports the current attempt and recent decisions. |
+| `refs/trib/workers/<target>` | The watcher advertises its capabilities and activity to clients. |
+| `refs/trib/live/<stage>` | The verifier reports progress and recent results. |
+| `refs/trib/events/<target>` | The watcher publishes batches of events and periodically compacts the history. |
+| `refs/trib/hotfixes/<stage>` | The watcher reports hotfix activity for the stage. |
+| `refs/trib/promote/asked/<stage>` | The client publishes the latest promotion request. |
+| `refs/trib/promote/done/<stage>` | The watcher reports promotion attempts and their outcomes. |
+
+#### Following a landing
+
+1. The client pushes the work and a request. A slash in the target name
+   becomes `%2F`. A client restricted to branches can put the marker under
+   `refs/heads/trib/requests/` with the same suffix. Older clients put a
+   `Trib-Land` trailer on the submitted tip.
+2. The watcher checks the proposed merge with the target. The marker ID
+   identifies the attempt. Its parent supplies the work to merge. A later
+   push to the work branch can invalidate the request.
+3. The watcher rechecks the requests and pushes the target update, marker
+   removals and associated reports and events atomically. The target must
+   fast-forward. A lease on each marker prevents deleting a replacement
+   request. A lease on the event log protects concurrent appends.
+4. If the push loses its reply, the watcher fetches again. If the target
+   already contains the merge, the landing succeeded. The merge carries
+   a `Trib-Landed` trailer so clients can find it after the marker is gone.
+
+#### Following verification
+
+A `Trib-Evidence` trailer records a passing check. Its key depends on the
+check inputs and command, so a reworded commit can reuse the result.
+The confidence tag gives the current answer. When moving an existing tag,
+the verifier records the displaced commit in the pass history in the same
+atomic update. It checks the expected old values of both refs. A watcher
+can read a repository that has a confidence tag and no pass history.
 
 ### Measuring verification cost
 

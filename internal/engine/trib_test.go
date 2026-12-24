@@ -1198,3 +1198,24 @@ func TestVerifiesAgainWhatNothingInTheRepositoryBroke(t *testing.T) {
 		})
 	}
 }
+
+func TestSnapshotPreservesFetchHead(t *testing.T) {
+	a, b := twoMachines(t)
+	cmd := exec.Command("git", "fetch", "origin", "main") // bypass the fixture fetch cache
+	cmd.Dir = b.repo.Dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("fetch: %v: %s", err, out)
+	}
+	before := b.git("rev-parse", "FETCH_HEAD")
+	a.push("new")
+	s, err := b.Snapshot(t.Context(), "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Commits[0].SHA; got != a.git("rev-parse", "HEAD") {
+		t.Fatalf("snapshot did not fetch new main, got %s", got)
+	}
+	if got := b.git("rev-parse", "FETCH_HEAD"); got != before {
+		t.Errorf("snapshot changed FETCH_HEAD from %s to %s", before, got)
+	}
+}

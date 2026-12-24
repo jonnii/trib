@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -219,7 +220,18 @@ func (t *Trib) sayQueue(q *Queue) {
 				fmt.Fprintln(t.out, "  "+detail)
 			}
 		}
-		sayBranches(t.out, q.Branches)
+		branches := q.Branches
+		for _, r := range q.Requests {
+			if r.Stack == nil {
+				continue
+			}
+			branches = slices.DeleteFunc(slices.Clone(branches), func(b Branch) bool {
+				return slices.ContainsFunc(r.Stack.Members, func(m StackPull) bool {
+					return m.Branch == b.Name && m.SHA == b.SHA && b.Pull != nil && b.Pull.Number == m.PR
+				})
+			})
+		}
+		sayBranches(t.out, branches)
 	}
 	if q == nil || len(q.Requests)+len(q.Landed) == 0 && q.Error == "" && q.Stopped == nil && q.Quarantine == nil && q.Forge == nil {
 		return
@@ -250,8 +262,23 @@ func (t *Trib) sayQueue(q *Queue) {
 	if s := q.Stacks; s != nil && s.Error != "" {
 		fmt.Fprintf(t.out, "  can't ask %s what builds on what: %s\n", s.From, s.Error)
 	}
+	position, total := 0, q.waiting()
 	for _, r := range q.Requests {
 		fmt.Fprintf(t.out, "  %-8s %s (%s)\n", r.State, r.Title, r.Branch)
+		if r.State != "returned" {
+			position++
+			fmt.Fprintf(t.out, "           %d of %d, submitted %s ago", position, total, round(max(0, time.Since(r.Time))))
+			if r.State == "checking" {
+				fmt.Fprintf(t.out, ", checking for %s", round(max(0, time.Since(r.Since))))
+			}
+			fmt.Fprintln(t.out)
+		}
+		if s := r.Stack; s != nil {
+			fmt.Fprintf(t.out, "           stack approval %s\n", s.Approval)
+			for _, m := range s.Members {
+				fmt.Fprintf(t.out, "           #%d %s at %s %s\n", m.PR, m.Branch, short(m.SHA), m.URL)
+			}
+		}
 		r.Extent.say(t.out, r.On, r.OnSource)
 		if r.Why != "" {
 			fmt.Fprintf(t.out, "           %s\n", r.Why)
