@@ -89,8 +89,8 @@ func (l *lander) startProbe(ctx context.Context, p *probe) *probe {
 	return p
 }
 
-// setAside keeps work out of line until a probe has an answer.
-func (l *lander) setAside(p *probe, v Verdict) {
+// holdFor keeps work out of line until a probe has an answer.
+func (l *lander) holdFor(p *probe, v Verdict) {
 	p.work = append(p.work, v)
 	v.Why += makingSure
 	l.report.Probing = append(l.report.Probing, v)

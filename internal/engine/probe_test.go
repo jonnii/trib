@@ -124,3 +124,25 @@ stages:
 		t.Errorf("got:\n%s", b.out)
 	}
 }
+
+func TestWorkOnTopOfWhatFailedWaitsWithIt(t *testing.T) {
+	a, b := twoMachines(t)
+	if err := b.run(); err != nil {
+		t.Fatal(err)
+	}
+	b.backend = asideBackend{b.backend}
+	a.work("parent", "broken", "")
+	a.handOver()
+	stop := b.watch()
+	eventually(t, "it is set aside", func() bool { return a.request("parent").State == QueueStateHeld })
+	a.git("switch", "-q", "-c", "child", "parent")
+	a.write("fine", "")
+	a.git("rm", "-q", "broken") // so it would pass, and bring its parent along
+	a.git("commit", "-q", "-m", "mend it")
+	a.handOver()
+	eventually(t, "the child waits", func() bool { return a.request("child").State == QueueStateHeld })
+	stop()
+	if strings.Contains(a.files(), "fine") {
+		t.Errorf("the child landed:\n%s", b.out)
+	}
+}

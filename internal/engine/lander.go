@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -30,6 +31,7 @@ type lander struct {
 	loaded        bool
 	published     string // the report the remote has
 	about         map[RequestID]Request
+	below         map[string][]Request // what each piece of work in line builds on, by commit
 
 	batch    batchPolicy
 	examined string        // the newest commit, if it fails and the last verified one doesn't
@@ -51,6 +53,9 @@ type lander struct {
 	triageAfter time.Time
 	back        *Request // puts back what triage found, and is the first in line
 
+	risk   risks
+	groups *groups // nil unless trib tries several at once
+
 	tidied  time.Time         // when it last looked for landed branches to delete
 	refused map[string]string // branches that the remote doesn't let it delete, and where they are
 }
@@ -70,7 +75,7 @@ func (l *lander) next(ctx context.Context, ref string) (busy bool, err error) {
 		l.repo.readReport(protocol.Queue+l.branch, &l.report)
 		data, _ := json.Marshal(l.report)
 		l.published = string(data)
-		l.report.RequestRefs, l.report.RequestBranches = true, true
+		l.report.RequestRefs, l.report.RequestBranches, l.report.Groups = true, true, nil
 		if s := l.report.Stopped; s != nil {
 			s.Next, s.Tries = time.Now(), 0 // this may be another machine
 		}
@@ -85,9 +90,15 @@ func (l *lander) next(ctx context.Context, ref string) (busy bool, err error) {
 		l.loaded = true
 	}
 	busy, err = l.step(ctx, ref)
-	l.report.Checking, l.report.With, l.report.Error = nil, nil, ""
+	l.report.Checking, l.report.With, l.report.Run, l.report.Error = nil, nil, nil, ""
 	if ctx.Err() != nil {
 		// Interrupted, so take back the claim that something is being checked.
+		if l.groups != nil {
+			for _, r := range l.groups.running {
+				l.groups.end(r, RunInterrupted, "")
+			}
+		}
+		l.report.Groups = nil
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
@@ -148,7 +159,8 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	requests = u.inOrder(requests)
+	l.forgetPlaces(func(branch string) bool { return u.tips[branch] == "" })
+	requests = u.inOrder(requests, l.report.Places)
 	if err := l.learn(ctx, head, u, requests); err != nil {
 		return false, err
 	}
@@ -160,6 +172,9 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	}
 	if err := l.retryHotfix(head, requests); err != nil {
 		return false, err
+	}
+	if l.hotfix == "" {
+		l.askRisk(ctx, head, requests)
 	}
 	var waiting []Request
 	l.about, waiting = l.report.reconcile(requests)
@@ -177,6 +192,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	if l.report.Stopped != nil {
 		return l.tryNew(ctx, head, waiting)
 	}
+	waiting = l.standing(slices.DeleteFunc(waiting, l.risk.pending))
 	held := 0
 	if q := l.report.Quarantine; q.open() && l.back == nil {
 		held = len(q.undecided()) // trib can't tell what to put back on a broken branch
@@ -186,14 +202,36 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 			return busy, err
 		}
 	}
-	work := l.batch.choose(head, waiting)
+	var work []Request
+	grouped := l.groups != nil && l.groups.useful(head, waiting)
+	if grouped {
+		// The groups start first, since a long line takes a while to look through.
+		if work, err = l.groups.choose(head, waiting); err != nil {
+			return false, err
+		}
+		if err := l.refuseConflicts(head, waiting, nil); err != nil {
+			return false, err
+		}
+	} else {
+		if l.groups != nil {
+			l.groups.drop()
+		}
+		work = l.report.apart(l.batch.choose(head, waiting))
+	}
 	if len(work) == 0 {
 		return false, nil
 	}
-	if err := l.refuseConflicts(head, waiting, work); err != nil {
-		return false, err
+	if !grouped {
+		if err := l.refuseConflicts(head, waiting, work); err != nil {
+			return false, err
+		}
 	}
-	a, err := l.land(ctx, head, work)
+	from := l.batch.source(head, work)
+	if grouped && from == "" {
+		from = l.groups.source(work)
+	}
+	run := newRun(from, head)
+	a, err := l.landIn(ctx, run, head, work)
 	for err == nil && a.overtaken {
 		// Its checks passed, and still count on top of what landed meanwhile.
 		var left []Request
@@ -204,10 +242,14 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 			}
 			if !on {
 				left = append(left, q)
+				continue
+			}
+			for sha, below := range l.below {
+				l.below[sha] = slices.DeleteFunc(below, func(p Request) bool { return p.SHA == q.SHA })
 			}
 		}
 		conflicts := a.conflicts
-		if a, err = l.land(ctx, a.head, left); err == nil {
+		if a, err = l.landIn(ctx, run, a.head, left); err == nil {
 			a.conflicts = append(conflicts, a.conflicts...)
 		}
 	}
@@ -224,6 +266,12 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 			l.endQuarantine(a.commits[slices.IndexFunc(a.work, func(q Request) bool { return q.SHA == l.back.SHA })])
 		}
 		l.batch.accept(a.work)
+		l.forgetPlaces(func(branch string) bool {
+			return slices.ContainsFunc(a.work, func(q Request) bool { return q.Branch == branch })
+		})
+		if l.groups != nil {
+			l.groups.count(len(a.work), 0)
+		}
 		return true, nil
 	}
 	if a.stopped != nil {
@@ -232,6 +280,13 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	}
 	if a.why == "" {
 		return true, nil // the branch moved or has to be verified first, or nothing was left to try
+	}
+	if grouped {
+		l.groups.record(false)
+	}
+	if grouped && l.groups.fresh && len(a.work) > 1 && len(a.before) == 0 && len(a.suspects) > 0 {
+		l.groups.divide(run.ID, a.work, a.suspects, names(a.failed))
+		return true, nil
 	}
 	next, action := l.batch.afterFailedLanding(a)
 	switch action {
@@ -243,14 +298,17 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 			fmt.Fprintf(l.out, "%d of them can't be to blame for %s, so they go first\n", n, strings.Join(names(a.failed), ", "))
 		}
 	case rejectSingle:
-		v := Verdict{Request: a.work[0].id(), Time: time.Now(), Why: a.why, Log: a.output, Checks: names(a.failed)}
+		v := Verdict{Request: a.work[0].id(), Time: time.Now(), Why: a.why, Log: a.output, Checks: names(a.failed), Run: run.ID}
 		if a.probe != nil {
-			l.setAside(a.probe, v)
+			l.holdFor(a.probe, v)
 		} else if err := l.refuse(v); err != nil {
 			return false, err
 		}
 	}
 	l.batch = next
+	if l.groups != nil && action == rejectSingle && len(a.before) == 0 {
+		l.groups.count(0, 1)
+	}
 	return true, nil
 }
 
@@ -284,7 +342,7 @@ func (l *lander) refuseConflicts(head string, waiting, work []Request) error {
 		l.fits, l.fitsOn = map[string]bool{}, head
 	}
 	for _, q := range waiting {
-		if l.fits[q.SHA] || contains(work, q.SHA) {
+		if l.fits[q.SHA] || contains(work, q.SHA) || !l.stands(q, nil) {
 			continue
 		}
 		_, why, err := l.repo.merge(head, q.SHA, l.branch)
@@ -303,6 +361,28 @@ func (l *lander) refuseConflicts(head string, waiting, work []Request) error {
 func (l *lander) handBack(v Verdict) {
 	fmt.Fprintf(l.out, "handed back %s: %s\n", short(string(v.Request)), v.Why)
 	l.report.Returned = append(l.report.Returned, v)
+	l.keepPlace(l.about[v.Request])
+}
+
+// keepPlace lets work that has to change first go on from where it was in line. Otherwise
+// what takes long to get right would be behind all that is new, each time.
+func (l *lander) keepPlace(q Request) {
+	if _, ok := l.report.Places[q.Branch]; ok || q.Branch == "" || q.Time.IsZero() {
+		return
+	}
+	places := map[string]time.Time{q.Branch: q.Time}
+	maps.Copy(places, l.report.Places) // copies of the report share the old one
+	l.report.Places = places
+}
+
+func (l *lander) forgetPlaces(gone func(branch string) bool) {
+	left := map[string]time.Time{}
+	for branch, at := range l.report.Places {
+		if !gone(branch) {
+			left[branch] = at
+		}
+	}
+	l.report.Places = left
 }
 
 func contains(work []Request, request string) bool {
@@ -311,6 +391,7 @@ func contains(work []Request, request string) bool {
 
 // attempt is what came of trying to land some work.
 type attempt struct {
+	run       Run
 	work      []Request // what was merged, in order
 	tree      string    // the last of those
 	landed    bool
@@ -327,6 +408,7 @@ type attempt struct {
 	suspects []Request
 	stopped  *Stop  // set if it isn't about the work at all
 	probe    *probe // finds out whether that is so, unless it is clear
+	later    string // why it has to be tried again, if it wasn't about the work either
 }
 
 // A landingPlan pins the base and the tree after each merge. The temporary
@@ -343,6 +425,7 @@ type landingPlan struct {
 type preparedLanding struct {
 	clock    landingClock
 	owner    *lander
+	run      Run
 	head     string
 	work     []Request
 	trees    []string
@@ -350,49 +433,98 @@ type preparedLanding struct {
 }
 
 func (l *lander) land(ctx context.Context, head string, work []Request) (*attempt, error) {
-	started := time.Now()
-	a := &attempt{head: head}
+	return l.landIn(ctx, newRun("", head), head, work)
+}
+
+// landIn is one more go at landing something in a run.
+func (l *lander) landIn(ctx context.Context, run Run, head string, work []Request) (*attempt, error) {
+	a := &attempt{head: head, run: run}
+	err := l.tryLanding(ctx, a, work)
+	l.endRun(ctx, a, err)
+	return a, err
+}
+
+func (l *lander) tryLanding(ctx context.Context, a *attempt, work []Request) error {
+	started, head := time.Now(), a.head
 	batch, err := l.planLanding(head, work, a)
 	if err != nil || batch == nil {
-		return a, err
+		return err
 	}
 	defer l.worker.progress("", nil)
 	checking := time.Now()
 	ready, err := l.prepareLanding(ctx, batch)
 	if err != nil || ready == nil {
-		return a, err
+		return err
 	}
 	ready.clock = landingClock{start: started, verification: time.Since(checking)}
 	a.commits, err = ready.apply(ctx)
 	a.landed = len(a.commits) > 0
-	return a, err
+	if !a.landed && err == nil {
+		a.later = l.branch + " or some of the work changed in the meantime"
+	}
+	return err
+}
+
+// merging puts work together on a commit of the branch, one piece after another.
+type merging struct {
+	*lander
+	head, tip string
+	on        []Request // work that is in the head already, though it hasn't landed
+	work      []Request
+	trees     []string  // after each of those
+	conflicts []Verdict // work that can't be merged with the branch as it is
+}
+
+func (m *merging) tree() string {
+	if len(m.trees) == 0 {
+		return ""
+	}
+	return m.trees[len(m.trees)-1]
+}
+
+// add merges a piece of work, unless that conflicts or what it builds on isn't in there.
+func (m *merging) add(q Request) error {
+	if !m.stands(q, slices.Concat(m.on, m.work)) {
+		return nil
+	}
+	if m.tip == "" {
+		m.tip = m.head
+	}
+	tree, why, err := m.repo.merge(m.tip, q.SHA, m.branch)
+	if err == nil && why != "" && m.tip != m.head {
+		// It may be at odds with work that won't land, so it waits its turn.
+		if _, why, err = m.repo.merge(m.head, q.SHA, m.branch); why == "" && err == nil {
+			return nil
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if why != "" {
+		m.conflicts = append(m.conflicts, Verdict{Request: q.id(), Time: time.Now(), Why: why + m.restack(q)})
+		return nil
+	}
+	if m.tip, err = m.repo.commitLanding(tree, m.tip, q, 0, nil); err != nil {
+		return err
+	}
+	m.work, m.trees = append(m.work, q), append(m.trees, tree)
+	return nil
 }
 
 // planLanding creates Git objects without moving refs. Conflicts and invalid
 // configuration go on the attempt even when there's nothing to check.
 func (l *lander) planLanding(head string, work []Request, a *attempt) (*landingPlan, error) {
-	var trees []string
-	tip := head
+	m := merging{lander: l, head: head}
 	for _, q := range work {
-		tree, why, err := l.repo.merge(tip, q.SHA, l.branch)
-		if err == nil && why != "" && tip != head {
-			// It may be at odds with work that won't land, so it waits its turn.
-			if _, why, err = l.repo.merge(head, q.SHA, l.branch); why == "" && err == nil {
-				continue
-			}
-		}
-		if err != nil {
+		if err := m.add(q); err != nil {
 			return nil, err
 		}
-		if why != "" {
-			a.conflicts = append(a.conflicts, Verdict{Request: q.id(), Time: time.Now(), Why: why + l.restack(q)})
-			continue
-		}
-		if tip, err = l.repo.commitLanding(tree, tip, q, 0, nil); err != nil {
-			return nil, err
-		}
-		a.work, trees, a.tree = append(a.work, q), append(trees, tree), tree
 	}
+	tip, trees := m.tip, m.trees
+	for i := range m.conflicts {
+		m.conflicts[i].Run = a.run.ID
+	}
+	a.work, a.tree, a.conflicts = m.work, m.tree(), append(a.conflicts, m.conflicts...)
 	if len(a.work) == 0 {
 		return nil, nil
 	}
@@ -431,11 +563,12 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 		for _, q := range a.work[1:] {
 			l.report.With = append(l.report.With, q.id())
 		}
+		l.report.Run = &a.run
 		if err := l.publish(ctx); err != nil {
 			return nil, err
 		}
 	}
-	note := l.noteChecks(a.work, p)
+	note := l.noteChecks(a.run, a.work, p)
 	stop := func() string { return head }
 	if a.work[0].reverts == "" && l.hotfix == "" {
 		stop = l.overtake(ctx, head, tip, p.checks)
@@ -460,6 +593,7 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 			// It may be the branch that is broken. Verifying it comes next, and if it
 			// fails, the work can land without what broke it.
 			fmt.Fprintf(l.out, "%s failed, so %s has to be verified first\n", describe(a.work), short(head))
+			a.failed, a.later = f.checks, fmt.Sprintf("%s failed, and %s has to be verified first", strings.Join(names(f.checks), ", "), short(head))
 			return nil, nil
 		}
 		if a.before, err = l.failBefore(ctx, head, f.checks); err != nil {
@@ -506,7 +640,7 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 		return nil, nil
 	}
 	return &preparedLanding{
-		owner: l, head: head, work: slices.Clone(a.work),
+		owner: l, run: a.run, head: head, work: slices.Clone(a.work),
 		trees: batch.trees, trailers: trailers,
 	}, nil
 }
@@ -571,7 +705,7 @@ func (ready *preparedLanding) apply(ctx context.Context) ([]string, error) {
 		if i == len(work)-1 {
 			evidence = ready.trailers // it is only about what came of all of them
 		}
-		if landing, err = l.commitTimed(ready.clock, ready.trees[i], landing, q, len(work), evidence); err != nil {
+		if landing, err = l.commitTimed(ready.clock, ready.trees[i], landing, q, len(work), ready.run.ID, evidence); err != nil {
 			return nil, err
 		}
 		commits = append(commits, landing)
@@ -696,10 +830,28 @@ func (l *lander) share(ctx context.Context, report string, with git.Transaction)
 }
 
 // noteChecks writes down how the checks of some work are getting on.
-func (l *lander) noteChecks(work []Request, p *plan) func(int, func(*CheckStatus)) {
+func (l *lander) noteChecks(run Run, work []Request, p *plan) func(int, func(*CheckStatus)) {
+	return l.noteRun(run, work, p, func(checks []CheckStatus) { l.worker.progress(work[0].id(), checks) })
+}
+
+// noteRun is that for a run that may be beside what is landing. It passes on how all of
+// them are doing.
+func (l *lander) noteRun(run Run, work []Request, p *plan, progress func([]CheckStatus)) func(int, func(*CheckStatus)) {
 	checks := checkStatuses(p.checks)
+	record := func(was, now CheckStatus) {
+		if e, ok := checkEvent(was, now); ok {
+			q := work[0]
+			e.Stage, e.Commit, e.Branch, e.Title, e.Among, e.Run = p.stage.Name, q.SHA, q.Branch, q.Title, len(work), run.ID
+			l.events.record(e)
+		}
+	}
+	// If none has to run, the stage says the same about the commit that lands.
+	some := slices.ContainsFunc(p.checks, func(c plannedCheck) bool { return c.evidence == "" })
 	for i := range checks {
 		checks[i].TypicalSeconds = typicalDuration(checks[i].Name, p.timings)
+		if some {
+			record(CheckStatus{}, checks[i])
+		}
 	}
 	var mu sync.Mutex
 	return func(i int, change func(*CheckStatus)) {
@@ -707,12 +859,8 @@ func (l *lander) noteChecks(work []Request, p *plan) func(int, func(*CheckStatus
 		defer mu.Unlock()
 		was := checks[i]
 		change(&checks[i])
-		l.worker.progress(work[0].id(), checks)
-		if e, ok := checkEvent(was, checks[i]); ok {
-			q := work[0]
-			e.Stage, e.Commit, e.Branch, e.Title, e.Among = p.stage.Name, q.SHA, q.Branch, q.Title, len(work)
-			l.events.record(e)
-		}
+		progress(checks)
+		record(was, checks[i])
 	}
 }
 

@@ -25,19 +25,19 @@ type Offer struct {
 }
 
 // lane returns what a kind of job counts as on a worker, and whether it takes them at all.
-func (o Offer) lane(kind string) (string, bool) {
-	if o.Take[kind] > 0 {
-		return kind, true
+func (o Offer) lane(kind StageName) (string, bool) {
+	if o.Take[string(kind)] > 0 {
+		return string(kind), true
 	}
 	return Other, o.Take[Other] > 0
 }
 
-func (w *poolWorker) room(kind string) bool {
+func (w *poolWorker) room(kind StageName) bool {
 	lane, ok := w.lane(kind)
 	return ok && w.busy < w.Most && w.running[lane] < w.Take[lane]
 }
 
-func (p *Pool) served(kind string) bool {
+func (p *Pool) served(kind StageName) bool {
 	for _, w := range p.workers {
 		if _, ok := w.lane(kind); ok && p.open(w) {
 			return true

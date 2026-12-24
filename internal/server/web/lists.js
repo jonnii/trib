@@ -30,7 +30,8 @@ const apart = group => group.every(p => p.state === "draft" && !p.pull);
 
 // brief is what a line says beside the title.
 function brief(p) {
-  if (p.madeWay || p.putFirst) return p.madeWay || [p.putFirst, p.trouble].filter(Boolean).join(" · ");
+  if (p.madeWay || p.putFirst) return [p.mends, p.madeWay || p.putFirst, p.madeWay ? "" : p.trouble].filter(Boolean).join(" · ");
+  if (p.mends) return [p.mends, p.trouble || p.why || (p.state === "draft" ? p.commits ? plural(p.commits) : "no commits yet" : "")].filter(Boolean).join(" · ");
   if (p.restack) return "needs restacking";
   if (p.group && !p.trouble && !apart(p.group)) return [p.pull ? `#${p.pull.number}` : "", standing(p)].filter(Boolean).join(" · ");
   if (p.blockedBy) return `waits for ${p.blockedBy}`;
@@ -72,10 +73,11 @@ function line(p, here) {
     p.on ? el("p", "detail", `Builds on ${p.on}${p.onSource ? ` (${p.onSource})` : ""}`) : null,
     p.above.length ? el("p", "detail", `${p.above.length} more ${p.above.length > 1 ? "build" : "builds"} on it`) : null,
     p.stack ? linked({ ...linkOf(p.pull), note: approvalOf(p.stack) }) : linked(linkOf(p.pull)), p.state === "closed" ? null : track,
+    p.risk ? el("p", "detail", `Risk: ${[p.risk.level, p.risk.reason, p.risk.alone ? "tested by itself" : ""].filter(Boolean).join(" · ")}`) : null,
     p.why ? el("p", "why", p.why) : null,
     p.next ? el("p", "detail", p.next) : null,
     p.output ? more(`output ${p.name}`, "Output", el("pre", "", p.output)) : null);
-  d.className = `piece${p.trouble ? " bad" : p.first ? " first" : ""}${here && !here(p) ? " elsewhere" : ""}${view.me && personOf(p) === view.me ? " mine" : ""}`;
+  d.className = `piece${p.trouble ? " bad" : `${p.mends ? " hotfix" : ""}${p.first ? " first" : ""}`}${here && !here(p) ? " elsewhere" : ""}${view.me && personOf(p) === view.me ? " mine" : ""}`;
   d.firstElementChild.append(dot, el("span", "title", p.title), el("span", "detail by", [p.author, note].filter(Boolean).join(" · ")), el("span", "time", age(since(p.at)).replace("under ", "<")));
   return d;
 }

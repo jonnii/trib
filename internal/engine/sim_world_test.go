@@ -27,6 +27,9 @@ type simOptions struct {
 	seed                 uint64
 	crashEventKind       EventKind
 	clients, works       int  // how many clients there are, and how much each of them does
+	groups               int  // batches of work tried at once
+	ahead                bool // the next batch is tried on top of the one that runs
+	risk                 bool // a hook says how risky work is
 	quarantines, reverts bool // what the watcher does about a broken main
 	declared             bool // checks say which files they need
 	later                bool // there is a second, slower stage
@@ -529,7 +532,7 @@ type simBackend struct {
 func (b simBackend) Run(ctx context.Context, job Job, out io.Writer) (res Result, err error) {
 	for try := 0; ; try++ {
 		b.mu.Lock()
-		key := job.Check + " " + job.Commit
+		key := string(job.Check) + " " + job.Commit
 		if b.workerFaults && b.connected != nil && try == 0 {
 			b.nth["worker run"]++
 			if pick(b.seed, "worker run", b.nth["worker run"])%10 == 0 {
@@ -552,7 +555,7 @@ func (b simBackend) Run(ctx context.Context, job Job, out io.Writer) (res Result
 		}
 		b.count("check runs")
 		res.Run += took
-		why := b.read(job.Commit).fails(job.Check)
+		why := b.read(job.Commit).fails(string(job.Check))
 		if why == "" && b.down() {
 			b.count("failures in an outage")
 			why = "the service it needs is down"
@@ -592,6 +595,9 @@ func (w *world) config() string {
 			stages += "  - {name: staging, checks: [smoke], environment: \"" + w.staging.url + "\"}\n"
 		}
 		stages += "  - {name: production, checks: [smoke], environment: \"" + w.live.url + "\", deploy: sim}\n"
+	}
+	if w.risk {
+		stages += "hooks: {risk: sim}\n"
 	}
 	// The watcher is older than whoever wrote this.
 	more := ""
@@ -723,6 +729,7 @@ func (w *world) watch() {
 				}
 			}()
 		}
+		t.together, t.ahead = w.groups, w.ahead
 		t.quarantines, t.reverts, t.schedule.interval = w.quarantines, w.reverts, 20*time.Minute
 		w.say("watcher", "starts")
 		w.mu.Lock()

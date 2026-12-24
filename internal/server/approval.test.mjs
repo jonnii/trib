@@ -59,6 +59,13 @@ test("what a handed over branch builds on lands with it", () => {
   assert.equal(standing(top.below), "lands with “Top”");
 });
 
+test("a hotfix says so before it is handed over and on its way to the branch", () => {
+  const now = new Date().toISOString(), data = { branch: "origin/main", stages: [], queue: {
+    requests: [{ branch: "trib/hotfix/production", title: "Mend it", state: "waiting", time: now, since: now }, { branch: "hotfix/other", title: "Other", state: "waiting", time: now, since: now }],
+    branches: [{ name: "fix/login", title: "Log in again", hotfix: "production", state: "active", commits: 1, time: now }] } };
+  assert.deepEqual(piecesOf(data).map(p => p.mends), ["hotfix of production, going to main", "", "hotfix for production"]);
+});
+
 test("what people put first is at the left end, and what stands back for it says so", () => {
   const request = (branch, state, more) => ({ branch, title: `The ${branch}`, state, time: new Date().toISOString(), since: new Date().toISOString(), ...more });
   const data = { stages: [], queue: { requests: [

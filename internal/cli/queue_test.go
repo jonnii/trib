@@ -13,14 +13,14 @@ func TestBranchActivity(t *testing.T) {
 	quiet := recent.Add(-3 * time.Hour)
 	var out strings.Builder
 	writeBranches(&out, []engine.Branch{
-		{Name: "now", Title: "Work on now", Started: &recent},
+		{Name: "now", Title: "Work on now", Hotfix: "production", Started: &recent},
 		{Name: "quiet", Title: "Work on quiet", Started: &quiet, Time: quiet, State: "quiet"},
 		{Name: "asleep", State: "dormant"},
 	}, nil)
 	const want = `
 being worked on:
   Work on now (now)
-           started 1m ago, no commits yet
+           hotfix for production, started 1m ago, no commits yet
   Work on quiet (quiet)
            started 3h ago, no commits yet, no activity for 3h
   nothing for over a day on asleep

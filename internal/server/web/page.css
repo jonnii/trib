@@ -78,6 +78,7 @@ h2 { font-size: 1rem; line-height: 1.4; }
 #dots { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 1; }
 .pip { transition: transform .9s cubic-bezier(.4, 0, .2, 1), opacity .3s; }
 .pip .core { stroke-width: 1.5; }
+.pip.both .core { stroke: var(--first); stroke-width: 2.5; }
 .pip .track { fill: var(--pool); stroke: light-dark(#a9bfd6, #4d6076); }
 .pip .ring { fill: none; stroke: currentColor; transform: rotate(-90deg); transition: stroke-dasharray .6s; }
 .pip .cross { stroke: light-dark(#fff, #191919); stroke-width: 1.75; stroke-linecap: round; }
@@ -159,6 +160,9 @@ h2 { font-size: 1rem; line-height: 1.4; }
 .dot.checking { --c: var(--deep); }
 .piece.first .dot { --c: var(--first); }
 .piece.first .by { color: var(--first); }
+.piece.hotfix .dot { --c: var(--hotfix); }
+.piece.hotfix.first .dot { border-color: var(--first); }
+.piece.hotfix .by { color: var(--hotfix); }
 .dot.trouble { --c: var(--bad); }
 
 /* What happened. On a narrow screen it stays at the bottom, below the river. */
@@ -198,6 +202,18 @@ html:not(.raised) #happened .part { display: none; }
 .event.bad > * > .text, .event.bad > details > summary > .text, .event > .failure { color: var(--bad); }
 .event ol { margin: 0 0 .5rem; padding: 0; list-style: none; }
 .event ol .event > div { padding-block: .1875rem; font-size: var(--small); }
+/* A landing run, and what it did. */
+.event .names { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; padding-bottom: 0; border-bottom: .4375rem solid transparent; }
+.run[open] + .names { display: none; }
+.run .what { padding: .125rem .25rem .75rem 1.75rem; }
+.run section { margin-bottom: .75rem; }
+.run h4 { margin: 0; }
+.run section > ul:not(.checks) > li { padding: .125rem 0; }
+.run .fold { min-height: 0; text-align: left; font-size: inherit; }
+.run .failure { color: var(--bad); }
+.run .why { font-size: var(--small); margin: .125rem 0 .5rem; }
+.run .steps > summary { min-height: 32px; padding: 0; color: var(--link); }
+.run .steps ol { margin-left: -1.75rem; }
 @media (max-width: 899px) { html:not(.raised) .event .text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
 
 #pane { container-type: inline-size; }

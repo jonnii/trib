@@ -80,7 +80,7 @@ func (l *Local) keeping() (common, locks string, err error) {
 
 // forget makes the next run of a check in each of its kept checkouts start from
 // nothing. It leaves out any that are in use.
-func (l *Local) forget(check string) error {
+func (l *Local) forget(check CheckName) error {
 	_, locks, err := l.keeping()
 	if err != nil {
 		return err

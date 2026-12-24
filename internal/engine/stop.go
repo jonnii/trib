@@ -76,6 +76,9 @@ func (l *lander) halt(s *Stop) {
 	l.report.Stopped = s
 	l.batch.forget()
 	l.dropProbes() // the work is back in line
+	if l.groups != nil {
+		l.groups.drop()
+	}
 	fmt.Fprintf(l.out, "%s\n%s", s, s.Output)
 	l.live.respond("stop", fmt.Sprintf("%s fails on %s too, which passed before", strings.Join(s.Checks, ", "), short(s.Commit)))
 }
@@ -131,7 +134,7 @@ func (l *lander) tryNew(ctx context.Context, head string, waiting []Request) (bu
 	s.Tried = slices.DeleteFunc(s.Tried, func(request string) bool { return !contains(waiting, request) })
 	for _, q := range waiting {
 		// Commit times are only good to a second.
-		if q.reverts != "" || len(q.restores) > 0 || q.Time.Before(s.Since.Truncate(time.Second)) || slices.Contains(s.Tried, q.SHA) {
+		if q.reverts != "" || len(q.restores) > 0 || q.Time.Before(s.Since.Truncate(time.Second)) || slices.Contains(s.Tried, q.SHA) || !l.stands(q, nil) {
 			continue
 		}
 		a, err := l.land(ctx, head, []Request{q})

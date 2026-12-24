@@ -103,6 +103,15 @@ func (engine *Trib) checkStaged(ctx context.Context, s *staged, out io.Writer, o
 	if len(s.config.Skipped) > 0 {
 		fmt.Fprintln(t.out, saySkipped("this version of trib", s.config.Skipped))
 	}
+	if usesMise(s.config, s.stage) {
+		files := func(name string) string {
+			data, _ := t.repo.git("cat-file", "blob", s.tree+":"+name)
+			return data
+		}
+		if warning := cfg.LooseTools(files); warning != "" {
+			fmt.Fprintln(t.out, warning)
+		}
+	}
 	// Nothing is reported from here, but the last report that was fetched says which
 	// checks have to run from nothing.
 	t.live = &reporter{wake: make(chan struct{}, 1)}
@@ -130,6 +139,10 @@ func (engine *Trib) checkStaged(ctx context.Context, s *staged, out io.Writer, o
 	return trailers, err
 }
 
+func usesMise(config *Config, stage Stage) bool {
+	return slices.ContainsFunc(stage.Checks, func(name string) bool { return len(config.Checks[name].Mise) > 0 })
+}
+
 // commitStaged commits the staged files, if they are still what was checked.
 func (t *Trib) commitStaged(s *staged, trailers, gitArgs []string) error {
 	if now, err := t.repo.commands().WriteTree(context.Background()); err != nil {
@@ -140,6 +153,11 @@ func (t *Trib) commitStaged(s *staged, trailers, gitArgs []string) error {
 	args := append([]string{"commit"}, gitArgs...)
 	if len(s.skip) > 0 {
 		args = append(args, "--trailer", skipTrailer+": "+strings.Join(s.skip, ", "), "--trailer", reasonTrailer+": "+s.why)
+	}
+	if branch, err := t.repo.commands().CurrentBranch(context.Background()); err == nil {
+		if stage := t.repo.hotfixFor(context.Background(), branch); stage != "" {
+			args = append(args, "--trailer", hotfixForTrailer+": "+stage)
+		}
 	}
 	for _, tr := range append(slices.Clone(trailers), t.by.trailers()...) {
 		if tr != "" {
