@@ -1,5 +1,6 @@
 // Draws the branch below the river like git log with its tags: a line for each commit that a
 // stage is at, with all stages that are there, and what is between them.
+import { offer } from "./promote.js";
 import { failing, gateOf, openQuarantine, outage, quarantineOf, troubled } from "./rows.js";
 import { el, plural } from "./words.js";
 
@@ -19,7 +20,7 @@ export function logOf(data) {
     note: !gate ? "" : broken ? failed(gate) : ["stuck", "quiet"].includes(gate.state) ? doing[gate.state] : !gate.tagged ? "nothing has passed yet"
       : gate.behind ? `${plural(gate.behind)} ${gate.state === "checking" ? "being checked" : "to check"}` : "" });
   stages.forEach((s, level) => {
-    const e = s.environment, is = { key: `stage ${s.name}`, name: s.name, level, bad: troubled(s) };
+    const e = s.environment, is = { key: `stage ${s.name}`, name: s.name, level, bad: troubled(s), offer: offer(data, s) };
     if (s.name === gate?.name) {
       // While they are together, the branch speaks for it.
       if (gate.tagged && gate.behind) label(gate.behind, { ...is, key: "gate", show: "main", bad: false });
@@ -62,14 +63,27 @@ export function logLine(line, chosen, spotted) {
     return b;
   };
   const labels = (line.side ? [{ key: "quarantine", name: `${line.count} in quarantine`, bad: true, note: line.note }] : line.labels ?? []).map(l => [l, label(l)]);
+  const offers = labels.map(([l]) => l.offer).filter(Boolean);
   const notes = labels.map(([l]) => l.note).filter(Boolean);
   const node = el("div", `commit${labels.length ? " at" : ""}${keysOf(line).includes(chosen) ? " chosen" : ""}${spotted ? " spotted" : ""}`,
     labels.length ? el("span", "labels", ...labels.map(([, b]) => b)) : null,
     line.title ? title(line) : null,
     line.behind ? el("span", "detail", `${line.behind} behind`) : null,
-    notes.length ? el("span", `detail note${labels.some(([l]) => l.bad) ? " bad" : ""}`, notes.join(" · ")) : null);
+    ...offers.map(promote),
+    notes.length ? el("span", `detail note${labels.some(([l]) => l.bad) ? " bad" : ""}`, notes.join(" · ")) : null,
+    ...offers.map(o => el("span", "detail note", `${o.stage}: ${o.note}`)));
   node.dataset.show = line.sha ? `commit ${line.sha}` : labels.length ? labels[0][0].show ?? labels[0][0].key : "main";
   return node;
+}
+
+// promote is always there, so that people know where to look. The note says if it's too early.
+function promote(o) {
+  const b = el("button", o.ready ? "promote ready" : "promote", el("b", "", "Promote"));
+  b.type = "button";
+  b.dataset.key = `promote ${o.stage}`;
+  b.dataset.promote = o.stage;
+  b.setAttribute("aria-label", `Promote to ${o.stage}`);
+  return b;
 }
 
 function title(line) {
