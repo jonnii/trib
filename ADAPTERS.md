@@ -51,9 +51,25 @@ them, so use `-check-user` too.
 - If it can't answer, it prints why on standard error and exits with another status than
   0. trib shows that, goes on with the last answer or without one, and asks again later.
   Only [approvals](#forge) are different: newer work waits, since landing can't be undone.
-- Ignore fields you don't know. `version` changes if ignoring them would be wrong.
+- Give the list even if it is empty: `{"pulls": []}` says that there are none, and `{}` doesn't
+  say anything. trib takes an answer that lacks what it needs, or has a word it doesn't know in
+  `says`, `state` or `kind`, as no answer at all.
+- Ignore fields you don't know. `version` changes if ignoring them would be wrong, so refuse
+  another version, and any `ask` that you can't answer.
 - It has 30 seconds. Work waits to land while trib asks, so be quick. Builds
   [will get longer](#builds).
+
+### Trying one
+
+```sh
+trib adapter check forge github
+```
+
+That runs `trib-forge-github` in this repository the way that `trib watch` does, and says which of
+these rules it keeps to. It works for an adapter in any language, and exits with status 1 if one is
+broken, or 2 if the adapter can't answer here. Set its variables first. It only asks what changes nothing, so it doesn't try to
+deploy or to start workers. It can't tell whether an answer is true either, only whether trib can
+rely on its form.
 
 ## Stacks
 

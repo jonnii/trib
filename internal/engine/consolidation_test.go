@@ -65,7 +65,7 @@ func TestStackitApproval(t *testing.T) {
 				t.Fatal("draft hidden by stack")
 			}
 			pulls[1].Draft = false
-			pulls[1].Reviews = append(pulls[1].Reviews, adapter.Review{By: "bob", Says: adapter.Changes})
+			pulls[1].Reviews = append(pulls[1].Reviews, adapter.Review{By: "bob", Says: adapter.Changes, Commit: pulls[1].Head})
 			b.stackReviews(pulls)
 			b.mustTick()
 			a.wantState("returned", "asked for changes")

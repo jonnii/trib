@@ -453,9 +453,6 @@ func (p *promoter) advance(ctx context.Context, config *Config, ref string, stag
 	if ctx.Err() != nil {
 		return nil // whoever comes next goes on from here
 	}
-	if err == nil && !slices.Contains([]string{adapter.Deploying, adapter.Deployed, adapter.Failed}, answer.State) {
-		err = fmt.Errorf("trib-deploy-%s gave an answer that isn't right: state %q", stage.Deploy, answer.State)
-	}
 	waited := time.Since(now.Accepted)
 	switch {
 	case err != nil:
