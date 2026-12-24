@@ -15,7 +15,7 @@ func writeConflicts(out io.Writer, p *engine.ConflictPreview, asJSON bool) error
 		return json.NewEncoder(out).Encode(p)
 	}
 	w := bufio.NewWriter(out)
-	fmt.Fprintf(w, "Compared committed HEAD %s with %d tips, including %s.\n", p.Head[:min(len(p.Head), 8)], len(p.Against), p.Against[0].Branch)
+	fmt.Fprintf(w, "Compared committed HEAD %s with %d tips, including %s.\n", short(p.Head), len(p.Against), p.Against[0].Branch)
 	if p.Restack != "" {
 		fmt.Fprintf(w, "Parent %s changed. Restack with your stacking tool and check again before submitting.\n", p.Restack)
 	}

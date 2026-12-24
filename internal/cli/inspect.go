@@ -50,7 +50,11 @@ func inspectCommand(ctx context.Context, flags *flag.FlagSet, args []string) err
 		}
 		return writeConflicts(os.Stdout, preview, asJSON)
 	case "explain":
-		return t.Explain(ctx, ref, only, asJSON)
+		explanation, err := t.Explain(ctx, ref, only)
+		if err != nil {
+			return err
+		}
+		return writeExplanation(os.Stdout, explanation, only, asJSON)
 	case "events":
 		var every time.Duration
 		if follow {
