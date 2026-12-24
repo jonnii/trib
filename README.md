@@ -355,6 +355,10 @@ Submit each branch of a stack with `trib land -no-wait`. When the queue can see
 both requests, the parent lands first and the child waits for the next run. A child
 can't hide a failing parent by fixing it in the same batch. Independent branches
 can still land together. If a parent is handed back, fix it and resubmit it.
+If you rewrite or remove a parent that the worker saw in a waiting child,
+the child stays held while it includes the superseded commit. Restack the
+child and submit its new tip. In `trib status -json`, `blockedBy` names the
+parent and `restack: true` flags this case.
 
 A configured stacks adapter can identify an unsubmitted parent, even after a
 rewrite. Submit that parent too. Without an adapter, Git ancestry only orders

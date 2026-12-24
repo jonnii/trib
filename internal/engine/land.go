@@ -35,11 +35,13 @@ var (
 
 // Request is work that was handed over and hasn't landed.
 type Request struct {
-	SHA    string    `json:"sha"`
-	Branch string    `json:"branch"`
-	Title  string    `json:"title"`
-	Author string    `json:"author"`
-	Time   time.Time `json:"time"` // when it was handed over
+	BlockedBy string    `json:"blockedBy,omitempty"` // parent preventing this request from landing
+	Restack   bool      `json:"restack,omitempty"`   // request still includes a superseded parent
+	SHA       string    `json:"sha"`
+	Branch    string    `json:"branch"`
+	Title     string    `json:"title"`
+	Author    string    `json:"author"`
+	Time      time.Time `json:"time"` // when it was handed over
 	// State is waiting, checking, held or returned. Held work waits for something it
 	// builds on: a branch, or commits that trib hasn't decided about. Returned work is no longer in line.
 	State string    `json:"state"`
@@ -107,12 +109,15 @@ type QueueReport struct {
 }
 
 type Verdict struct {
-	Request string    `json:"request"`
-	Time    time.Time `json:"time"`
-	Why     string    `json:"why,omitempty"`
-	Log     string    `json:"output,omitempty"`
-	Checks  []string  `json:"checks,omitempty"`
-	Refused bool      `json:"refused,omitempty"` // someone asked for changes to it
+	BlockedBy string    `json:"blockedBy,omitempty"`
+	Base      string    `json:"base,omitempty"` // observed parent commit included in this request
+	Restack   bool      `json:"restack,omitempty"`
+	Request   string    `json:"request"`
+	Time      time.Time `json:"time"`
+	Why       string    `json:"why,omitempty"`
+	Log       string    `json:"output,omitempty"`
+	Checks    []string  `json:"checks,omitempty"`
+	Refused   bool      `json:"refused,omitempty"` // someone asked for changes to it
 }
 
 // landings lists what recently landed on a branch, newest first. If request isn't
@@ -191,6 +196,7 @@ func (t *Trib) queue(branch, head string) (*Queue, error) {
 			q.State, q.Since, q.Why, q.Log = "held", v.Time, v.Why, v.Log
 		} else if v := verdict(rep.Behind, q.id()); v != nil {
 			q.State, q.Since, q.Why = "held", v.Time, v.Why
+			q.BlockedBy, q.Restack = v.BlockedBy, v.Restack
 			if v.Refused {
 				q.State = "returned"
 			}
