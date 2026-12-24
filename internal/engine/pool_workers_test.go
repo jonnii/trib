@@ -12,9 +12,9 @@ func TestLatePollCannotTakeAReassignedJob(t *testing.T) {
 		p := newPool(Repo{}, testPassword, io.Discard)
 		offer := Offer{Name: "worker", Take: map[string]int{Other: 1}, Most: 1}
 		first := make(chan attemptID, 1)
-		worker := p.register(offer, first)
 		task := &task{job: Job{Check: "test"}, ctx: t.Context()}
 		p.put(task)
+		worker := p.register(offer, first)
 		old := <-first
 		// Let the first attempt expire before the poll writes its response.
 		time.Sleep(p.quiet)
