@@ -50,8 +50,16 @@ func TestLaterStagesGiveWay(t *testing.T) {
 	os.WriteFile(at("landed"), nil, 0o644)
 	<-urgentDone
 	eventually(t, "it starts over after that", func() bool { return starts() == 2 })
+
+	// Another one, of any later stage or a search for what broke one, waits for its turn.
+	next := run(behindOf(first), Job{Check: "next", Commit: head, Command: "touch " + at("next")})
+	time.Sleep(200 * time.Millisecond)
+	if is("next") {
+		t.Error("two ran at once")
+	}
 	os.WriteFile(at("go"), nil, 0o644)
 	<-slowDone
+	<-next
 
 	// It doesn't give way forever.
 	os.Remove(at("landed"))

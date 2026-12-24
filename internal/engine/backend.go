@@ -68,7 +68,7 @@ type Local struct {
 }
 
 func newLocal(repo Repo, parallel int) *Local {
-	return &Local{repo: repo, slots: make(chan struct{}, parallel), trees: new(sync.Mutex), first: &demand{changed: make(chan struct{})}}
+	return &Local{repo: repo, slots: make(chan struct{}, parallel), trees: new(sync.Mutex), first: newDemand()}
 }
 
 // apart returns a backend that runs as many jobs as this one does, without
