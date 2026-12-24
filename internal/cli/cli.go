@@ -56,7 +56,7 @@ func (c command) usage() string {
 		return c.help + checks + local
 	case "watch":
 		return c.help + ref + "      -stage name                        follow a single stage\n" + checks + local
-	case "start", "drop":
+	case "start", "drop", "cleanup":
 		return c.help + ref
 	case "promote", "serve", "adapter":
 		return c.help + ref + local
@@ -159,6 +159,9 @@ var commands = []command{
 	{"conflicts", `  trib conflicts [-ref main] [-json]     preview HEAD against the target and other
                                          branches, showing conflicts and shared files
 `, inspectCommand},
+	{"cleanup", `  trib cleanup -dry-run [-json]          show which branches trib watch -land would delete
+                                         now that they landed, when, and which stay
+`, cleanupCommand},
 	{"events", `  trib events [-ref main] [-json]        show what happened, oldest first: work, checks,
                                          landings, tags and promotions
       -n 50                              how many of the last ones

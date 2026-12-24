@@ -40,6 +40,7 @@ type simOptions struct {
 	stacks, amends       bool
 	vanish               bool  // some clients never come back
 	outages              int   // how often checks fail on everything for a while
+	cleanup              bool  // branches go a minute after they landed, and not an hour
 	workerFaults         bool  // inject adapter and worker execution errors
 	workers              Scale // fixed if Min == Max, local checks if Max == 0
 	production           bool  // there is one, and somebody who promotes
@@ -205,6 +206,7 @@ func (p *party) run(cmd *exec.Cmd) error {
 	err := p.start(cmd)
 	if err == nil {
 		p.arrived(kind, refs)
+		p.checkDeleted(cmd.Args)
 	}
 	if err == nil && p.crashEvent != "" && p.published(refs, p.crashEvent) {
 		p.kill(string(p.crashEvent) + ", after publishing")
@@ -215,6 +217,28 @@ func (p *party) run(cmd *exec.Cmd) error {
 		return errDead
 	}
 	return err
+}
+
+// checkDeleted makes sure that main has all that was on the branches that a push deleted.
+func (p *party) checkDeleted(args []string) {
+	for _, arg := range args {
+		ref, deleted := strings.CutPrefix(arg, ":refs/heads/")
+		if !deleted || strings.HasPrefix(ref, protocol.RequestBranches) || isHotfixBranch(ref) {
+			continue
+		}
+		p.count("landed branches deleted")
+		lease := "--force-with-lease=refs/heads/" + ref + ":"
+		i := slices.IndexFunc(args, func(a string) bool { return strings.HasPrefix(a, lease) })
+		if i < 0 {
+			p.fail("%s was deleted whatever was on it", ref)
+			continue
+		}
+		cmd := exec.Command("git", "merge-base", "--is-ancestor", strings.TrimPrefix(args[i], lease), "main")
+		cmd.Dir = filepath.Join(p.dir, "remote.git")
+		if err := cmd.Run(); err != nil {
+			p.fail("%s was deleted, and main doesn't have all of it: %v", ref, err)
+		}
+	}
 }
 
 // published inspects the successful push before its caller gets an answer.
@@ -576,7 +600,11 @@ func (w *world) config() string {
 		stages += "hooks: {risk: sim}\n"
 	}
 	// The watcher is older than whoever wrote this.
-	return "checks:\n" + checks + "stages:\n" + stages + "optional: [someday]\nsomeday: true\n"
+	more := ""
+	if w.cleanup {
+		more = "cleanup: 1m\n"
+	}
+	return "checks:\n" + checks + "stages:\n" + stages + "optional: [someday]\nsomeday: true\n" + more
 }
 
 func (w *world) stages() map[string][]string {

@@ -52,6 +52,9 @@ type lander struct {
 
 	risk   risks
 	groups *groups // nil unless trib tries several at once
+
+	tidied  time.Time         // when it last looked for landed branches to delete
+	refused map[string]string // branches that the remote doesn't let it delete, and where they are
 }
 
 // next lands the oldest work in the queue, or hands it back. It reports whether
@@ -98,7 +101,11 @@ func (l *lander) next(ctx context.Context, ref string) (busy bool, err error) {
 	} else if err != nil {
 		l.report.Error = err.Error()
 	}
-	return busy, errors.Join(err, l.publish(ctx))
+	published := l.publish(ctx)
+	if err == nil && published == nil && ctx.Err() == nil {
+		l.tidy(ctx, ref) // even if busy, since a long queue may never be done
+	}
+	return busy, errors.Join(err, published)
 }
 
 func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {

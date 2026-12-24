@@ -31,6 +31,7 @@ var settings = map[string]bool{
 	"adapters.forge":     false, // pull requests wait for an approval
 	"adapters.merge":     true,  // conflicts are handed back
 	"approval":           false,
+	"cleanup":            true, // it doesn't delete any branches
 	"hooks":              true,
 	"optional":           false,
 }

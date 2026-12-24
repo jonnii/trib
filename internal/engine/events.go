@@ -54,7 +54,8 @@ type Event struct {
 	Seconds  float64  `json:"seconds,omitempty"`
 	Among    int      `json:"among,omitempty"`   // how many commits, or pieces of work, it is one of
 	Commits  []string `json:"commits,omitempty"` // others that it deals with
-	ID       string   `json:"id,omitempty"`      // of a promotion, pull request or landing request
+	Branches []string `json:"branches,omitempty"`
+	ID       string   `json:"id,omitempty"` // of a promotion, pull request or landing request
 	State    string   `json:"state,omitempty"`
 	URL      string   `json:"url,omitempty"`
 	Run      string   `json:"run,omitempty"`  // the landing run that it was a step of, see Run
@@ -99,6 +100,7 @@ const (
 	LineStarted        = "line-started"
 	LandingStuck       = "landing-stuck"
 	LandingUnstuck     = "landing-unstuck"
+	BranchesDeleted    = "branches-deleted" // Branches landed a while ago, and were at Commits
 
 	// About a stage and its checks. A check with a branch is about whether that work can land.
 	StageChecking      = "stage-checking"
@@ -657,6 +659,17 @@ func (e Event) String() string {
 		said = "can't land anything"
 	case LandingUnstuck:
 		said = "can land again"
+	case BranchesDeleted:
+		n, names := len(e.Branches), e.Branches
+		more := ""
+		if n > 3 {
+			names, more = names[:2], fmt.Sprintf(" and %d more", n-2)
+		}
+		said = "deleted a branch that landed: "
+		if n != 1 {
+			said = fmt.Sprintf("deleted %d branches that landed: ", n)
+		}
+		said += strings.Join(names, ", ") + more
 	case StageChecking:
 		said = fmt.Sprintf("%s: checking %s", e.Stage, short(e.Commit))
 	case CheckStarted:
