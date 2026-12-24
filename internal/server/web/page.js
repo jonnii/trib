@@ -321,6 +321,24 @@ function pin() {
   $("flow").style.top = mobile.matches ? "" : `${Math.min(16, innerHeight - $("flow").offsetHeight - 16)}px`;
 }
 
+// showProjects lists the other projects of a trib host, once.
+let listed = false;
+async function showProjects() {
+  if (listed) return;
+  listed = true;
+  $("hosted").hidden = false;
+  try {
+    const reply = await fetch("../../projects.json");
+    if (!reply.ok) throw new Error(reply.status);
+    const here = decodeURIComponent(location.pathname.split("/").at(-2));
+    $("project").replaceChildren(...(await reply.json()).map(p => new Option(p.name, p.name, false, p.name === here)));
+  } catch (err) {
+    $("project").hidden = true;
+    console.warn("trib: no list of projects:", err);
+  }
+}
+$("project").addEventListener("change", e => { location.href = `../${encodeURIComponent(e.target.value)}/`; });
+
 function draw() {
   $("fresh").textContent = !reached ? "Loading"
     : since(reached) > 40 ? `Lost touch with trib serve ${age(since(reached))} ago` : "Live";
@@ -330,6 +348,7 @@ function draw() {
   $("outdated").hidden = !data.page || data.page === document.documentElement.dataset.version;
   $("problem").hidden = !data.problem;
   $("problem").textContent = data.problem ?? "";
+  if (data.hosted) showProjects();
   if (!data.stages) return;
   document.title = `${data.stages.some(troubled) || data.queue?.stopped ? "✕ " : ""}${data.repo} · trib`;
   $("repo").textContent = data.repo;

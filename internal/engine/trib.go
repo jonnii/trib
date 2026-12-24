@@ -306,8 +306,9 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 	later := &followers{by: map[string]*follower{}}
 	queue := &lander{Trib: t, branch: branch, stage: stageName, later: later, every: every}
 	defer later.close()
-	if remote && land {
-		defer queue.reportWorker(ctx)()
+	// Without landing, whoever sets up workers still has to see whether they are there.
+	if _, pool := t.backend.(*Pool); remote && (land || pool) {
+		defer queue.reportWorker(ctx, land)()
 	}
 	hooks := newHooks(t)
 	defer hooks.wg.Wait()

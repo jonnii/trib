@@ -21,7 +21,7 @@ func TestWorkerHeartbeat(t *testing.T) {
 		t.Fatal("unexpected worker")
 	}
 	l := lander{Trib: b.Trib, branch: "main"}
-	stop := l.reportWorker(context.Background())
+	stop := l.reportWorker(context.Background(), true)
 	defer stop()
 	eventually(t, "idle heartbeat", func() bool {
 		w := a.queued().Worker
@@ -102,5 +102,17 @@ func TestParallelCheckEstimate(t *testing.T) {
 	w.Checks[0].State = "waiting"
 	if w.remaining(now) != 0 {
 		t.Fatal("estimated unscheduled check")
+	}
+}
+
+func TestLandSaysThatLandingIsOff(t *testing.T) {
+	a, b := twoMachines(t)
+	l := lander{Trib: b.Trib, branch: "main"}
+	defer l.reportWorker(context.Background(), false)()
+	eventually(t, "a report", func() bool { w := a.queued().Worker; return w != nil && w.OnlyChecks })
+	a.work("work", "work.txt", "work")
+	err := a.Land(context.Background(), "main", "", true, 2*time.Second, 50*time.Millisecond)
+	if !strings.Contains(a.out.String(), "landing is off") {
+		t.Errorf("%v\n%s", err, a.out)
 	}
 }

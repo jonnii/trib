@@ -180,6 +180,11 @@ var commands = []command{
 	{"serve", `  trib serve [-addr 127.0.0.1:7337]      show the same on a web page; to let other
                                          machines in, set TRIB_PASSWORD
 `, inspectCommand},
+	{"host", `  trib host [-addr 127.0.0.1:7337]       look after several projects, with one page for
+                                         all; each has its own trib watch, and workers
+                                         run the checks
+      -dir trib-host                     where to keep its settings and clones
+`, hostCommand},
 	{"skill", `  trib skill                             print a skill for coding agents, as SKILL.md
 `, skillCommand},
 }
