@@ -29,6 +29,7 @@ type Trib struct {
 	repo      Repo
 	backend   Backend
 	out       io.Writer
+	by        Makers // who runs this, for what it commits and hands over
 	// local keeps to this repository. Otherwise, a repository with an origin
 	// verifies origin's branch, and its tags are the ones that count.
 	local bool

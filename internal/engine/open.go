@@ -41,5 +41,6 @@ func Open(dir string, out io.Writer, opts Options) (*Trib, error) {
 	t.clean, t.schedule.interval = opts.Clean, opts.CleanEvery
 	t.drain = opts.Drain
 	t.lookahead, t.together = opts.Lookahead, opts.Groups
+	t.by = makerHere()
 	return t, nil
 }

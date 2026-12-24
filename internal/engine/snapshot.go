@@ -37,6 +37,7 @@ type Commit struct {
 	Back        []string `json:"back,omitempty"`        // it put these back
 	Reverts     string   `json:"reverts,omitempty"`     // it took this one out
 	Hotfixes    []string `json:"hotfixes,omitempty"`    // it has these in some form, which an environment got first
+	Makers
 
 	parent string // the one before it on the branch
 }
@@ -287,6 +288,11 @@ func trailers(key string) string {
 	return "%(trailers:key=" + key + ",valueonly,separator=%x20)"
 }
 
+// eachTrailer is the same for one whose values can have spaces in them.
+func eachTrailer(key string) string {
+	return "%(trailers:key=" + key + ",valueonly,unfold,separator=%x01)"
+}
+
 // history lists commits from a ref back, following first parents.
 func (r Repo) history(ref string, skip, n int) ([]Commit, error) {
 	out, err := r.git("log", "--first-parent", fmt.Sprint("--skip=", skip), fmt.Sprint("--max-count=", n),
@@ -306,7 +312,8 @@ func (r Repo) history(ref string, skip, n int) ([]Commit, error) {
 			return nil, err
 		}
 		c := Commit{SHA: f[0], Author: f[2], Time: when, Title: f[9],
-			Quarantined: strings.Fields(f[5]), Back: strings.Fields(f[6]), Reverts: f[7], Hotfixes: words(f[8:9])}
+			Quarantined: strings.Fields(f[5]), Back: strings.Fields(f[6]), Reverts: f[7], Hotfixes: words(f[8:9]),
+			Makers: readMakers(said(f[10], agentTrailer), said(f[10], personTrailer)).or(f[2])}
 		c.parent, _, _ = strings.Cut(f[1], " ")
 		if f[4] != "" {
 			l := Landing{Together: 1}
