@@ -51,7 +51,7 @@ func (h *Host) Serve(ctx context.Context, addr string) error {
 		h.Run(ctx) // while they stop, workers can still answer
 		srv.Close()
 	}()
-	fmt.Fprintf(h.Out, "looking after %d projects at http://%s\n", len(h.Projects()), listener.Addr())
+	fmt.Fprintf(h.Out, "looking after its projects at http://%s, %d so far\n", listener.Addr(), len(h.Projects()))
 	err = srv.Serve(listener)
 	stop()
 	<-stopped

@@ -998,6 +998,12 @@ connect to the page's address, so they can be anywhere. A worker has the passwor
 and can't reach another one. It says how a check goes in many short calls, so a proxy on the way
 that cuts off long ones does no harm. `trib init` in a repository drafts its `trib.yaml`.
 
+**On Railway.** Make a service from the image `ghcr.io/jonnii/trib`, with `tini -- trib-start host` as
+its start command, a volume at `/data`, a public domain for port 8080, and the variables
+`PORT=8080` and `TRIB_PASSWORD`. Half a gigabyte of memory is plenty, since it runs no checks. A
+worker can be a second service from `ghcr.io/jonnii/trib-worker`, with the two variables from the
+command that the page shows.
+
 Each project runs as its own `trib watch` and `trib serve`, so one that breaks leaves the others
 alone. Settings and clones are in `/data`, or in `-dir` for `trib host` without the image. Keep that
 folder: the workers' passwords are made from a secret in it. `TRIB_PROJECTS`, such as

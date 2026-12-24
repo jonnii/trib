@@ -17,7 +17,7 @@ import (
 func workCommand(ctx context.Context, flags *flag.FlagSet, args []string) error {
 	var watcher, taking, checkUser, with string
 	var most int
-	jobs := runtime.NumCPU()
+	jobs := runtime.GOMAXPROCS(0) // which knows of a container's limit
 	flags.StringVar(&watcher, "for", "", "")
 	flags.StringVar(&taking, "take", "", "")
 	flags.IntVar(&most, "most", 0, "")
