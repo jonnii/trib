@@ -83,6 +83,21 @@ func TestCommitWarnsOfConflictsUntilTheyAreMerged(t *testing.T) {
 	a.wantWarnings()
 }
 
+func TestCommitWarnsAboutTheSelectedTarget(t *testing.T) {
+	a, b := twoMachines(t)
+	b.onTop("release", "origin/main", "file")
+	b.write("file", "theirs")
+	b.git("commit", "-qm", "change release")
+	b.git("push", "-q", "origin", "release")
+
+	a.git("switch", "-qc", "mine")
+	a.write("file", "mine")
+	if err := a.commitFor("release"); err != nil {
+		t.Fatal(err)
+	}
+	a.wantWarnings("release in file, so it can't land like this. Merge origin/release")
+}
+
 func TestLandWarnsOnceWhenItHandsWorkOver(t *testing.T) {
 	a, b := twoMachines(t)
 	b.onTop("theirs", "origin/main", "file")
@@ -182,7 +197,7 @@ func TestCommitDoesNotCompareAHotfixWithMain(t *testing.T) {
 // Many branches with the same conflict don't fill the screen.
 func TestWarningsNameAFewBranches(t *testing.T) {
 	a, b := twoMachines(t)
-	for _, name := range strings.Fields("a b c d e f g") {
+	for name := range strings.FieldsSeq("a b c d e f g") {
 		b.work(name, "file", name)
 		b.git("push", "-q", "origin", name)
 	}
