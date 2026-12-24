@@ -1,5 +1,6 @@
 // Shows what a promotion would change and lets a person decide. What it shows comes from
 // manifest.json, and is about one commit, whatever becomes ready in the meantime.
+import { waitingFixes } from "./hotfixes.js";
 import { more } from "./lists.js";
 import { age, el, list, plural, short, since } from "./words.js";
 
@@ -12,9 +13,11 @@ const waiting = (data, stage) => data.asked?.find(a => a.stage === stage);
 
 // ready lists the stages that something could be promoted to, for what needs a person.
 export function ready(data) {
-  return data.stages.filter(s => s.environment?.ready && s.environment.running && s.environment.deploys && !underWay(data, s)).map(s => ({
+  const fixes = data.stages.filter(s => waitingFixes(s).length && s.environment.deploys && !underWay(data, s)).map(s => ({
+    key: `promote ${s.name}`, title: `Hotfix ready for ${s.name}`, note: waitingFixes(s)[0].title, promote: s.name, go: "Review hotfix" }));
+  return [...fixes, ...data.stages.filter(s => !fixes.some(f => f.promote === s.name) && s.environment?.ready && s.environment.running && s.environment.deploys && !underWay(data, s)).map(s => ({
     key: `promote ${s.name}`, title: `Ready to promote to ${s.name}`, note: `Running ${short(s.environment.running)} · ${short(s.environment.ready)} passed ${s.environment.after}`,
-    promote: s.name, go: `Review ${plural(s.environment.newer, "change")}` }));
+    promote: s.name, go: `Review ${plural(s.environment.newer, "change")}` }))];
 }
 
 const trouble = { failed: " (failed)", stuck: " (can’t be checked)", quiet: " (gone quiet)" };
@@ -37,7 +40,8 @@ export function offer(data, s) {
   const e = s.environment;
   if (!e?.deploys) return null;
   const busy = underWay(data, s);
-  return { stage: s.name, ready: Boolean(e.ready) && !busy, note: busy ? `deploying ${short(busy.commit)}`
+  return { stage: s.name, ready: Boolean(e.ready || waitingFixes(s).length) && !busy, note: busy ? `deploying ${short(busy.commit)}`
+    : waitingFixes(s).length ? "hotfix ready"
     : e.ready ? `${plural(e.newer)} ready` : held(data, s) || (e.same ? "nothing newer needs to go there" : "nothing newer to promote") };
 }
 

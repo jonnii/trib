@@ -82,12 +82,12 @@ const still = matchMedia("(prefers-reduced-motion: reduce)");
 // people follow.
 export function drawFlow(svg, plan, lit, track) {
   const { bands, dots, ties, middle, log } = plan, branchAt = branchOf(plan), sideAt = branchAt + 16, water = [], commits = log.filter(l => !l.nowhere && !l.side);
-  const spot = l => l.y + (l.labels || l.side ? 22 : l.height / 2), head = spot(log[0]);
+  const spot = l => l.y + (l.labels ? 22 : l.height / 2), head = spot(commits[0]);
   const flow = (d, stroke, width, more) => water.push(svgNode("path", { d, fill: "none", stroke, "stroke-width": width, ...more }));
   if (bands.length) {
     water.push(svgNode("path", { d: banks(plan), fill: "var(--shoal)" }));
     // It is level above the first labels, not behind them.
-    const y = plan.height - 1, end = head - 12, half = (y + end) / 2;
+    const y = plan.height - 1, end = spot(log[0]) - 12, half = (y + end) / 2;
     flow(`M${middle} ${y}C${middle} ${half + 4} ${branchAt} ${half - 8} ${branchAt} ${end}V${head}`, "var(--shoal)", 2 * trunk);
   }
   const colorOf = l => l.water === "bad" ? "var(--bad)" : l.level < 0 ? "var(--new)" : `var(--level-${l.level})`;
@@ -96,14 +96,25 @@ export function drawFlow(svg, plan, lit, track) {
     // Below the last stage the branch goes on, but there is nothing to say about it.
     flow(d, colorOf(l), last ? 3 : 2 * trunk, last ? { "stroke-dasharray": "3 5" } : {});
   });
-  for (const l of log.filter(l => l.side)) {
+  // A hotfix leaves the branch where the environment was, and comes back to it if it can.
+  for (const line of new Set(log.filter(l => l.fix).map(l => l.line))) {
+    const on = log.filter(l => l.line === line), at = i => spot(commits.find(l => i >= l.from && i <= l.to)), landed = on.filter(l => !l.fix.pending);
+    const up = (from, to, more) => flow(`M${sideAt} ${from}V${to + 26}C${sideAt} ${to + 10} ${branchAt} ${to + 18} ${branchAt} ${to}`, "var(--hotfix)", 3, more);
+    const top = spot(landed[0] ?? on[0]), dotted = { "stroke-dasharray": "1.5 5", "stroke-linecap": "round" };
+    flow(`M${branchAt} ${at(line.base)}C${branchAt} ${at(line.base) - 16} ${sideAt} ${at(line.base) - 12} ${sideAt} ${at(line.base) - 28}V${top}`, "var(--hotfix)", 3, landed.length ? {} : dotted);
+    if (landed.length && landed[0] !== on[0]) flow(`M${sideAt} ${top}V${spot(on[0])}`, "var(--hotfix)", 3, dotted);
+    if (line.to != null) up(top, at(line.to), {});
+    else if (line.coming && line.base) up(top, head, dotted);
+    for (const l of on) water.push(svgNode("circle", { cx: sideAt, cy: spot(l), r: l.fix.runs ? 7 : 5, fill: "var(--ground)", stroke: l.fix.bad ? "var(--bad)" : "var(--hotfix)", "stroke-width": l.fix.runs ? 3 : 2.5 }));
+  }
+  for (const l of log.filter(l => l.side && !l.fix)) {
     flow(`M${branchAt} ${head}C${branchAt} ${spot(l) - 8} ${sideAt} ${head + 12} ${sideAt} ${spot(l)}`, "var(--bad)", 3);
     water.push(svgNode("circle", { cx: sideAt, cy: spot(l), r: 5, fill: "var(--ground)", stroke: "var(--bad)", "stroke-width": 2.5 }));
   }
   for (const lane of plan.lanes) water.push(...laneNodes(lane, plan.gutter + laneAt + apart * lane.out, branchAt, commits, spot));
   for (const l of commits) {
     if (l.more) flow(`M${branchAt} ${spot(l) - 7}v14`, "var(--ground)", 3, { "stroke-dasharray": "3 2.5" });
-    else water.push(svgNode("circle", { cx: branchAt, cy: spot(l), r: l.labels ? 7 : 4.5, fill: "var(--ground)", stroke: colorOf(l), "stroke-width": l.labels ? 3 : 2 }));
+    else water.push(svgNode("circle", { cx: branchAt, cy: spot(l), r: l.labels ? 7 : 4.5, fill: "var(--ground)", stroke: l.fixes?.length ? "var(--hotfix)" : colorOf(l), "stroke-width": l.labels ? 3 : 2 }));
   }
   for (const b of bands.filter(b => b.side && b.widest)) {
     const fill = b.bad ? "var(--bad-ground)" : "var(--shoal)", y = b.y + b.height / 2, tall = b.tall + 12;
