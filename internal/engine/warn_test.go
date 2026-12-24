@@ -30,12 +30,12 @@ func (f *fixture) wantWarnings(want ...string) {
 	}
 }
 
-// commitFor is trib commit of what is staged, with warnings.
-func (f *fixture) commitFor(target string) error {
+// commitWithWarnings is trib commit of what is staged, with warnings.
+func (f *fixture) commitWithWarnings() error {
 	f.t.Helper()
 	f.out.Reset()
 	t := newTrib(f.repo, f.backend, f.out)
-	return t.CommitInSteps(f.t.Context(), CommitOptions{Target: target}, []string{"-m", "work"}, 0, func() *exec.Cmd {
+	return t.CommitInSteps(f.t.Context(), CommitOptions{Target: "main"}, []string{"-m", "work"}, 0, func() *exec.Cmd {
 		self, err := os.Executable()
 		if err != nil {
 			f.t.Fatal(err)
@@ -53,21 +53,21 @@ func TestCommitWarnsOfConflictsUntilTheyAreMerged(t *testing.T) {
 
 	a.git("switch", "-qc", "mine")
 	a.write("file", "mine")
-	if err := a.commitFor("main"); err != nil {
+	if err := a.commitWithWarnings(); err != nil {
 		t.Fatalf("%v\n%s", err, a.out)
 	}
 	a.wantWarnings("theirs, which isn't handed over yet, in file.")
 
 	b.handOver()
 	a.write("other", "")
-	if err := a.commitFor("main"); err != nil {
+	if err := a.commitWithWarnings(); err != nil {
 		t.Fatal(err)
 	}
 	a.wantWarnings("theirs, which is in line to land, in file.")
 
 	b.mustTick()
 	a.write("other", "more")
-	if err := a.commitFor("main"); err != nil {
+	if err := a.commitWithWarnings(); err != nil {
 		t.Fatal(err)
 	}
 	a.wantWarnings("main in file, so it can't land like this. Merge origin/main")
@@ -77,7 +77,7 @@ func TestCommitWarnsOfConflictsUntilTheyAreMerged(t *testing.T) {
 		t.Fatal("no conflict")
 	}
 	a.write("file", "both")
-	if err := a.commitFor("main"); err != nil {
+	if err := a.commitWithWarnings(); err != nil {
 		t.Fatal(err)
 	}
 	a.wantWarnings()
@@ -138,7 +138,7 @@ func TestWarningsLeaveOutARewrittenBranchsOwnStack(t *testing.T) {
 	a.wantWarnings()
 	a.git("switch", "-q", "top")
 	a.write("three", "")
-	if err := a.commitFor("main"); err != nil {
+	if err := a.commitWithWarnings(); err != nil {
 		t.Fatal(err)
 	}
 	a.wantWarnings("base, which this is built on and which changed, in one. Restack")
@@ -149,7 +149,7 @@ func TestCommitGoesOnWithoutTheRemote(t *testing.T) {
 	a.git("switch", "-qc", "mine")
 	a.git("remote", "set-url", "origin", a.repo.Dir+"/gone")
 	a.write("file", "mine")
-	if err := a.commitFor("main"); err != nil {
+	if err := a.commitWithWarnings(); err != nil {
 		t.Fatal(err)
 	}
 	if out := a.out.String(); !strings.Contains(out, "didn't look for conflicts") {
@@ -160,7 +160,7 @@ func TestCommitGoesOnWithoutTheRemote(t *testing.T) {
 func TestCommitWithoutARemoteSaysNothingOfConflicts(t *testing.T) {
 	f := newFixture(t)
 	f.write("file", "")
-	if err := f.commitFor("main"); err != nil || strings.Contains(f.out.String(), "conflicts") {
+	if err := f.commitWithWarnings(); err != nil || strings.Contains(f.out.String(), "conflicts") {
 		t.Errorf("%v\n%s", err, f.out)
 	}
 }
@@ -173,7 +173,7 @@ func TestCommitDoesNotCompareAHotfixWithMain(t *testing.T) {
 	a.git("switch", "-qc", "fix")
 	a.git("config", "branch.fix."+hotfixSetting, "production")
 	a.write("file", "mine")
-	if err := a.commitFor("main"); err != nil {
+	if err := a.commitWithWarnings(); err != nil {
 		t.Fatal(err)
 	}
 	a.wantWarnings()
@@ -182,7 +182,7 @@ func TestCommitDoesNotCompareAHotfixWithMain(t *testing.T) {
 // Many branches with the same conflict don't fill the screen.
 func TestWarningsNameAFewBranches(t *testing.T) {
 	a, b := twoMachines(t)
-	for _, name := range strings.Fields("a b c d e f g") {
+	for name := range strings.FieldsSeq("a b c d e f g") {
 		b.work(name, "file", name)
 		b.git("push", "-q", "origin", name)
 	}
