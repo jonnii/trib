@@ -101,9 +101,11 @@ func TestParallelCheckEstimate(t *testing.T) {
 	if w.remaining(now.Add(13*time.Second)) != 0 {
 		t.Fatal("estimated overdue check")
 	}
-	w.Checks[0].State = "waiting"
-	if w.remaining(now) != 0 {
-		t.Fatal("estimated unscheduled check")
+	for _, state := range []CheckState{CheckStateWaiting, CheckStateFailed, "unknown"} {
+		w.Checks[0].State = state
+		if w.remaining(now) != 0 {
+			t.Errorf("estimated a %s check", state)
+		}
 	}
 }
 

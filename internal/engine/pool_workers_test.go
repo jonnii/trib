@@ -42,3 +42,27 @@ func TestLateCancellationCannotWithdrawNewOffer(t *testing.T) {
 		t.Fatal("cancelled the new offer")
 	}
 }
+
+func TestClosingWorkerWithPendingPollGetsNoNewJob(t *testing.T) {
+	p := newPool(Repo{}, testPassword, io.Discard)
+	offer := Offer{Name: "closing", Take: map[string]int{Other: 2}, Most: 2}
+	p.put(&task{ctx: t.Context(), job: Job{Check: "first"}, ended: make(chan outcome, 1)})
+	sent, ok := p.assignment(t.Context(), offer)
+	if !ok {
+		t.Fatal("first assignment missing")
+	}
+	id := attemptID(sent.ID)
+	_, stop := p.beginReport(id)
+	if stop == nil {
+		t.Fatal("first report refused")
+	}
+	defer stop()
+	asks := make(chan attemptID, 1)
+	w := p.register(offer, asks)
+	p.report(id, JobNews{Closing: true})
+	p.put(&task{ctx: t.Context(), job: Job{Check: "second"}})
+	p.report(id, JobNews{Result: &Result{Passed: true}})
+	if second, ok := p.collect(w, asks, ""); ok || len(p.waiting) != 1 {
+		t.Fatalf("closing worker got %+v, %d waiting", second, len(p.waiting))
+	}
+}
