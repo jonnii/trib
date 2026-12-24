@@ -30,8 +30,12 @@ branch there is fine. Leave other agents' checkouts and changes alone.
 
 Run `script/trib status` before starting. Check for work on the same files.
 Split a feature where each step can safely run in production by itself.
-When authorized to land, submit each ready branch with `script/trib land -no-wait`,
-starting at the bottom of the stack. Once TRIB accepts the request, immediately
+Land ready work by default without asking for separate confirmation. Honor
+requests to hold work or leave it for review. Follow required review and
+deployment steps.
+
+Submit each ready branch with `script/trib land -no-wait`, starting at the
+bottom of the stack. Once TRIB accepts the request, immediately
 create the next branch with Stackit and continue working. Submit a ready child
 even while its parent is queued or checking. TRIB lands the parent first.
 
@@ -69,7 +73,7 @@ announcement that the general skill describes as optional.
 - Stage only your changes with `git add`, then run
   `script/trib commit -wait 90s -m "Describe the change"` to check and commit
   them with evidence. Use this for follow-up commits too.
-- Before submitting, check that every ancestor is ready and authorized.
+- Before submitting, check that every ancestor is ready and in scope.
   Landing a branch can include unsubmitted ancestors. Use
   `script/trib land -wait 90s` when you need to confirm the final result.
   Never merge or push directly to main.

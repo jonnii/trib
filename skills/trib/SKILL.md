@@ -19,7 +19,9 @@ says what to do next, so follow that where it differs from this. `trib help` has
    commits if they pass. Use it instead of `git commit`, or the checks have to run again later.
    It stops at the first failure. If that makes no sense, or to see how the other checks did,
    run the same command again.
-3. Use `trib land -no-wait` to submit the branch and keep working. Exit status 0
+3. Where the project defaults to landing, submit ready work without asking
+   for separate confirmation. Honor requests to hold work or leave it for review.
+   Use `trib land -no-wait` to submit the branch and keep working. Exit status 0
    confirms submission. Check `trib status` before reporting what landed.
    When you need to wait for a result, use `trib land -wait 90s`.
 
