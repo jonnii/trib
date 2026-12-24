@@ -172,6 +172,10 @@ const shortestWorkPassword = 20
 
 // Run waits until a worker has an answer. If a worker goes away, another one gets the job.
 func (p *Pool) Run(ctx context.Context, job Job, out io.Writer) (res Result, err error) {
+	return p.run(ctx, job, out, nil)
+}
+
+func (p *Pool) run(ctx context.Context, job Job, out io.Writer, queued chan struct{}) (res Result, err error) {
 	t := &task{job: job, ctx: ctx, ended: make(chan outcome, 1), came: time.Now(), queued: time.Now()}
 	p.mu.Lock()
 	if job.Forget {
@@ -179,6 +183,9 @@ func (p *Pool) Run(ctx context.Context, job Job, out io.Writer) (res Result, err
 	}
 	p.put(t)
 	p.mu.Unlock()
+	if queued != nil {
+		close(queued)
+	}
 	notice := time.NewTimer(p.quiet)
 	defer notice.Stop()
 	patience := time.NewTimer(p.patience)
@@ -396,7 +403,10 @@ func before(a, b Job) bool {
 	if a.Aside != b.Aside {
 		return b.Aside
 	}
-	return a.Rank < b.Rank
+	if a.Rank != b.Rank {
+		return a.Rank < b.Rank
+	}
+	return a.typical > b.typical
 }
 
 func (p *Pool) give(t *task, w *poolWorker) {
