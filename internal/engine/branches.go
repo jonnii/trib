@@ -117,6 +117,9 @@ func (r Repo) branches(u *unlanded, head string, keep func(branch string) bool) 
 			break
 		}
 		name, state := tip.branch, branchState(tip.time)
+		if isHotfixBranch(name) {
+			continue
+		}
 		if keep != nil && keep(name) {
 			state = "active"
 		} else if time.Since(tip.time) > staleBranch {

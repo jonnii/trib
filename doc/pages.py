@@ -1,8 +1,10 @@
 """Expose the repository guides and current CLI help as searchable pages."""
 
+import re
 import subprocess
 from pathlib import Path
 
+from markdown.extensions.toc import slugify
 from mkdocs.plugins import event_priority
 from mkdocs.structure.files import File
 
@@ -17,7 +19,6 @@ def on_files(files, config):
     readme = (ROOT / "README.md").read_text()
     readme = readme.replace("](ADAPTERS.md", "](adapters.md")
     readme = readme.replace("](doc/src/quickstart.md)", "](quickstart.md)")
-    readme = readme.replace("](#asking-for", "](landing.md#asking-for")
     readme = readme.replace("](AGENTS.md)", f"]({config.repo_url}/blob/main/AGENTS.md)")
     readme = readme.replace("](doc/README.md)", f"]({config.repo_url}/blob/main/doc/README.md)")
 
@@ -35,12 +36,13 @@ def on_files(files, config):
     recovery = "## Finding what broke"
     development = "## Trying the queue under load"
 
-    add("setup", "# Install and configure\n" + section("## Use", checks))
-    add("checks", "# Checks and evidence\n" + section(checks, landing))
-    add("landing", "# Landing and approvals\n" + section(landing, agents) + section(queue, stages))
-    add("agents", "# Coding agents\n" + section(agents, queue))
-    add("stages", "# Stages and promotion\n" + section(stages, monitoring))
-    add("monitoring", """# Monitoring
+    guides = {
+        "setup": "# Install and configure\n" + section("## Use", checks),
+        "checks": "# Checks and evidence\n" + section(checks, landing),
+        "landing": "# Landing and approvals\n" + section(landing, agents) + section(queue, stages),
+        "agents": "# Coding agents\n" + section(agents, queue),
+        "stages": "# Stages and promotion\n" + section(stages, monitoring),
+        "monitoring": """# Monitoring
 
 Run `trib serve` and open [the dashboard](http://127.0.0.1:7337/).
 In this sample repository, select **In line** to see the four branches
@@ -53,18 +55,26 @@ and `smoke` is three behind. Choose **Checks** to inspect a stage.
 
 [![Stage labels along the commit history](assets/demos/stages.png)](assets/demos/stages.png)
 
-""" + section(monitoring, recovery))
-    add("recovery", "# Recover from failures\n" + section(recovery, development))
-    add("development", "# Developing TRIB\n" + section(development))
+""" + section(monitoring, recovery),
+        "recovery": "# Recover from failures\n" + section(recovery, development),
+        "development": "# Developing TRIB\n" + section(development),
+    }
+    # The README links to its own headings, which end up on several pages.
+    pages = {
+        slugify(heading, "-"): name
+        for name, content in guides.items()
+        for heading in re.findall(r"^#{2,} (.+)$", content, re.M)
+    }
+
+    def link(match):
+        page = pages.get(match[1])
+        return f"]({page}.md#{match[1]})" if page else match[0]
+
+    for name, content in guides.items():
+        add(name, re.sub(r"\]\(#([^)]+)\)", link, content))
 
     adapters = (ROOT / "ADAPTERS.md").read_text()
-    for anchor, page in {
-        "running-something-of-yours": "recovery",
-        "from-an-agent": "agents",
-        "asking-for-a-persons-approval": "landing",
-        "promoting": "stages",
-    }.items():
-        adapters = adapters.replace(f"README.md#{anchor}", f"{page}.md#{anchor}")
+    adapters = re.sub(r"\]\(README\.md#([^)]+)\)", link, adapters)
     add("adapters", adapters)
 
     help_text = subprocess.check_output(["go", "run", "./apps/trib", "help"], cwd=ROOT, text=True)

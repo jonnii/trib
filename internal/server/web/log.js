@@ -1,5 +1,6 @@
 // Draws the branch below the river like git log with its tags: a line for each commit that a
 // stage is at, with all stages that are there, and what is between them.
+import { hotfixesOf, runsHotfix } from "./hotfixes.js";
 import { lanesOf } from "./lanes.js";
 import { offer } from "./promote.js";
 import { failing, gateOf, openQuarantine, outage, quarantineOf, troubled } from "./rows.js";
@@ -38,54 +39,76 @@ export function logOf(data) {
       return;
     }
     if (lane) label(lane.to, next);
+    if (e && runsHotfix(s)) return; // that is beside the branch
     if (e ? e.running : s.tagged) label(e ? e.behind : s.behind, { ...is, ...lane ? { bad: s.clean?.failed?.length > 0, offer: is.offer && { ...is.offer, note: lane.deploys ? "" : is.offer.note } } : { note: news && `${s.name}: ${news}` } });
     else if (lane) return;
     else unknown.push({ ...is, note: `${s.name} ${e ? "isn’t known to run anything" : "has passed nothing yet"}` });
   });
   const level = i => stages.findLastIndex(s => s.tagged && i >= s.behind);
   const water = i => !gate || i >= gate.behind ? "" : broken ? "bad" : "";
+  const fixes = hotfixesOf(data);
+  for (const h of fixes) {
+    at.set(h.base, at.get(h.base) ?? []);
+    if (h.to != null) label(h.to, { key: `mended ${h.stage}`, show: `commit ${commits[h.to].sha}`, name: "hotfix", hotfix: true });
+  }
   const places = [...at.keys()].sort((a, b) => a - b), quarantine = openQuarantine(data);
   const left = quarantine ? quarantine.suspects.length : quarantineOf(data)?.out?.length ?? 0;
   places.forEach((i, n) => {
-    lines.push({ key: `at ${i}`, labels: at.get(i).length ? at.get(i) : undefined, sha: commits[i]?.sha, title: commits[i]?.title ?? "", from: i, to: i, behind: i, level: level(i), water: water(i) });
-    if (!i && left) lines.push({ key: "quarantine", side: true, count: left, note: quarantine ? "being sorted out" : "to be fixed", level: level(0), water: water(0) });
+    for (const h of fixes.filter(h => h.base === i)) h.fixes.forEach(f => {
+      const s = stages[h.level], show = `stage ${h.stage}`;
+      lines.push({ key: `hotfix ${f.sha}`, side: true, fix: f, line: h, title: f.title, show, labels: [
+        { key: `fix ${f.sha}`, show, name: "hotfix", hotfix: true, bad: f.bad, note: f.note },
+        ...f.runs ? [{ key: show, name: h.stage, level: h.level, bad: troubled(s), offer: offer(data, s), note: s.state === "failed" ? failed(s) : doing[s.state] ? `${s.name}: ${doing[s.state]}` : "" }] : []] });
+    });
+    lines.push({ key: `at ${i}`, fixes: commits[i]?.hotfixes, labels: at.get(i).length ? at.get(i) : undefined, sha: commits[i]?.sha, title: commits[i]?.title ?? "", from: i, to: i, behind: i, level: level(i), water: water(i) });
+    if (!i && left) lines.push({ key: "quarantine", side: true, labels: [{ key: "quarantine", name: `${left} in quarantine`, bad: true, note: quarantine ? "being sorted out" : "to be fixed" }], level: level(0), water: water(0) });
     const between = (places[n + 1] ?? i + 1) - i - 1, show = between > unfolded ? newest : between;
-    for (let j = i + 1; j <= i + show; j++) lines.push({ key: `commit ${j}`, sha: commits[j]?.sha, from: j, to: j, title: commits[j]?.title ?? "", level: level(j), water: water(j) });
+    for (let j = i + 1; j <= i + show; j++) lines.push({ key: `commit ${j}`, fixes: commits[j]?.hotfixes, sha: commits[j]?.sha, from: j, to: j, title: commits[j]?.title ?? "", level: level(j), water: water(j) });
     if (between > show) lines.push({ key: `more ${i}`, more: true, from: i + show + 1, to: i + between, title: `${between - show} more commits`, level: level(i + show + 1), water: water(i + show + 1) });
   });
   if (unknown.length) lines.push({ key: "nowhere", labels: unknown, title: "", nowhere: true });
   return lines;
 }
 
-const keysOf = line => line.side ? ["quarantine"] : [...(line.labels ?? []).map(l => l.next && l.show !== "main" ? l.show : l.key), line.sha ? `commit ${line.sha}` : ""];
+const keysOf = line => [...(line.labels ?? []).map(l => l.next && l.show !== "main" ? l.show : l.key), line.sha ? `commit ${line.sha}` : ""];
 
 // shows says whether something in the log can be chosen by this key.
 export const shows = (lines, key) => key !== "" && key !== "gate" && lines.some(l => keysOf(l).includes(key));
 
 // logLine draws one. Choosing a label shows what happened there, and the rest of the line
-// is about its commit. Spotted is whether an event points here.
-export function logLine(line, chosen, spotted) {
+// is about its commit. Spotted is whether an event points here. The label of a stage that is
+// on its way is at the end of its line, one of lanes, and the others are right of the branch.
+export function logLine(line, chosen, spotted, lanes) {
   const label = l => {
-    const b = el("button", `label${l.bad ? " bad" : ""}${l.next ? ` next ${l.next}` : ""}`, el("b", "", l.name));
+    const b = el("button", `label${l.hotfix ? " hotfix" : ""}${l.bad ? " bad" : ""}${l.next ? ` next ${l.next}` : ""}`, el("b", "", l.name));
     b.type = "button";
     b.dataset.key = `label ${l.key}`;
     b.dataset.show = l.show ?? l.key;
     b.style.setProperty("--level", `var(--level-${l.level})`);
     b.setAttribute("aria-pressed", String((l.next && l.show !== "main" ? l.show : l.key) === chosen));
-    if (l.next) b.setAttribute("aria-label", l.note);
+    if (l.next) {
+      const at = lanes.findIndex(o => l.key === `next ${o.name}`);
+      b.setAttribute("aria-label", l.note);
+      b.dataset.lane = at;
+      b.style.setProperty("--out", lanes[at].out);
+      b.style.setProperty("--down", lanes[at].down);
+    }
     return b;
   };
-  const labels = (line.side ? [{ key: "quarantine", name: `${line.count} in quarantine`, bad: true, note: line.note }] : line.labels ?? []).map(l => [l, label(l)]);
+  const labels = (line.labels ?? []).map(l => [l, label(l)]);
+  const coming = labels.filter(([l]) => l.next), there = labels.filter(([l]) => !l.next);
   const offers = labels.map(([l]) => l.offer).filter(Boolean);
   const notes = labels.map(([l]) => l.note).filter(Boolean);
   const node = el("div", `commit${labels.length ? " at" : ""}${keysOf(line).includes(chosen) ? " chosen" : ""}${spotted ? " spotted" : ""}`,
-    labels.length ? el("span", "labels", ...labels.map(([, b]) => b)) : null,
+    coming.length ? el("span", "coming", ...coming.map(([, b]) => b)) : null,
+    there.length ? el("span", "labels", ...there.map(([, b]) => b)) : null,
     line.title ? title(line) : null,
     line.behind && !labels.some(([l]) => l.next) ? el("span", "detail", `${line.behind} behind`) : null,
     ...offers.map(promote),
     notes.length ? el("span", `detail note${labels.some(([l]) => l.bad) ? " bad" : ""}`, notes.join(" · ")) : null,
     ...offers.filter(o => o.note).map(o => el("span", "detail note", `${o.stage}: ${o.note}`)));
-  node.dataset.show = line.sha ? `commit ${line.sha}` : labels.length ? labels[0][0].show ?? labels[0][0].key : "main";
+  if (coming.length > 1) node.style.minHeight = `${16 + 28 * coming.length}px`;
+  node.dataset.show = line.show ? line.show : line.sha ? `commit ${line.sha}` : labels.length ? labels[0][0].show ?? labels[0][0].key : "main";
   return node;
 }
 

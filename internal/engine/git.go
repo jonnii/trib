@@ -159,8 +159,11 @@ func (r Repo) lockRefs() (unlock func()) {
 // because git otherwise refuses to move a tag it already has.
 func (r Repo) fetch(ctx context.Context, branch string) error {
 	defer r.lockRefs()()
-	_, err := r.remoteGit(ctx, "fetch", "--quiet", "--no-tags", "--prune", remoteName,
-		"+refs/heads/"+branch+":refs/remotes/"+remoteName+"/"+branch,
+	args := []string{"fetch", "--quiet", "--no-tags", "--prune", remoteName}
+	if !isHotfixBranch(branch) { // which may not be there, and comes with the copies below
+		args = append(args, "+refs/heads/"+branch+":refs/remotes/"+remoteName+"/"+branch)
+	}
+	_, err := r.remoteGit(ctx, append(args,
 		"+refs/tags/confidence/*:refs/tags/confidence/*",
 		"+refs/tags/env/*:refs/tags/env/*",
 		"+"+liveRefs+"*:"+liveRefs+"*",
@@ -169,7 +172,8 @@ func (r Repo) fetch(ctx context.Context, branch string) error {
 		"+"+queueRefs+"*:"+queueRefs+"*",
 		"+"+eventRefs+"*:"+eventRefs+"*",
 		"+"+promoteRefs+"*:"+promoteRefs+"*",
-		"+refs/heads/*:"+branchRefs+"*")
+		"+"+hotfixRefs+"*:"+hotfixRefs+"*",
+		"+refs/heads/*:"+branchRefs+"*")...)
 	if err == nil {
 		fetched.Store(r.Dir, time.Now())
 	}

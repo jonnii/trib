@@ -12,6 +12,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	cfg "github.com/jonnii/trib/internal/config"
 )
 
 var ErrChecksFailed = errors.New("checks failed")
@@ -48,6 +50,10 @@ type Trib struct {
 	cleaning   atomic.Bool
 	cleanStop  func()    // stops the one that is running, unless that was done
 	putOff     time.Time // when one first had to give way, since the last that didn't
+
+	// skip has checks that trib commit leaves out, for a hotfix that can't wait for them.
+	skip    []string
+	skipWhy string
 
 	// remembers makes checks that pass count for later runs of trib commit too.
 	remembers bool
@@ -300,6 +306,9 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 	defer hooks.wg.Wait()
 	if remote && stageName == "" {
 		defer t.startPromoting(ctx, branch, every)()
+		if land {
+			defer t.startHotfixing(ctx, branch, every)()
+		}
 	}
 	for {
 		var p *plan
@@ -680,6 +689,15 @@ type staged struct {
 	stage      Stage
 }
 
+// Skip makes Commit leave out some checks, and say so in the commit.
+func (t *Trib) Skip(checks, why string) error {
+	t.skip, t.skipWhy = words([]string{checks}), strings.Join(strings.Fields(why), " ")
+	if len(t.skip) > 0 && t.skipWhy == "" {
+		return errors.New("skipping a check needs a reason, with -why")
+	}
+	return nil
+}
+
 func (t *Trib) staging(name string) (*staged, error) {
 	tree, err := t.repo.git("write-tree")
 	if err != nil {
@@ -708,6 +726,12 @@ func (t *Trib) staging(name string) (*staged, error) {
 	if stage.Environment != "" {
 		return nil, fmt.Errorf("%s checks what is running, so it can't check staged files", stage.Name)
 	}
+	for _, c := range t.skip {
+		if _, ok := config.Checks[c]; !ok {
+			return nil, fmt.Errorf("there is no check called %q in %s to skip", c, cfg.File)
+		}
+	}
+	stage.Checks = slices.DeleteFunc(slices.Clone(stage.Checks), func(c string) bool { return slices.Contains(t.skip, c) })
 	return &staged{tree, head, config, stage}, nil
 }
 
@@ -772,6 +796,9 @@ func (t *Trib) commitStaged(s *staged, trailers, gitArgs []string) error {
 		return errors.New("staged files changed while the checks ran, so nothing was committed")
 	}
 	args := append([]string{"commit"}, gitArgs...)
+	if len(t.skip) > 0 {
+		args = append(args, "--trailer", skipTrailer+": "+strings.Join(t.skip, ", "), "--trailer", reasonTrailer+": "+t.skipWhy)
+	}
 	for _, tr := range trailers {
 		if tr != "" {
 			args = append(args, "--trailer", tr)
