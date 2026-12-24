@@ -845,6 +845,7 @@ yet, then what is queued, in groups that land on the
 same run of the checks, and then what is being checked. Work that was handed back or that
 waits for an approval sits at the side.
 
+What people put first is purple, at the left end of the queue, and work that made way for it says so.
 A branch whose pull request was closed isn't in the river any more, even if nobody deleted it.
 It is listed under "Closed pull requests" until a new commit or reopening it brings it back.
 
