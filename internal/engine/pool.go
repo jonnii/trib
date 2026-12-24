@@ -53,6 +53,7 @@ type Pool struct {
 	out      io.Writer
 	password string
 	quiet    time.Duration
+	patience time.Duration         // how long a job gives way to what has to pass to land
 	scale    func(context.Context) // starts and stops workers, if something can
 
 	mu      sync.Mutex
@@ -70,7 +71,8 @@ type task struct {
 	job    Job
 	ctx    context.Context
 	ended  chan outcome
-	queued time.Time
+	came   time.Time
+	queued time.Time     // the last time
 	given  time.Time     // to its worker
 	took   time.Duration // to find a worker
 
@@ -78,6 +80,7 @@ type task struct {
 	worker *poolWorker
 	lane   string // what it counts as there
 	silent *time.Timer
+	stop   func() // makes the worker give up on it, once that has said something about it
 	errs   int
 	lost   map[string]time.Time // the workers that went away with it, and when
 }
@@ -138,7 +141,7 @@ type JobNews struct {
 }
 
 func newPool(repo Repo, password string, out io.Writer) *Pool {
-	return &Pool{repo: repo, password: password, out: out, quiet: workQuiet,
+	return &Pool{repo: repo, password: password, out: out, quiet: workQuiet, patience: maxBehind,
 		running: map[string]*task{}, workers: map[string]*poolWorker{}, since: map[string]string{},
 		warm: map[string]string{}, news: make(chan struct{}, 1)}
 }
@@ -166,7 +169,7 @@ const shortestWorkPassword = 20
 
 // Run waits until a worker has an answer. If a worker goes away, another one gets the job.
 func (p *Pool) Run(ctx context.Context, job Job, out io.Writer) (res Result, err error) {
-	t := &task{job: job, ctx: ctx, ended: make(chan outcome, 1), queued: time.Now()}
+	t := &task{job: job, ctx: ctx, ended: make(chan outcome, 1), came: time.Now(), queued: time.Now()}
 	p.mu.Lock()
 	if job.Forget {
 		p.since[job.Check] = time.Now().Format(time.RFC3339Nano)
@@ -175,6 +178,8 @@ func (p *Pool) Run(ctx context.Context, job Job, out io.Writer) (res Result, err
 	p.mu.Unlock()
 	notice := time.NewTimer(p.quiet)
 	defer notice.Stop()
+	patience := time.NewTimer(p.patience)
+	defer patience.Stop()
 	for {
 		select {
 		case o := <-t.ended:
@@ -183,6 +188,14 @@ func (p *Pool) Run(ctx context.Context, job Job, out io.Writer) (res Result, err
 				_, o.err = out.Write(o.output)
 			}
 			return o.res, o.err
+		case <-patience.C:
+			p.mu.Lock()
+			if t.level() > 0 {
+				for _, w := range p.workers {
+					p.offer(w) // it can run next to others now
+				}
+			}
+			p.mu.Unlock()
 		case <-notice.C:
 			if p.unserved(t) {
 				fmt.Fprintf(p.out, "%s waits, because no worker takes %s\n", job.Check, job.Kind)
@@ -217,7 +230,102 @@ func (p *Pool) here(w *poolWorker) bool {
 	return w.asks != nil || w.busy > 0 || time.Since(w.seen) < p.quiet
 }
 
-// The functions from here to give need the lock.
+// The functions from here to free need the lock.
+
+// first says whether a job has to pass for work to land.
+func (t *task) first() bool { return t.job.Rank == 0 && !t.job.Aside && !t.job.Behind }
+
+// level says how long a job can wait: 0 for what has to pass to land and what looks at an
+// environment, 1 for the other checks of later stages, and 2 if nobody waits for the answer.
+func (t *task) level() int {
+	switch {
+	case t.job.Aside:
+		return 2
+	case t.job.Behind:
+		return 1
+	}
+	return 0
+}
+
+// yields says whether a job still gives way to those of a lower level. It stops doing that at
+// some point, or a busy queue would keep commits from ever passing its stage.
+func (p *Pool) yields(t *task) bool { return t.level() > 0 && time.Since(t.came) < p.patience }
+
+// on returns the jobs of a worker that are like that.
+func (p *Pool) on(w *poolWorker, like func(*task) bool) (found []*task) {
+	for _, t := range p.running {
+		if t.worker == w && like(t) {
+			found = append(found, t)
+		}
+	}
+	return found
+}
+
+// fits says whether a worker can take a job now. A slow check would hold up landing on the
+// same machine, so they don't share one, unless the slow one has waited for long enough.
+func (p *Pool) fits(t *task, w *poolWorker) bool {
+	switch {
+	case w.asks == nil || !w.room(t.job.Kind):
+		return false
+	case p.yields(t):
+		return len(p.on(w, (*task).first)) == 0
+	case t.first():
+		return len(p.on(w, p.yields)) == 0
+	}
+	return true
+}
+
+// clear stops jobs that give way to one that found no room, on the worker where that takes
+// the fewest and the least urgent ones.
+func (p *Pool) clear(t *task) {
+	var stops []*task
+	cost := func(jobs []*task) (sum int) {
+		for _, o := range jobs {
+			sum += 3 - o.level()
+		}
+		return sum
+	}
+	for _, w := range p.workers {
+		if _, ok := w.lane(t.job.Kind); !ok || !p.here(w) {
+			continue
+		}
+		here := p.on(w, func(o *task) bool { return p.yields(o) && o.level() > t.level() })
+		if t.first() {
+			if len(here) == 0 {
+				return // this one will have room soon, without stopping anything
+			}
+		} else {
+			if w.room(t.job.Kind) {
+				return // it is only about to ask
+			}
+			// One is enough, if that makes room.
+			lane, _ := w.lane(t.job.Kind)
+			here = slices.DeleteFunc(here, func(o *task) bool {
+				return w.busy > w.Most || w.running[lane] >= w.Take[lane] && o.lane != lane
+			})
+			if len(here) == 0 {
+				continue
+			}
+			here = []*task{slices.MaxFunc(here, func(a, b *task) int { return cmp.Compare(a.level(), b.level()) })}
+		}
+		if stops == nil || cost(here) < cost(stops) {
+			stops = here
+		}
+	}
+	for _, o := range stops {
+		if o.stop != nil {
+			o.stop()
+		}
+		p.free(o)
+	}
+	for _, o := range stops {
+		o.queued = time.Now()
+		if o.job.Turn != nil {
+			o.job.Turn(false)
+		}
+		p.put(o)
+	}
+}
 
 // tell lets whoever reports the status know that it changed.
 func (p *Pool) tell() {
@@ -231,7 +339,7 @@ func (p *Pool) tell() {
 func (p *Pool) put(t *task) {
 	var best *poolWorker
 	for _, w := range p.workers {
-		if w.asks == nil || !w.room(t.job.Kind) {
+		if !p.fits(t, w) {
 			continue
 		}
 		// The one that ran it last has what that left, and otherwise the emptiest is best.
@@ -242,6 +350,7 @@ func (p *Pool) put(t *task) {
 	if best == nil {
 		p.waiting = append(p.waiting, t)
 		p.tell()
+		p.clear(t)
 		return
 	}
 	p.give(t, best)
@@ -254,7 +363,7 @@ func (p *Pool) offer(w *poolWorker) {
 	}
 	at := -1
 	for i, t := range p.waiting {
-		if w.room(t.job.Kind) && (at < 0 || before(t.job, p.waiting[at].job)) {
+		if p.fits(t, w) && (at < 0 || before(t.job, p.waiting[at].job)) {
 			at = i
 		}
 	}
@@ -275,7 +384,7 @@ func before(a, b Job) bool {
 }
 
 func (p *Pool) give(t *task, w *poolWorker) {
-	t.id, t.worker, t.given = rand.Text(), w, time.Now()
+	t.id, t.worker, t.stop, t.given = rand.Text(), w, nil, time.Now()
 	p.tell()
 	if t.job.Turn != nil {
 		t.job.Turn(true)
@@ -426,13 +535,16 @@ func (p *Pool) follow(w http.ResponseWriter, r *http.Request, id string) {
 		http.Error(w, "nobody waits for that", http.StatusGone)
 		return
 	}
+	attempt, stop := context.WithCancel(t.ctx)
+	defer stop()
+	t.stop = stop
 	p.mu.Unlock()
 	control := http.NewResponseController(w)
-	defer context.AfterFunc(t.ctx, func() { control.SetReadDeadline(time.Now()) })()
+	defer context.AfterFunc(attempt, func() { control.SetReadDeadline(time.Now()) })()
 	lines := json.NewDecoder(r.Body)
 	for {
 		control.SetReadDeadline(time.Now().Add(p.quiet))
-		if t.ctx.Err() != nil {
+		if attempt.Err() != nil {
 			http.Error(w, "nobody waits for that any more", http.StatusGone)
 			return
 		}

@@ -60,13 +60,34 @@ type behind struct {
 }
 
 // behindOf returns a backend that gives way to this one. Other kinds than Local are shared,
-// since they aren't on this machine.
+// and hear which jobs that is about.
 func behindOf(b Backend) Backend {
 	l, ok := b.(*Local)
-	if !ok || l.first == nil {
+	if !ok {
+		return yielding{b}
+	}
+	if l.first == nil {
 		return apart(b)
 	}
 	return &behind{apart(l), l.first, maxBehind}
+}
+
+type yielding struct{ Backend }
+
+func (y yielding) Run(ctx context.Context, job Job, out io.Writer) (Result, error) {
+	job.Behind = true
+	return y.Backend.Run(ctx, job, out)
+}
+
+// saysTurns says whether a backend uses Job.Turn.
+func saysTurns(b Backend) bool {
+	switch b := b.(type) {
+	case yielding:
+		return saysTurns(b.Backend)
+	case *behind, *Pool:
+		return true
+	}
+	return false
 }
 
 func (b *behind) Run(ctx context.Context, job Job, out io.Writer) (res Result, err error) {
