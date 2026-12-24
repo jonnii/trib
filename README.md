@@ -726,7 +726,9 @@ read-only deploy key.
 It is also a [worker](#running-checks-on-other-machines) if you start it with `tini -- trib-start
 work`. That needs no deploy key, only `TRIB_WATCHER` for the address, and
 `TRIB_WORK_PASSWORD`. `TRIB_TAKE` and `TRIB_MOST` say what it takes. Set `TRIB_WORKERS` on the
-watcher to the address to listen on, such as `:7338`, and the same password.
+watcher to the address to listen on, such as `:7338`, and the same password. To have more workers
+when there is work for them, set `TRIB_SCALE` there, such as `1-2`, and `TRIB_ADAPTER_RAILWAY_WORKER`
+to the name of the worker's service.
 
 ## Running checks on other machines
 
