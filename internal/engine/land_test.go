@@ -128,8 +128,8 @@ func TestHandingOverAgainAfterALostReply(t *testing.T) {
 func TestWorkInLineLandsTogether(t *testing.T) {
 	a, b := timedMachines(t)
 	a.work("one", "one", "")
+	a.earlierRequest()
 	a.handOver()
-	time.Sleep(1100 * time.Millisecond) // commit times are only good to a second
 	a.work("alpha", "two", "")
 	a.handOver()
 	if q := a.queued(); len(q.Requests) != 2 || q.Requests[0].Branch != "one" || q.Requests[1].State != "waiting" {
@@ -658,9 +658,9 @@ func TestLandWhereOnlyBranchesCanBePushed(t *testing.T) {
 func TestRequestsInBothPlaces(t *testing.T) {
 	a, b := twoMachines(t)
 	a.work("work", "x", "")
+	a.earlierRequest()
 	a.handOver()
 	a.refuse("refs/trib/requests/*")
-	time.Sleep(1100 * time.Millisecond) // git counts in seconds
 	if err := a.Land(context.Background(), "main", "A better title", false, 0, 0); err != nil {
 		t.Fatal(err)
 	}

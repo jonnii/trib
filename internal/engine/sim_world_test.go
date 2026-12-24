@@ -240,7 +240,7 @@ func (p *party) arrived(kind string, refs []pushed) {
 func (p *party) start(cmd *exec.Cmd) error {
 	return skipFetches(func(cmd *exec.Cmd) error {
 		p.count("git commands")
-		return cmd.Run()
+		return testGit(cmd)
 	})(cmd)
 }
 
