@@ -11,6 +11,7 @@ import (
 	"time"
 
 	cfg "github.com/jonnii/trib/internal/config"
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // Manifest is what putting a commit in an environment would change there, and how far
@@ -321,7 +322,7 @@ func (t *Trib) proofs(config *Config, until Stage, line []string, commit string,
 	}
 	var since hotfixReport
 	if len(skipped) > 0 {
-		if err := t.repo.readReport(hotfixRefs+until.Name, &since); err != nil {
+		if err := t.repo.readReport(protocol.Hotfixes+until.Name, &since); err != nil {
 			return nil, err
 		}
 	}

@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // A hotfix goes on top of what an environment runs, without all that landed since. It lands
@@ -17,12 +19,6 @@ import (
 // hotfix. Nothing from the main branch can replace a hotfix without having one or the other.
 // Once something does, the hotfix branch is gone.
 
-// hotfixBranches is where those branches are, by the stage that has the environment.
-const hotfixBranches = "trib/hotfix/"
-
-// hotfixRefs holds a hotfixReport for each stage that had one.
-const hotfixRefs = tribRefs + "hotfixes/"
-
 const (
 	// skipTrailer names the checks that a hotfix goes without for now, and reasonTrailer says
 	// why. They count on a hotfix branch and nowhere else.
@@ -32,9 +28,9 @@ const (
 	hotfixTrailer = "Trib-Hotfix"
 )
 
-func hotfixBranch(stage string) string { return hotfixBranches + stage }
+func hotfixBranch(stage string) string { return protocol.HotfixBranches + stage }
 
-func isHotfixBranch(branch string) bool { return strings.HasPrefix(branch, hotfixBranches) }
+func isHotfixBranch(branch string) bool { return strings.HasPrefix(branch, protocol.HotfixBranches) }
 
 // Hotfix is a commit that an environment runs, or is about to, and that didn't come from the
 // main branch.
@@ -88,7 +84,7 @@ func (rep hotfixReport) run(commit string) *hotfixRun {
 // at returns the ref that has a branch as the remote had it last.
 func (r Repo) at(branch string) string {
 	if isHotfixBranch(branch) {
-		return branchRefs + branch // which not everybody's git fetches
+		return protocol.Branches + branch // which not everybody's git fetches
 	}
 	return remoteBranchRef(branch)
 }
@@ -102,7 +98,7 @@ func (r Repo) newest(branch string) (string, error) {
 	if tip, err := r.ref(r.at(branch)); err != nil || tip != "" {
 		return tip, err
 	}
-	stage := strings.TrimPrefix(branch, hotfixBranches)
+	stage := strings.TrimPrefix(branch, protocol.HotfixBranches)
 	_, running, err := r.tag(Stage{Name: stage}.EnvironmentTag())
 	if err == nil && running == "" {
 		err = fmt.Errorf("it isn't known what %s runs", stage)
@@ -257,7 +253,7 @@ func (r Repo) missing(tip, ref string) (fixes []string, err error) {
 
 // isHotfix says whether a commit is on a hotfix branch, or runs where one was.
 func (r Repo) isHotfix(commit string) (bool, error) {
-	out, err := r.git("for-each-ref", "--format=%(objectname)", branchRefs+hotfixBranches, "refs/tags/env")
+	out, err := r.git("for-each-ref", "--format=%(objectname)", protocol.Branches+protocol.HotfixBranches, "refs/tags/env")
 	if err != nil {
 		return false, err
 	}

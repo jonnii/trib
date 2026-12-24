@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jonnii/trib/internal/git"
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // maxTogether is the most work that lands on the same checks.
@@ -60,7 +61,7 @@ func (l *lander) next(ctx context.Context, ref string) (busy bool, err error) {
 		}
 		// Remember what an earlier process handed back. If its report can't be
 		// read, the worst that happens is that the work is tried again.
-		l.repo.readReport(queueRefs+l.branch, &l.report)
+		l.repo.readReport(protocol.Queue+l.branch, &l.report)
 		data, _ := json.Marshal(l.report)
 		l.published = string(data)
 		l.report.RequestRefs, l.report.RequestBranches = true, true
@@ -656,7 +657,7 @@ func (l *lander) share(ctx context.Context, report string, with git.Transaction)
 			q := l.about[request]
 			return Event{Kind: kind, Commit: q.SHA, Branch: q.Branch, Title: q.Title, By: q.Author}
 		})
-		events = changing(events, strings.TrimPrefix(queueRefs, tribRefs)+l.branch, []byte(report))
+		events = changing(events, strings.TrimPrefix(protocol.Queue, protocol.Root)+l.branch, []byte(report))
 	}
 	if err := l.events.flush(ctx, with, events...); err != nil {
 		return err

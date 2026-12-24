@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/jonnii/trib/internal/git"
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 func TestVerificationHistory(t *testing.T) {
@@ -34,13 +35,13 @@ func TestStalePassHistoryLeavesConfidenceUnchanged(t *testing.T) {
 	f := newFixture(t)
 	old := f.git("rev-parse", "HEAD")
 	f.git("tag", "confidence/fast", old)
-	f.git("update-ref", passRefs+"fast", old)
+	f.git("update-ref", protocol.Passes+"fast", old)
 	f.write("new", "")
 	f.git("commit", "-qm", "next")
 	next := f.git("rev-parse", "HEAD")
 	tx := git.Transaction{
 		{Ref: "refs/tags/confidence/fast", Old: old, New: next},
-		{Ref: passRefs + "fast", New: next}, // another verifier already created it
+		{Ref: protocol.Passes + "fast", New: next}, // another verifier already created it
 	}
 	if err := f.repo.publishVerification(t.Context(), tx, false); err == nil {
 		t.Fatal("accepted stale pass history")

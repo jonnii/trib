@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/jonnii/trib/internal/git"
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // Starting git is most of what trib costs, and mostly to hear again what it already
@@ -413,7 +414,7 @@ func (r refs) find(name string) (ref, id string) {
 // branchAt says whether a branch holds an id, here or in the copies of the remote's.
 func (r refs) branchAt(id string) bool {
 	for name, held := range r {
-		if held == id && (strings.HasPrefix(name, "refs/heads/") || strings.HasPrefix(name, "refs/remotes/") || strings.HasPrefix(name, branchRefs)) {
+		if held == id && (strings.HasPrefix(name, "refs/heads/") || strings.HasPrefix(name, "refs/remotes/") || strings.HasPrefix(name, protocol.Branches)) {
 			return true
 		}
 	}

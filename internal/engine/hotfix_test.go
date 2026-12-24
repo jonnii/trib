@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // inAHurry has production on its first commit, and another on main that staging hasn't seen.
@@ -254,7 +256,7 @@ func TestHotfixLeavesTheRestOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.git("push", "-q", "origin", id+":"+requestPrefix(hotfixBranch("production"))+"fix/late")
+	a.git("push", "-q", "origin", id+":"+protocol.RequestPrefix(hotfixBranch("production"))+"fix/late")
 	eventually(t, "it is handed back", func() bool {
 		l := a.lineOf()
 		return l != nil && len(l.Requests) == 1 && l.Requests[0].State == "returned"

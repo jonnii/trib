@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jonnii/trib/internal/git"
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // hotfixer lands hotfixes and looks after them, apart from the rest of Watch. They can't
@@ -117,11 +118,11 @@ func (h *hotfixer) stage(ref, name, firstStage string) (*stageHotfixes, error) {
 	s.events, s.page = h.events, h.page
 	s.live = &reporter{wake: make(chan struct{}, 1)}
 	s.live.open(h.repo, firstStage, false)
-	h.repo.readReport(queueRefs+branch, &s.report)
+	h.repo.readReport(protocol.Queue+branch, &s.report)
 	data, _ := json.Marshal(s.report)
 	s.published = string(data)
 	s.report.RequestRefs, s.report.RequestBranches = true, true
-	if err := h.repo.readReport(hotfixRefs+name, &s.kept); err != nil {
+	if err := h.repo.readReport(protocol.Hotfixes+name, &s.kept); err != nil {
 		return nil, err
 	}
 	h.by[name] = s
@@ -243,7 +244,7 @@ func (s *stageHotfixes) keep(ctx context.Context, rep hotfixReport, with git.Tra
 	if err != nil {
 		return err
 	}
-	if err := s.events.flush(ctx, with, changing(events, strings.TrimPrefix(hotfixRefs, tribRefs)+s.hotfix, data)...); err != nil {
+	if err := s.events.flush(ctx, with, changing(events, strings.TrimPrefix(protocol.Hotfixes, protocol.Root)+s.hotfix, data)...); err != nil {
 		return err
 	}
 	s.kept = rep

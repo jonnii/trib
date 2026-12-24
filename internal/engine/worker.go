@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // Version identifies the binary, never the repository it is watching.
@@ -29,7 +31,6 @@ func Version() string {
 
 // Heartbeats are disposable. Keeping them separate from the event log keeps
 // an idle queue from accumulating a permanent event every minute.
-const workerRefs = tribRefs + "workers/"
 
 // hotfixCapability says that the worker lands hotfixes.
 const hotfixCapability = "hotfixes"
@@ -108,7 +109,7 @@ func (l *lander) reportWorker(ctx context.Context, lands bool) func() {
 			}
 			data, err := json.Marshal(report)
 			if err == nil {
-				err = l.repo.publish(ctx, workerRefs+l.branch, string(data), true)
+				err = l.repo.publish(ctx, protocol.Workers+l.branch, string(data), true)
 			}
 			if err != nil && ctx.Err() == nil {
 				fmt.Fprintf(l.out, "couldn't report worker status: %v\n", err)
@@ -122,7 +123,7 @@ func (l *lander) reportWorker(ctx context.Context, lands bool) func() {
 
 func (r Repo) workerStatus(branch string, checking *Verdict, requests ...Request) *Worker {
 	var w Worker
-	if err := r.readReport(workerRefs+branch, &w); err != nil || w.Updated.IsZero() {
+	if err := r.readReport(protocol.Workers+branch, &w); err != nil || w.Updated.IsZero() {
 		return nil
 	}
 	w.State = "online"

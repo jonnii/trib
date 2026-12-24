@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // land hands over f's branch and waits for the answer.
@@ -106,7 +108,7 @@ func TestHandingOverAgainAfterALostReply(t *testing.T) {
 	a.work("work", "x", "")
 	before := a.git("rev-parse", "HEAD")
 	a.handOver()
-	name := requestPrefix("main") + "work"
+	name := protocol.RequestPrefix("main") + "work"
 	asked := a.atRemote(name)
 	if asked == "" || a.git("rev-parse", "HEAD") != before || a.atRemote("refs/heads/work") != before {
 		t.Fatal("submission must publish a request and leave the branch unchanged")
@@ -524,7 +526,7 @@ func TestRetryKeepsWorkAndTitle(t *testing.T) {
 	}
 	b.mustTick()
 	a.wantState("returned", "no stages")
-	name := requestPrefix("main") + "topic/fix"
+	name := protocol.RequestPrefix("main") + "topic/fix"
 	first := a.atRemote(name)
 	a.handOver()
 	q := a.queued()
@@ -610,7 +612,7 @@ func TestWithdrawDuringChecks(t *testing.T) {
 		t.Fatalf("outdated batch = %+v, %v", result, err)
 	}
 	b.mustTick()
-	if a.remoteMain() != base || a.atRemote(requestPrefix("main")+"work") != "" {
+	if a.remoteMain() != base || a.atRemote(protocol.RequestPrefix("main")+"work") != "" {
 		t.Fatal("withdrawn work landed or its request survived")
 	}
 	a.handOver()
@@ -645,7 +647,7 @@ func TestReplacingRequestProtectsItFromCleanup(t *testing.T) {
 		t.Fatalf("stale requests = %v, %v", stale, err)
 	}
 	a.handOver()
-	name := requestPrefix("main") + "work"
+	name := protocol.RequestPrefix("main") + "work"
 	replacement := a.atRemote(name)
 	l := lander{Trib: b.Trib, branch: "main"}
 	l.cleanRequests(context.Background(), stale)
@@ -658,14 +660,14 @@ func TestReplacingRequestProtectsItFromCleanup(t *testing.T) {
 
 func TestUpgradeWorkerAfterClient(t *testing.T) {
 	a, b := twoMachines(t)
-	if err := b.repo.publish(context.Background(), queueRefs+"main", "{}", true); err != nil {
+	if err := b.repo.publish(context.Background(), protocol.Queue+"main", "{}", true); err != nil {
 		t.Fatal(err)
 	}
 	a.work("old", "one", "")
 	before := a.git("rev-parse", "HEAD")
 	a.handOver()
 	legacy := a.git("rev-parse", "HEAD")
-	if legacy == before || a.atRemote(requestPrefix("main")+"old") != "" {
+	if legacy == before || a.atRemote(protocol.RequestPrefix("main")+"old") != "" {
 		t.Fatal("old worker needs a trailer")
 	}
 	a.git("update-ref", "refs/heads/old", before)
@@ -678,7 +680,7 @@ func TestUpgradeWorkerAfterClient(t *testing.T) {
 	a.work("new", "two", "")
 	head := a.git("rev-parse", "HEAD")
 	a.handOver()
-	if a.git("rev-parse", "HEAD") != head || a.atRemote(requestPrefix("main")+"new") == "" {
+	if a.git("rev-parse", "HEAD") != head || a.atRemote(protocol.RequestPrefix("main")+"new") == "" {
 		t.Fatal("upgraded worker should receive a request ref")
 	}
 	b.mustTick()
@@ -714,7 +716,7 @@ func TestRejectedRequestLeavesBranchAlone(t *testing.T) {
 func TestLandWhereOnlyBranchesCanBePushed(t *testing.T) {
 	a, b := twoMachines(t)
 	a.refuse("refs/trib/requests/*")
-	name := "refs/heads/" + requestBranchPrefix("main") + "work"
+	name := "refs/heads/" + protocol.RequestBranchPrefix("main") + "work"
 	a.work("work", "x", "")
 	head := a.git("rev-parse", "HEAD")
 	a.handOver()
@@ -759,7 +761,7 @@ func TestRequestsInBothPlaces(t *testing.T) {
 	}
 	b.mustTick()
 	a.wantLanded("work")
-	if refs := a.remote("for-each-ref", requestRefs, "refs/heads/"+requestBranches); refs != "" {
+	if refs := a.remote("for-each-ref", protocol.Requests, "refs/heads/"+protocol.RequestBranches); refs != "" {
 		t.Errorf("left behind: %s", refs)
 	}
 }
@@ -767,13 +769,13 @@ func TestRequestsInBothPlaces(t *testing.T) {
 // A worker that doesn't know about request branches would take them for work.
 func TestRequestBranchesNeedAWorkerThatKnowsThem(t *testing.T) {
 	a, b := twoMachines(t)
-	if err := b.repo.publish(context.Background(), queueRefs+"main", `{"request_refs": true}`, true); err != nil {
+	if err := b.repo.publish(context.Background(), protocol.Queue+"main", `{"request_refs": true}`, true); err != nil {
 		t.Fatal(err)
 	}
 	a.refuse("refs/trib/requests/*")
 	a.work("work", "x", "")
 	a.handOver()
-	if out := a.out.String(); !strings.Contains(out, "could not push a request from here") || a.atRemote("refs/heads/"+requestBranchPrefix("main")+"work") != "" {
+	if out := a.out.String(); !strings.Contains(out, "could not push a request from here") || a.atRemote("refs/heads/"+protocol.RequestBranchPrefix("main")+"work") != "" {
 		t.Errorf("got:\n%s", out)
 	}
 	head := a.git("rev-parse", "HEAD")
@@ -786,15 +788,15 @@ func TestRequestBranchesNeedAWorkerThatKnowsThem(t *testing.T) {
 
 	// The worker says it in two places, because an older one that is about to stop can still
 	// write the first.
-	if err := b.repo.publish(context.Background(), queueRefs+"main", `{"request_refs": true}`, true); err != nil {
+	if err := b.repo.publish(context.Background(), protocol.Queue+"main", `{"request_refs": true}`, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.repo.publish(context.Background(), workerRefs+"main", `{"capabilities": ["request-branches"]}`, true); err != nil {
+	if err := b.repo.publish(context.Background(), protocol.Workers+"main", `{"capabilities": ["request-branches"]}`, true); err != nil {
 		t.Fatal(err)
 	}
 	a.work("more", "y", "")
 	a.handOver()
-	if a.atRemote("refs/heads/"+requestBranchPrefix("main")+"more") == "" {
+	if a.atRemote("refs/heads/"+protocol.RequestBranchPrefix("main")+"more") == "" {
 		t.Errorf("got:\n%s", a.out)
 	}
 }

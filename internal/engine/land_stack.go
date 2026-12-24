@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jonnii/trib/adapter"
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // localStack is what the machine that hands over a stack remembers about it, so that the same
@@ -68,7 +69,7 @@ func (t *Trib) LandStack(ctx context.Context, target, title string, wait, previe
 	if err != nil {
 		return err
 	}
-	local := fmt.Sprintf("refs/trib/local-stack/%x", sha256.Sum256([]byte(target+"\x00"+branch)))
+	local := fmt.Sprintf(protocol.Root+"local-stack/%x", sha256.Sum256([]byte(target+"\x00"+branch)))
 	var s localStack
 	if err := t.repo.readReport(local, &s); err != nil {
 		return err
@@ -197,7 +198,7 @@ func (t *Trib) remember(ctx context.Context, local string, s localStack) error {
 // has all the work of the one below.
 func (t *Trib) checkMembers(members []adapter.StackMember) error {
 	for i, m := range members {
-		if sha, err := t.repo.ref(branchRefs + m.Branch); err != nil {
+		if sha, err := t.repo.ref(protocol.Branches + m.Branch); err != nil {
 			return err
 		} else if sha != m.Commit {
 			return fmt.Errorf("%s changed; run this again, after trib land --stack --abort if the stack was handed over before", m.Branch)
@@ -237,7 +238,7 @@ func (t *Trib) stackMayLand(ref, target string, plan adapter.StackPlan) error {
 		return nil // nothing here takes an approval
 	}
 	var rep QueueReport
-	if err := t.repo.readReport(queueRefs+target, &rep); err != nil {
+	if err := t.repo.readReport(protocol.Queue+target, &rep); err != nil {
 		return err
 	}
 	if rep.Pulls == nil {
@@ -273,7 +274,7 @@ func (t *Trib) handOverMembers(ctx context.Context, ref, target, title string, m
 	}
 	if m, ok := requestFor(markers, top.Branch, top.Commit); ok {
 		var rep QueueReport
-		if err := t.repo.readReport(queueRefs+target, &rep); err != nil {
+		if err := t.repo.readReport(protocol.Queue+target, &rep); err != nil {
 			return err
 		}
 		if verdict(rep.Returned, m.id) == nil {
@@ -338,7 +339,7 @@ func (t *Trib) handOverCombined(ctx context.Context, ref, target, title string, 
 	if err := t.checkLanding(c.Commit, ref, target); err != nil {
 		return err
 	}
-	if remote, err := t.repo.ref(branchRefs + c.Branch); err != nil {
+	if remote, err := t.repo.ref(protocol.Branches + c.Branch); err != nil {
 		return err
 	} else if remote != c.Commit {
 		return errors.New("the branch of the combined pull request has changed or disappeared")
@@ -347,11 +348,11 @@ func (t *Trib) handOverCombined(ctx context.Context, ref, target, title string, 
 	if err != nil {
 		return err
 	}
-	name := requestPrefix(target) + c.Branch
+	name := protocol.RequestPrefix(target) + c.Branch
 	old := ""
 	if m, ok := requestFor(markers, c.Branch, c.Commit); ok {
 		var rep QueueReport
-		if err := t.repo.readReport(queueRefs+target, &rep); err != nil {
+		if err := t.repo.readReport(protocol.Queue+target, &rep); err != nil {
 			return err
 		}
 		if verdict(rep.Returned, m.id) == nil {

@@ -4,37 +4,17 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/jonnii/trib/adapter"
 	"github.com/jonnii/trib/internal/git"
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // Each request ref points at a disposable commit whose sole parent is the
-// submitted tip. Only the parent goes into the merge. Escape slashes so a
-// target like release/next cannot overlap requests for release.
-const requestRefs = tribRefs + "requests/"
-
-// requestBranches is where the same goes for clients that may only push branches,
-// as in some hosted agent environments. They are nobody's work.
-const requestBranches = "trib/requests/"
-
-func requestPrefix(target string) string { return requestRefs + url.PathEscape(target) + "/" }
-
-func requestBranchPrefix(target string) string { return requestBranches + url.PathEscape(target) + "/" }
-
-// requested is the branch that a push is about, which for a request is the one handed over.
-func requested(pushed string) string {
-	if rest, ok := strings.CutPrefix(pushed, requestBranches); ok {
-		if _, branch, ok := strings.Cut(rest, "/"); ok {
-			return branch
-		}
-	}
-	return pushed
-}
+// submitted tip. Only the parent goes into the merge.
 
 // id identifies an attempt, even when the same work is handed over again.
 // Older clients pushed the request itself as the tip of the branch.
@@ -58,7 +38,7 @@ const stackTrailer = "Trib-Stack"
 
 // markers lists the requests to land on a branch, newest first.
 func (r Repo) markers(target string) ([]marker, error) {
-	refs, branches := requestPrefix(target), branchRefs+requestBranchPrefix(target)
+	refs, branches := protocol.RequestPrefix(target), protocol.Branches+protocol.RequestBranchPrefix(target)
 	out, err := r.git("for-each-ref", "--sort=-committerdate", "--format=%(refname)%00%(objectname)%00%(parent)%00%(committerdate:iso-strict)%00%(contents:subject)%00%(contents:trailers:key="+stackTrailer+",valueonly,separator=%0a)%01", refs, branches)
 	if err != nil {
 		return nil, err
@@ -75,7 +55,7 @@ func (r Repo) markers(target string) ([]marker, error) {
 		}
 		m := marker{id: f[1], head: f[2], title: f[4], ref: f[0], when: when}
 		if branch, ok := strings.CutPrefix(f[0], branches); ok {
-			m.branch, m.ref = branch, "refs/heads/"+strings.TrimPrefix(f[0], branchRefs)
+			m.branch, m.ref = branch, "refs/heads/"+strings.TrimPrefix(f[0], protocol.Branches)
 		} else {
 			m.branch = strings.TrimPrefix(f[0], refs)
 		}
@@ -105,7 +85,7 @@ func (r Repo) pending(target, branch string, work []workCommit) (marker, bool, e
 	}
 	tip := work[0]
 	m, ok := requestFor(markers, branch, tip.sha)
-	remote, err := r.ref(branchRefs + branch)
+	remote, err := r.ref(protocol.Branches + branch)
 	if err != nil {
 		return marker{}, false, err
 	}
@@ -116,7 +96,7 @@ func (r Repo) pending(target, branch string, work []workCommit) (marker, bool, e
 		m = marker{id: tip.sha, head: tip.sha, title: tip.title}
 	}
 	var rep QueueReport
-	if err := r.readReport(queueRefs+target, &rep); err != nil {
+	if err := r.readReport(protocol.Queue+target, &rep); err != nil {
 		return m, false, err
 	}
 	return m, verdict(rep.Returned, m.id) == nil, nil
@@ -124,7 +104,7 @@ func (r Repo) pending(target, branch string, work []workCommit) (marker, bool, e
 
 // understood says which kinds of requests the worker knows.
 func (r Repo) understood(target string) (refs, branches bool, err error) {
-	name := queueRefs + target
+	name := protocol.Queue + target
 	if id, err := r.ref(name); err != nil || id == "" {
 		return true, true, err
 	}
@@ -135,7 +115,7 @@ func (r Repo) understood(target string) (refs, branches bool, err error) {
 	refs, branches = rep.RequestRefs, rep.RequestBranches
 	// While an older worker makes way for this one, it can still write the report last.
 	var w Worker
-	if err := r.readReport(workerRefs+target, &w); err != nil {
+	if err := r.readReport(protocol.Workers+target, &w); err != nil {
 		return false, false, err
 	}
 	return refs || slices.Contains(w.Capabilities, "request-refs"), branches || slices.Contains(w.Capabilities, "request-branches"), nil
@@ -156,7 +136,7 @@ func (t *Trib) submit(ctx context.Context, head, ref, branch, target, title stri
 	if landed, err := t.repo.contains(ref, head); err != nil || landed {
 		return head, err
 	}
-	remote, err := t.repo.ref(branchRefs + branch)
+	remote, err := t.repo.ref(protocol.Branches + branch)
 	if err != nil {
 		return "", err
 	}
@@ -215,11 +195,11 @@ func (t *Trib) submit(ctx context.Context, head, ref, branch, target, title stri
 		local  string
 		remote git.Ref
 	}
-	name := requestPrefix(target) + branch
+	name := protocol.RequestPrefix(target) + branch
 	places := []destination{{name, git.Ref(name)}}
 	if branches {
-		name := requestBranchPrefix(target) + branch
-		places = append(places, destination{branchRefs + name, git.Branch(name)})
+		name := protocol.RequestBranchPrefix(target) + branch
+		places = append(places, destination{protocol.Branches + name, git.Branch(name)})
 	}
 	for _, place := range places {
 		old, readErr := t.repo.ref(place.local)

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	cfg "github.com/jonnii/trib/internal/config"
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 var (
@@ -647,7 +648,7 @@ func (w *world) checkPublications() {
 	index := map[string]int{}
 	for _, refs := range w.publications {
 		for _, r := range refs {
-			if r.ref != eventRefs+"main" && !r.isReport() {
+			if r.ref != protocol.Events+"main" && !r.isReport() {
 				continue
 			}
 			if _, ok := index[r.commit]; !ok {
@@ -668,7 +669,7 @@ func (w *world) checkPublications() {
 		touched := map[string]bool{}
 		for _, r := range refs {
 			switch {
-			case r.ref == eventRefs+"main":
+			case r.ref == protocol.Events+"main":
 				data := blobs[index[r.commit]]
 				batch, err := parseEvents([]string{data})
 				if err != nil {
@@ -694,7 +695,7 @@ func (w *world) checkPublications() {
 					}
 				}
 			case r.isReport():
-				name := strings.TrimPrefix(r.ref, tribRefs)
+				name := strings.TrimPrefix(r.ref, protocol.Root)
 				data := blobs[index[r.commit]]
 				var report any
 				if err := json.Unmarshal([]byte(data), &report); err != nil {
@@ -731,5 +732,5 @@ func TestCrashAfterLandingEvent(t *testing.T) {
 }
 
 func (r pushed) isReport() bool {
-	return strings.HasPrefix(r.ref, queueRefs) || strings.HasPrefix(r.ref, liveRefs) || strings.HasPrefix(r.ref, doneRefs) || strings.HasPrefix(r.ref, hotfixRefs)
+	return strings.HasPrefix(r.ref, protocol.Queue) || strings.HasPrefix(r.ref, protocol.Live) || strings.HasPrefix(r.ref, protocol.Done) || strings.HasPrefix(r.ref, protocol.Hotfixes)
 }

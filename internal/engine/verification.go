@@ -6,15 +6,15 @@ import (
 	"strings"
 
 	"github.com/jonnii/trib/internal/git"
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // One append-only history per stage. Each subject is the exact commit the
 // confidence tag used to point to. The current tag remains authoritative,
 // including on upgrade from a watcher that wrote no history.
-const passRefs = tribRefs + "passes/"
 
 func (r Repo) previousPasses(stage string) (map[string]bool, error) {
-	tip, err := r.ref(passRefs + stage)
+	tip, err := r.ref(protocol.Passes + stage)
 	if err != nil || tip == "" {
 		return nil, err
 	}
@@ -36,7 +36,7 @@ func (r Repo) previousPasses(stage string) (map[string]bool, error) {
 // A competing verifier must retry against both new refs.
 func (r Repo) advanceConfidence(ctx context.Context, stage Stage, target, old string, shared bool) error {
 	tag := git.Tag(stage.Tag())
-	history := passRefs + stage.Name
+	history := protocol.Passes + stage.Name
 	tx := git.Transaction{{Ref: tag, Old: old, New: target}}
 	if old != "" {
 		previous, err := r.commit(old)
@@ -105,7 +105,7 @@ func (r Repo) addPass(ctx context.Context, commit, tip string) (string, error) {
 // A rollback can pass for the first time after a newer release. Append it
 // directly to history so the confidence tag never needs to move backwards.
 func (r Repo) recordRollback(ctx context.Context, stage Stage, commit string, shared bool) error {
-	ref := passRefs + stage.Name
+	ref := protocol.Passes + stage.Name
 	tip, err := r.ref(ref)
 	if err != nil {
 		return err

@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // LandHotfix is Land for work that goes on top of what a stage's environment runs.
@@ -20,7 +22,7 @@ func (t *Trib) LandHotfix(ctx context.Context, main, stage, title string, wait b
 		return err
 	}
 	var w Worker
-	if err := t.repo.readReport(workerRefs+main, &w); err != nil {
+	if err := t.repo.readReport(protocol.Workers+main, &w); err != nil {
 		return err
 	}
 	if !slices.Contains(w.Capabilities, hotfixCapability) {

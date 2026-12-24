@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/jonnii/trib/adapter"
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // preparedStack makes a stack of two and a pull request that combines them. Neither member
@@ -49,7 +50,7 @@ func TestCombinedApproval(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			a.git("push", "-q", "origin", id+":"+requestPrefix("main")+p.Combined.Branch)
+			a.git("push", "-q", "origin", id+":"+protocol.RequestPrefix("main")+p.Combined.Branch)
 			pulls[0].Reviews = approved(pulls[0].Head)
 			b.stackReviews(pulls)
 			b.mustTick()
