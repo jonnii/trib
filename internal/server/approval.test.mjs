@@ -58,3 +58,16 @@ test("what a handed over branch builds on lands with it", () => {
   assert.equal(holder(top.group), undefined);
   assert.equal(standing(top.below), "lands with “Top”");
 });
+
+test("what people put first is at the left end, and what stands back for it says so", () => {
+  const request = (branch, state, more) => ({ branch, title: `The ${branch}`, state, time: new Date().toISOString(), since: new Date().toISOString(), ...more });
+  const data = { stages: [], queue: { requests: [
+    request("other", "waiting"), request("base", "waiting", { first: { by: "ann", for: "top" } }), request("top", "waiting", { on: "base", first: { by: "ann", why: "it is stuck" } }),
+    request("refactor", "held", { why: "it conflicts", way: { branch: "top", title: "The top" } }), request("old", "returned", { why: "conflicts with main", way: { branch: "gone" } })] } };
+  const pieces = piecesOf(data), line = stretches(data, pieces).find(s => s.key === "line"), named = n => pieces.find(p => p.name === n);
+  assert.deepEqual(line.blocks.map(b => b.map(p => p.name)), [["refactor"], ["base", "top", "other"]]);
+  assert.equal(named("top").putFirst, "put first by ann");
+  assert.equal(named("base").putFirst, "goes first with “The top”");
+  assert.equal(named("refactor").madeWay, "makes way for “The top”");
+  assert.equal(named("old").madeWay, "made way for “gone”");
+});
