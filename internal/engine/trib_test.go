@@ -504,7 +504,7 @@ func TestTagsAreShared(t *testing.T) {
 			t.Fatal(err)
 		}
 		// b already has the tag the second time, which plain git won't move.
-		if err := b.writeStatus(context.Background(), false); err != nil {
+		if _, err := b.Snapshot(context.Background(), "main"); err != nil {
 			t.Fatal(err)
 		}
 		b.wantTag("origin/main")
@@ -712,11 +712,12 @@ func TestCommitEvidenceIsReused(t *testing.T) {
 	}
 	// Rewording keeps the files, so the evidence still holds.
 	f.git("commit", "-q", "--amend", "-m", "reworded\n\n"+f.git("log", "-1", "--format=%B")+"\n\nmore text")
-	if err := f.writeStatus(context.Background(), false); err != nil {
+	snapshot, err := f.Snapshot(t.Context(), "main")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(f.out.String(), "proven   good") {
-		t.Errorf("status doesn't show the evidence:\n%s", f.out)
+	if !slices.ContainsFunc(snapshot.Stages[0].Checks, func(c CheckStatus) bool { return c.Name == "good" && c.Evidence != "" }) {
+		t.Errorf("missing evidence: %+v", snapshot.Stages[0].Checks)
 	}
 	if err := f.run(); err != nil {
 		t.Fatal(err)
