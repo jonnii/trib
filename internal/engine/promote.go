@@ -567,7 +567,11 @@ func (p *promoter) refuse(config *Config, ref string, stage Stage, a Ask) (strin
 	if err != nil {
 		return "", err
 	}
-	if why := refusal(line, before, passed, a.Commit, ref); why != "" {
+	if fix, why, err := p.refuseHotfixes(ref, stage.Name, a.From, a.Commit); err != nil || why != "" {
+		return why, err
+	} else if fix {
+		line, passed = nil, "" // the rest is about the branch
+	} else if why := refusal(line, before, passed, a.Commit, ref); why != "" {
 		return why, nil
 	}
 	_, now, err := p.repo.tag(stage.EnvironmentTag())

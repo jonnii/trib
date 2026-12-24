@@ -56,7 +56,7 @@ func (r Repo) steps() (steps, error) {
 
 // id tells the checks of one attempt to commit from those of another.
 func (s *staged) id(clean bool) string {
-	sum := sha256.Sum256(fmt.Appendf(nil, "%s %s %s %t", s.tree, s.head, s.stage.Name, clean))
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s %s %s %t %v", s.tree, s.head, s.stage.Name, clean, s.stage.Checks))
 	return fmt.Sprintf("%x", sum[:8])
 }
 
