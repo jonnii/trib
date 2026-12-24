@@ -350,7 +350,7 @@ an answer after 10 seconds or if the remote can't be reached. `trib commit` comp
 
 ### Previewing conflicts
 
-To look at any other time, or at everything, run `trib conflicts`. Do that after committing and before handing over work. It compares
+To look at any other time, and at all other work, commit and run `trib conflicts`. It compares
 the committed HEAD separately with the target (default `main`), queued work and
 active or quiet branches from status. Use `-ref` for another target or `-local`
 to skip fetching. Staged and unstaged changes stay out of the preview.
