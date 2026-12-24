@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"strings"
+
+	"github.com/jonnii/trib/internal/git"
 )
 
 // One append-only history per stage. Each subject is the exact commit the
@@ -35,9 +37,7 @@ func (r Repo) previousPasses(stage string) (map[string]bool, error) {
 func (r Repo) advanceConfidence(ctx context.Context, stage Stage, target, old string, shared bool) error {
 	tag := "refs/tags/" + stage.Tag()
 	history := passRefs + stage.Name
-	push := []string{"push", "--quiet", "--no-verify", "--atomic", "--force-with-lease=" + tag + ":" + old}
-	refs := []string{target + ":" + tag}
-	updates := fmt.Sprintf("update %s %s %s\n", tag, target, old)
+	tx := git.Transaction{{Ref: tag, Old: old, New: target}}
 	if old != "" {
 		previous, err := r.commit(old)
 		if err != nil {
@@ -51,25 +51,28 @@ func (r Repo) advanceConfidence(ctx context.Context, stage Stage, target, old st
 		if err != nil {
 			return err
 		}
-		push = append(push, "--force-with-lease="+history+":"+tip)
-		refs = append(refs, next+":"+history)
-		updates += fmt.Sprintf("update %s %s %s\n", history, next, tip)
+		tx = append(tx, git.RefUpdate{Ref: history, Old: tip, New: next})
 	}
+	return r.publishVerification(ctx, tx, shared)
+}
+
+// The first update is the authoritative ref for this verification.
+func (r Repo) publishVerification(ctx context.Context, tx git.Transaction, shared bool) error {
 	if shared {
-		if _, err := r.remoteGit(ctx, append(append(push, remoteName), refs...)...); err != nil {
+		if _, err := r.remoteGit(ctx, tx.PushArgs(remoteName)...); err != nil {
 			return err
 		}
 	}
 	defer r.lockRefs()()
 	if shared {
 		// A fetch may have installed this update or a newer one during the push.
-		raw, err := r.ref(tag)
-		if err != nil || raw != old {
+		raw, err := r.ref(tx[0].Ref)
+		if err != nil || raw != tx[0].Old {
 			return err
 		}
 	}
 	// Let Git finish the local transaction even when a watcher stops mid-update.
-	_, err := r.gitInput(context.Background(), updates, "update-ref", "--stdin")
+	_, err := r.gitInput(context.Background(), tx.UpdateRefInput(), "update-ref", "--stdin")
 	return err
 }
 
@@ -111,18 +114,6 @@ func (r Repo) recordRollback(ctx context.Context, stage Stage, commit string, sh
 	if err != nil {
 		return err
 	}
-	if shared {
-		if _, err := r.remoteGit(ctx, "push", "--quiet", "--no-verify", "--force-with-lease="+ref+":"+tip, remoteName, next+":"+ref); err != nil {
-			return err
-		}
-	}
-	defer r.lockRefs()()
-	if shared {
-		current, err := r.ref(ref)
-		if err != nil || current != tip {
-			return err
-		}
-	}
-	_, err = r.git("update-ref", ref, next, tip)
-	return err
+	tx := git.Transaction{{Ref: ref, Old: tip, New: next}}
+	return r.publishVerification(ctx, tx, shared)
 }
