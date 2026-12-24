@@ -53,9 +53,13 @@ func inspectCommand(ctx context.Context, flags *flag.FlagSet, args []string) err
 	case "serve":
 		return server.Serve(ctx, t, os.Stdout, ref, addr, os.Getenv(engine.PasswordVariable))
 	default:
-		if asJSON {
-			return t.StatusJSON(ctx, ref)
+		snapshot, err := t.Snapshot(ctx, ref)
+		if err != nil {
+			return err
 		}
-		return t.Status(ctx, ref)
+		if asJSON {
+			return snapshot.WriteJSON(os.Stdout)
+		}
+		return snapshot.WriteStatus(os.Stdout)
 	}
 }

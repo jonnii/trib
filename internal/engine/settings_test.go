@@ -36,7 +36,7 @@ func TestAnOlderWatcherGoesWithoutAnOptionalSetting(t *testing.T) {
 		return strings.Join(s.Skipped, " ")
 	}
 	eventually(t, "it says what it goes without", func() bool { return skipped() == "someday" })
-	if err := a.Status(context.Background(), "main"); err != nil {
+	if err := a.writeStatus(context.Background(), false); err != nil {
 		t.Fatal(err)
 	}
 	if want := "trib watch doesn't know someday in trib.yaml and goes on without it; it needs a newer trib there\n"; !strings.Contains(a.said(), want) {
