@@ -288,7 +288,8 @@ func (u *unlanded) on(branch string, s *Stacks) (string, string) {
 func (u *unlanded) nearest(branch string, submitted bool) string {
 	names := map[string]string{} // of the other branches, by their newest commit
 	others := slices.DeleteFunc(slices.Sorted(maps.Keys(u.tips)), func(name string) bool {
-		return name == branch || u.tips[name] == u.tips[branch] || submitted && u.asks[u.tips[name]] == ""
+		// A hotfix goes into the main branch by itself, or whatever has it takes its place.
+		return name == branch || isHotfixBranch(name) || u.tips[name] == u.tips[branch] || submitted && u.asks[u.tips[name]] == ""
 	})
 	for _, name := range others {
 		if done := u.finished(name); done != u.finished(branch) { // or neither builds on the other

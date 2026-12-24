@@ -65,6 +65,10 @@ func simulation(seed uint64) simOptions {
 			o.workers.Min = draw("minimum workers", min(n, 2))
 		}
 	}
+	if seed > 3 && draw("production", 2) == 0 {
+		o.production, o.staged = true, draw("staged", 2) == 0
+		o.fixes, o.backs = draw("fixes", 4), draw("backs", 3)
+	}
 	return o
 }
 
@@ -82,6 +86,11 @@ func simulate(t *testing.T, o simOptions) (w *world) {
 			from := time.Minute + time.Duration(pick(o.seed, "outage", i)%uint64(12*time.Minute))
 			w.outage = append(w.outage, outage{from, from + 30*time.Second + time.Duration(pick(o.seed, "lasts", i)%uint64(12*time.Minute))})
 		}
+		if o.production {
+			w.staging, w.live = w.site("staging"), w.site("production")
+			defer w.staging.close()
+			defer w.live.close()
+		}
 		w.setUp(dir, "init", "--quiet", "--bare", "--template=", "--initial-branch=main", "remote.git")
 		w.judge = w.join("judge")
 		here := w.judge.repo.Dir
@@ -94,6 +103,11 @@ func simulate(t *testing.T, o simOptions) (w *world) {
 		w.setUp(here, "add", "--all")
 		w.setUp(here, "commit", "--quiet", "-m", "Start")
 		w.setUp(here, "push", "--quiet", "origin", "HEAD:refs/heads/main")
+		if o.production {
+			first := w.setUp(here, "rev-parse", "HEAD")
+			w.staging.deploy(first, 0)
+			w.live.deploy(first, 0)
+		}
 		w.join("racer")
 
 		var wg sync.WaitGroup
@@ -109,6 +123,13 @@ func simulate(t *testing.T, o simOptions) (w *world) {
 		pusher := w.client("pusher")
 		clients = append(clients, pusher)
 		wg.Go(pusher.pusher)
+		if o.production {
+			wg.Go(w.client("operator").operate)
+			fixer := w.client("fixer")
+			clients = append(clients, fixer)
+			w.busy.Add(1)
+			wg.Go(fixer.fixer)
+		}
 		why := w.settle(clients)
 		cancel()
 		wg.Wait()
@@ -199,6 +220,14 @@ func (w *world) open(clients []*client) string {
 			return fmt.Sprintf("confidence/%s is at %.8s and main at %.8s", stage, at, head)
 		}
 	}
+	if w.production {
+		if tip, err := p.repo.ref(p.repo.at(hotfixBranch("production"))); err != nil || tip != "" {
+			return fmt.Sprintf("there are still hotfixes up to %.8s", tip)
+		}
+		if asked, err := p.repo.markers(hotfixBranch("production")); err != nil || len(asked) > 0 {
+			return fmt.Sprintf("%d hotfixes are still in line", len(asked))
+		}
+	}
 	rep := p.queue()
 	if rep.Quarantine.open() {
 		return "a quarantine is open"
@@ -277,6 +306,7 @@ func (w *world) verdict(clients []*client, settled bool) {
 		}
 	}
 
+	w.checkProduction(place, clients)
 	w.checkPublications()
 	w.toldAll(line, settled)
 
@@ -341,7 +371,7 @@ func (w *world) unfair(format string, args ...any) {
 	w.say("judge", fmt.Sprintf(format, args...))
 }
 
-var mergedWith = regexp.MustCompile(` failed once merged with main at ([0-9a-f]{8})(, where)?`)
+var mergedWith = regexp.MustCompile(` failed once merged with (main|trib/hotfix/production) at ([0-9a-f]{8})(, where)?`)
 
 // rightly makes sure that work that was handed back for failing did so on its own account.
 func (w *world) rightly(v Verdict) {
@@ -350,7 +380,14 @@ func (w *world) rightly(v Verdict) {
 		return // a conflict, about which git is right
 	}
 	p := w.judge
-	if m[2] != "" {
+	if m[3] != "" {
+		if m[1] != "main" {
+			if len(v.Checks) == 0 || !slices.ContainsFunc(v.Checks, func(check string) bool { return p.read(m[2]).fails(check) != "" }) && !w.ended(v.Time) && !w.downAt(v.Time) {
+				w.unfair("%.8s was handed back because %s was broken, and it wasn't: %s", v.Request, m[2], v.Why)
+			}
+			w.count("handed back because of an earlier hotfix, or an outage")
+			return
+		}
 		w.count("handed back because main was broken")
 		if w.quarantines && !w.hasPassed(v.Time) {
 			w.count("handed back because main never passed")
@@ -359,12 +396,12 @@ func (w *world) rightly(v Verdict) {
 		}
 		return
 	}
-	tree := strings.Fields(w.setUp(p.repo.Dir, "merge-tree", "--write-tree", "--no-messages", m[1], v.Request))[0]
+	tree := strings.Fields(w.setUp(p.repo.Dir, "merge-tree", "--write-tree", "--no-messages", m[2], v.Request))[0]
 	for _, check := range v.Checks {
 		if p.read(tree).fails(check) == "" {
-			if w.workers.Max > 0 && w.ended(v.Time) {
-				// It failed in the outage, and what it was compared with had to wait for a worker
-				// and passed after it. Only running everything again would tell.
+			if (w.workers.Max > 0 || m[1] == hotfixBranch("production")) && w.ended(v.Time) {
+				// It failed in the outage, and what it was compared with passed after it, having
+				// waited for a worker or for another check. Only running everything again would tell.
 				w.count("handed back because an outage ended")
 				continue
 			}
@@ -694,5 +731,5 @@ func TestCrashAfterLandingEvent(t *testing.T) {
 }
 
 func (r pushed) isReport() bool {
-	return strings.HasPrefix(r.ref, queueRefs) || strings.HasPrefix(r.ref, liveRefs) || strings.HasPrefix(r.ref, doneRefs)
+	return strings.HasPrefix(r.ref, queueRefs) || strings.HasPrefix(r.ref, liveRefs) || strings.HasPrefix(r.ref, doneRefs) || strings.HasPrefix(r.ref, hotfixRefs)
 }

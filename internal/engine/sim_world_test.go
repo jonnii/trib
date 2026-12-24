@@ -38,6 +38,10 @@ type simOptions struct {
 	outages              int   // how often checks fail on everything for a while
 	workerFaults         bool  // inject adapter and worker execution errors
 	workers              Scale // fixed if Min == Max, local checks if Max == 0
+	production           bool  // there is one, and somebody who promotes
+	staged               bool  // it has a staging in front of it, which gets all of main
+	fixes                int   // how many hotfixes there are
+	backs                int   // how often production goes back to what it ran before
 }
 
 // world is one simulation. It runs inside a synctest bubble, whose clock only moves
@@ -52,26 +56,27 @@ type world struct {
 	judge   *party
 	minutes *atomic.Int64 // the clock has moved on by this much
 
-	mu           sync.Mutex
-	log          []string
-	wrong        []string
-	seen         map[string]int // how often things happened, to know what a run covered
-	nth          map[string]int
-	codes        map[string]code
-	moves        []move
-	publications [][]pushed
-	extra        []*work              // what nobody looks after yet, as after a push right before the watcher's
-	workplace    *workplace           // where the watcher waits for workers now, if it does
-	machines     []context.CancelFunc // requested workers, including any restarting
-	nextMachine  int
-	workerJobs   sync.WaitGroup
-	busy         atomic.Int32
-	racing       int
-	sorting      bool // a quarantine is open
-	stopped      bool // the line is
-	outage       []outage
-	returned     map[string]Verdict // work that was handed back
-	out          map[string]stays   // commits that stay in quarantine
+	mu            sync.Mutex
+	log           []string
+	wrong         []string
+	seen          map[string]int // how often things happened, to know what a run covered
+	nth           map[string]int
+	codes         map[string]code
+	moves         []move
+	publications  [][]pushed
+	extra         []*work              // what nobody looks after yet, as after a push right before the watcher's
+	workplace     *workplace           // where the watcher waits for workers now, if it does
+	machines      []context.CancelFunc // requested workers, including any restarting
+	nextMachine   int
+	workerJobs    sync.WaitGroup
+	busy          atomic.Int32
+	racing        int
+	sorting       bool // a quarantine is open
+	stopped       bool // the line is
+	outage        []outage
+	returned      map[string]Verdict // work that was handed back
+	out           map[string]stays   // commits that stay in quarantine
+	staging, live *site              // the environments, if there are any
 }
 
 // stays is why a commit stays in quarantine, and what main was when trib decided that.
@@ -86,8 +91,10 @@ type move struct {
 // outage is a time during which the environment makes checks fail.
 type outage struct{ from, to time.Duration }
 
-func (w *world) down() bool {
-	now := time.Since(w.start)
+func (w *world) down() bool { return w.downAt(time.Now()) }
+
+func (w *world) downAt(when time.Time) bool {
+	now := when.Sub(w.start)
 	return slices.ContainsFunc(w.outage, func(o outage) bool { return o.from <= now && now < o.to })
 }
 
@@ -238,7 +245,7 @@ func (p *party) arrived(kind string, refs []pushed) {
 	for _, r := range refs {
 		if strings.HasPrefix(r.ref, queueRefs) {
 			p.moved("queue", r.ref, r.commit)
-			p.look(r.commit)
+			p.look(r.ref, r.commit)
 		} else if r.ref == "refs/heads/main" {
 			p.moved(kind, r.ref, r.commit)
 		} else {
@@ -285,7 +292,7 @@ func (p *party) kind(ref, commit string) string {
 		return "main"
 	case strings.HasPrefix(ref, "refs/tags/"):
 		return "tag"
-	case strings.HasPrefix(ref, queueRefs):
+	case ref == queueRefs+"main":
 		return "queue"
 	}
 	return ref
@@ -314,6 +321,9 @@ func (p *party) moved(kind, ref, commit string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.moves = append(p.moves, move{p.name, kind, ref, commit, time.Now()})
+	if ref == "refs/heads/main" && p.staging != nil {
+		p.staging.deploy(commit, 20*time.Second+time.Duration(pick(p.seed, "staging", commit)%uint64(2*time.Minute)))
+	}
 	if kind == "quarantine" {
 		if p.sorting {
 			p.seen["quarantines while one was open"]++
@@ -323,7 +333,7 @@ func (p *party) moved(kind, ref, commit string) {
 }
 
 // look takes in what the watcher says.
-func (p *party) look(commit string) {
+func (p *party) look(ref, commit string) {
 	cmd := exec.Command("git", "cat-file", "blob", commit+":"+reportFile)
 	cmd.Dir = p.repo.Dir
 	out, err := cmd.Output()
@@ -338,6 +348,9 @@ func (p *party) look(commit string) {
 	defer p.mu.Unlock()
 	for _, v := range rep.Returned {
 		p.returned[v.Request] = v
+	}
+	if ref != queueRefs+"main" {
+		return // the rest is about main
 	}
 	if stopped := rep.Stopped != nil; stopped != p.stopped {
 		if p.stopped = stopped; stopped {
@@ -548,6 +561,13 @@ func (w *world) config() string {
 		checks += "  deep: sim deep\n"
 		stages += "  - {name: slow, checks: [deep]}\n"
 	}
+	if w.production {
+		checks += "  smoke: sim smoke\n"
+		if w.staged {
+			stages += "  - {name: staging, checks: [smoke], environment: \"" + w.staging.url + "\"}\n"
+		}
+		stages += "  - {name: production, checks: [smoke], environment: \"" + w.live.url + "\", deploy: sim}\n"
+	}
 	// The watcher is older than whoever wrote this.
 	return "checks:\n" + checks + "stages:\n" + stages + "optional: [someday]\nsomeday: true\n"
 }
@@ -556,6 +576,12 @@ func (w *world) stages() map[string][]string {
 	stages := map[string][]string{"fast": {"all"}}
 	if w.later {
 		stages["slow"] = []string{"all", "deep"}
+	}
+	if w.production {
+		stages["production"] = []string{"smoke"} // what else it needs depends on whether it is a hotfix
+		if w.staged {
+			stages["staging"] = []string{"all"}
+		}
 	}
 	return stages
 }
@@ -615,6 +641,9 @@ func readCode(dir string) (code, error) {
 // sometimes in the worst moment, and comes back a while later.
 func (w *world) watch() {
 	kinds := []string{"", "main", "tag", "queue", "quarantine", "put back", "revert", "after quarantine"}
+	if w.fixes > 0 {
+		kinds = append(kinds, "refs/heads/"+hotfixBranch("production"), queueRefs+hotfixBranch("production"), hotfixRefs+"production", doneRefs+"production")
+	}
 	var p *party
 	for n := 0; w.ctx.Err() == nil; n++ {
 		if p == nil || w.chance(50, "new clone", n) { // as after a deploy

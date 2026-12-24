@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"context"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -13,7 +14,7 @@ import (
 func inAHurry(t *testing.T) (a, b *fixture, staging, production *host, first, second string) {
 	a, b, staging, production, _ = withDeploys(t)
 	config := strings.Replace(a.git("show", "HEAD:trib.yaml"), "stages:\n  - name: fast\n    checks: [good]\n",
-		"  slow: echo slow >> "+a.log+"; test ! -e bug\nstages:\n  - name: fast\n    checks: [good]\n  - name: soak\n    checks: [slow]\n", 1)
+		"  slow: echo slow >> "+a.log+"; test ! -e bug && test ! -e "+a.log+".down\nstages:\n  - name: fast\n    checks: [good]\n  - name: soak\n    checks: [slow]\n", 1)
 	a.write("trib.yaml", config+"\n")
 	a.write("code", "one\n")
 	a.git("commit", "-q", "-m", "soak it")
@@ -152,6 +153,44 @@ func TestHotfixThatConflictsNeedsAnother(t *testing.T) {
 	a.ship(production, fix, better)
 }
 
+// Whoever is in a hurry has to know that it isn't their hotfix that is broken.
+func TestHotfixWhileTheEnvironmentIsDown(t *testing.T) {
+	a, _, _, _, _, _ := inAHurry(t)
+	if err := os.WriteFile(a.log+".down", nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.hotfix("fix/one", "mended", "x")
+	if err := a.landHotfix(); err != ErrReturned || !strings.Contains(a.out.String(), "slow "+brokenAnyway) {
+		t.Errorf("err = %v\n%s", err, a.out)
+	}
+}
+
+// The same, but the person does what trib failed to: merge it.
+func TestHotfixMergedByHand(t *testing.T) {
+	a, b, _, production, first, _ := inAHurry(t)
+	a.write("code", "two\n")
+	a.git("commit", "-q", "-m", "change the code")
+	a.git("push", "-q", "origin", "main")
+	a.hotfix("fix/code", "code", "one, mended\n")
+	if err := a.landHotfix(); err != nil {
+		t.Fatalf("%v\n%s", err, a.out)
+	}
+	fix := a.hotfixTip()
+	a.ship(production, first, fix)
+	eventually(t, "it is handed back", func() bool { l := a.lineOf(); return l != nil && l.Merge != nil && l.Merge.State == "returned" })
+	a.git("switch", "-q", "-c", "by-hand", "main")
+	a.git("merge", "-q", "-s", "ours", "-m", "merge the hotfix", fix)
+	a.write("code", "two, mended\n")
+	a.git("commit", "-q", "--amend", "--no-edit")
+	if err := a.land(); err != nil {
+		t.Fatalf("%v\n%s", err, a.out)
+	}
+	eventually(t, "main has it", func() bool { return a.lineOf().Fixes[0].How == "merged" })
+	if said := b.out.String(); strings.Contains(said, "could not clean up") {
+		t.Errorf("the watcher says:\n%s", said)
+	}
+}
+
 func TestHotfixGetsToMainOnceThatWorks(t *testing.T) {
 	a, _, _, _, _, _ := inAHurry(t)
 	a.push("broken")
@@ -222,6 +261,16 @@ func TestHotfixLeavesTheRestOut(t *testing.T) {
 	})
 	if a.hotfixTip() != "" {
 		t.Error("it landed")
+	}
+}
+
+// Nobody looks for the commit that older clients asked with, so there has to be an error.
+func TestHotfixThatCannotBeAskedFor(t *testing.T) {
+	a, _, _, _, _, _ := inAHurry(t)
+	a.refuse("refs/trib/requests/*|refs/heads/trib/requests/*")
+	a.hotfix("fix/one", "mended", "x")
+	if err := a.landHotfix(); err == nil || err == ErrWaiting || strings.Contains(a.out.String(), "empty Trib-Land commit") {
+		t.Errorf("err = %v\n%s", err, a.out)
 	}
 }
 

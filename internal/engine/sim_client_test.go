@@ -19,6 +19,8 @@ type work struct {
 	abandoned bool     // nobody comes back for it
 	handed    bool     // whether it was ever handed over or pushed
 	history   []change // what it was before it was mended
+	fix       string   // the hotfix that it is on production as, if it is one
+	pending   int      // how often somebody looked whether main has that hotfix, plus one
 }
 
 // client is somebody who does work and looks after it until it is on main for good. It
@@ -262,7 +264,7 @@ func (c *client) mendBranch(w *work) bool {
 	wrong := w.mend(files)
 	w.apply(files)
 	c.mendRest(files)
-	c.save(files, "Mend "+w.id)
+	c.save(files, w.title("Mend "+w.id))
 	w.commit = c.must("rev-parse", "HEAD")
 	return wrong || err != nil
 }
@@ -304,7 +306,7 @@ func (c *client) bringBack(w *work, said string) {
 		files[baseFile] = append(files[baseFile], removed) // something on main needs it now
 	}
 	w.apply(files)
-	c.save(files, "Mend "+w.id)
+	c.save(files, w.title("Mend "+w.id))
 	w.commit = c.must("rev-parse", "HEAD")
 }
 
@@ -501,6 +503,10 @@ func (c *client) checkOn() {
 	}
 	c.mu.Unlock()
 	for _, w := range c.mine {
+		if w.pending > 0 {
+			c.bring(w)
+			continue
+		}
 		c.fetch()
 		if c.queue().Quarantine.open() || c.ctx.Err() != nil {
 			return // it may come back by itself
@@ -525,7 +531,7 @@ func (c *client) checkOn() {
 			w.mend(files)
 			w.apply(files)
 			c.mendRest(files)
-			c.save(files, "Mend "+w.id)
+			c.save(files, w.title("Mend "+w.id))
 			w.commit = c.must("rev-parse", "HEAD")
 		} else if on == "all" || on == "an old version" {
 			c.must("switch", "--quiet", w.branch)

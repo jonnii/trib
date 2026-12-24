@@ -218,7 +218,7 @@ func (l *lander) waitsFor(u *unlanded, config *Config, head string, q Request) (
 	// A rewritten or withdrawn parent disappears from the submitted ancestry.
 	// Keep the dependency until the original base lands or the child is replaced.
 	base := ""
-	if old := verdict(l.report.Behind, q.id()); old != nil && old.Base != "" {
+	if old := verdict(l.report.Behind, q.id()); old != nil && old.Base != "" && !isHotfixBranch(old.BlockedBy) {
 		if _, pending := u.commits[old.Base]; pending {
 			on, base = old.BlockedBy, old.Base
 			if tip := u.tips[on]; tip == "" || !u.reach(tip)[base] || u.reach(tip)[q.SHA] {

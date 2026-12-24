@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -391,6 +392,32 @@ func TestLandAgainWhenMainMoves(t *testing.T) {
 	a.git("fetch", "-q", "origin")
 	a.git("cat-file", "-e", "origin/main:sneaky")
 	a.git("cat-file", "-e", "origin/main:x")
+}
+
+// Work can have what someone just pushed to main, before the machine that lands it knows.
+func TestLandOnTopOfWhatTheWorkBuildsOn(t *testing.T) {
+	a, b := twoMachines(t)
+	was := a.remoteMain()
+	a.push("sneaky")
+	sneaky := a.remoteMain()
+	a.work("work", "x", "")
+	a.handOver()
+	ctx := context.Background()
+	c := newTrib(b.repo, b.backend, b.out)
+	ref, _, err := c.sync(ctx, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.git("update-ref", ref, was)
+	if _, err := (&lander{Trib: c, branch: "main"}).next(ctx, ref); err != nil {
+		t.Fatal(err)
+	}
+	b.mustTick()
+	a.wantLanded("work")
+	a.git("fetch", "-q", "origin")
+	if line, err := a.repo.mainline("origin/main"); err != nil || !slices.Contains(line, sneaky) {
+		t.Errorf("main's first parents pass by what was pushed: %v, %v", line, err)
+	}
 }
 
 func TestRefusedLandingIsShownAndDoesNotStopVerifying(t *testing.T) {

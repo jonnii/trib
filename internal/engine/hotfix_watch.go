@@ -20,6 +20,7 @@ type hotfixer struct {
 	branch string // the main one
 	every  time.Duration
 	by     map[string]*stageHotfixes // by stage
+	moved  bool                      // it has pushed something since the last fetch
 	said   string                    // the last problem, so that it is only mentioned once
 }
 
@@ -39,6 +40,12 @@ func (t *Trib) startHotfixing(ctx context.Context, branch string, every time.Dur
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		// This and promoting take turns with the rest of Watch, instead of all at once.
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(every / 3):
+		}
 		for {
 			busy, err := h.round(ctx)
 			problem := ""
@@ -76,10 +83,11 @@ func (h *hotfixer) round(ctx context.Context) (busy bool, err error) {
 		return false, nil
 	}
 	// The rest of Watch fetches too, unless it is busy with something.
-	if !h.repo.fetchedWithin(2*h.every) && !(h.page.quiet() && h.repo.fetchedWithin(catchUp)) {
+	if h.moved || !h.repo.fetchedWithin(2*h.every) && !(h.page.quiet() && h.repo.fetchedWithin(catchUp)) {
 		if err := h.repo.fetch(ctx, h.branch); err != nil {
 			return false, err
 		}
+		h.moved = false
 	}
 	var errs []error
 	for _, stage := range config.Stages[1:] {
@@ -92,6 +100,7 @@ func (h *hotfixer) round(ctx context.Context) (busy bool, err error) {
 		}
 		busy = busy || more
 	}
+	h.moved = h.moved || busy
 	return busy, errors.Join(errs...)
 }
 

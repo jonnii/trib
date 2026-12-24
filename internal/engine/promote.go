@@ -351,6 +351,11 @@ func (t *Trib) startPromoting(ctx context.Context, branch string, every time.Dur
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(every * 2 / 3): // see startHotfixing
+		}
 		for {
 			err := p.round(ctx, every)
 			problem := ""

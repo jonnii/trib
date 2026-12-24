@@ -1247,6 +1247,10 @@ start more workers when checks wait and stop them again after five idle minutes.
 minimum can be zero, so the next check has to wake the workers up again. A request to
 change the number of workers can fail, be refused, or lose its reply after it succeeds.
 Workers can take several minutes to start or run out of disk space during a check.
+Half of the simulations have a production, some with a staging in front of it. Somebody
+promotes what trib offers and now and then goes back, while others put hotfixes on top of
+what runs there. Some of those skip checks, are broken, or conflict with main, and then
+main needs them in another form. Deployments take a while and can fail.
 
 ```
 go test ./internal/engine -run '^TestCombinedSimulation$' -v    # six stack landing schedules
@@ -1262,6 +1266,8 @@ It has to settle within a few hours, on its own clock, and then:
 - main was never rewritten, and trib never pushed something broken to a good main
 - the tags were only ever on commits that are good
 - nothing is in line, held or in quarantine any more, and nothing landed twice
+- production runs the end of main, only ever got what passed its checks or is a hotfix that
+  says what it skips, and never lost a hotfix to something newer from main without it
 - no work was handed back, reverted or left in quarantine without something wrong with it,
   unless checks were flaky, or main was broken before any commit had passed
 
@@ -1269,8 +1275,10 @@ The code base is made up too: lines that define a symbol, use one or are a bug. 
 simulator can tell by itself what is good, and doesn't have to believe trib.
 
 It takes about a second per simulated minute or less, because the clock jumps to the next
-thing that happens. Checks take no real time, only git does. The same seed always gives the
-same simulation, so a failure prints the command that repeats it.
+thing that happens. Checks take no real time, only git does. The same seed gives the same
+simulation, so a failure prints the command that repeats it. With workers or a production,
+several things happen in the same moment and their order can differ, so it may take a few
+tries. The log of the one that failed is kept.
 
 ## Developing trib
 
