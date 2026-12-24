@@ -269,22 +269,22 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		l.groups.divide(run.ID, a.work, a.suspects, names(a.failed))
 		return true, nil
 	}
-	if len(a.work) > 1 {
-		if l.batch.retry(a) {
-			fmt.Fprintf(l.out, "%s is broken at %s, trying one at a time\n", l.branch, short(head))
-		} else {
-			fmt.Fprintf(l.out, "%d together failed, trying fewer\n", len(a.work))
-			if n := len(l.batch.cleared); n > 0 {
-				fmt.Fprintf(l.out, "%d of them can't be to blame for %s, so they go first\n", n, strings.Join(names(a.failed), ", "))
-			}
+	next, action := l.batch.afterFailedLanding(a)
+	switch action {
+	case isolateFixes:
+		fmt.Fprintf(l.out, "%s is broken at %s, trying one at a time\n", l.branch, short(head))
+	case splitBatch:
+		fmt.Fprintf(l.out, "%d together failed, trying fewer\n", len(a.work))
+		if n := len(next.cleared); n > 0 {
+			fmt.Fprintf(l.out, "%d of them can't be to blame for %s, so they go first\n", n, strings.Join(names(a.failed), ", "))
 		}
-		return true, nil
+	case rejectSingle:
+		if err := l.refuse(Verdict{Request: a.work[0].id(), Time: time.Now(), Why: a.why, Log: a.output, Checks: names(a.failed), Run: run.ID}); err != nil {
+			return false, err
+		}
 	}
-	if err := l.refuse(Verdict{Request: a.work[0].id(), Time: time.Now(), Why: a.why, Log: a.output, Checks: names(a.failed), Run: run.ID}); err != nil {
-		return false, err
-	}
-	l.batch.reject(len(a.before) == 0)
-	if l.groups != nil && len(a.before) == 0 {
+	l.batch = next
+	if l.groups != nil && action == rejectSingle && len(a.before) == 0 {
 		l.groups.count(0, 1)
 	}
 	return true, nil

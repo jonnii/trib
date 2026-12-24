@@ -76,16 +76,33 @@ func (b batchPolicy) afterFailure(a *attempt, twice bool) failureDecision {
 	}
 }
 
-// retry reports whether to try one fix at a time. If every failure was
-// present on the target, batching can hide a fix. Otherwise bisect what can be to
-// blame, after landing the rest.
-func (b *batchPolicy) retry(a *attempt) bool {
+type landingAction uint8
+
+const (
+	rejectSingle landingAction = iota
+	isolateFixes
+	splitBatch
+)
+
+// afterFailedLanding plans the next batch without changing the live policy.
+// The caller can still fail to record a rejection and must then keep the
+// previous policy.
+func (b batchPolicy) afterFailedLanding(a *attempt) (batchPolicy, landingAction) {
 	b.forget()
+	if len(a.work) == 1 {
+		if len(a.before) == 0 {
+			b.limit = min(max(2, b.landed*2), maxTogether)
+			b.landed = 0
+		}
+		return b, rejectSingle
+	}
 	b.from = a.run.ID
+	// If all failures were already present, batching can hide a fix.
 	if len(a.before) > 0 && len(a.before) == len(a.failed) {
 		b.brokenHead = a.head
-		return true
+		return b, isolateFixes
 	}
+	// Bisect only the suspects after landing the cleared work.
 	b.failed = nil
 	for _, c := range a.failed {
 		b.failed = append(b.failed, c.key)
@@ -97,16 +114,8 @@ func (b *batchPolicy) retry(a *attempt) bool {
 			b.cleared = append(b.cleared, q.SHA)
 		}
 	}
-	return false
+	return b, splitBatch
 }
 
 // forget starts over with whatever is in line.
 func (b *batchPolicy) forget() { b.suspects, b.cleared = nil, nil }
-
-func (b *batchPolicy) reject(healthy bool) {
-	b.forget()
-	if healthy {
-		b.limit = min(max(2, b.landed*2), maxTogether)
-		b.landed = 0
-	}
-}
