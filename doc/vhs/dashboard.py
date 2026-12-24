@@ -20,7 +20,7 @@ def check_navigation(browser, url):
     page.goto(url)
     page.locator("#pane .piece").first.wait_for()
     before = page.locator("#find").bounding_box()
-    page.locator("#stages button").last.click()
+    page.locator("#log .label").last.click()
     page.locator("#rows .tag").first.wait_for()
     assert page.locator("#find").bounding_box()["width"] == before["width"]
     page.keyboard.press("Escape")

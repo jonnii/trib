@@ -84,17 +84,25 @@ const isCheck = e => e.kind.startsWith("check-");
 
 function clock(e) {
   const at = new Date(e.time);
-  const time = el("time", "time", at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
+  const time = el("time", "time", at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
   time.dateTime = e.time;
+  time.title = at.toLocaleTimeString();
   return time;
 }
+
+// knot is the dot of an event on the line that joins them all.
+const knot = () => {
+  const n = el("i", "knot");
+  n.setAttribute("aria-hidden", "true");
+  return n;
+};
 
 const gone = (e, spot) => spot?.n === e.n && !spot.found ? el("p", "detail", "That isn’t in the river any more.") : null;
 
 // line draws an event that stands alone. Those that are about something in the river can
 // be picked, to see where that is.
 function line(e, spot) {
-  const place = el(e.branch || e.commit ? "button" : "div", "", clock(e), el("span", "text", e.text));
+  const place = el(e.branch || e.commit ? "button" : "div", "", knot(), el("span", "text", e.text), clock(e));
   if (place.matches("button")) {
     place.type = "button";
     place.dataset.event = e.n;
@@ -152,8 +160,8 @@ const stepText = e => isCheck(e) ? e.text.slice(Math.max(0, e.text.lastIndexOf(`
 // entry draws something with its steps, which are there when people open it.
 function entry(it, spot) {
   if (it.steps.length === 1) return line(it.steps[0], spot);
-  const now = standing(it), d = el("details", "", el("summary", "", clock(it.steps[0]), el("span", "text", now.text), el("span", "detail count", `${it.steps.length} steps`)),
-    el("ol", "", ...it.steps.map(e => el("li", colorOf(e), el("div", "", clock(e), el("span", "text", stepText(e)))))));
+  const now = standing(it), d = el("details", "", el("summary", "", knot(), el("span", "text", now.text), el("span", "detail count", `${it.steps.length} steps`), clock(it.steps[0])),
+    el("ol", "", ...it.steps.map(e => el("li", colorOf(e), el("div", "", el("span", "text", stepText(e)), clock(e))))));
   d.dataset.key = `event ${it.of}`;
   d.dataset.event = now.n;
   return el("li", colorOf(now), d, ...notesOf(it.steps, now), gone(now, spot));

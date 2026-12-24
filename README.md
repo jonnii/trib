@@ -721,11 +721,7 @@ network or a push fails, it keeps retrying without repeating checks that passed.
 far each stage has got, what is being checked now, and what broke, and `trib status
 -json` has all that the page shows, for programs and agents.
 
-The top of the page shows the queue counts and the state of each stage. Pick a stage to see
-its checks and history. An environment shows the commit it runs, even while that commit
-is waiting for verification.
-
-Below that, the page lists what needs a person: pull requests to approve, commits left in
+The top of the page says how the branch is. Below that, the page lists what needs a person: pull requests to approve, commits left in
 quarantine, and work that was handed back and that nobody touched for three hours. What holds
 up the most other work comes first.
 
@@ -756,7 +752,7 @@ Opening a branch highlights its dependencies and the work that builds on it. Pic
 **Follow branch** to keep its position above the river while you look at other work.
 The link remembers the branch and shows where it landed while it is in the recent history.
 
-If [workers](#running-checks-on-other-machines) run the checks, a line under the stages has a
+If [workers](#running-checks-on-other-machines) run the checks, **Checking** has a
 place for each check that they can run at once, hatched where one runs. Pick it to see what
 each worker runs, for how long, and what waits for one.
 
@@ -764,7 +760,7 @@ A [hotfix](#hotfixes) is orange, on a line of its own beside the branch that sta
 commit that the environment had. The line joins the branch at the commit that brought the
 hotfix there, and is dotted while that is on its way. It is red if a person has to help.
 
-On wide screens the right column shows work and recent landings until you select something.
+On wide screens the work is listed beside the river until you select something.
 On a phone, details open full screen with matching events below them.
 
 The river ends in the branch, drawn like `git log` with its tags: each stage is a label on

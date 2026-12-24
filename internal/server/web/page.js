@@ -3,13 +3,13 @@
 import * as events from "./events.js";
 import { checksText, drawFlow, inOrder, layout, reach } from "./flow.js";
 import { isWeb, listMatches, listStretch, matcher, more, overview } from "./lists.js";
-import { act, open as openPromotion, ready, shownCommit, underWay, view as viewPromotion } from "./promote.js";
-import { runsHotfix, strandedFixes } from "./hotfixes.js";
+import { act, open as openPromotion, ready, shownCommit, view as viewPromotion } from "./promote.js";
+import { strandedFixes } from "./hotfixes.js";
 import { lanesOf } from "./lanes.js";
 import { logLine, logOf, shows } from "./log.js";
-import { summary as workers, view as viewWorkers } from "./workers.js";
+import { places, view as viewWorkers } from "./workers.js";
 import { colorLevels, drawRiver } from "./river.js";
-import { gateOf, headline, rows, troubled } from "./rows.js";
+import { headline, rows, troubled } from "./rows.js";
 import { go, read, save, start, view } from "./view.js";
 import { closedOf, needs, piecesOf, stretches } from "./work.js";
 import { age, el, length, plural, short, since } from "./words.js";
@@ -154,28 +154,8 @@ function asks(all) {
   el("ul", "", ...(open ? all : all.slice(0, asksAtFirst())).map(ask)), fold];
 }
 
-// A running deployment can be ahead of the last verified commit.
-function stageButton(s, gate) {
-  const env = s.environment, active = env && underWay(data, s);
-  const sha = env ? env.running : s.tagged, behind = env ? env.behind : s.behind;
-  const failed = troubled(s), passed = s.state === "passed" && sha;
-  const tone = failed ? "failure" : active || s.state === "checking" ? "checking" : passed ? "verified" : "waiting";
-  const status = failed ? ({ stuck: "Blocked", quiet: "Quiet" }[s.state] ?? "Failed")
-    : active ? "Deploying" : s.state === "checking" ? "Checking" : passed ? "Passed" : "Waiting";
-  const target = active?.commit || (s.state === "checking" && s.target);
-  const ref = sha ? short(sha) : env ? "Unknown" : "Unverified";
-  const b = el("button", tone, el("b", "", s.name),
-    el("span", "status", status), el("span", "sha", ref, target && target !== sha ? ` → ${short(target)}` : ""),
-    runsHotfix(s) ? el("span", "detail hotfix", "Hotfix") : el("span", "detail", sha && behind ? `${behind} behind` : env && sha ? "Running" : ""));
-  b.type = "button";
-  b.dataset.key = `summary ${s.name}`;
-  b.dataset.show = gate ? "main" : `stage ${s.name}`;
-  b.setAttribute("aria-pressed", String(!view.find && view.show === b.dataset.show));
-  return b;
-}
-
 function band(b) {
-  const node = el("button", b.bad ? "band bad" : "band", el("b", "", b.name, ` ${b.pieces.length}`, b.elapsed ? ` · ${b.elapsed}` : ""), b.note ? el("span", "detail", b.note) : null);
+  const node = el("button", b.bad ? "band bad" : "band", el("b", "", b.name, ` ${b.pieces.length}`, b.elapsed ? ` · ${b.elapsed}` : ""), b.note ? el("span", "detail", b.note) : null, ...b.places ?? []);
   node.type = "button";
   node.dataset.key = node.dataset.show = b.key;
   if (b.pieces.length) node.setAttribute("aria-label", `${node.textContent}. Use left and right arrows to choose a branch.`);
@@ -216,7 +196,7 @@ function follow(upper) {
   if (here && !view.find && !has(here)) view.show = upper.find(has)?.key ?? view.show;
 }
 
-const wide = matchMedia("(min-width: 1180px)"), mobile = matchMedia("(max-width: 899px)");
+const mobile = matchMedia("(max-width: 899px)");
 let opener, cursor = "";
 
 // On phones only the sheet takes input. Search results stay beside the search field.
@@ -270,19 +250,19 @@ function drawWork(bad) {
   const pieces = piecesOf(data);
   // Where work stops is only there if some did, or if people were looking at it.
   const upper = data.queue ? stretches(data, pieces).filter(s => !s.side || s.pieces.length || s.key === view.show) : [], log = logOf(data);
+  // The workers run the checks, so they are shown with them.
+  const checking = upper.find(s => s.key === "checking"), machines = checking && places(data);
+  if (machines) Object.assign(checking, { places: machines, least: 46 + 18 * (machines.filter(Boolean).length + (checking.note ? 1 : 0)) });
+  if (view.show === "workers" && checking) view.show = "checking"; // older links
   // What people look at stays, whatever happens in it.
   if (!view.show) start(bad ? "main" : "events");
   follow(upper);
-  if (!["promote", "events", "workers"].includes(view.show) && !upper.some(b => b.key === view.show) && !shows(log, view.show) && !data.commits.some(c => view.show === `commit ${c.sha}`)) view.show = "main";
+  if (!["promote", "events"].includes(view.show) && !upper.some(b => b.key === view.show) && !shows(log, view.show) && !data.commits.some(c => view.show === `commit ${c.sha}`)) view.show = "main";
   put($("tracking"), tracking(upper));
-  const counts = upper.filter(b => b.pieces.length).map(b => `${b.pieces.length} ${b.name.toLowerCase()}`);
-  $("counts").textContent = counts.join(" · ");
-  const gate = gateOf(data);
-  put($("stages"), data.stages.map(s => s.name === gate?.name ? stageButton(gate, true) : stageButton(s, false)));
-  put($("workers"), workers(data, view.show === "workers" && !matcher(view.find)));
   $("work").hidden = false;
   const stranded = strandedFixes(data);
-  put($("asks"), asks([...stranded, ...ready(data), ...needs(data, pieces.filter(p => !stranded.some(f => f.branch === p.name)))]));
+  const wanted = [...stranded, ...ready(data), ...needs(data, pieces.filter(p => !stranded.some(f => f.branch === p.name)))];
+  put($("asks"), asks(wanted));
 
   const matches = upper.length ? matcher(view.find) : null, stretch = upper.find(s => s.key === view.show);
   const about = pickedOf(matches);
@@ -306,19 +286,20 @@ function drawWork(bad) {
   else if (!$("tip").hidden && !$("flow").matches(":hover")) tip();
 
   const promoting = !matches && view.show === "promote";
-  const nothing = !matches && view.show === "events", machines = !matches && view.show === "workers";
+  const nothing = !matches && view.show === "events";
   $("work").classList.toggle("picked", !nothing);
-  $("pane").hidden = nothing && !wide.matches;
+  const all = nothing && !mobile.matches ? overview(upper, pieces, new Set(wanted.map(n => n.piece))) : [];
+  $("pane").hidden = nothing && !all.length;
   $("tools").hidden = nothing;
   sheet(mobile.matches && !nothing && !matches);
   $("by").hidden = !matches && !stretch;
   put($("happened"), events.draw(spot));
-  $("raise").textContent = view.open.has("events") ? "Show less" : "Show more";
+  $("raise").textContent = view.open.has("events") ? "Show less" : "All events";
   document.documentElement.classList.toggle("raised", view.open.has("events"));
-  const content = promoting ? viewPromotion(data) : machines ? viewWorkers(data) : matches ? listMatches([...upper, { key: "closed", name: "Closed pull requests", pieces: closedOf(pieces) }], matches, view.by)
-    : stretch ? listStretch(data, stretch, pieces, view.by) : nothing && wide.matches ? overview(data, upper, pieces) : [];
+  const content = promoting ? viewPromotion(data) : matches ? listMatches([...upper, { key: "closed", name: "Closed pull requests", pieces: closedOf(pieces) }], matches, view.by)
+    : stretch ? [...listStretch(data, stretch, pieces, view.by), ...stretch.places ? viewWorkers(data) : []] : all;
   put($("list"), content);
-  const history = !matches && !stretch && !promoting && !nothing && !machines;
+  const history = !matches && !stretch && !promoting && !nothing;
   $("river").hidden = !history;
   drawn = history ? rows(data, view.unfold) : [];
   if (!history) return;
@@ -327,9 +308,9 @@ function drawWork(bad) {
 }
 
 // pin keeps the river in sight while people read what is beside it, or its lower end if it
-// is higher than the window.
+// is higher than the window. On a phone nothing is beside it.
 function pin() {
-  $("flow").style.top = `${Math.min(16, innerHeight - $("flow").offsetHeight - 16)}px`;
+  $("flow").style.top = mobile.matches ? "" : `${Math.min(16, innerHeight - $("flow").offsetHeight - 16)}px`;
 }
 
 function draw() {
@@ -426,16 +407,6 @@ function drawPromotion() {
   draw();
 }
 
-$("stages").addEventListener("click", e => {
-  const key = e.target.closest("button")?.dataset.show;
-  if (!key) return;
-  show(key === view.show && !view.find ? "events" : key);
-  revealRow();
-});
-$("workers").addEventListener("click", () => {
-  show(view.show === "workers" && !view.find ? "events" : "workers");
-  revealRow();
-});
 $("tracking").addEventListener("click", e => {
   const to = e.target.closest("[data-show]")?.dataset;
   if (to) { show(to.show, to.piece); revealRow(); }
@@ -516,7 +487,7 @@ document.addEventListener("keydown", e => {
     if (next) { e.preventDefault(); next.focus(); }
   }
 });
-for (const media of [wide, mobile]) media.addEventListener("change", draw);
+mobile.addEventListener("change", () => { pin(); draw(); });
 $("find").addEventListener("input", () => {
   // The back button undoes a search, not each letter of it.
   const step = !view.find;
