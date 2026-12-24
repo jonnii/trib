@@ -594,9 +594,14 @@ Check `trib status` if a worker was already finishing the landing.
 ### Landing each branch separately
 
 Submit each branch of a stack with `trib land -no-wait`. When the queue can see
-both requests, the parent lands first and the child waits for the next run. A child
-can't hide a failing parent by fixing it in the same batch. Independent branches
-can still land together. If a parent is handed back, fix it and resubmit it.
+both requests, it tests them in the same run, so a stack that passes lands in one go, each
+branch with a merge of its own and the parent first. If the checks fail, trib works its
+way up from the bottom: a child never lands without its parent, and waits while that is
+handed back or needs an approval. If a parent is handed back, fix it and resubmit it.
+
+As with any work that lands together, only the end result is tested. So a parent that would
+fail by itself can land if its child, in the same run, repairs it.
+
 If you rewrite or remove a parent that the worker saw in a waiting child,
 the child stays held while it includes the superseded commit. Restack the
 child and submit its new tip. In `trib status -json`, `blockedBy` names the

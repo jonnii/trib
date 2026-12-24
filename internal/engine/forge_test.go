@@ -287,8 +287,6 @@ func TestSubmittedParentNeedsApprovalBeforeChild(t *testing.T) {
 	}
 	b.pulls(adapter.Pull{Branch: "base", Reviews: approved(a.git("rev-parse", "base"))})
 	b.mustTick()
-	a.wantLanded("base")
-	b.mustTick()
 	a.wantLanded("base child")
 }
 
