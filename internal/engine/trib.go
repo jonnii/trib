@@ -300,9 +300,7 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 	}
 	defer t.startReporting(ctx)()
 	defer t.searches.wg.Wait()
-	wait := every
-	landWait := time.Duration(0)
-	poll := min(every, time.Second)
+	schedule := newWatchSchedule(every)
 	later := &followers{by: map[string]*follower{}}
 	queue := &lander{Trib: t, branch: branch, stage: stageName, later: later, every: every, probed: make(bell, 1)}
 	defer later.close()
@@ -342,29 +340,10 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 		if err == nil || errors.Is(err, ErrChecksFailed) {
 			hooks.look(ctx, branch, ref, shared)
 		}
-		wait = t.outcome(p, err, every, wait)
+		verifyWait, wait := schedule.next(err, landErr, more, remote && land && !t.page.quiet())
+		t.reportOutcome(p, err, verifyWait)
 		if landErr != nil {
-			// The next attempt to land is what tells whether this is over.
-			landWait = max(every, min(landWait*2, maxRetry))
-			wait = max(wait, landWait)
 			fmt.Fprintf(t.out, "trib: can't land: %v\nretrying in %s\n", landErr, wait)
-		} else {
-			landWait = 0
-			if more && (err == nil || errors.Is(err, ErrChecksFailed)) {
-				wait = 0
-			} else if more {
-				wait = min(wait, every) // the next work may depend on the same answer
-			}
-		}
-		// Look again soon after startup or landing work. Leave retries and
-		// watchers with push notifications on their usual schedule.
-		if remote && land && !t.page.quiet() && err == nil && landErr == nil {
-			if more {
-				poll = min(every, time.Second)
-			} else {
-				wait = min(wait, poll)
-				poll = min(every, 2*poll)
-			}
 		}
 		select {
 		case <-ctx.Done():
@@ -418,9 +397,7 @@ func (t *Trib) step(ctx context.Context, branch, ref, stageName string, shared b
 	return p, t.verify(ctx, branch, p, shared)
 }
 
-// outcome tells people how a step went, and returns how long to wait before the
-// next one.
-func (t *Trib) outcome(p *plan, err error, every, wait time.Duration) time.Duration {
+func (t *Trib) reportOutcome(p *plan, err error, wait time.Duration) {
 	switch {
 	case err == nil:
 		t.live.problem(nil)
@@ -432,12 +409,9 @@ func (t *Trib) outcome(p *plan, err error, every, wait time.Duration) time.Durat
 			fmt.Fprintf(t.out, "%s failed, waiting for a newer commit\n", short(p.target))
 		}
 	default:
-		wait = max(every, min(wait*2, maxRetry))
 		t.live.problem(err)
 		fmt.Fprintf(t.out, "trib: %v\nretrying in %s\n", err, wait)
-		return wait
 	}
-	return every
 }
 
 // look plans a stage, after asking its environment what is running if it has one.
@@ -495,8 +469,7 @@ func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) 
 		}
 	}
 	if err != nil {
-		var f *failure
-		if errors.As(err, &f) {
+		if f, ok := errors.AsType[*failure](err); ok {
 			t.retry.record(p.target, time.Now(), f.twice)
 			t.live.state("failed")
 			t.live.broke(p.target, f.checks, f.output)

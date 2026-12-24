@@ -75,7 +75,7 @@ func TestQueueRecoversActiveAttempt(t *testing.T) {
 	q := a.queued().Requests[0]
 	now := time.Now()
 	for _, tc := range []struct {
-		id    string
+		id    RequestID
 		age   time.Duration
 		state QueueState
 	}{
@@ -101,9 +101,11 @@ func TestParallelCheckEstimate(t *testing.T) {
 	if w.remaining(now.Add(13*time.Second)) != 0 {
 		t.Fatal("estimated overdue check")
 	}
-	w.Checks[0].State = "waiting"
-	if w.remaining(now) != 0 {
-		t.Fatal("estimated unscheduled check")
+	for _, state := range []CheckState{CheckStateWaiting, CheckStateFailed, "unknown"} {
+		w.Checks[0].State = state
+		if w.remaining(now) != 0 {
+			t.Errorf("estimated a %s check", state)
+		}
 	}
 }
 
@@ -113,7 +115,7 @@ func TestLandSaysThatLandingIsOff(t *testing.T) {
 	defer l.reportWorker(context.Background(), false)()
 	eventually(t, "a report", func() bool { w := a.queued().Worker; return w != nil && w.OnlyChecks })
 	a.work("work", "work.txt", "work")
-	err := a.Land(context.Background(), "main", "", WaitOptions{Timeout: 2 * time.Second, Interval: 50 * time.Millisecond})
+	err := a.Land(context.Background(), "main", LandOptions{Wait: WaitOptions{Timeout: 2 * time.Second, Interval: 50 * time.Millisecond}})
 	if !strings.Contains(a.out.String(), "landing is off") {
 		t.Errorf("%v\n%s", err, a.out)
 	}

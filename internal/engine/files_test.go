@@ -396,7 +396,7 @@ stages: [{name: fast, checks: [web]}]
 func TestOnlyJobsNeedFilteredCommits(t *testing.T) {
 	f := newFixture(t)
 	f.withParts(parts)
-	c := plannedCheck{name: "web", Check: Check{Files: []string{"web"}}}
+	c := plannedCheck{name: "web", Files: []string{"web"}}
 	head := f.git("rev-parse", "HEAD")
 	in, err := f.input(c, head)
 	if err != nil || in.commit != "" || !in.only || in.tree == "" {

@@ -83,7 +83,7 @@ func (l *lander) startProbe(ctx context.Context, p *probe) *probe {
 		defer close(p.done)
 		defer p.cancel()
 		p.stop, p.err = side.environment(ctx, p.commit, l.stage, func(c plannedCheck) bool {
-			return c.name == p.check.name && c.Check.Equal(p.check.Check)
+			return c.name == p.check.name && c.Equal(p.check.Check)
 		})
 	})
 	return p
@@ -101,7 +101,7 @@ func (l *lander) setAside(p *probe, v Verdict) {
 func (l *lander) proves(since time.Time, checks []plannedCheck) {
 	for _, p := range l.probes {
 		p.proven = p.proven || p.head == "" && !p.started.After(since) && slices.ContainsFunc(checks, func(c plannedCheck) bool {
-			return c.name == p.check.name && c.Check.Equal(p.check.Check)
+			return c.name == p.check.name && c.Equal(p.check.Check)
 		})
 	}
 }

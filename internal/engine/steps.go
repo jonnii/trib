@@ -218,6 +218,13 @@ func (t *Trib) CommitInSteps(ctx context.Context, opts CommitOptions, gitArgs []
 			return t.Commit(ctx, opts, gitArgs)
 		}
 		go cmd.Wait()
+		// The checks have begun, so looking for conflicts holds nothing up.
+		if opts.Target != "" {
+			t.warnBeforeCommit(ctx, s, opts.Target)
+		}
+	}
+	if opts.Target != "" {
+		defer t.listen(ctx, opts.Target)()
 	}
 	interrupted := make(chan os.Signal, 1)
 	signal.Notify(interrupted, os.Interrupt)

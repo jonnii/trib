@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
@@ -11,10 +12,19 @@ import (
 	"github.com/jonnii/trib/internal/protocol"
 )
 
-// Land hands over the current branch, to be merged into the target branch by
-// whichever machine runs `trib watch -land`, and waits for the answer. Running it
-// again carries on waiting, unless the work was handed back: then it tries again.
-func (t *Trib) Land(ctx context.Context, target, title string, wait WaitOptions) error {
+// LandOptions says how to hand work over.
+type LandOptions struct {
+	Title string
+	Again bool // even if the same commits were handed back
+	Wait  WaitOptions
+}
+
+// Land hands over the current branch, to be merged into the target branch by whichever
+// machine runs `trib watch -land`. Running it again says how the work is doing. Commits
+// that were handed back need Again to have another go as they are, since whoever didn't
+// wait may not have heard about that.
+func (t *Trib) Land(ctx context.Context, target string, opts LandOptions) error {
+	wait := opts.Wait
 	branch, err := t.repo.commands().CurrentBranch(ctx)
 	if err != nil {
 		return errors.New("not on a branch, so there is nothing to hand over; make one with git switch -c")
@@ -41,16 +51,24 @@ func (t *Trib) Land(ctx context.Context, target, title string, wait WaitOptions)
 	if err := t.checkLanding(head, ref, target); err != nil {
 		return err
 	}
+	t.tellCameBack(t.out, target, branch)
+	if !opts.Again && opts.Title == "" {
+		if back, err := t.repo.returned(target, branch, head); err != nil {
+			return err
+		} else if back {
+			_, err := t.answer(ctx, target, branch, head, newLandProgress(io.Discard), true)
+			return err
+		}
+	}
 	head, err = t.submit(ctx, submission{
 		Head: git.CommitID(head), Base: git.Revision(ref),
-		Branch: git.BranchName(branch), Target: git.BranchName(target), Title: title,
+		Branch: git.BranchName(branch), Target: git.BranchName(target), Title: opts.Title, Warn: true,
 	})
 	if err != nil {
 		return err
 	}
 	if wait.NoWait {
-		fmt.Fprintln(t.out, "not waiting; to see whether it landed, run trib land again")
-		return nil
+		return t.sayQueued(ctx, target, branch, head)
 	}
 	ctx, cancel := wait.context(ctx)
 	defer cancel()
@@ -100,11 +118,14 @@ func (t *Trib) await(ctx context.Context, target, branch, request string, every 
 		pause(ctx, delay)
 		if ctx.Err() != nil {
 			progress.clear()
-			again := "trib land"
+			again := "trib land -wait 90s"
+			if stage, ok := strings.CutPrefix(target, protocol.HotfixBranches); ok {
+				again = "trib land -hotfix " + stage
+			}
 			if markers, err := t.repo.markers(target); err != nil {
 				return errors.Join(ErrWaiting, err)
 			} else if m, ok := requestFor(markers, branch, request); ok && m.stack != nil {
-				again += " --stack"
+				again = "trib land --stack"
 			}
 			fmt.Fprintf(t.out, "stopped waiting, but the work is still queued; to go on waiting, run %s again\n", again)
 			return ErrWaiting
@@ -163,7 +184,10 @@ func (t *Trib) answer(ctx context.Context, target, branch, request string, progr
 			fmt.Fprintln(t.out, "Use trib land --stack to retry or trib land --stack --abort to withdraw before changing the stack.")
 			return true, ErrReturned
 		}
-		fmt.Fprintf(t.out, "To try again, fix it on %s and run the same command. %s is up to date here if you need to merge it.\n", branch, t.repo.at(target))
+		fmt.Fprintf(t.out, "Fix it on %s, commit, and hand it over again. %s is up to date here if you need to merge it.\n", branch, t.repo.at(target))
+		if !isHotfixBranch(target) {
+			fmt.Fprintln(t.out, "To try the same commits once more, run trib land -again.")
+		}
 		return true, ErrReturned
 	case q.Error != "":
 		say("nothing can land right now: " + q.Error)
@@ -198,7 +222,7 @@ func (t *Trib) sayLanded(target, head, request string) error {
 		return err
 	}
 	for _, l := range landed {
-		if l.Request == request {
+		if l.Request == git.CommitID(request) {
 			fmt.Fprintf(t.out, "landed on %s as %s, %s after it was handed over\n", target, short(l.Commit), seconds(l.Waited))
 			return nil
 		}

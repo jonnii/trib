@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/jonnii/trib/internal/config"
@@ -20,6 +21,7 @@ import (
 type Check struct {
 	Name, Run string
 	From      string // where it comes from
+	Mise      []string
 }
 
 type skipped struct{ run, from, why string }
@@ -127,7 +129,10 @@ Next:
   1. Read %s. Each check runs in a checkout of its own, without files that git
      ignores, so it has to install and build what it needs itself.
 `, config.File)
-	if d.uses("mise ") {
+	if slices.ContainsFunc(d.Checks, func(c Check) bool { return len(c.Mise) > 0 }) {
+		fmt.Fprintln(out, "     Install mise locally and on workers. Each mise check trusts its own checkout.")
+	}
+	if slices.ContainsFunc(d.Checks, func(c Check) bool { return len(c.Mise) == 0 && strings.Contains(c.Run, "mise ") }) {
 		fmt.Fprint(out, `     mise only runs in folders that it trusts, and trib's are in your cache. Allow them with
        mise settings add trusted_config_paths ~/.cache/trib    (macOS: ~/Library/Caches/trib)
 `)
@@ -172,15 +177,6 @@ func (d *Draft) explain(out io.Writer) {
 	}
 }
 
-func (d *Draft) uses(tool string) bool {
-	for _, c := range d.Checks {
-		if strings.Contains(c.Run, tool) {
-			return true
-		}
-	}
-	return false
-}
-
 // file is the draft as a trib.yaml.
 func (d *Draft) file() ([]byte, error) {
 	text := func(s string) *yaml.Node {
@@ -199,7 +195,18 @@ func (d *Draft) file() ([]byte, error) {
 			key.HeadComment = "From " + c.From + "."
 			from = c.From
 		}
-		checks.Content = append(checks.Content, key, text(c.Run))
+		value := text(c.Run)
+		if len(c.Mise) > 0 {
+			tasks := text(c.Mise[0])
+			if len(c.Mise) > 1 {
+				tasks = &yaml.Node{Kind: yaml.SequenceNode, Style: yaml.FlowStyle}
+				for _, task := range c.Mise {
+					tasks.Content = append(tasks.Content, text(task))
+				}
+			}
+			value = &yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{text("mise"), tasks}}
+		}
+		checks.Content = append(checks.Content, key, value)
 		names.Content = append(names.Content, text(c.Name))
 	}
 	stage := &yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{text("name"), text("fast"), text("checks"), names}}

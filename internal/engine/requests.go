@@ -16,13 +16,16 @@ import (
 // Each request ref points at a disposable commit whose sole parent is the
 // submitted tip. Only the parent goes into the merge.
 
+// RequestID distinguishes separate handovers of the same commit.
+type RequestID string
+
 // id identifies an attempt, even when the same work is handed over again.
 // Older clients pushed the request itself as the tip of the branch.
-func (q Request) id() string {
+func (q Request) id() RequestID {
 	if q.marker != "" {
-		return q.marker
+		return RequestID(q.marker)
 	}
-	return q.SHA
+	return RequestID(q.SHA)
 }
 
 type marker struct {
@@ -102,7 +105,7 @@ func (r Repo) pending(target, branch string, work []workCommit) (marker, bool, e
 	if err := r.readReport(protocol.Queue+target, &rep); err != nil {
 		return m, false, err
 	}
-	return m, verdict(rep.Returned, m.id) == nil, nil
+	return m, verdict(rep.Returned, RequestID(m.id)) == nil, nil
 }
 
 // understood says which kinds of requests the worker knows.
@@ -142,6 +145,7 @@ type submission struct {
 	Base           git.Revision
 	Branch, Target git.BranchName
 	Title          string
+	Warn           bool // about conflicts, before handing it over
 }
 
 // submit returns the tip to watch, which includes the request commit
@@ -191,6 +195,9 @@ func (t *Trib) submit(ctx context.Context, s submission, trailers ...string) (st
 		}
 	}
 	title = strings.Join(strings.Fields(title), " ")
+	if s.Warn {
+		t.warnOfConflicts(ctx, target, ref, head, branch)
+	}
 	// The checked client can advance before the machine running watch.
 	// Only use the old protocol for an existing, pre-upgrade queue.
 	refs, branches, err := t.repo.understood(target)
@@ -226,7 +233,7 @@ func (t *Trib) submit(ctx context.Context, s submission, trailers ...string) (st
 			{Mode: git.FastForward, Ref: s.Branch.Ref(), New: head},
 			{Ref: place.remote, Old: old, New: id},
 		}
-		_, pushErr := t.repo.commands().Remote(ctx, tx.PushArgs(remoteName)...)
+		pushErr := t.repo.commands().Push(ctx, remoteName, tx)
 		if pushErr == nil {
 			err = nil
 			break
@@ -253,8 +260,7 @@ func (t *Trib) submit(ctx context.Context, s submission, trailers ...string) (st
 
 func (r Repo) pushTip(ctx context.Context, branch git.BranchName, head git.CommitID) error {
 	tx := git.Transaction{{Mode: git.FastForward, Ref: branch.Ref(), New: string(head)}}
-	_, err := r.commands().Remote(ctx, tx.PushArgs(remoteName)...)
-	return err
+	return r.commands().Push(ctx, remoteName, tx)
 }
 
 // submitCommit hands work over with an empty commit on its branch.
@@ -349,38 +355,26 @@ func (l *lander) cleanRequests(ctx context.Context, stale []marker) {
 // Recheck the source tips after running checks. Consume the exact request
 // refs in the same atomic push as the merge, so replacing one stops the batch.
 func (l *lander) guardRequests(ctx context.Context, work []Request) (deletes git.Transaction, changed bool, err error) {
-	want := map[string]string{}
+	want := map[git.Ref]git.CommitID{}
 	for _, q := range work {
 		if q.reverts != "" || len(q.restores) > 0 {
 			continue
 		}
-		want["refs/heads/"+q.Branch] = q.SHA
+		want[git.Branch(q.Branch)] = git.CommitID(q.SHA)
 		if q.consolidated() {
 			for _, m := range q.plan.Members {
-				want["refs/heads/"+m.Branch] = m.Commit
+				want[git.Branch(m.Branch)] = git.CommitID(m.Commit)
 			}
 		}
 		if q.marker != "" {
-			want[q.markerRef] = q.marker
-			deletes = append(deletes, git.RefUpdate{Ref: git.Ref(q.markerRef), Old: q.marker})
+			ref := git.Ref(q.markerRef)
+			want[ref] = git.CommitID(q.marker)
+			deletes = append(deletes, git.RefUpdate{Ref: ref, Old: q.marker})
 		}
 	}
-	if len(want) == 0 {
-		return nil, false, nil
-	}
-	args := []string{"ls-remote", "--refs", remoteName}
-	for name := range want {
-		args = append(args, name)
-	}
-	out, err := l.repo.commands().Remote(ctx, args...)
+	matches, err := l.repo.commands().RemoteMatches(ctx, remoteName, want)
 	if err != nil {
 		return nil, false, err
 	}
-	for line := range strings.Lines(out) {
-		id, name, _ := strings.Cut(strings.TrimSpace(line), "\t")
-		if want[name] == id {
-			delete(want, name)
-		}
-	}
-	return deletes, len(want) > 0, nil
+	return deletes, !matches, nil
 }

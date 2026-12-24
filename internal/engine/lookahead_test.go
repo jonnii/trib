@@ -41,7 +41,7 @@ func TestIdleWorkerPreview(t *testing.T) {
 		t.Fatal("enabled by default")
 	}
 	l.lookahead = true
-	l.report.With = []string{q.id()}
+	l.report.With = []RequestID{q.id()}
 	o.tryPreview(ref, q)
 	if o.preview != nil {
 		t.Fatal("duplicated the active batch")

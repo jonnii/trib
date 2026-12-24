@@ -57,7 +57,7 @@ type Pull struct {
 // asking is when an adapter last had to answer, and the requests there were then.
 type asking struct {
 	at    time.Time
-	about map[string]bool
+	about map[RequestID]bool
 }
 
 // due says whether to ask again: the last answer is old, or it doesn't cover some work.
@@ -66,7 +66,7 @@ func (a *asking) due(requests []Request, after time.Duration) bool {
 }
 
 func (a *asking) asked(requests []Request) {
-	a.at, a.about = time.Now(), map[string]bool{}
+	a.at, a.about = time.Now(), map[RequestID]bool{}
 	for _, q := range requests {
 		a.about[q.id()] = true
 	}
@@ -88,7 +88,7 @@ func (l *lander) learnPulls(ctx context.Context, config *Config, u *unlanded, re
 		was, l.pullsKnown = nil, nil
 	}
 	if was == nil || l.askPulls.due(requests, l.page.askAfter()) {
-		p := &Pulls{ForgeSource: ForgeSource{From: name}}
+		p := &Pulls{From: name}
 		var answer adapter.PullsAnswer
 		var err error
 		if len(u.tips) > 0 {
@@ -145,7 +145,7 @@ func (l *lander) learnPulls(ctx context.Context, config *Config, u *unlanded, re
 	if config.Adapters.Stacks == "" {
 		// What a pull request goes into is what it is stacked on.
 		p := l.report.Pulls
-		l.report.Stacks = &Stacks{StackSource: StackSource{From: p.From}, On: map[string]string{}}
+		l.report.Stacks = &Stacks{From: p.From, On: map[string]string{}}
 		for branch, pull := range p.Open {
 			l.report.Stacks.On[branch] = pull.Into
 		}

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"io"
 	"testing"
 	"time"
@@ -63,7 +64,7 @@ func TestInterruptedEvidenceScope(t *testing.T) {
 	checks := []plannedCheck{{name: "test", key: "expected"}}
 	for _, bad := range []string{"request", "tree", "command", "old", "clean"} {
 		l := lander{Trib: newTrib(a.repo, a.backend, a.out)}
-		saved := &interruptedBatch{At: time.Now(), Tree: "tree", Requests: []string{"request"}, Passed: map[string]time.Duration{"expected": time.Second}}
+		saved := &interruptedBatch{At: time.Now(), Tree: "tree", Requests: []RequestID{"request"}, Passed: map[string]time.Duration{"expected": time.Second}}
 		switch bad {
 		case "request":
 			saved.Requests[0] = "other"
@@ -100,7 +101,7 @@ func TestDrainFinishesActiveLanding(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.wantLanded("feature")
-	if _, err = l.turn(ctx, ref); err != context.Canceled {
+	if _, err = l.turn(ctx, ref); !errors.Is(err, context.Canceled) {
 		t.Fatalf("started new work during drain: %v", err)
 	}
 }

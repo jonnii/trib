@@ -59,7 +59,7 @@ func (r Repo) advanceConfidence(ctx context.Context, stage Stage, target, old st
 // The first update is the authoritative ref for this verification.
 func (r Repo) publishVerification(ctx context.Context, tx git.Transaction, shared bool) error {
 	if shared {
-		if _, err := r.commands().Remote(ctx, tx.PushArgs(remoteName)...); err != nil {
+		if err := r.commands().Push(ctx, remoteName, tx); err != nil {
 			return err
 		}
 	}

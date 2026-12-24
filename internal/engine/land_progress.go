@@ -15,7 +15,7 @@ type landProgress struct {
 }
 
 func newLandProgress(out io.Writer) *landProgress {
-	p := &landProgress{pollProgress: pollProgress{out: out}}
+	p := &landProgress{out: out}
 	writer := out
 	if locked, ok := out.(*lockedWriter); ok {
 		writer = locked.w

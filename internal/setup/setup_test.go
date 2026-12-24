@@ -59,7 +59,7 @@ func TestDraftsFromTools(t *testing.T) {
 		files, want map[string]string
 	}{
 		"mise": {map[string]string{"mise.toml": "[tasks.check]\nrun = 'x'\n[tasks.\"test:all\"]\n[tasks.test]\n[tasks.dev]\n", "go.mod": ""},
-			map[string]string{"check": "mise run check", "test-all": "mise run test:all"}},
+			map[string]string{"check": `export MISE_TRUSTED_CONFIG_PATHS="$(pwd -P)" && mise run --force check`, "test-all": `export MISE_TRUSTED_CONFIG_PATHS="$(pwd -P)" && mise run --force test:all`}},
 		"npm": {map[string]string{"package.json": `{"scripts": {"test": "x", "lint": "y", "dev": "z"}}`, "pnpm-lock.yaml": ""},
 			map[string]string{"test": "pnpm install --frozen-lockfile && pnpm run test", "lint": "pnpm install --frozen-lockfile && pnpm run lint"}},
 		"go and rust": {map[string]string{"go.mod": "", "Cargo.toml": "", "package.json": `{"scripts": {"test": "echo \"Error: no test specified\" && exit 1"}}`},
@@ -114,5 +114,19 @@ func TestInitStaysInTheRepository(t *testing.T) {
 	}
 	if left, _ := os.ReadDir(outside); len(left) != 0 {
 		t.Errorf("wrote %v", left)
+	}
+}
+
+func TestExplicitMiseTasks(t *testing.T) {
+	dir := t.TempDir()
+	var out strings.Builder
+	if err := Init(dir, &out, Mise([]string{"check:go", "web:install,check:web", "check:vhs"})); err != nil {
+		t.Fatal(err)
+	}
+	c := parsed(t, dir)
+	if strings.Join(c.Stages[0].Checks, ",") != "check-go,check-web,check-vhs" ||
+		strings.Join(c.Checks["check-web"].Mise, ",") != "web:install,check:web" ||
+		strings.Contains(out.String(), "mise settings") {
+		t.Fatalf("%+v\n%s", c, out.String())
 	}
 }

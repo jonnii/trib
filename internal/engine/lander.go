@@ -29,7 +29,7 @@ type lander struct {
 	report        QueueReport
 	loaded        bool
 	published     string // the report the remote has
-	about         map[string]Request
+	about         map[RequestID]Request
 
 	batch    batchPolicy
 	examined string        // the newest commit, if it fails and the last verified one doesn't
@@ -42,7 +42,7 @@ type lander struct {
 	fitsOn string
 
 	askStacks, askPulls asking
-	pullsKnown          map[string]bool // the requests that the last answer about pull requests covers
+	pullsKnown          map[RequestID]bool // the requests that the last answer about pull requests covers
 	seen                map[string]seenWork
 
 	// These are about the quarantine in the report, while that is open.
@@ -50,6 +50,9 @@ type lander struct {
 	stopTriage  func()
 	triageAfter time.Time
 	back        *Request // puts back what triage found, and is the first in line
+
+	tidied  time.Time         // when it last looked for landed branches to delete
+	refused map[string]string // branches that the remote doesn't let it delete, and where they are
 }
 
 // next lands the oldest work in the queue, or hands it back. It reports whether
@@ -91,7 +94,11 @@ func (l *lander) next(ctx context.Context, ref string) (busy bool, err error) {
 	} else if err != nil {
 		l.report.Error = err.Error()
 	}
-	return busy, errors.Join(err, l.publish(ctx))
+	published := l.publish(ctx)
+	if err == nil && published == nil && ctx.Err() == nil {
+		l.tidy(ctx, ref) // even if busy, since a long queue may never be done
+	}
+	return busy, errors.Join(err, published)
 }
 
 func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
@@ -226,37 +233,37 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	if a.why == "" {
 		return true, nil // the branch moved or has to be verified first, or nothing was left to try
 	}
-	if len(a.work) > 1 {
-		if l.batch.retry(a) {
-			fmt.Fprintf(l.out, "%s is broken at %s, trying one at a time\n", l.branch, short(head))
-		} else {
-			fmt.Fprintf(l.out, "%d together failed, trying fewer\n", len(a.work))
-			if n := len(l.batch.cleared); n > 0 {
-				fmt.Fprintf(l.out, "%d of them can't be to blame for %s, so they go first\n", n, strings.Join(names(a.failed), ", "))
-			}
+	next, action := l.batch.afterFailedLanding(a)
+	switch action {
+	case isolateFixes:
+		fmt.Fprintf(l.out, "%s is broken at %s, trying one at a time\n", l.branch, short(head))
+	case splitBatch:
+		fmt.Fprintf(l.out, "%d together failed, trying fewer\n", len(a.work))
+		if n := len(next.cleared); n > 0 {
+			fmt.Fprintf(l.out, "%d of them can't be to blame for %s, so they go first\n", n, strings.Join(names(a.failed), ", "))
 		}
-		return true, nil
+	case rejectSingle:
+		v := Verdict{Request: a.work[0].id(), Time: time.Now(), Why: a.why, Log: a.output, Checks: names(a.failed)}
+		if a.probe != nil {
+			l.setAside(a.probe, v)
+		} else if err := l.refuse(v); err != nil {
+			return false, err
+		}
 	}
-	v := Verdict{Request: a.work[0].id(), Time: time.Now(), Why: a.why, Log: a.output, Checks: names(a.failed)}
-	if a.probe != nil {
-		l.setAside(a.probe, v)
-	} else if err := l.refuse(v); err != nil {
-		return false, err
-	}
-	l.batch.reject(len(a.before) == 0)
+	l.batch = next
 	return true, nil
 }
 
 // refuse deals with work that can't land as things are.
 func (l *lander) refuse(v Verdict) error {
-	if l.back != nil && v.Request == l.back.SHA {
+	if l.back != nil && v.Request == l.back.id() {
 		l.notPutBack(v)
 		return nil
 	}
 	if wait, err := l.waitsForQuarantine(v.Request); err != nil {
 		return err
 	} else if wait {
-		fmt.Fprintf(l.out, "%s waits for what is in quarantine: %s\n", short(v.Request), v.Why)
+		fmt.Fprintf(l.out, "%s waits for what is in quarantine: %s\n", short(string(v.Request)), v.Why)
 		v.Why += ". It builds on commits that are in quarantine, so it waits until trib has decided about those"
 		l.report.Held = append(l.report.Held, v)
 		return nil
@@ -294,7 +301,7 @@ func (l *lander) refuseConflicts(head string, waiting, work []Request) error {
 }
 
 func (l *lander) handBack(v Verdict) {
-	fmt.Fprintf(l.out, "handed back %s: %s\n", short(v.Request), v.Why)
+	fmt.Fprintf(l.out, "handed back %s: %s\n", short(string(v.Request)), v.Why)
 	l.report.Returned = append(l.report.Returned, v)
 }
 
@@ -448,7 +455,7 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 	var f *failure
 	// A revert has already got its own check to pass. If others were failing before
 	// it, they have their own culprits.
-	if errors.As(err, &f) && !(a.work[0].reverts != "" && l.knownBroken(head, f.checks)) {
+	if errors.As(err, &f) && (a.work[0].reverts == "" || !l.knownBroken(head, f.checks)) {
 		if l.quarantines && head != l.retry.commit && head != p.tagged && slices.ContainsFunc(f.checks, func(c plannedCheck) bool { return !l.passes(head, c) }) {
 			// It may be the branch that is broken. Verifying it comes next, and if it
 			// fails, the work can land without what broke it.
@@ -673,7 +680,7 @@ func (l *lander) share(ctx context.Context, report string, with git.Transaction)
 		var was, now QueueReport
 		json.Unmarshal([]byte(l.published), &was)
 		json.Unmarshal([]byte(report), &now)
-		events = queueEvents(&was, &now, func(kind, request string) Event {
+		events = queueEvents(&was, &now, func(kind EventKind, request RequestID) Event {
 			q := l.about[request]
 			return Event{Kind: kind, Commit: q.SHA, Branch: q.Branch, Title: q.Title, By: q.Author}
 		})

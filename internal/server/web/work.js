@@ -71,6 +71,8 @@ export function piecesOf(data) {
   for (const p of pieces) {
     p.above = [...above(p)];
     p.below = names.get(p.on);
+    p.madeWay = madeWay(p);
+    p.putFirst = putFirst(p, names);
     p.forgotten = p.state === "back" && since(p.at) > forgottenAfter;
   }
   for (const group of stacksOf(pieces.filter(p => p.state !== "closed"))) if (group.length > 1) for (const p of group) p.group = group;
@@ -174,6 +176,16 @@ export function landing(data) {
   return `${plural(n, "piece")} of work ${took ? `will land in ${about(runs.at(-1)?.wait ?? left)}, ${on}` : `will land ${on}`}, if nothing fails.`;
 }
 
+// ledBy puts what people put first at the left end of its block.
+const ledBy = pieces => [...pieces.filter(p => p.first), ...pieces.filter(p => !p.first)];
+
+// madeWay says what a piece of work stands back for, or was handed back for, if people put
+// that first.
+const madeWay = p => p.way ? `${p.state === "held" ? "makes" : "made"} way for “${p.way.title || p.way.branch}”` : "";
+
+// putFirst says who put a piece of work first. What it builds on goes first with it.
+const putFirst = (p, names) => !p.first ? "" : p.first.for ? `goes first with “${names.get(p.first.for)?.title ?? p.first.for}”` : `put first by ${p.first.by}`;
+
 // stretches are the parts of the river above the branch, from the top. Those at the side
 // are where work has stopped. Blocks are drawn apart from each other.
 export function stretches(data, pieces) {
@@ -189,8 +201,8 @@ export function stretches(data, pieces) {
     { key: "drafts", name: "In progress", pieces: drafts, blocks: [drafts], note: asleep ? `${asleep} quiet for a day` : "not handed over" },
     { key: "back", name: "Handed back", pieces: back, blocks: [back], side: true, bad: back.some(p => p.trouble), note: forgotten ? `${forgotten} not picked up` : "to whoever made it" },
     { key: "review", name: "To approve", pieces: review, stacks, singles, blocks: singles.length ? [...stacks, singles] : stacks, side: true, note: q?.forge?.error ? `can’t ask ${q.forge.from}` : over ? `${over > 1 ? "hold" : "holds"} up ${over} more` : "by a person" },
-    { key: "line", name: "Queued", pieces: [...runs.flatMap(r => r.pieces), ...held], blocks: [held, ...runs.map(r => r.pieces).reverse()].filter(b => b.length),
+    { key: "line", name: "Queued", pieces: [...runs.flatMap(r => r.pieces), ...held], blocks: [held, ...runs.map(r => ledBy(r.pieces)).reverse()].filter(b => b.length),
       note: stuck ? "nothing can land" : held.length ? `${held.length} held` : runs[0]?.note || "next to be checked" },
-    { key: "checking", name: "Checking", elapsed: checking.length ? (since(checking[0].at) < 60 ? length : age)(Math.max(1, Math.floor(since(checking[0].at)))) : "", pieces: checking, blocks: [checking], note: stuck ? "stopped" : left != null ? left < 5 ? "lands any moment" : `lands in ${about(left)}` : checking.length ? "lands if it passes" : "" },
+    { key: "checking", name: "Checking", elapsed: checking.length ? (since(checking[0].at) < 60 ? length : age)(Math.max(1, Math.floor(since(checking[0].at)))) : "", pieces: checking, blocks: [ledBy(checking)], note: stuck ? "stopped" : left != null ? left < 5 ? "lands any moment" : `lands in ${about(left)}` : checking.length ? "lands if it passes" : "" },
   ];
 }

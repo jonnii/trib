@@ -42,7 +42,7 @@ type Worker struct {
 	State        WorkerState `json:"state"`
 	// OnlyChecks means that it doesn't land work, so what is in line stays there.
 	OnlyChecks bool          `json:"only_checks,omitempty"`
-	Request    string        `json:"request,omitempty"`
+	Request    RequestID     `json:"request,omitempty"`
 	Checks     []CheckStatus `json:"checks,omitempty"`
 	// Pool has the machines that run the checks, if this one doesn't.
 	Pool *PoolStatus `json:"pool,omitempty"`
@@ -50,12 +50,12 @@ type Worker struct {
 
 type workerReporter struct {
 	mu      sync.Mutex
-	request string
+	request RequestID
 	checks  []CheckStatus
 	wake    chan struct{}
 }
 
-func (w *workerReporter) progress(request string, checks []CheckStatus) {
+func (w *workerReporter) progress(request RequestID, checks []CheckStatus) {
 	if w == nil {
 		return
 	}
@@ -219,7 +219,7 @@ func typicalDuration(name string, timings []Timing) float64 {
 	var runs []float64
 	for _, t := range timings {
 		for _, c := range t.Checks {
-			if c.Name == name && c.Seconds > 0 && c.State == "passed" {
+			if c.Name == name && c.Seconds > 0 && c.State == CheckStatePassed {
 				runs = append(runs, c.Seconds)
 			}
 		}
@@ -237,9 +237,11 @@ func (w *Worker) remaining(now time.Time) time.Duration {
 	var longest time.Duration
 	for _, c := range w.Checks {
 		switch c.State {
-		case "passed":
+		case CheckStatePassed:
 			continue
-		case "running":
+		case CheckStateWaiting, CheckStateFailed:
+			return 0
+		case CheckStateRunning:
 			if c.Started == nil || c.TypicalSeconds <= 0 || c.Started.After(now) {
 				return 0
 			}

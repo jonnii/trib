@@ -56,8 +56,9 @@ func simulation(seed uint64) simOptions {
 		o.quarantines, o.clients, o.pushes, o.crashes, o.outages = true, 3+draw("hard clients", 4), 3+draw("hard pushes", 4), 3+draw("hard crashes", 4), draw("hard outages", 3)
 	}
 	if seed > 3 && o.crashes > 0 && draw("event crash", 3) == 0 {
-		o.crashEventKind = []string{WorkLanded, CheckPassed, StagePassed, CommitsQuarantined}[draw("trigger", 4)]
+		o.crashEventKind = []EventKind{WorkLanded, CheckPassed, StagePassed, CommitsQuarantined}[draw("trigger", 4)]
 	}
+	o.cleanup = seed > 3 && draw("cleanup", 2) == 0
 	if seed > 3 && draw("workers", 2) == 0 {
 		n := 1 + draw("how many workers", 3)
 		o.workers = Scale{n, n}
@@ -314,7 +315,7 @@ func (w *world) verdict(clients []*client, settled bool) {
 	// Each piece of work landed once.
 	landed := map[string]bool{}
 	out := w.setUp(p.repo.Dir, "log", "--first-parent", "--format=%(trailers:key="+landedTrailer+",valueonly,separator=%x20)", "refs/all/heads/main")
-	for _, field := range strings.Fields(out) {
+	for field := range strings.FieldsSeq(out) {
 		if request, ok := strings.CutPrefix(field, "request="); ok {
 			if landed[request] {
 				w.fail("%.8s landed twice", request)
@@ -397,7 +398,7 @@ func (w *world) rightly(v Verdict) {
 		}
 		return
 	}
-	tree := strings.Fields(w.setUp(p.repo.Dir, "merge-tree", "--write-tree", "--no-messages", m[2], v.Request))[0]
+	tree := strings.Fields(w.setUp(p.repo.Dir, "merge-tree", "--write-tree", "--no-messages", m[2], string(v.Request)))[0]
 	for _, check := range v.Checks {
 		if p.read(tree).fails(check) == "" {
 			if (w.workers.Max > 0 || m[1] == hotfixBranch("production")) && w.ended(v.Time) {
@@ -594,7 +595,7 @@ func (w *world) toldAll(line []string, settled bool) {
 		if e.N != int64(i+1) {
 			w.fail("event %d has number %d", i+1, e.N)
 		}
-		w.count("event " + e.Kind)
+		w.count("event " + string(e.Kind))
 		// Landing checks name the branch tip, not the tested merge. Stage
 		// checks identify the exact tree, so judge those from the code alone.
 		if e.Kind == CheckSkipped && e.Branch == "" {

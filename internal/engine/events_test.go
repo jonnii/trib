@@ -31,7 +31,7 @@ func (f *fixture) happened() (kinds []string) {
 			f.t.Fatalf("event %d comes after %d", e.N, last)
 		}
 		last = e.N
-		kinds = append(kinds, strings.TrimSpace(e.Kind+" "+e.Branch))
+		kinds = append(kinds, strings.TrimSpace(string(e.Kind)+" "+e.Branch))
 	}
 	return kinds
 }
@@ -108,7 +108,7 @@ func TestStreamEventsFollowsOnlyNewEvents(t *testing.T) {
 	if err := writer.add(ctx, []Event{{Kind: "first"}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	var got []string
+	var got []EventKind
 	err := a.StreamEvents(ctx, "main", time.Millisecond, func(events []Event) error {
 		for _, e := range events {
 			got = append(got, e.Kind)
@@ -119,7 +119,7 @@ func TestStreamEventsFollowsOnlyNewEvents(t *testing.T) {
 		cancel()
 		return nil
 	})
-	if err != nil || !slices.Equal(got, []string{"first", "next"}) {
+	if err != nil || !slices.Equal(got, []EventKind{"first", "next"}) {
 		t.Fatalf("got %v, err %v", got, err)
 	}
 }
@@ -129,7 +129,7 @@ func TestEventsFromTwoWriters(t *testing.T) {
 	ctx := context.Background()
 	logs := []*eventLog{newEventLog(a.repo, "main"), newEventLog(b.repo, "main")}
 	for i := range 10 {
-		if err := logs[i%2].add(ctx, []Event{{Kind: fmt.Sprint(i)}}, nil); err != nil {
+		if err := logs[i%2].add(ctx, []Event{{Kind: EventKind(fmt.Sprint(i))}}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

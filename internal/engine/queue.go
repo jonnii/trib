@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jonnii/trib/adapter"
+	"github.com/jonnii/trib/internal/git"
 	"github.com/jonnii/trib/internal/protocol"
 )
 
@@ -67,12 +68,12 @@ type Request struct {
 
 // Landing is work that landed.
 type Landing struct {
-	Commit  string    `json:"commit"`
-	Request string    `json:"request"`
-	Branch  string    `json:"branch"`
-	Title   string    `json:"title"`
-	Time    time.Time `json:"time"`
-	Waited  float64   `json:"waited"` // seconds since it was handed over, checks included
+	Commit  string       `json:"commit"`
+	Request git.CommitID `json:"request"` // submitted tip recorded in the landing trailer
+	Branch  string       `json:"branch"`
+	Title   string       `json:"title"`
+	Time    time.Time    `json:"time"`
+	Waited  float64      `json:"waited"` // seconds since it was handed over, checks included
 	// Together is how many pieces of work landed on the same checks, this one included.
 	Together int `json:"together"`
 }
@@ -99,13 +100,13 @@ type Queue struct {
 // by its request, so handing it over again starts afresh.
 type QueueReport struct {
 	// Completed approval gate intervals, keyed by handover and pruned on each scan.
-	GateWait map[string]time.Duration `json:"gateWait,omitempty"`
+	GateWait map[RequestID]time.Duration `json:"gateWait,omitempty"`
 
 	Interrupted     *interruptedBatch `json:"interrupted,omitempty"`
 	RequestRefs     bool              `json:"request_refs,omitempty"`     // the worker understands request refs
 	RequestBranches bool              `json:"request_branches,omitempty"` // and the ones that are branches
 	Checking        *Verdict          `json:"checking,omitempty"`         // the first of the work being checked
-	With            []string          `json:"with,omitempty"`             // the requests being checked along with it
+	With            []RequestID       `json:"with,omitempty"`             // the requests being checked along with it
 	Returned        []Verdict         `json:"returned,omitempty"`
 	Held            []Verdict         `json:"held,omitempty"`
 	Probing         []Verdict         `json:"probing,omitempty"` // failed, but the environment may be why
@@ -121,7 +122,7 @@ type Verdict struct {
 	BlockedBy string    `json:"blockedBy,omitempty"`
 	Base      string    `json:"base,omitempty"` // observed parent commit included in this request
 	Restack   bool      `json:"restack,omitempty"`
-	Request   string    `json:"request"`
+	Request   RequestID `json:"request"`
 	Time      time.Time `json:"time"`
 	Why       string    `json:"why,omitempty"`
 	Log       string    `json:"output,omitempty"`
@@ -166,7 +167,7 @@ func (l *Landing) read(trailer string) (timed bool) {
 		case i == 0:
 			l.Branch = field
 		case name == "request":
-			l.Request = value
+			l.Request = git.CommitID(value)
 		case name == "waited":
 			waited, err := time.ParseDuration(value)
 			timed = err == nil && waited >= 0
@@ -331,8 +332,8 @@ func (rep *QueueReport) applyVerdict(q *Request) {
 // reconcile indexes every current attempt for reporting and returns eligible
 // work in queue order. A new handover of the same tip retires the old verdict.
 // The caller gives up the requests slice, which is reused for waiting.
-func (r *QueueReport) reconcile(requests []Request) (current map[string]Request, waiting []Request) {
-	current = make(map[string]Request, len(requests))
+func (r *QueueReport) reconcile(requests []Request) (current map[RequestID]Request, waiting []Request) {
+	current = make(map[RequestID]Request, len(requests))
 	for _, q := range requests {
 		current[q.id()] = q
 	}
@@ -355,7 +356,7 @@ func (r *QueueReport) blocked(q Request) bool {
 	return verdict(r.Returned, id) != nil || verdict(r.Held, id) != nil || verdict(r.Probing, id) != nil || verdict(r.Behind, id) != nil
 }
 
-func verdict(among []Verdict, request string) *Verdict {
+func verdict(among []Verdict, request RequestID) *Verdict {
 	i := slices.IndexFunc(among, func(v Verdict) bool { return v.Request == request })
 	if i < 0 {
 		return nil

@@ -33,11 +33,14 @@ const (
 	maxPending = 2000
 )
 
+// EventKind identifies a recorded action. Readers may encounter new kinds.
+type EventKind string
+
 // Event is something that happened. It never changes afterwards.
 type Event struct {
 	N    int64     `json:"n"` // its place among the events of the branch; later ones have higher numbers
 	Time time.Time `json:"time"`
-	Kind string    `json:"kind"`
+	Kind EventKind `json:"kind"`
 	// The rest depends on the kind.
 	Branch   string   `json:"branch,omitempty"` // the work it is about
 	Commit   string   `json:"commit,omitempty"`
@@ -51,7 +54,8 @@ type Event struct {
 	Seconds  float64  `json:"seconds,omitempty"`
 	Among    int      `json:"among,omitempty"`   // how many commits, or pieces of work, it is one of
 	Commits  []string `json:"commits,omitempty"` // others that it deals with
-	ID       string   `json:"id,omitempty"`      // of a promotion, pull request or landing request
+	Branches []string `json:"branches,omitempty"`
+	ID       string   `json:"id,omitempty"` // of a promotion, pull request or landing request
 	State    string   `json:"state,omitempty"`
 	URL      string   `json:"url,omitempty"`
 	// Changes has what else is different from then on in each report, by its ref without
@@ -92,6 +96,7 @@ const (
 	LineStarted        = "line-started"
 	LandingStuck       = "landing-stuck"
 	LandingUnstuck     = "landing-unstuck"
+	BranchesDeleted    = "branches-deleted" // Branches landed a while ago, and were at Commits
 
 	// About a stage and its checks. A check with a branch is about whether that work can land.
 	StageChecking      = "stage-checking"
@@ -638,6 +643,17 @@ func (e Event) String() string {
 		said = "can't land anything"
 	case LandingUnstuck:
 		said = "can land again"
+	case BranchesDeleted:
+		n, names := len(e.Branches), e.Branches
+		more := ""
+		if n > 3 {
+			names, more = names[:2], fmt.Sprintf(" and %d more", n-2)
+		}
+		said = "deleted a branch that landed: "
+		if n != 1 {
+			said = fmt.Sprintf("deleted %d branches that landed: ", n)
+		}
+		said += strings.Join(names, ", ") + more
 	case StageChecking:
 		said = fmt.Sprintf("%s: checking %s", e.Stage, short(e.Commit))
 	case CheckStarted:
@@ -676,7 +692,7 @@ func (e Event) String() string {
 	case SettingsKnown:
 		said = "no settings are skipped any more"
 	default:
-		said = strings.TrimSpace(e.Kind + " " + work)
+		said = strings.TrimSpace(string(e.Kind) + " " + work)
 	}
 	if e.Why != "" {
 		said += ": " + strings.Join(strings.Fields(e.Why), " ")

@@ -72,23 +72,32 @@ func (t *Trib) Conflicts(ctx context.Context, branch string) (*ConflictPreview, 
 			}
 		}
 	}
-	target := p.Against[0].SHA
+	if err := t.repo.compareAll(ctx, head, p.Against, true); err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+// compareAll compares head with other tips, the target first. Only shared looks for files
+// that both sides changed cleanly.
+func (r Repo) compareAll(ctx context.Context, head string, against []ConflictComparison, shared bool) error {
+	target := against[0].SHA
 	var own map[string]bool
-	for i := range p.Against {
-		c := &p.Against[i]
-		if err := c.compare(ctx, t.repo, head); err != nil {
-			return nil, fmt.Errorf("comparing with %s: %w", c.Branch, err)
+	for i := range against {
+		c := &against[i]
+		if err := c.compare(ctx, r, head, shared); err != nil {
+			return fmt.Errorf("comparing with %s: %w", c.Branch, err)
 		}
-		if i == 0 || p.Against[0].Unrelated || len(c.Conflicts)+len(c.Shared) == 0 {
+		if i == 0 || against[0].Unrelated || len(c.Conflicts)+len(c.Shared) == 0 {
 			continue
 		}
 		// Other branches can predate changes already on the target. Don't
 		// attribute those changes to HEAD. A rename can put a conflict on
 		// a path we didn't edit, so confirm it also conflicts without us.
 		if own == nil {
-			paths, err := t.repo.commands().Run(ctx, "diff", "--name-only", "--no-renames", "-z", target+"..."+head)
+			paths, err := r.commands().Run(ctx, "diff", "--name-only", "--no-renames", "-z", target+"..."+head)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			own = map[string]bool{}
 			for file := range strings.SplitSeq(paths, "\x00") {
@@ -99,16 +108,16 @@ func (t *Trib) Conflicts(ctx context.Context, branch string) (*ConflictPreview, 
 		c.Shared = slices.DeleteFunc(c.Shared, inherited)
 		if slices.ContainsFunc(c.Conflicts, inherited) {
 			baseline := ConflictComparison{SHA: c.SHA}
-			if err := baseline.compare(ctx, t.repo, target); err != nil {
-				return nil, err
+			if err := baseline.compare(ctx, r, target, false); err != nil {
+				return err
 			}
 			c.Conflicts = slices.DeleteFunc(c.Conflicts, func(file string) bool { return inherited(file) && slices.Contains(baseline.Conflicts, file) })
 		}
 	}
-	return &p, nil
+	return nil
 }
 
-func (c *ConflictComparison) compare(ctx context.Context, r Repo, head string) error {
+func (c *ConflictComparison) compare(ctx context.Context, r Repo, head string, shared bool) error {
 	base, err := r.commands().Run(ctx, "merge-base", c.SHA, head)
 	if exitCode(err) == 1 {
 		c.Unrelated = true
@@ -137,6 +146,9 @@ func (c *ConflictComparison) compare(ctx context.Context, r Repo, head string) e
 		}
 	} else if err != nil {
 		return err
+	}
+	if !shared {
+		return nil
 	}
 	changed := map[string]bool{}
 	for i, tip := range []string{head, c.SHA} {

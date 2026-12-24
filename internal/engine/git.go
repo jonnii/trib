@@ -166,12 +166,33 @@ func (r Repo) fetch(ctx context.Context, branch string) error {
 	if !isHotfixBranch(branch) { // which may not be there, and comes with the copies below
 		args = append(args, "+refs/heads/"+branch+":"+remoteBranchRef(branch))
 	}
-	_, err := r.commands().Remote(ctx, append(args, protocol.FetchRefspecs()...)...)
+	args = append(args, protocol.FetchRefspecs()...)
+	r.deepen(ctx, args)
+	_, err := r.commands().Remote(ctx, args...)
 	if err == nil {
 		fetched.Store(r.Dir, time.Now())
 	}
 	return err
 }
+
+// deepen does a fetch that also gets the history that a shallow clone lacks. Without that,
+// work that landed long ago looks as if it never did. If it fails, trib goes on with what
+// there is, and this process doesn't try again.
+func (r Repo) deepen(ctx context.Context, fetch []string) {
+	if shallow, ok := r.shared("shallow"); !ok || shallow == "" {
+		return
+	}
+	if _, tried := deepened.LoadOrStore(r.Dir, true); tried {
+		return
+	}
+	// It can be a lot, but only once.
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	r.commands().Run(ctx, append(slices.Clone(fetch), "--unshallow")...)
+}
+
+// deepened has the repositories that deepen dealt with, by directory.
+var deepened sync.Map
 
 // fetched has when each repository was last fetched into, by directory.
 var fetched sync.Map
@@ -184,10 +205,8 @@ func (r Repo) fetchedWithin(d time.Duration) bool {
 // pushTag points the remote's tag at commit, unless someone moved it from old
 // first. An empty old means the tag must not exist yet.
 func (r Repo) pushTag(ctx context.Context, name, commit, old string) error {
-	ref := git.Tag(name).String()
-	_, err := r.commands().Remote(ctx, "push", "--quiet", "--no-verify",
-		"--force-with-lease="+ref+":"+old, remoteName, commit+":"+ref)
-	return err
+	tx := git.Transaction{{Ref: git.Tag(name), Old: old, New: commit}}
+	return r.commands().Push(ctx, remoteName, tx)
 }
 
 func (r Repo) config(tree string) (*Config, error) {

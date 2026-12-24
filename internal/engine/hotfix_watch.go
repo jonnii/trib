@@ -84,7 +84,7 @@ func (h *hotfixer) round(ctx context.Context) (busy bool, err error) {
 		return false, nil
 	}
 	// The rest of Watch fetches too, unless it is busy with something.
-	if h.moved || !h.repo.fetchedWithin(2*h.every) && !(h.page.quiet() && h.repo.fetchedWithin(catchUp)) {
+	if h.moved || !h.page.recentFetch(h.repo, h.every) {
 		if err := h.repo.fetch(ctx, h.branch); err != nil {
 			return false, err
 		}
@@ -260,7 +260,7 @@ func (s *stageHotfixes) landNext(ctx context.Context, config *Config, ref, head 
 		return false, err
 	}
 	s.cleanRequests(ctx, stale)
-	s.about = map[string]Request{}
+	s.about = map[RequestID]Request{}
 	for _, q := range requests {
 		s.about[q.id()] = q
 	}

@@ -110,13 +110,13 @@ func (f Hotfix) SkippedResults() string {
 	for _, c := range f.Checks {
 		by[c.State] = append(by[c.State], c.Name)
 	}
-	said := ""
+	var said strings.Builder
 	for _, state := range []CheckState{CheckStateFailed, CheckStatePassed} {
 		if len(by[state]) > 0 {
-			said += fmt.Sprintf("; %s %s since", strings.Join(by[state], ", "), state)
+			fmt.Fprintf(&said, "; %s %s since", strings.Join(by[state], ", "), state)
 		}
 	}
-	return said
+	return said.String()
 }
 
 // hotfixLines returns the hotfixes of each stage that has some. Work that is on its way there
