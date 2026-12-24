@@ -934,6 +934,10 @@ which never run a hotfix. An open pull request holds a hotfix like any other wor
 `trib promote production` then proposes the newest hotfix, and a person still decides. The page
 lists it beside what is ready from main.
 
+To show a hotfix on the page before there is anything to push, run `trib start` on its branch.
+That and `trib commit` put a `Trib-Hotfix-For: production` trailer in the commits of a branch that
+`trib hotfix` made. It only says what the work is, and changes nothing about how it lands.
+
 If there is no time for a check, a hotfix can skip it, with the reason:
 
 ```
@@ -1047,7 +1051,8 @@ each worker runs, for how long, and what waits for one.
 
 A [hotfix](#hotfixes) is orange, on a line of its own beside the branch that starts at the
 commit that the environment had. The line joins the branch at the commit that brought the
-hotfix there, and is dotted while that is on its way. It is red if a person has to help.
+hotfix there, and is dotted while that is on its way. It is red if a person has to help. Work
+begun with `trib hotfix` is orange from the start, and so is its way through the queue to the branch.
 
 On wide screens the work is listed beside the river until you select something.
 On a phone, details open full screen with matching events below them.
@@ -1826,6 +1831,7 @@ Run `script/lint` to check Go changes since the branch split from
 `origin/main`. Pass a different base to check just one part of a stack,
 or `--all` to check the full tree without Git history. The script uses
 mise when available and falls back to building the same linter with Go.
+The fast stage runs `script/lint --all` on every candidate tree.
 
 For the documentation site, see [Building the docs](doc/README.md).
 

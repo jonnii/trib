@@ -50,8 +50,9 @@ type lander struct {
 	triageAfter time.Time
 	back        *Request // puts back what triage found, and is the first in line
 
-	risk    risks
-	groups  *groups           // nil unless trib tries several at once
+	risk   risks
+	groups *groups // nil unless trib tries several at once
+
 	tidied  time.Time         // when it last looked for landed branches to delete
 	refused map[string]string // branches that the remote doesn't let it delete, and where they are
 }

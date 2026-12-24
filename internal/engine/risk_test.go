@@ -39,7 +39,7 @@ func TestRiskyWorkIsTestedByItself(t *testing.T) {
 	if !seen {
 		t.Error("the queue doesn't say how risky it is")
 	}
-	for _, line := range strings.Split(b.said(), "\n") {
+	for line := range strings.SplitSeq(b.said(), "\n") {
 		if strings.Contains(line, " together (") && strings.Contains(line, "add-pay") {
 			t.Error(line)
 		}

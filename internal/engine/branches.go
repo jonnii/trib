@@ -27,6 +27,7 @@ type Branch struct {
 	OnSource string `json:"onSource,omitempty"` // git or the adapter that supplied On
 	On       string `json:"on,omitempty"`       // the branch it is stacked on, if that hasn't landed either
 	Pull     *Pull  `json:"pull,omitempty"`
+	Hotfix   string `json:"hotfix,omitempty"` // the stage that it is a hotfix for, if trib hotfix made it
 	Makers
 	Extent
 }
@@ -143,6 +144,10 @@ func (r Repo) branches(u *unlanded, head string, keep func(branch string) bool) 
 				own = append(own, c)
 				if !c.says() {
 					b.Commits++
+				}
+				// Others may build on a hotfix that has landed, or merge it.
+				if b.Hotfix == "" && c.mends != "" && !u.reach(u.tips[hotfixBranch(c.mends)])[c.sha] {
+					b.Hotfix = c.mends
 				}
 			}
 		}
