@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jonnii/trib/internal/config"
 	"github.com/jonnii/trib/internal/engine/scheduler"
 )
 
@@ -250,7 +251,13 @@ func (l *Local) runClean(ctx context.Context, job Job, out io.Writer, res *Resul
 // check runs a job's command in a checkout. It adds to the time in res, so that a
 // job that has to run twice says how long it really took.
 func (l *Local) check(ctx context.Context, job Job, dir, temp string, out io.Writer, res *Result) error {
-	shell := append(slices.Clone(l.with), "sh", "-c", job.Command)
+	with := l.with
+	// mise run already loads the checkout's environment and installs its tools.
+	// Keep custom wrappers, which can do more than supply the toolchain.
+	if config.RunsMise(job.Command) && slices.Equal(with, []string{"mise", "exec", "--"}) {
+		with = nil
+	}
+	shell := append(slices.Clone(with), "sh", "-c", job.Command)
 	cmd := l.command(ctx, dir, out, shell[0], shell[1:]...)
 	if job.Env != nil {
 		cmd.Env = onlyEnv(cmd.Env, job.Env)
