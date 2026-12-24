@@ -173,7 +173,7 @@ func (c *client) operate() {
 		if from == "" {
 			from = "unknown"
 		}
-		if err := t.Promote(c.ctx, "main", "production", to, from, false, true, 10*time.Minute, 20*time.Second); err != nil {
+		if err := t.Promote(c.ctx, "main", "production", to, from, false, WaitOptions{Timeout: 10 * time.Minute, Interval: 20 * time.Second}); err != nil {
 			c.say(c.name, "promoting "+short(to)+": "+err.Error())
 			continue
 		}
@@ -229,7 +229,7 @@ func (c *client) hotfix(id string) {
 			c.fail("%s still isn't a hotfix after %d tries", id, n)
 			return
 		}
-		err := c.trib().LandHotfix(c.ctx, "main", "production", "", true, time.Duration(c.IntN(2))*90*time.Second, 20*time.Second)
+		err := c.trib().LandHotfix(c.ctx, "main", "production", "", WaitOptions{Timeout: time.Duration(c.IntN(2)) * 90 * time.Second, Interval: 20 * time.Second})
 		if err == nil {
 			break
 		}

@@ -26,7 +26,7 @@ func TestSkippedRelease(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := a.Promote(ctx, "main", "production", skipped, first, false, false, 0, 0); err == nil || !strings.Contains(err.Error(), "no recorded pass") {
+	if err := a.Promote(ctx, "main", "production", skipped, first, false, WaitOptions{NoWait: true}); err == nil || !strings.Contains(err.Error(), "no recorded pass") {
 		t.Fatalf("client: %v", err)
 	}
 	for _, id := range []string{first, skipped, next} {

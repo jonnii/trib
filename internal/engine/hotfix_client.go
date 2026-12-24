@@ -6,13 +6,12 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/jonnii/trib/internal/protocol"
 )
 
 // LandHotfix is Land for work that goes on top of what a stage's environment runs.
-func (t *Trib) LandHotfix(ctx context.Context, main, stage, title string, wait bool, limit, every time.Duration) error {
+func (t *Trib) LandHotfix(ctx context.Context, main, stage, title string, wait WaitOptions) error {
 	branch, err := t.repo.commands().CurrentBranch(ctx)
 	if err != nil || branch == main {
 		return fmt.Errorf("a hotfix needs a branch of its own; make one with trib hotfix %s fix/something", stage)
@@ -49,16 +48,13 @@ func (t *Trib) LandHotfix(ctx context.Context, main, stage, title string, wait b
 	if err != nil {
 		return err
 	}
-	if !wait {
+	if wait.NoWait {
 		fmt.Fprintf(t.out, "not waiting; to see whether it landed, run trib hotfix %s\n", stage)
 		return nil
 	}
-	if limit > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, limit)
-		defer cancel()
-	}
-	if err := t.await(ctx, target, branch, request, every); err != nil {
+	ctx, cancel := wait.context(ctx)
+	defer cancel()
+	if err := t.await(ctx, target, branch, request, wait.Interval); err != nil {
 		return err
 	}
 	fmt.Fprintf(t.out, "it isn't on %s yet; to see what would change and put it there, run\n  trib promote %s\n", stage, stage)

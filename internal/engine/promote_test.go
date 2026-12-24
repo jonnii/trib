@@ -42,7 +42,7 @@ func (f *fixture) deploying(state string) {
 
 func (f *fixture) promote(from, commit string) error {
 	f.out.Reset()
-	return f.Promote(context.Background(), "main", "production", commit, from, false, true, 0, 20*time.Millisecond)
+	return f.Promote(context.Background(), "main", "production", commit, from, false, WaitOptions{Interval: 20 * time.Millisecond})
 }
 
 func (f *fixture) promoted() Promotion {
@@ -87,7 +87,7 @@ func TestPromoteFromTrib(t *testing.T) {
 	done := make(chan error, 1)
 	c := &fixture{newTrib(a.repo, a.backend, new(bytes.Buffer)), t, new(bytes.Buffer), a.log}
 	go func() {
-		done <- c.Promote(context.Background(), "main", "production", second, first, false, true, 0, 20*time.Millisecond)
+		done <- c.Promote(context.Background(), "main", "production", second, first, false, WaitOptions{Interval: 20 * time.Millisecond})
 	}()
 	eventually(t, "it is under way", func() bool { p := a.promoted(); return p.State == "deploying" && p.Started })
 	asked, _ := os.ReadFile(filepath.Join(b.repo.Dir, ".git", "asked-deploy"))

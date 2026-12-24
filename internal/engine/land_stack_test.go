@@ -38,7 +38,7 @@ func (f *fixture) calls() string {
 
 func (f *fixture) landStack(preview, abort bool) error {
 	f.out.Reset()
-	return f.LandStack(context.Background(), "main", "", false, preview, abort, 0, time.Millisecond)
+	return f.LandStack(context.Background(), "main", "", preview, abort, WaitOptions{NoWait: true, Interval: time.Millisecond})
 }
 
 // A tool can make one pull request of the whole stack, as Stackit does.
@@ -69,11 +69,11 @@ func TestLandingACombinedStack(t *testing.T) {
 			fourth := *c
 			fourth.Number = 4
 			b.answers("made", asJSON(t, adapter.StackPlan{Combines: true, Combined: &fourth, Members: p.Members}))
-			if err := b.ResumeStack(ctx, "main", 4, time.Second, time.Millisecond); err == nil || !strings.Contains(err.Error(), "isn't for #4") {
+			if err := b.ResumeStack(ctx, "main", 4, WaitOptions{Timeout: time.Second, Interval: time.Millisecond}); err == nil || !strings.Contains(err.Error(), "isn't for #4") {
 				t.Fatalf("wrong PR: %v", err)
 			}
 			b.answers("made", asJSON(t, p))
-			if err := b.ResumeStack(ctx, "main", 3, 200*time.Millisecond, time.Millisecond); err != ErrWaiting {
+			if err := b.ResumeStack(ctx, "main", 3, WaitOptions{Timeout: 200 * time.Millisecond, Interval: time.Millisecond}); err != ErrWaiting {
 				t.Fatalf("resume: %v", err)
 			}
 			if !abort {
@@ -101,12 +101,12 @@ func TestLandingACombinedStack(t *testing.T) {
 				t.Errorf("asked %q, want %q", got, want)
 			}
 			if !abort {
-				if err := b.ResumeStack(ctx, "main", 3, 0, time.Millisecond); err != nil {
+				if err := b.ResumeStack(ctx, "main", 3, WaitOptions{Interval: time.Millisecond}); err != nil {
 					t.Fatal(err)
 				}
 				return
 			}
-			if err := b.ResumeStack(ctx, "main", 3, time.Second, time.Millisecond); err == nil || !strings.Contains(err.Error(), "neither queued nor landed") {
+			if err := b.ResumeStack(ctx, "main", 3, WaitOptions{Timeout: time.Second, Interval: time.Millisecond}); err == nil || !strings.Contains(err.Error(), "neither queued nor landed") {
 				t.Fatalf("withdrawn: %v", err)
 			}
 			b.stackReviews(pulls)
@@ -212,7 +212,7 @@ func TestAStackThatIsHandedBackIsAStackAgain(t *testing.T) {
 	if err := a.repo.readReport(local, &s); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.awaitStack(ctx, "main", local, s, 0, time.Millisecond); err != ErrReturned {
+	if err := a.awaitStack(ctx, "main", local, s, WaitOptions{Interval: time.Millisecond}); err != ErrReturned {
 		t.Fatal(err)
 	}
 	if got := a.calls(); got != "plan ready back" {

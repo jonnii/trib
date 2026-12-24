@@ -52,7 +52,7 @@ func (f *fixture) ship(production *host, from, to string) {
 	c := &fixture{newTrib(f.repo, f.backend, new(bytes.Buffer)), f.t, new(bytes.Buffer), f.log}
 	done := make(chan error, 1)
 	go func() {
-		done <- c.Promote(context.Background(), "main", "production", to, from, false, true, 20*time.Second, 20*time.Millisecond)
+		done <- c.Promote(context.Background(), "main", "production", to, from, false, WaitOptions{Timeout: 20 * time.Second, Interval: 20 * time.Millisecond})
 	}()
 	eventually(f.t, "it is under way", func() bool {
 		p := f.promoted()
@@ -65,7 +65,7 @@ func (f *fixture) ship(production *host, from, to string) {
 }
 
 func (f *fixture) landHotfix() error {
-	return f.LandHotfix(context.Background(), "main", "production", "", true, 20*time.Second, 20*time.Millisecond)
+	return f.LandHotfix(context.Background(), "main", "production", "", WaitOptions{Timeout: 20 * time.Second, Interval: 20 * time.Millisecond})
 }
 
 func (f *fixture) hotfixTip() string { return f.atRemote("refs/heads/" + hotfixBranch("production")) }

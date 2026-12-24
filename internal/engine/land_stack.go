@@ -49,7 +49,7 @@ func (t *Trib) stackProgram(ref, target string) (string, error) {
 // LandStack hands over all of the current branch's stack, to land at once. The adapter for
 // stacks says what is in it and gets it ready, on this machine and with the access of whoever
 // runs this. What it says is only believed as far as the commits show it.
-func (t *Trib) LandStack(ctx context.Context, target, title string, wait, preview, abort bool, limit, every time.Duration) error {
+func (t *Trib) LandStack(ctx context.Context, target, title string, preview, abort bool, wait WaitOptions) error {
 	branch, err := t.repo.commands().CurrentBranch(ctx)
 	if err != nil || branch == target {
 		return errors.New("run trib land --stack from the submitted stack tip")
@@ -153,11 +153,11 @@ func (t *Trib) LandStack(ctx context.Context, target, title string, wait, previe
 	if err != nil {
 		return err
 	}
-	if !wait {
+	if wait.NoWait {
 		t.sayResume(target, s)
 		return nil
 	}
-	return t.awaitStack(ctx, target, local, s, limit, every)
+	return t.awaitStack(ctx, target, local, s, wait)
 }
 
 // stackTime is how long an adapter gets to change things. Nothing else waits for it.
@@ -378,15 +378,11 @@ func (t *Trib) handOverCombined(ctx context.Context, ref, target, title string, 
 	return nil
 }
 
-func (t *Trib) awaitStack(ctx context.Context, target, local string, s localStack, limit, every time.Duration) error {
-	waiting := ctx
-	if limit > 0 {
-		var cancel context.CancelFunc
-		waiting, cancel = context.WithTimeout(ctx, limit)
-		defer cancel()
-	}
+func (t *Trib) awaitStack(ctx context.Context, target, local string, s localStack, wait WaitOptions) error {
+	waiting, cancel := wait.context(ctx)
+	defer cancel()
 	lands := s.lands()
-	err := t.await(waiting, target, lands.Branch, lands.Commit, every)
+	err := t.await(waiting, target, lands.Branch, lands.Commit, wait.Interval)
 	switch {
 	case err == nil:
 		return t.finishStack(ctx, target, local, s, true)
@@ -455,7 +451,7 @@ func (t *Trib) finishStack(ctx context.Context, target, local string, s localSta
 
 // ResumeStack follows an existing request for a combined pull request, or tidies up after it
 // landed. It never prepares, submits or withdraws work, so any clone can do it.
-func (t *Trib) ResumeStack(ctx context.Context, target string, number int, limit, every time.Duration) error {
+func (t *Trib) ResumeStack(ctx context.Context, target string, number int, wait WaitOptions) error {
 	if number <= 0 {
 		return errors.New("expected the number of the combined pull request")
 	}
@@ -499,5 +495,5 @@ func (t *Trib) ResumeStack(ctx context.Context, target string, number int, limit
 	if m.stack == nil || m.stack.Combined == nil || *m.stack.Combined != *c || !slices.Equal(m.stack.Members, s.Plan.Members) {
 		return fmt.Errorf("the request in the queue isn't for #%d as it is now", number)
 	}
-	return t.awaitStack(ctx, target, "", s, limit, every)
+	return t.awaitStack(ctx, target, "", s, wait)
 }
