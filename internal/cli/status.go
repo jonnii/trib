@@ -37,7 +37,7 @@ func writeStatus(w io.Writer, s *engine.Snapshot) error {
 	for _, st := range s.Stages {
 		writeStage(out, st)
 	}
-	s.Queue.WriteStatus(out)
+	writeQueue(out, s.Queue)
 	return out.Flush()
 }
 

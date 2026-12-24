@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -327,11 +326,6 @@ func TestAClosedPullRequestEndsTheWork(t *testing.T) {
 	b.closes(last)
 	if got := state(); got != "closed" {
 		t.Errorf("closed: %q", got)
-	}
-	var out bytes.Buffer
-	sayBranches(&out, a.queued().Branches)
-	if said := out.String(); strings.Contains(said, "being worked on") || !strings.Contains(said, "pull request #1 was closed") {
-		t.Errorf("status says %q", said)
 	}
 	last.Merged = true
 	b.closes(last)
