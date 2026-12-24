@@ -11,7 +11,6 @@ import (
 	"time"
 
 	cfg "github.com/jonnii/trib/internal/config"
-	"github.com/jonnii/trib/internal/protocol"
 )
 
 // Manifest is what putting a commit in an environment would change there, and how far
@@ -208,25 +207,13 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 	} else {
 		m.To = it[0]
 	}
-	history := map[string]stagePasses{before.Name: passes}
-	runs := map[string]Timing{} // what trib ran on a commit, by stage and commit
-	for _, s := range config.Stages {
-		rep, err := t.repo.report(s.Name)
-		if err != nil {
-			return nil, err
-		}
-		for _, timing := range rep.Timings {
-			good := !slices.ContainsFunc(timing.Checks, func(c CheckTime) bool { return c.State != "passed" })
-			if _, ok := runs[s.Name+" "+timing.Commit]; !ok && good {
-				runs[s.Name+" "+timing.Commit] = timing
-			}
-		}
-		if s.Name == stage.Name {
-			break
-		}
-	}
-	found, _, err := t.repo.evidence(to)
+	history, err := t.repo.manifestHistory(config, stage)
 	if err != nil {
+		return nil, err
+	}
+	history.passes[before.Name] = passes
+	history.line = on
+	if history.found, _, err = t.repo.evidence(to); err != nil {
 		return nil, err
 	}
 	mine := config
@@ -236,7 +223,7 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 			return nil, err
 		}
 	}
-	if m.Proof, err = t.proofs(mine, stage, on, to, found, runs, history); err != nil {
+	if m.Proof, err = t.proofs(mine, stage, to, history); err != nil {
 		return nil, err
 	}
 
@@ -266,7 +253,15 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 	if from == to {
 		return m, nil
 	}
-	if err := t.changes(m, config, on, low, high, runs, history); err != nil {
+	// The changes in a rollback are on the line being taken away.
+	// Use evidence up to its newest commit for every change in the range.
+	if m.Back {
+		history.line = on
+		if history.found, _, err = t.repo.evidence(high); err != nil {
+			return nil, err
+		}
+	}
+	if err := t.changes(m, config, low, high, history); err != nil {
 		return nil, err
 	}
 	out, err := t.repo.git("diff", "--no-ext-diff", "--no-renames", "--numstat", from, to)
@@ -278,7 +273,7 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 			m.Files, m.Added, m.Cut = m.Files+1, m.Added+added, m.Cut+cut
 		}
 	}
-	if err := t.lookFor(m, config, stage, from, to); err != nil {
+	if err := t.lookFor(m, config, stage, history.reports); err != nil {
 		return nil, err
 	}
 	m.lookAtHotfixes()
@@ -313,94 +308,9 @@ func (v stagePasses) refusal(line []string, before Stage, commit, ref string) st
 	return ""
 }
 
-// proofs says how a commit got through the stages before one.
-func (t *Trib) proofs(config *Config, until Stage, line []string, commit string, found map[string]string, runs map[string]Timing, history map[string]stagePasses) ([]Proof, error) {
-	proofs := []Proof{}
-	skipped, _, err := t.repo.skips(commit)
-	if err != nil {
-		return nil, err
-	}
-	var since hotfixReport
-	if len(skipped) > 0 {
-		if err := t.repo.readReport(protocol.Hotfixes+until.Name, &since); err != nil {
-			return nil, err
-		}
-	}
-	for _, s := range config.Stages {
-		if s.Name == until.Name {
-			break
-		}
-		passes, ok := history[s.Name]
-		if !ok {
-			var err error
-			passes, err = t.repo.stagePasses(s)
-			if err != nil {
-				return nil, err
-			}
-			history[s.Name] = passes
-		}
-		tagged := passes.latest
-		verdict := passes.verdict(line, commit)
-		ran, here := runs[s.Name+" "+commit]
-		if s.Environment != "" {
-			p := Proof{Name: s.Name, By: ProofNone}
-			switch verdict {
-			case VerificationVerified:
-				p.By, p.Commit = ProofRun, commit
-				if here {
-					p.Time = &ran.Time
-				}
-			case VerificationSuperseded:
-				p.By, p.Commit = ProofLater, tagged
-			case VerificationUnverified, VerificationHotfix:
-				// No recorded environment pass.
-			}
-			proofs = append(proofs, p)
-			continue
-		}
-		checks, err := t.planChecks(config, s, commit, found)
-		if err != nil {
-			return nil, err
-		}
-		for _, c := range checks {
-			p := Proof{Name: c.name, By: ProofNone}
-			i := slices.IndexFunc(ran.Checks, func(r CheckTime) bool { return r.Name == c.name })
-			switch {
-			case c.evidence != "":
-				p.By, p.Commit = ProofCommit, c.evidence
-				if landed, err := t.repo.landed(c.evidence); err != nil {
-					return nil, err
-				} else if landed {
-					p.By = ProofLand
-				}
-			case i >= 0:
-				p.By, p.Commit, p.Time = ProofRun, commit, &ran.Time
-			case verdict == VerificationVerified:
-				p.By, p.Commit = ProofRun, commit
-			case verdict == VerificationSuperseded:
-				p.By, p.Commit = ProofLater, tagged
-			}
-			if p.By == ProofNone && slices.Contains(skipped, c.name) {
-				p.By = ProofSkipped
-				if run := since.run(commit); run != nil && slices.ContainsFunc(run.Checks, func(r CheckStatus) bool { return r.Name == c.name && r.State == "passed" }) {
-					p.By, p.Commit, p.Time = ProofRun, commit, run.Ended
-				}
-			}
-			proofs = append(proofs, p)
-		}
-	}
-	return proofs, nil
-}
-
-// landed says whether trib made a commit to land some work.
-func (r Repo) landed(commit string) (bool, error) {
-	out, err := r.git("log", "-1", "--format="+trailers(landedTrailer), commit)
-	return out != "", err
-}
-
 // changes lists what is on the branch after one commit, up to another.
-func (t *Trib) changes(m *Manifest, config *Config, line []string, low, high string, runs map[string]Timing, history map[string]stagePasses) error {
-	n := slices.Index(line, low) - slices.Index(line, high)
+func (t *Trib) changes(m *Manifest, config *Config, low, high string, history *manifestHistory) error {
+	n := slices.Index(history.line, low) - slices.Index(history.line, high)
 	list, err := t.repo.history(high, 0, min(n, mostChanges))
 	if err != nil {
 		return err
@@ -413,11 +323,6 @@ func (t *Trib) changes(m *Manifest, config *Config, line []string, low, high str
 		return err
 	}
 	files, err := t.repo.touched(low, high)
-	if err != nil {
-		return err
-	}
-	// Evidence is about files and not about a commit, so what is known now will do for all.
-	found, _, err := t.repo.evidence(high)
 	if err != nil {
 		return err
 	}
@@ -437,7 +342,7 @@ func (t *Trib) changes(m *Manifest, config *Config, line []string, low, high str
 		if len(then.Stages) > 1 {
 			first = then.Stages[1]
 		}
-		if change.Proof, err = t.proofs(then, first, line, c.SHA, found, runs, history); err != nil {
+		if change.Proof, err = t.proofs(then, first, c.SHA, history); err != nil {
 			return err
 		}
 		m.Changes = append(m.Changes, change)
@@ -555,7 +460,8 @@ func (r Repo) touched(low, high string) (map[string][]touchedFile, error) {
 }
 
 // lookFor finds what in a manifest deserves a look.
-func (t *Trib) lookFor(m *Manifest, config *Config, stage Stage, from, to string) error {
+func (t *Trib) lookFor(m *Manifest, config *Config, stage Stage, reports map[string]Report) error {
+	from, to := m.From, m.To.SHA
 	say := func(format string, args ...any) { m.Look = append(m.Look, fmt.Sprintf(format, args...)) }
 	specs := append([]string{":(top)" + cfg.File}, pathspecs(stage.Notice)...)
 	if !slices.ContainsFunc(stage.Notice, func(p string) bool { return !strings.HasPrefix(p, "!") }) {
@@ -603,10 +509,7 @@ func (t *Trib) lookFor(m *Manifest, config *Config, stage Stage, from, to string
 		if s.Name == stage.Name {
 			break
 		}
-		rep, err := t.repo.report(s.Name)
-		if err != nil {
-			return err
-		}
+		rep := reports[s.Name]
 		if rep.Clean != nil && len(rep.Clean.Failed) > 0 {
 			say("%s failed when it was last run from nothing, on %s.", strings.Join(rep.Clean.Failed, " and "), short(rep.Clean.Commit))
 		}
