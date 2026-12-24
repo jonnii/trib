@@ -52,7 +52,11 @@ func inspectCommand(ctx context.Context, flags *flag.FlagSet, args []string) err
 	case "explain":
 		return t.Explain(ctx, ref, only, asJSON)
 	case "events":
-		return t.SayEvents(ctx, ref, last, asJSON, follow, 3*time.Second)
+		var every time.Duration
+		if follow {
+			every = 3 * time.Second
+		}
+		return t.StreamEvents(ctx, ref, every, eventPrinter(os.Stdout, ref, last, asJSON, follow))
 	case "times":
 		return t.Times(ctx, ref)
 	case "serve":

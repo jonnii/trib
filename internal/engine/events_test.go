@@ -83,14 +83,44 @@ func TestEventsOfALanding(t *testing.T) {
 			t.Errorf("%s was written down again", kind)
 		}
 	}
-	a.out.Reset()
-	if err := a.SayEvents(context.Background(), "main", 500, false, false, time.Second); err != nil {
+	var history strings.Builder
+	err := a.StreamEvents(t.Context(), "main", 0, func(events []Event) error {
+		for _, e := range events {
+			fmt.Fprintln(&history, e)
+		}
+		return nil
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
-	for _, line := range []string{"  started: Add x (work)\n", "  landed: Add x (work) as ", "  handed back: break it (bad): good failed"} {
-		if !strings.Contains(a.out.String(), line) {
-			t.Errorf("%q isn't in:\n%s", line, a.out)
+	for _, line := range []string{"started: Add x (work)\n", "landed: Add x (work) as ", "handed back: break it (bad): good failed"} {
+		if !strings.Contains(history.String(), line) {
+			t.Errorf("%q isn't in:\n%s", line, history.String())
 		}
+	}
+}
+
+func TestStreamEventsFollowsOnlyNewEvents(t *testing.T) {
+	a, b := twoMachines(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	writer := newEventLog(b.repo, "main")
+	if err := writer.add(ctx, []Event{{Kind: "first"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	err := a.StreamEvents(ctx, "main", time.Millisecond, func(events []Event) error {
+		for _, e := range events {
+			got = append(got, e.Kind)
+		}
+		if len(got) == 1 {
+			return writer.add(ctx, []Event{{Kind: "next"}}, nil)
+		}
+		cancel()
+		return nil
+	})
+	if err != nil || !slices.Equal(got, []string{"first", "next"}) {
+		t.Fatalf("got %v, err %v", got, err)
 	}
 }
 

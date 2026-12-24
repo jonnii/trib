@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"maps"
 	"slices"
 	"strconv"
@@ -527,9 +526,10 @@ func (t *Trib) Events(branch string) ([]Event, error) {
 	return t.reading.log.read()
 }
 
-// SayEvents prints what happened, oldest first: the last n, or with follow also what
-// happens from then on.
-func (t *Trib) SayEvents(ctx context.Context, branch string, n int, asJSON, follow bool, every time.Duration) error {
+// StreamEvents delivers the current history (even if empty), oldest first.
+// With a positive interval it then polls for new events until cancellation.
+// The callback must treat the log as read-only.
+func (t *Trib) StreamEvents(ctx context.Context, branch string, every time.Duration, emit func([]Event) error) error {
 	if shared, err := t.repo.hasRemote(); err != nil {
 		return err
 	} else if !shared {
@@ -548,28 +548,21 @@ func (t *Trib) SayEvents(ctx context.Context, branch string, n int, asJSON, foll
 		if err != nil {
 			return err
 		}
-		if first {
-			if len(events) == 0 && !follow {
-				fmt.Fprintf(t.out, "nothing has been written down about %s yet; trib watch does that\n", branch)
-			}
-			events = events[max(0, len(events)-n):]
+		// Walk back from the newest event so an idle poll only checks one.
+		start := len(events)
+		for start > 0 && events[start-1].N > last {
+			start--
 		}
-		for _, e := range events {
-			if e.N <= last {
-				continue
-			}
-			last = e.N
-			if asJSON {
-				data, err := json.Marshal(e)
-				if err != nil {
-					return err
-				}
-				fmt.Fprintf(t.out, "%s\n", data)
-			} else {
-				e.print(t.out)
+		events = events[start:]
+		if len(events) > 0 {
+			last = events[len(events)-1].N
+		}
+		if first || len(events) > 0 {
+			if err := emit(events); err != nil {
+				return err
 			}
 		}
-		if !follow {
+		if every <= 0 {
 			return nil
 		}
 		select {
@@ -578,10 +571,6 @@ func (t *Trib) SayEvents(ctx context.Context, branch string, n int, asJSON, foll
 		case <-time.After(every):
 		}
 	}
-}
-
-func (e Event) print(out io.Writer) {
-	fmt.Fprintf(out, "%s  %s\n", e.Time.Local().Format("2006-01-02 15:04:05"), e)
 }
 
 // String says what happened, in one line.
