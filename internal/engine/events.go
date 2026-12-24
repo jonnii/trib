@@ -81,9 +81,11 @@ const (
 	WorkHeld       = "work-held"
 	WorkReleased   = "work-released" // it no longer has to wait
 	WorkReturned   = "work-returned"
-	PullOpened     = "pull-opened"
-	PullReviewed   = "pull-reviewed"
-	PullClosed     = "pull-closed"
+	// By put it before all other work.
+	WorkPrioritized = "work-prioritized"
+	PullOpened      = "pull-opened"
+	PullReviewed    = "pull-reviewed"
+	PullClosed      = "pull-closed"
 
 	// About the branch itself.
 	WorkLanded         = "work-landed"
@@ -612,6 +614,8 @@ func (e Event) String() string {
 		said = "held: " + work
 	case WorkReleased:
 		said = "queued again: " + work
+	case WorkPrioritized:
+		said = "put first by " + e.By + ": " + work
 	case WorkReturned:
 		said = "handed back: " + work
 	case WorkLanded:

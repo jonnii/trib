@@ -261,6 +261,9 @@ func (l *lander) holdBack(u *unlanded, head string, requests []Request) error {
 			continue
 		}
 		v, err := l.waitsFor(u, config, head, q)
+		if err == nil && v == nil {
+			v, err = l.makesWay(u, head, q)
+		}
 		if err != nil {
 			return err
 		}

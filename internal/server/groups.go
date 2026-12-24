@@ -39,7 +39,7 @@ func grouped(events []engine.Event) [][]string {
 	)
 	for i, e := range events {
 		switch e.Kind {
-		case engine.WorkHandedOver, engine.WorkHeld, engine.WorkReleased, engine.WorkChecking, engine.WorkLanded, engine.WorkReturned:
+		case engine.WorkHandedOver, engine.WorkHeld, engine.WorkReleased, engine.WorkChecking, engine.WorkLanded, engine.WorkReturned, engine.WorkPrioritized:
 			if way[e.Branch] == "" {
 				way[e.Branch] = fmt.Sprintf("landing %d", e.N)
 			}
