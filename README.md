@@ -1218,6 +1218,63 @@ Work on trib goes through its own queue. Commit with `script/trib commit`, then 
 `script/trib land` on your branch. Run `git fetch origin tag confidence/fast --force`
 first if your clone doesn't have the newest version.
 
+### The Git protocol
+
+Run `trib status` to refresh a clone, then inspect the local copies with Git.
+For a repository with a queue on `main` and a stage called `fast`, try
+
+```sh
+git for-each-ref --format='%(refname) %(objectname:short)' refs/trib
+git show refs/trib/queue/main:report.json
+git log -1 --format=%B refs/remotes/origin/main
+git log --first-parent --format=%s refs/trib/passes/fast
+```
+
+A ref may be absent until its first update. A report is a commit with a
+single file, `report.json`. Read the tip for the latest state. Only the
+event log and pass history below need a walk through earlier commits.
+
+| Ref | Who writes it and what it points to |
+| --- | --- |
+| `refs/tags/confidence/<stage>` | The verifier marks the commit that passed the stage. |
+| `refs/tags/env/<stage>` | The watcher records the commit it observed running. |
+| `refs/trib/passes/<stage>` | The verifier records earlier passes as commit IDs in commit subjects. |
+| `refs/trib/branches/<branch>` | Each clone mirrors a remote branch here on fetch. These copies stay local. |
+| `refs/trib/requests/<target>/<branch>` | The client submits a marker commit whose only parent is the requested tip. |
+| `refs/trib/queue/<target>` | The watcher reports the current attempt and recent decisions. |
+| `refs/trib/workers/<target>` | The watcher advertises its capabilities and activity to clients. |
+| `refs/trib/live/<stage>` | The verifier reports progress and recent results. |
+| `refs/trib/events/<target>` | The watcher publishes batches of events and periodically compacts the history. |
+| `refs/trib/hotfixes/<stage>` | The watcher reports hotfix activity for the stage. |
+| `refs/trib/promote/asked/<stage>` | The client publishes the latest promotion request. |
+| `refs/trib/promote/done/<stage>` | The watcher reports promotion attempts and their outcomes. |
+
+#### Following a landing
+
+1. The client pushes the work and a request. A slash in the target name
+   becomes `%2F`. A client restricted to branches can put the marker under
+   `refs/heads/trib/requests/` with the same suffix. Older clients put a
+   `Trib-Land` trailer on the submitted tip.
+2. The watcher checks the proposed merge with the target. The marker ID
+   identifies the attempt. Its parent supplies the work to merge. A later
+   push to the work branch can invalidate the request.
+3. The watcher rechecks the requests and pushes the target update, marker
+   removals and associated reports and events atomically. The target must
+   fast-forward. A lease on each marker prevents deleting a replacement
+   request. A lease on the event log protects concurrent appends.
+4. If the push loses its reply, the watcher fetches again. If the target
+   already contains the merge, the landing succeeded. The merge carries
+   a `Trib-Landed` trailer so clients can find it after the marker is gone.
+
+#### Following verification
+
+A `Trib-Evidence` trailer records a passing check. Its key depends on the
+check inputs and command, so a reworded commit can reuse the result.
+The confidence tag gives the current answer. When moving an existing tag,
+the verifier records the displaced commit in the pass history in the same
+atomic update. It checks the expected old values of both refs. A watcher
+can read a repository that has a confidence tag and no pass history.
+
 ### Measuring verification cost
 
 Run these from the repository root. The first measures JSON encoding, decoding
