@@ -584,13 +584,21 @@ The link remembers the branch and shows where it landed while it is in the recen
 On wide screens the right column shows work and recent landings until you select something.
 On a phone, details open full screen with matching events below them.
 
-The river ends in the branch, drawn like `git log` with its tags: each stage is a label on the
-commit it is at, so stages at the same commit share a line, and the commits between them are
-what the later stage doesn't have yet. More than four of those fold up. Pick a label to see
-how the branch got there, newest at the top. The line gets darker at each stage's tag, and turns red where a
-check fails. Commits that were quarantined leave it for a line beside it, and those that
-were put back join it again. An hour after main was mended, that folds into one row, as do
-long stretches in which nothing broke.
+The river ends in the branch, drawn like `git log` with its tags: each stage is a label on
+the commit it is at, so stages at the same commit share a line, and the commits between them
+are what the later stage doesn't have yet. More than four of those fold up. Pick a label to
+see how the branch got there, newest at the top.
+
+While a stage is on its way to a newer commit, a line of its own runs left of the branch,
+from the commit it has passed to the one it will be at if all goes well, where its label
+waits as an outline. The line is hatched while the checks run or trib deploys, with how long
+that has taken and usually takes. It is dotted while something else goes first, and red with
+a cross where a check failed.
+
+The line of the branch gets darker at each stage's tag, and turns red where a check fails.
+Commits that were quarantined leave it for a line beside it, and those that were put back
+join it again. An hour after main was mended, that folds into one row, as do long stretches
+in which nothing broke.
 
 What happened is beside the river, newest first, and grows as it happens. On a phone it stays at
 the bottom of the screen. Pick a stage, a commit or a piece of work, or search, and only the

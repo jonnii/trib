@@ -3,9 +3,11 @@ package engine
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -39,6 +41,11 @@ func TestLaterStagesGiveWay(t *testing.T) {
 		return done
 	}
 
+	var mu sync.Mutex
+	var turns []bool
+	slow.Turn = func(running bool) { mu.Lock(); defer mu.Unlock(); turns = append(turns, running) }
+	said := func() string { mu.Lock(); defer mu.Unlock(); return fmt.Sprint(turns) }
+
 	slowDone := run(later, slow)
 	eventually(t, "it runs while there is nothing else", func() bool { return starts() == 1 })
 	urgentDone := run(first, urgent)
@@ -47,9 +54,15 @@ func TestLaterStagesGiveWay(t *testing.T) {
 	if starts() != 1 {
 		t.Error("it ran next to work to land")
 	}
+	if got := said(); got != "[true false]" {
+		t.Errorf("want it to say that it runs and then that it waits, got %s", got)
+	}
 	os.WriteFile(at("landed"), nil, 0o644)
 	<-urgentDone
 	eventually(t, "it starts over after that", func() bool { return starts() == 2 })
+	if got := said(); got != "[true false true]" {
+		t.Errorf("want it to say that it runs again, got %s", got)
+	}
 
 	// Another one, of any later stage or a search for what broke one, waits for its turn.
 	next := run(behindOf(first), Job{Check: "next", Commit: head, Command: "touch " + at("next")})

@@ -4,6 +4,7 @@ import * as events from "./events.js";
 import { checksText, drawFlow, layout } from "./flow.js";
 import { isWeb, listMatches, listStretch, matcher, more, overview } from "./lists.js";
 import { act, open as openPromotion, ready, shownCommit, underWay, view as viewPromotion } from "./promote.js";
+import { lanesOf } from "./lanes.js";
 import { logLine, logOf, shows } from "./log.js";
 import { colorLevels, drawRiver } from "./river.js";
 import { gateOf, headline, rows, troubled } from "./rows.js";
@@ -287,6 +288,8 @@ function drawWork(bad) {
   const spot = spotOf(log, pieces);
   plan = layout($("flow").clientWidth, upper);
   put($("bands"), plan.bands.map(band));
+  plan.lanes = lanesOf(data).filter(l => log.some(line => line.labels?.some(o => o.key === `next ${l.name}`)));
+  $("log").style.setProperty("--more", Math.max(0, plan.lanes.length - 1) + log.filter(l => l.side).length);
   put($("log"), log.map(line => logLine(line, matches ? null : view.show, line === spot?.line)));
   // How high a line is depends on its text.
   plan.log = log.map((line, i) => ({ ...line, y: $("log").offsetTop + $("log").children[i].offsetTop, height: $("log").children[i].offsetHeight }));

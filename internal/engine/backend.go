@@ -43,6 +43,9 @@ type Job struct {
 	Aside bool
 	// Since changes when what earlier runs left can't be trusted any more, on any machine.
 	Since string `json:"-"`
+	// Turn, if there is one, hears when a job that gives way to others gets its turn, and when
+	// it has to stop for them and wait again.
+	Turn func(running bool) `json:"-"`
 	// Doubt, if there is one, hears what the job printed when it failed in a way that
 	// earlier runs could be the reason for, before it runs again from nothing.
 	Doubt func(output []byte, took time.Duration) `json:"-"`

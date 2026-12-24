@@ -80,6 +80,10 @@ func (b *behind) Run(ctx context.Context, job Job, out io.Writer) (res Result, e
 	enough := time.NewTimer(b.limit)
 	defer enough.Stop()
 	patient := true
+	turn := job.Turn
+	if turn == nil {
+		turn = func(bool) {}
+	}
 	for {
 		busy, changed := b.first.now()
 		for patient && busy {
@@ -93,6 +97,7 @@ func (b *behind) Run(ctx context.Context, job Job, out io.Writer) (res Result, e
 			busy, changed = b.first.now()
 		}
 		waited := time.Since(start)
+		turn(true)
 		var output bytes.Buffer
 		run, stop := context.WithCancel(ctx)
 		gaveWay, ended := make(chan bool, 1), make(chan struct{})
@@ -117,6 +122,7 @@ func (b *behind) Run(ctx context.Context, job Job, out io.Writer) (res Result, e
 		interrupted := <-gaveWay && err != nil && ctx.Err() == nil
 		stop()
 		if interrupted {
+			turn(false)
 			continue
 		}
 		res.Queue += waited
