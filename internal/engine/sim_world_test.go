@@ -80,6 +80,7 @@ type stays struct{ why, main string }
 // move is a push that changed a ref that everybody shares.
 type move struct {
 	by, kind, ref, commit string
+	at                    time.Time
 }
 
 // outage is a time during which the environment makes checks fail.
@@ -94,6 +95,12 @@ func (w *world) down() bool {
 func (w *world) ended(before time.Time) bool {
 	at := before.Sub(w.start)
 	return slices.ContainsFunc(w.outage, func(o outage) bool { return o.to <= at && at < o.to+10*time.Minute })
+}
+
+// hasPassed says whether any commit had passed the first stage by then. Until one has, trib
+// has no files to go back to, so it can't quarantine what breaks main.
+func (w *world) hasPassed(by time.Time) bool {
+	return slices.ContainsFunc(w.moves, func(m move) bool { return m.ref == "refs/tags/confidence/fast" && m.at.Before(by) })
 }
 
 // party is somebody with a clone. All of its git commands go through run.
@@ -306,7 +313,7 @@ func (p *party) kill(when string) {
 func (p *party) moved(kind, ref, commit string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.moves = append(p.moves, move{p.name, kind, ref, commit})
+	p.moves = append(p.moves, move{p.name, kind, ref, commit, time.Now()})
 	if kind == "quarantine" {
 		if p.sorting {
 			p.seen["quarantines while one was open"]++
@@ -714,5 +721,26 @@ func TestQuarantineOnlyMovesMainOutOfLine(t *testing.T) {
 	}
 	if len(p.moves) != 3 || !slices.Equal(quarantined, []string{"rollback"}) || p.seen["quarantines while one was open"] != 0 {
 		t.Fatalf("wrong quarantine history: %+v", p.moves)
+	}
+}
+
+func TestHandingBackForABrokenMainIsOnlyFairBeforeItEverPassed(t *testing.T) {
+	passed := time.Now()
+	for _, tc := range []struct {
+		name  string
+		moves []move
+		fair  bool
+	}{
+		{"nothing passed", nil, true},
+		{"it passed afterwards", []move{{ref: "refs/tags/confidence/fast", at: passed.Add(2 * time.Minute)}}, true},
+		{"only main moved", []move{{ref: "refs/heads/main", at: passed}}, true},
+		{"it passed before", []move{{ref: "refs/tags/confidence/fast", at: passed}}, false},
+	} {
+		w := &world{simOptions: simOptions{quarantines: true}, seen: map[string]int{}, moves: tc.moves, start: passed}
+		w.judge = &party{world: w}
+		w.rightly(Verdict{Request: "a7b17df4", Time: passed.Add(time.Minute), Why: "a failed once merged with main at 31eef342, where a fails without this work too"})
+		if fair := len(w.wrong) == 0; fair != tc.fair {
+			t.Errorf("%s: fair = %v, want %v", tc.name, fair, tc.fair)
+		}
 	}
 }

@@ -1169,7 +1169,9 @@ that matters on your branch, leave both flags off.
 
 It never quarantines anything if more than 32 commits are unverified, while a check is known to have
 passed when it shouldn't, or for a failure in a later
-stage, since that doesn't stop work from landing. If main breaks again before a
+stage, since that doesn't stop work from landing. Nor can it before any commit has passed,
+since there are no verified files to go back to. Until main passes for the first time, work
+that fails because main is broken is handed back. If main breaks again before a
 quarantine is over, the new suspects join it.
 
 To bring back what stays in quarantine, fix it on a new branch. If it came from a branch that
@@ -1257,7 +1259,7 @@ It has to settle within a few hours, on its own clock, and then:
 - the tags were only ever on commits that are good
 - nothing is in line, held or in quarantine any more, and nothing landed twice
 - no work was handed back, reverted or left in quarantine without something wrong with it,
-  unless checks were flaky
+  unless checks were flaky, or main was broken before any commit had passed
 
 The code base is made up too: lines that define a symbol, use one or are a bug. So the
 simulator can tell by itself what is good, and doesn't have to believe trib.
