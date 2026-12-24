@@ -538,7 +538,7 @@ function tip(dot) {
   dot.node?.classList.add("pointed");
   for (const t of plan.ties) if (t.a === dot.piece || t.a.group && t.a.group === dot.piece.group) t.node?.classList.add("pointed");
   const p = dot.piece, held = holder(p.group ?? [p]), band = plan.bands.find(b => b.key === dot.band);
-  tip.replaceChildren(el("b", "", p.title), el("span", "", [`${p.author}, ${age(since(p.at))} ago`, p.trouble, p.group || p.stack ? `stack of ${sizeOf(p.group ?? [p])}${held ? `, ${held.why}` : ""}` : "", checksText(p), p.lines ? `${plural(p.lines, "line")} changed` : "", band.name, band.note].filter(Boolean).join(" · ")));
+  tip.replaceChildren(el("b", "", p.title), el("span", "", [`${p.author}, ${age(since(p.at))} ago`, p.putFirst, p.madeWay, p.trouble, p.group || p.stack ? `stack of ${sizeOf(p.group ?? [p])}${held ? `, ${held.why}` : ""}` : "", checksText(p), p.lines ? `${plural(p.lines, "line")} changed` : "", band.name, band.note].filter(Boolean).join(" · ")));
   tip.style.left = `${Math.max(0, Math.min(dot.x + 10, $("flow").clientWidth - tip.offsetWidth))}px`;
   tip.style.top = `${dot.y + 12}px`;
 }

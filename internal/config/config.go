@@ -8,7 +8,9 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -32,6 +34,8 @@ type Config struct {
 	} `yaml:"adapters"`
 	// Approval has patterns for the files that only change with a person's approval.
 	Approval []string `yaml:"approval"`
+	// Cleanup is how long after work landed trib deletes its branch, or "never".
+	Cleanup string `yaml:"cleanup"`
 	// Hooks are programs that Watch runs when something happens, by event. Like an
 	// adapter's, these are only the names: a hook called x runs trib-hook-x.
 	Hooks map[string]string `yaml:"hooks"`
@@ -145,6 +149,9 @@ func (c *Config) validate() error {
 	if len(c.Approval) > 0 && c.Adapters.Forge == "" {
 		return errors.New("approval needs an adapter for the forge, which knows who approved what")
 	}
+	if _, _, err := parseCleanup(c.Cleanup); err != nil {
+		return err
+	}
 	for event, name := range c.Hooks {
 		if !validName.MatchString(name) {
 			return fmt.Errorf("the hook for %s must be a name of lowercase letters, digits, - or _, not %q", event, name)
@@ -194,6 +201,33 @@ func (c *Config) validate() error {
 	return nil
 }
 
+// DefaultCleanup is how long branches stay after they landed if trib.yaml doesn't say.
+const DefaultCleanup = time.Hour
+
+// CleanupAfter says how long after work landed its branch goes, and whether it does at all.
+func (c *Config) CleanupAfter() (after time.Duration, on bool) {
+	after, on, err := parseCleanup(c.Cleanup)
+	return after, on && err == nil
+}
+
+func parseCleanup(text string) (after time.Duration, on bool, err error) {
+	switch text {
+	case "":
+		return DefaultCleanup, true, nil
+	case "never", "off", "false", "no":
+		return 0, false, nil
+	}
+	if days, ok := strings.CutSuffix(text, "d"); ok {
+		n, err := strconv.Atoi(days)
+		if err == nil && n > 0 && n <= 3650 {
+			return time.Duration(n) * 24 * time.Hour, true, nil
+		}
+	} else if after, err := time.ParseDuration(text); err == nil && after > 0 {
+		return after, true, nil
+	}
+	return 0, false, fmt.Errorf("cleanup must be how long branches stay after they landed, such as 1h or 7d, or never, not %q", text)
+}
+
 // Stage finds a stage by name. An empty name means the first one.
 func (c *Config) Stage(name string) (Stage, error) {
 	if name == "" {
@@ -226,7 +260,8 @@ const RiskHook = "risk"
 // Check is a shell command and the files that its answer depends on. In trib.yaml it
 // is only the command if it doesn't declare any.
 type Check struct {
-	Run string
+	Run  string
+	Mise []string // tasks run in order, expanded into Run when decoding
 	// Files are patterns for the only files that the command gets to see, so that a
 	// pass can't depend on any others. Without them it sees all.
 	Files []string
@@ -239,12 +274,21 @@ func (c *Check) UnmarshalYAML(node *yaml.Node) error {
 	if node.Kind != yaml.MappingNode {
 		return node.Decode(&c.Run)
 	}
+	var hasCommand bool
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		key, value := node.Content[i], node.Content[i+1]
 		var err error
 		switch key.Value {
-		case "run":
-			err = value.Decode(&c.Run)
+		case "run", "mise":
+			if hasCommand {
+				return fmt.Errorf("line %d: specify only one command per check (run or mise)", key.Line)
+			}
+			hasCommand = true
+			if key.Value == "run" {
+				err = value.Decode(&c.Run)
+			} else {
+				c.Mise, c.Run, err = decodeMise(resolve(value))
+			}
 		case "files":
 			if err = value.Decode(&c.Files); err == nil && len(c.Files) == 0 {
 				err = fmt.Errorf("line %d: files is empty; leave it out if the check needs all of them", key.Line)

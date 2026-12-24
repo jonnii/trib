@@ -256,7 +256,7 @@ func TestABranchGoesOnWhileItsWorkIsChecked(t *testing.T) {
 // Else what fails only because the branch is broken goes ahead of what mends it, each time.
 func TestPlaceIsNotKeptWhereTheBranchIsBroken(t *testing.T) {
 	q := Request{Branch: "work", SHA: "a7b17df4", Time: time.Now()}
-	var l lander
+	l := lander{Trib: &Trib{}}
 	l.out = io.Discard
 	l.about = map[RequestID]Request{q.id(): q}
 	l.handBack(Verdict{Request: q.id(), Why: "test failed once merged with main"})

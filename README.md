@@ -61,6 +61,57 @@ trib serve                     # show the same on a web page
 Each check runs in its own checkout, so files that you haven't committed aren't
 there, including ignored ones such as your `node_modules`.
 
+### Projects using mise
+
+If the project already has a task that checks everything, use `trib init -mise check`.
+This picks the task directly, even when there are GitHub Actions workflows. It writes
+the names you give it without running mise or checking that the tasks exist.
+
+To split the work across workers, repeat `-mise`. For example, a Go project with a
+web app and recorded demos can use
+
+```sh
+trib init -mise check:go -mise web:install,check:web -mise check:vhs
+```
+
+```yaml
+checks:
+  check-go:
+    mise: check:go
+  check-web:
+    mise: ["web:install", "check:web"]
+  check-vhs:
+    mise: check:vhs
+stages:
+  - name: fast
+    checks: [check-go, check-web, check-vhs]
+```
+
+A list runs in order in one checkout. The web check can use the packages installed
+by its first task. If installation fails, the check stops there. Separate checks can
+run at the same time, so avoid also running an aggregate task that repeats them.
+
+Use either `mise` or `run` in a check. Use literal task names, with `run` for shell
+commands or arguments. The usual `files` and `env` settings apply. Mise can set additional
+variables from the checkout.
+
+A `mise` check with `files` also gets mise's own configuration, lockfiles and task folders,
+and version files such as `.node-version`, wherever they are in the repository. So upgrading
+a tool or editing a task reruns it. List what else its tasks need, such as scripts in other
+folders, `.env` files, or a `go.mod` or `package.json` that mise takes a version from.
+
+A version such as `latest` or `26` can mean another release on each machine, and evidence
+doesn't tell them apart. `trib commit` and `trib init` warn about those until you commit the
+`mise.lock` that `mise lock` writes.
+
+Install mise on each machine that runs checks. TRIB runs `mise run --force` for each
+task so a kept checkout's timestamps cannot skip it. It sets
+`MISE_TRUSTED_CONFIG_PATHS` to the checkout for those commands only. Review the
+configuration as executable code. Update the watcher and clients before using
+`checks.mise` in a shared repository.
+
+### Running checks
+
 As many checks run at once as the machine has cores. If your checks use all cores by
 themselves, as most test suites do, that can make them slow enough to time out. Then pass
 `-jobs 2` or so to `trib commit`, `trib run` and `trib watch`.
@@ -348,7 +399,8 @@ last merge carries the evidence.
 
 If the work conflicts or a check fails, it is handed back: `trib land` prints why
 and exits with status 1, and the rest goes ahead. Fix the branch and run
-`trib land` again: the branch keeps the place in line that it had. To have another go with the
+`trib land` again: the branch keeps the place in line that it had, unless main was already broken
+without it, because then what mends main has to go first. To have another go with the
 same commits, for example because main was broken, run `trib land -again`. A check has to fail
 twice before trib hands work back for it, so
 that a flaky one rarely does.
@@ -383,6 +435,61 @@ permission to delete request refs. Some hosted agent environments let a client p
 branches but no other refs. There the request is a branch, `trib/requests/<target>/<branch>`,
 which the worker removes in the same way. If that can't be pushed either, or the worker is
 older, `trib land` says so and uses the empty commit instead.
+
+### Branches that landed
+
+An hour after work landed, `trib watch -land` deletes its branch on the remote. **This is on
+unless you turn it off**, also for work that landed before you updated to a version that does
+this. Your main branch has all of the commits, so nothing is lost. Say in `trib.yaml` how
+long branches should stay:
+
+```yaml
+cleanup: 7d # or 90m, 12h and so on, or never
+```
+
+A branch only goes if all of this is true:
+
+- trib landed its work, by itself or with a branch on top of it. trib leaves branches alone
+  that were merged in another way, and those that have no commits of their own yet.
+- Main has all of it, and nobody has pushed to it since.
+- No open pull request is from it or into it. trib only knows that with an
+  [adapter for the forge](#asking-for-a-persons-approval), and deletes nothing while that
+  can't answer.
+- No branch that hasn't landed builds on it.
+- Its work wasn't taken out of main again. Whoever mends that may need the branch.
+
+It never deletes the main branch, hotfix branches, or another branch that trib lands work on.
+If the remote protects a branch, that stays. If you land long-lived branches with
+`trib land`, such as one for each release, protect them or use `cleanup: never`.
+
+You can go on using a branch after it is gone: pushing to it or running `trib land` makes it
+again. Your own clone keeps its copy. `trib events` says which branches were deleted, and
+`trib events -json` has the commit that each was at, so this brings one back:
+
+```
+git push origin <commit>:refs/heads/<branch>
+```
+
+To see what would go before it does, run this. It deletes nothing, and also says which
+branches stay although main has all of them, and why:
+
+```
+$ trib cleanup -dry-run
+trib watch -land deletes a branch 1h after its work landed on main. This only shows which.
+
+Due now (1)
+  add-a-thing     3f2a9c1e
+
+Due later (1)
+  fix-the-thing   91c7d0b2  in 40m
+
+Stay, though main has all of them (1)
+  next-thing      5be01f7a  it may be new, without commits of its own yet
+```
+
+It works with any version that runs `trib watch`, so you can look before you update that.
+
+trib looks every 5 minutes and deletes at most 50 at a time, so the first time can take a while.
 
 ### Hearing of conflicts early
 
@@ -453,6 +560,9 @@ If the agent's sandbox stops the command anyway, nothing is lost: the work stays
 are still running. If the sandbox also ends whatever the command started, checks that passed
 still count, but one that takes longer than a command may run never passes. Have the agent
 use `git commit` there, and `trib land` to get the answer.
+
+Cloud machines often start from a shallow clone. trib needs the history to tell what has landed,
+so its first command there fetches the rest.
 
 An agent has to be able to write to `.git` and reach your git server. Some sandboxes allow
 neither at first. Codex keeps `.git` read-only and the network off, for example. trib
@@ -905,6 +1015,7 @@ yet, then what is queued, in groups that land on the
 same run of the checks, and then what is being checked. Work that was handed back or that
 waits for an approval sits at the side.
 
+What people put first is purple, at the left end of the queue, and work that made way for it says so.
 A branch whose pull request was closed isn't in the river any more, even if nobody deleted it.
 It is listed under "Closed pull requests" until a new commit or reopening it brings it back.
 
@@ -1189,7 +1300,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends postgresql
 
 Checks run as the user `checks`, without root. They don't get the container's variables. If
 your tools need some, name them in `TRIB_ENV`, such as `TRIB_ENV="RUSTUP_HOME CARGO_HOME"`.
-`TRIB_WITH` is the command that each check runs through, `mise exec --` in this image.
+`TRIB_WITH` wraps shell checks with `mise exec --` in this image. A `mise:` check
+already loads the tools and environment, so the worker skips that exact wrapper.
+Custom wrappers still run. Workers receive the expanded command over the existing
+protocol. Older workers with the default wrapper may load mise twice.
+
+Allow for tool downloads on a cold worker. Mise can install the whole tool list,
+including development tools. A project with a Cargo-backed tool may need Cargo in
+its worker image. The checks user can reuse installed tools on the same worker.
+Each worker needs its own tools and each check must prepare its own project dependencies.
 
 ### The image for trib itself
 

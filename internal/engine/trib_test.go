@@ -340,6 +340,11 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	t.Parallel()
+	return newSerialFixture(t)
+}
+
+func newSerialFixture(t *testing.T) *fixture {
+	t.Helper()
 	repo := Repo{Dir: t.TempDir()}
 	out := &bytes.Buffer{}
 	f := &fixture{newTrib(repo, newLocal(repo, 2), out), t, out, filepath.Join(t.TempDir(), "log")}

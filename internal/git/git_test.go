@@ -2,8 +2,8 @@ package git
 
 import (
 	"errors"
-	"maps"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"

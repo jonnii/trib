@@ -53,7 +53,7 @@ func TestEventsNameTheRunTheyBelongTo(t *testing.T) {
 	}
 	var kinds []string
 	for _, e := range runs[first] {
-		kinds = append(kinds, e.Kind)
+		kinds = append(kinds, string(e.Kind))
 		if e.Kind == WorkChecking && (e.Among != 3 || e.From != "" || e.Base != base) {
 			t.Errorf("tried together: %+v", e)
 		}
