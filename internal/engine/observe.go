@@ -27,16 +27,16 @@ type observer struct {
 
 // knownWork is what events say about the refs they come from.
 type knownWork struct {
-	head       string            // the newest commit of the branch
-	tips       map[string]string // of each branch with work, by name
-	handed     map[string]string // what was handed over on each branch, if nothing newer is there
-	passed     map[string]string // the commit that each stage's tag is at
-	running    map[string]string // the commit that each environment runs
-	promotions map[string]string // the state of each promotion, by stage and id
+	head       string                    // the newest commit of the branch
+	tips       map[string]string         // of each branch with work, by name
+	handed     map[string]string         // what was handed over on each branch, if nothing newer is there
+	passed     map[string]string         // the commit that each stage's tag is at
+	running    map[string]string         // the commit that each environment runs
+	promotions map[string]PromotionState // the state of each promotion, by stage and id
 }
 
 func newKnownWork() *knownWork {
-	return &knownWork{tips: map[string]string{}, handed: map[string]string{}, passed: map[string]string{}, running: map[string]string{}, promotions: map[string]string{}}
+	return &knownWork{tips: map[string]string{}, handed: map[string]string{}, passed: map[string]string{}, running: map[string]string{}, promotions: map[string]PromotionState{}}
 }
 
 // take brings what is known up to date with an event.
@@ -65,7 +65,7 @@ func (k *knownWork) take(e Event) {
 	case EnvironmentChanged:
 		k.running[e.Stage] = e.Commit
 	case PromotionChanged:
-		k.promotions[e.Stage+" "+e.ID] = e.State
+		k.promotions[e.Stage+" "+e.ID] = PromotionState(e.State)
 	}
 }
 
@@ -201,7 +201,7 @@ func (o *observer) news(known *knownWork) (events []Event, err error) {
 			if known.promotions[stage.Name+" "+p.ID] == p.State {
 				continue
 			}
-			e := Event{Kind: PromotionChanged, Stage: stage.Name, Commit: p.Commit, ID: p.ID, State: p.State, By: p.By, Why: p.Why, URL: p.URL, Time: p.Accepted}
+			e := Event{Kind: PromotionChanged, Stage: stage.Name, Commit: p.Commit, ID: p.ID, State: string(p.State), By: p.By, Why: p.Why, URL: p.URL, Time: p.Accepted}
 			if p.Ended != nil {
 				e.Time = *p.Ended
 			}

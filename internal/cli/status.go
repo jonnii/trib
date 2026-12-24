@@ -146,7 +146,7 @@ func writeEnvironment(out io.Writer, s engine.StageSnapshot) {
 		}
 	}
 	if len(e.Promotions) > 0 {
-		if p := e.Promotions[0]; p.Ended == nil || p.State != "done" && time.Since(*p.Ended) < 24*time.Hour {
+		if p := e.Promotions[0]; p.Ended == nil || p.State != engine.PromotionStateDone && time.Since(*p.Ended) < 24*time.Hour {
 			fmt.Fprintf(out, "  %s\n", p)
 		}
 	}

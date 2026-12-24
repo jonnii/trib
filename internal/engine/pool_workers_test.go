@@ -1,0 +1,44 @@
+package engine
+
+import (
+	"io"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+func TestLatePollCannotTakeAReassignedJob(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := newPool(Repo{}, testPassword, io.Discard)
+		offer := Offer{Name: "worker", Take: map[string]int{Other: 1}, Most: 1}
+		first := make(chan attemptID, 1)
+		worker := p.register(offer, first)
+		task := &task{job: Job{Check: "test"}, ctx: t.Context()}
+		p.put(task)
+		old := <-first
+		// Let the first attempt expire before the poll writes its response.
+		time.Sleep(p.quiet)
+		synctest.Wait()
+		next := make(chan attemptID, 1)
+		current := p.register(offer, next)
+		if sent, ok := p.collect(worker, first, old); ok {
+			t.Fatalf("expired poll received %+v", sent)
+		}
+		sent, ok := p.collect(current, next, "")
+		if !ok || sent.ID == string(old) || sent.ID != string(task.id) {
+			t.Fatalf("new poll got %+v, want %q", sent, task.id)
+		}
+		p.free(task)
+	})
+}
+
+func TestLateCancellationCannotWithdrawNewOffer(t *testing.T) {
+	p := newPool(Repo{}, testPassword, io.Discard)
+	offer := Offer{Name: "worker", Take: map[string]int{Other: 1}, Most: 1}
+	old, next := make(chan attemptID, 1), make(chan attemptID, 1)
+	worker := p.register(offer, old)
+	p.register(offer, next)
+	if _, ok := p.collect(worker, old, ""); ok || worker.asks != next {
+		t.Fatal("cancelled the new offer")
+	}
+}

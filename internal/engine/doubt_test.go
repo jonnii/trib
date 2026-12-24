@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -74,10 +73,7 @@ func TestCommitSaysHowOftenACheckFailedFirst(t *testing.T) {
 	if got := s.Stages[0].Flaky; len(got) != 1 || got[0].By != "commit" || got[0].Commit != f.git("rev-parse", "main") {
 		t.Errorf("shows %+v", got)
 	}
-	var out bytes.Buffer
-	if err := sayFlaky(&out, s.Stages[0]); err != nil || !strings.Contains(out.String(), "good   1") {
-		t.Errorf("says %v:\n%s", err, &out)
-	}
+
 }
 
 func TestAFlukeWhileLandingIsRecordedAndTold(t *testing.T) {

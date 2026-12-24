@@ -33,7 +33,7 @@ func writeQueue(out io.Writer, q *engine.Queue) {
 		fmt.Fprint(out, "empty")
 	}
 	if len(q.Landed) > 0 {
-		fmt.Fprintf(out, ", last landed %s after %s", short(q.Landed[0].Commit), engine.DurationText(time.Duration(q.Landed[0].Waited*float64(time.Second))))
+		fmt.Fprintf(out, ", last landed %s after %s", short(q.Landed[0].Commit), seconds(q.Landed[0].Waited))
 	}
 	fmt.Fprintln(out)
 	if q.Error != "" {
