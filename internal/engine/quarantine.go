@@ -153,10 +153,11 @@ func (l *lander) quarantine(ctx context.Context, head string, waiting int) (busy
 		l.retry.confirmed = true
 	}
 	why := fmt.Sprintf("%d waiting to land, and %s could have broken it", waiting, commits(len(suspects)))
-	message := fmt.Sprintf("Quarantine %s to keep %s working\n\n%s failed, with %s.\nThis brings back the files of %s, the last commit to pass. trib puts back what didn't break it.\n\n",
+	var message strings.Builder
+	fmt.Fprintf(&message, "Quarantine %s to keep %s working\n\n%s failed, with %s.\nThis brings back the files of %s, the last commit to pass. trib puts back what didn't break it.\n\n",
 		commits(len(suspects)), l.branch, short(head), why, short(base))
 	for _, s := range suspects {
-		message += quarantineTrailer + ": " + s + "\n"
+		message.WriteString(quarantineTrailer + ": " + s + "\n")
 	}
 	// The tag says that these files passed.
 	config, err := l.repo.config(base)
@@ -172,13 +173,13 @@ func (l *lander) quarantine(ctx context.Context, head string, waiting int) (busy
 		return false, err
 	}
 	for _, c := range checks {
-		message += trailer(c.name, c.key, 0) + "\n"
+		message.WriteString(trailer(c.name, c.key, 0) + "\n")
 	}
 	tree, err := l.repo.tree(base)
 	if err != nil {
 		return false, err
 	}
-	commit, err := l.repo.commitTree(ctx, message, tree, head)
+	commit, err := l.repo.commitTree(ctx, message.String(), tree, head)
 	if err != nil {
 		return false, err
 	}
@@ -507,7 +508,7 @@ func (r Repo) quarantined(head, ref string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, s := range strings.Fields(out) {
+	for s := range strings.FieldsSeq(out) {
 		if started, err := r.contains(head, s); err != nil {
 			return "", err
 		} else if started {

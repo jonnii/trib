@@ -442,7 +442,7 @@ func (w *world) checkProduction(place map[string]int, clients []*client) {
 func (w *world) keepsFixes(place map[string]int, clients []*client, d deployment) {
 	p := w.judge
 	parts := 0 // where the hotfixes part from main
-	for _, commit := range strings.Fields(w.setUp(p.repo.Dir, "rev-list", "--first-parent", d.from)) {
+	for commit := range strings.FieldsSeq(w.setUp(p.repo.Dir, "rev-list", "--first-parent", d.from)) {
 		if parts = place[commit]; parts > 0 {
 			break
 		}

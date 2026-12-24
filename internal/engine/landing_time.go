@@ -49,7 +49,7 @@ func readPhases(entry string, seconds float64) *LandingPhases {
 	var p LandingPhases
 	fields := map[string]*time.Duration{"approval": &p.Approval, "queue": &p.Queue, "verification": &p.Verification, "merge": &p.Merge}
 	var sum time.Duration
-	for _, field := range strings.Fields(entry) {
+	for field := range strings.FieldsSeq(entry) {
 		key, value, _ := strings.Cut(field, "=")
 		if dest, ok := fields[key]; ok {
 			d, err := time.ParseDuration(value)

@@ -425,7 +425,7 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 	var f *failure
 	// A revert has already got its own check to pass. If others were failing before
 	// it, they have their own culprits.
-	if errors.As(err, &f) && !(a.work[0].reverts != "" && l.knownBroken(head, f.checks)) {
+	if errors.As(err, &f) && (a.work[0].reverts == "" || !l.knownBroken(head, f.checks)) {
 		if l.quarantines && head != l.retry.commit && head != p.tagged && slices.ContainsFunc(f.checks, func(c plannedCheck) bool { return !l.passes(head, c) }) {
 			// It may be the branch that is broken. Verifying it comes next, and if it
 			// fails, the work can land without what broke it.

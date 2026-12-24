@@ -553,13 +553,13 @@ func (p *party) takenOut(ref string) (all []taken) {
 	}
 	for line := range strings.Lines(out) {
 		f := strings.Split(strings.TrimSpace(line), "\x00")
-		for _, commit := range strings.Fields(f[0]) {
+		for commit := range strings.FieldsSeq(f[0]) {
 			all = append(all, taken{commit, "quarantine"})
 		}
-		for _, commit := range strings.Fields(f[1]) {
+		for commit := range strings.FieldsSeq(f[1]) {
 			all = slices.DeleteFunc(all, func(t taken) bool { return t == taken{commit, "quarantine"} })
 		}
-		for _, commit := range strings.Fields(f[2]) {
+		for commit := range strings.FieldsSeq(f[2]) {
 			all = append(all, taken{commit, "revert"})
 		}
 	}

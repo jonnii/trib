@@ -464,8 +464,7 @@ func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) 
 		}
 	}
 	if err != nil {
-		var f *failure
-		if errors.As(err, &f) {
+		if f, ok := errors.AsType[*failure](err); ok {
 			t.retry.record(p.target, time.Now(), f.twice)
 			t.live.state("failed")
 			t.live.broke(p.target, f.checks, f.output)

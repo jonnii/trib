@@ -766,7 +766,7 @@ func TestHandingBackForABrokenMainIsOnlyFairBeforeItEverPassed(t *testing.T) {
 		{"only main moved", []move{{ref: "refs/heads/main", at: passed}}, true},
 		{"it passed before", []move{{ref: "refs/tags/confidence/fast", at: passed}}, false},
 	} {
-		w := &world{simOptions: simOptions{quarantines: true}, seen: map[string]int{}, moves: tc.moves, start: passed}
+		w := &world{quarantines: true, seen: map[string]int{}, moves: tc.moves, start: passed}
 		w.judge = &party{world: w}
 		w.rightly(Verdict{Request: "a7b17df4", Time: passed.Add(time.Minute), Why: "a failed once merged with main at 31eef342, where a fails without this work too"})
 		if fair := len(w.wrong) == 0; fair != tc.fair {
