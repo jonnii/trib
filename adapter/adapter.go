@@ -79,6 +79,8 @@ type Pull struct {
 	Title  string `json:"title"`
 	URL    string `json:"url"`
 	Draft  bool   `json:"draft,omitempty"`
+	// Stacked says that the forge has it in a stack, and so doesn't let its base change.
+	Stacked bool `json:"stacked,omitempty"`
 	// Ended is when a closed one was closed, and Merged says that it was merged then.
 	Ended  time.Time `json:"ended,omitzero"`
 	Merged bool      `json:"merged,omitempty"`
@@ -199,7 +201,7 @@ type Service struct {
 
 // DeployWithRunning is Deploy for an adapter that can also answer RunningRequests.
 func DeployWithRunning(deploy func(context.Context, DeployRequest) (DeployAnswer, error), running func(context.Context, RunningRequest) (RunningAnswer, error)) {
-	run(func(ctx context.Context) error { return either(ctx, "deploy", deploy, "running", running) })
+	run(func(ctx context.Context) error { return oneOf(ctx, on("deploy", deploy), on("running", running)) })
 }
 
 // Deploy is the main function of an adapter that answers DeployRequests.
@@ -219,21 +221,33 @@ func Forge(answer func(context.Context, PullsRequest) (PullsAnswer, error)) {
 
 // ForgeWithNews is Forge for an adapter that can also read what the forge sends.
 func ForgeWithNews(pulls func(context.Context, PullsRequest) (PullsAnswer, error), news func(context.Context, NewsRequest) (NewsAnswer, error)) {
-	run(func(ctx context.Context) error { return either(ctx, "pulls", pulls, "news", news) })
+	run(func(ctx context.Context) error { return oneOf(ctx, on("pulls", pulls), on("news", news)) })
 }
 
-// either answers one of two kinds of requests.
-func either[Q1, A1, Q2, A2 any](ctx context.Context, ask string, answer func(context.Context, Q1) (A1, error), other string, answerOther func(context.Context, Q2) (A2, error)) error {
+// handler answers one kind of request.
+type handler struct {
+	ask   string
+	serve func(context.Context, io.Reader) error
+}
+
+func on[Q, A any](ask string, answer func(context.Context, Q) (A, error)) handler {
+	return handler{ask, func(ctx context.Context, in io.Reader) error { return serve(ctx, in, os.Stdout, ask, answer) }}
+}
+
+// oneOf has the right one of several handlers answer.
+func oneOf(ctx context.Context, handlers ...handler) error {
 	data, err := io.ReadAll(os.Stdin)
 	if err != nil {
 		return fmt.Errorf("reading the request: %w", err)
 	}
 	var what struct{ Ask string }
 	json.Unmarshal(data, &what) // serve says it if that doesn't work
-	if what.Ask == other {
-		return serve(ctx, bytes.NewReader(data), os.Stdout, other, answerOther)
+	for _, h := range handlers {
+		if h.ask == what.Ask {
+			return h.serve(ctx, bytes.NewReader(data))
+		}
 	}
-	return serve(ctx, bytes.NewReader(data), os.Stdout, ask, answer)
+	return handlers[0].serve(ctx, bytes.NewReader(data))
 }
 
 func run(serve func(context.Context) error) {

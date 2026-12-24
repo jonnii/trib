@@ -128,7 +128,7 @@ func answer(ctx context.Context, repo github.Repo, req adapter.PullsRequest) (a 
 	}
 	a.Pulls = []adapter.Pull{}
 	for i, p := range chosen {
-		a.Pulls = append(a.Pulls, adapter.Pull{Head: p.Head.SHA, Branch: p.Head.Ref, Into: p.Base.Ref, Number: p.Number, Title: p.Title, URL: p.HTMLURL, Draft: p.Draft,
+		a.Pulls = append(a.Pulls, adapter.Pull{Head: p.Head.SHA, Branch: p.Head.Ref, Into: p.Base.Ref, Number: p.Number, Title: p.Title, URL: p.HTMLURL, Draft: p.Draft, Stacked: p.Stack != nil,
 			Reviews: slices.DeleteFunc(said[i], func(r adapter.Review) bool { return !trusted[slices.Index(people, r.By)] })})
 	}
 	return a, nil

@@ -3,8 +3,6 @@ package engine
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -103,20 +101,11 @@ func TestStackitSimulation(t *testing.T) {
 			// Simulate losing the finalizer after the merge. The replacement clone
 			// must never prepare or submit again, even if the utility branch vanished.
 			a.git("push", "-q", "origin", ":refs/heads/"+c.Branch)
-			dir := t.TempDir()
-			tool := filepath.Join(dir, "stackit")
-			script := fmt.Sprintf(`#!/bin/sh
-[ "$*" = "merge finalize --pr 3 --head %s --yes --no-interactive --json" ] || exit 9
-if [ ! -f "$0.done" ]; then touch "$0.done"; exit 1; fi
-echo '{"version":1,"state":"finalized","consolidation":{"pr":3,"sha":"%s","branch":"%s"}}'
-`, c.SHA, c.SHA, c.Branch)
-			if err := os.WriteFile(tool, []byte(script), 0755); err != nil {
-				t.Fatal(err)
-			}
-			if err := (stackClient{a.Trib, tool}).resume(ctx, "main", 3, time.Second, time.Millisecond); err == nil || !strings.Contains(err.Error(), "incomplete") {
+			if err := a.ResumeStack(ctx, "main", 3, time.Second, time.Millisecond); err == nil || !strings.Contains(err.Error(), "isn't finalized yet") {
 				t.Fatalf("interruption: %v", err)
 			}
-			if err := (stackClient{b.Trib, tool}).resume(ctx, "main", 3, time.Second, time.Millisecond); err != nil {
+			b.answers("finish", `{"done": true}`)
+			if err := b.ResumeStack(ctx, "main", 3, time.Second, time.Millisecond); err != nil {
 				t.Fatal(err)
 			}
 			if a.remoteMain() != head {

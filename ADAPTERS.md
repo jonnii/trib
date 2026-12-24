@@ -97,6 +97,53 @@ still has the old commits, and would land them. With an adapter, trib knows bett
 
 trib asks when work is handed over, and once a minute.
 
+### Landing a whole stack
+
+[`trib land --stack`](README.md#landing-a-stack-together) also asks the adapter for stacks, or the
+one with the forge's name if `stacks` isn't set. This runs where somebody hands the stack over and
+with their access, so install the adapter there. The watcher's token stays read-only.
+
+```json
+{"version": 1, "ask": "prepare", "remote": "origin", "target": "main", "branch": "user-api"}
+```
+
+```json
+{"members": [
+  {"branch": "user-model", "commit": "1f0aa9c2…", "into": "main", "number": 11, "url": "https://…"},
+  {"branch": "user-api", "commit": "5db743e8…", "into": "user-model", "number": 12, "url": "https://…"}],
+ "keep": "stack"}
+```
+
+That only says what is in the stack, from the bottom up, and changes nothing. trib checks that the
+branches are at these commits, that each has the work of the one below, and that people have
+approved them. Then it asks the same with that answer as `plan`, and the adapter gets the pull
+requests ready, so that the forge shows them as merged once the top one is on the target. trib may
+ask that again after an interruption. If it fails, it leaves things as they were.
+
+A tool that makes one more pull request of the whole stack says `"combines": true`, and once that is
+there, has it in `combined`, with the same fields as a member. Then that lands, and it can be
+approved in place of the members. `notes` are for the person who runs trib, and trib gives `keep` back
+as it is.
+
+```json
+{"version": 1, "ask": "finish", "remote": "origin", "target": "main", "landed": true, "plan": {…}}
+```
+
+```json
+{"done": true}
+```
+
+If `landed` is false, the stack won't land as it is, and the adapter puts everything back. Both
+questions have 5 minutes. An adapter that can't do this refuses them, and its branches land one by one.
+
+**With GitHub:** `trib-stacks-github` uses `TRIB_ADAPTER_GITHUB_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN`,
+or else the sign-in of `gh`, and has to be able to write pull requests. GitHub only marks the lowest
+pull request of a stack as merged when a commit is pushed to its base, and doesn't let the bases of
+the others change. So the adapter dissolves the stack and has every pull request go into the target.
+If the work is handed back, it changes the bases back and makes the stack again.
+
+**With Stackit:** `trib-stacks-stackit` runs `stackit merge`, 0.32 or newer.
+
 This repository uses `stacks: stackit` with `forge: github`. Stackit supplies
 published parent relationships. GitHub supplies reviews and pull request bases
 for approval checks. Creating branches locally with Stackit and handing them
@@ -110,6 +157,7 @@ when you also want to publish the stack for review.
 | Reads | what `stackit submit` pushed to `refs/stackit/metadata/` | the base of each open pull request |
 | Needs | only git | `TRIB_ADAPTER_GITHUB_TOKEN`, which can read pull requests |
 | Covers | stacks made with stackit, trees included | GitHub's stacks, and pull requests chained by hand |
+| Landing it whole | with one more pull request | with the pull requests themselves |
 
 stackit can create GitHub's stacks too. Then either adapter will do, and `stackit` needs
 no token. `github` can do without one for a public repository, but GitHub allows 60
@@ -117,12 +165,10 @@ requests an hour that way, which is too few for a busy queue.
 
 To exercise progressive landing and restacking with the Stackit CLI installed,
 run this from the repository root. It uses a temporary local remote and skips
-if either executable is missing from `PATH`.
+if `stackit` is missing from `PATH`.
 
 ```sh
-bin=$(mktemp -d)
-go build -o "$bin/trib-stacks-stackit" ./adapters/trib-stacks-stackit &&
-PATH="$bin:$PATH" go test ./internal/engine -run '^TestStackitProgressiveLanding$' -count=1 -v
+go test ./internal/engine -run '^TestStackitProgressiveLanding$' -count=1 -v
 ```
 
 ## Forge
@@ -155,7 +201,8 @@ unless it was merged.
 trib asks when work is handed over, and once a minute. For a Stackit consolidation, return the full current commit in `head` for every PR.
 Only reviews with an exact `commit` count for that request. The pull requests also say what
 builds on what, so on GitHub this makes the adapter for stacks unnecessary. If you name one
-anyway, that one counts.
+anyway, that one counts. `"stacked": true` on a pull request says that the forge has it in a stack
+and won't let its base change on its own.
 
 An adapter can also read what the forge sends when something changes. Whatever arrives at the
 page's `/hooks/forge` goes to the adapter on the machine that runs `trib serve`:
@@ -330,6 +377,8 @@ would run where the page or the command runs, because a person waits for the ans
 
 ## Where trib assumes a tool today
 
-The program itself assumes only git, with a remote called `origin`. `deploy/` assumes
+The program itself assumes only git, with a remote called `origin`, with one exception: what
+lands a stack that Stackit combined still reads Stackit's own format, and expects pull requests at
+`/pull/` and `refs/pull/` as on GitHub. That is to move behind the seam. `deploy/` assumes
 GitHub and Railway, because it is how trib runs for its own repository. It has the adapters
 for the forge and for deploying, and passes only their settings on.

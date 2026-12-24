@@ -36,7 +36,7 @@ type metadata struct {
 	} `json:"prInfo"`
 }
 
-func main() { adapter.Stacks(stacks) }
+func main() { adapter.StacksThatLand(stacks, prepare, finish) }
 
 func stacks(ctx context.Context, req adapter.StacksRequest) (a adapter.StacksAnswer, err error) {
 	if _, err := git(ctx, "", "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--prune",

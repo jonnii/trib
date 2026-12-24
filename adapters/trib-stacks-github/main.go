@@ -14,7 +14,7 @@ import (
 	"github.com/jonnii/trib/adapters/internal/github"
 )
 
-func main() { adapter.Stacks(stacks) }
+func main() { adapter.StacksThatLand(stacks, prepare, finish) }
 
 func stacks(ctx context.Context, req adapter.StacksRequest) (a adapter.StacksAnswer, err error) {
 	repo, err := github.Open(ctx, req.Remote)

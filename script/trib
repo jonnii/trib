@@ -5,14 +5,15 @@
 set -eu
 root=$(git rev-parse --show-toplevel)
 version=$(git rev-parse --verify --quiet 'refs/tags/confidence/fast^{commit}' || git rev-parse HEAD)
-bin="$root/.bin/trib-$version"
-if [ ! -x "$bin" ]; then
+bin="$root/.bin/$version"
+if [ ! -x "$bin/trib" ]; then
 	src=$(mktemp -d)
 	trap 'rm -rf "$src"' EXIT
 	git -C "$root" archive "$version" | tar -x -C "$src"
 	mkdir -p "$root/.bin"
-	(cd "$src" && go build -o "$bin.$$" .)
-	mv "$bin.$$" "$bin"
+	# With its adapters, because trib land --stack runs the one for stacks on this machine.
+	(cd "$src" && mkdir "$bin.$$" && go build -o "$bin.$$" ./apps/trib ./adapters/...)
+	mv "$bin.$$" "$bin" 2>/dev/null || rm -rf "$bin.$$"
 	rm -rf "$src"
 fi
-exec "$bin" "$@"
+PATH="$bin:$PATH" exec "$bin/trib" "$@"
