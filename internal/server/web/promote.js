@@ -1,6 +1,7 @@
 // Shows what a promotion would change and lets a person decide. What it shows comes from
 // manifest.json, and is about one commit, whatever becomes ready in the meantime.
 import { skipped, waitingFixes } from "./hotfixes.js";
+import { lanesOf } from "./lanes.js";
 import { more } from "./lists.js";
 import { age, el, list, plural, short, since } from "./words.js";
 
@@ -26,6 +27,20 @@ function held(data, s) {
   return parts.map(([n, what], i) => i ? `${n} for ${what}` : `${plural(n)} ${n > 1 ? "wait" : "waits"} for ${what}`).join(", ");
 }
 
+// lacking says why the newest commit that passed can't replace what a stage runs, because that
+// has a hotfix which the commit lacks, and what to wait for. It says nothing if it can.
+export function lacking(data, s) {
+  const e = s.environment, main = data.branch.replace(/^origin\//, ""), place = sha => data.commits.findIndex(c => c.sha === sha), ready = place(e?.ready);
+  // A commit that isn't in the report is older than all that are.
+  const older = (a, b) => b < 0 || a >= 0 && a < b;
+  const fix = e?.ready && e.hotfix?.fixes.find(f => f.live && !(f.in && (f.in === e.ready || older(ready, place(f.in)))));
+  if (!fix) return null;
+  const why = `${short(e.ready)} passed ${e.after}, but it doesn’t have the hotfix “${fix.title}” that ${s.name} runs. Promoting it would take that out again.`;
+  if (!fix.in) return { why, wait: e.hotfix.merge?.state === "returned" ? `The hotfix has to get into ${main} first, and trib couldn’t merge it.` : `Wait until the hotfix is in ${main} and has passed ${e.after}.` };
+  const at = place(fix.in), next = data.stages.find(o => o.behind > at), lane = next && lanesOf(data).find(l => l.name === next.name && l.to <= at);
+  return { why, wait: `Wait for ${short(data.commits[lane ? lane.to : at].sha)}, which has it${lane ? ` (${lane.note})` : next ? ` and still has to pass ${next.name}` : ""}.` };
+}
+
 // offers says what could be promoted to each stage that trib deploys to, where it comes from,
 // and why the rest can't. A hotfix and the branch can both be ready, and people choose.
 export function offers(data) {
@@ -34,14 +49,15 @@ export function offers(data) {
     const e = s.environment, busy = underWay(data, s), fixes = waitingFixes(s), from = [], ready = place(e.ready);
     if (fixes.length && !busy) from.push({ name: "hotfix", hotfix: true, commit: fixes[0].sha, title: fixes[0].title,
       note: [fixes.length > 1 ? `the newest of ${fixes.length}` : "", `goes on top of what ${s.name} runs`, skipped(fixes)].filter(Boolean).join(" · ") });
-    if (e.ready && !busy) {
+    const lacks = busy ? null : lacking(data, s);
+    if (e.ready && !busy && !lacks) {
       const has = fixes.length && fixes.every(f => f.in && ready >= 0 && place(f.in) >= ready);
       from.push({ name: main, commit: e.ready, title: data.commits[ready]?.title ?? short(e.ready),
         note: [e.newer > 1 ? `and ${plural(e.newer - 1, "earlier commit")}` : "", `passed ${e.after}`, has ? `has the ${fixes.length > 1 ? "hotfixes" : "hotfix"} too` : ""].filter(Boolean).join(" · ") });
     }
     const waits = held(data, s), news = going(data, s);
     return { stage: s.name, runs: e.running, from, news, bad: last(e)?.state === "failed" || last(e)?.state === "refused",
-      rest: busy ? "" : waits ? `${from.length ? "Newer: " : "Nothing to promote yet: "}${waits}.` : from.length ? "" : e.same ? "Nothing newer needs to go there." : "Nothing newer to promote." };
+      rest: busy ? "" : lacks ? `${from.length ? `Nothing from ${main} yet` : "Nothing to promote yet"}: ${lacks.why} ${lacks.wait}` : waits ? `${from.length ? "Newer: " : "Nothing to promote yet: "}${waits}.` : from.length ? "" : e.same ? "Nothing newer needs to go there." : "Nothing newer to promote." };
   });
 }
 
@@ -148,7 +164,8 @@ function decide(data, m) {
   const e = now(data), stage = data.stages.find(s => s.name === m.stage), to = short(m.to.sha);
   const verb = m.back ? "Go back to" : "Promote";
   if (looking.sent === m.to.sha && e?.running === m.to.sha && last(e)?.state === "done") return el("p", "", `${m.stage} runs ${to} now${{ passed: ", and it passed there", failed: ", but its checks fail there" }[stage.state] ?? ", and trib is checking it"}.`);
-  if (m.refused) return el("p", "why", `It can’t be promoted: ${m.refused}.`);
+  const lacks = m.refused && m.to.sha === e?.ready && lacking(data, stage);
+  if (m.refused) return el("p", "why", lacks ? `It can’t be promoted yet. ${lacks.why} ${lacks.wait}` : `It can’t be promoted: ${m.refused}.`);
   if (!e) return null;
   if (m.from !== (e.running ?? "")) return el("div", "decide", el("p", "why", `${m.stage} runs something else since you opened this.`), press("Look again", "again"));
   if (underWay(data, stage) || looking.sent && !going(data, stage)) return going(data, stage) ? null : el("p", "detail", "Asked trib watch to do it.");

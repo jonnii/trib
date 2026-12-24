@@ -2,6 +2,7 @@
 // stage is at, with all stages that are there, and what is between them.
 import { hotfixesOf, runsHotfix } from "./hotfixes.js";
 import { lanesOf } from "./lanes.js";
+import { lacking, underWay } from "./promote.js";
 import { failing, gateOf, openQuarantine, outage, quarantineOf, troubled } from "./rows.js";
 import { el, plural } from "./words.js";
 
@@ -54,10 +55,10 @@ export function logOf(data) {
   const left = quarantine ? quarantine.suspects.length : quarantineOf(data)?.out?.length ?? 0;
   places.forEach((i, n) => {
     for (const h of fixes.filter(h => h.base === i)) h.fixes.forEach(f => {
-      const s = stages[h.level], show = `stage ${h.stage}`;
+      const s = stages[h.level], show = `stage ${h.stage}`, lacks = f.runs && !underWay(data, s) && lacking(data, s);
       lines.push({ key: `hotfix ${f.sha}`, side: true, fix: f, line: h, title: f.title, show, labels: [
         { key: `fix ${f.sha}`, show, name: "hotfix", hotfix: true, bad: f.bad, note: f.note },
-        ...f.runs ? [{ key: show, name: h.stage, level: h.level, bad: troubled(s), note: s.state === "failed" ? failed(s) : doing[s.state] ? `${s.name}: ${doing[s.state]}` : "" }] : []] });
+        ...f.runs ? [{ key: show, name: h.stage, level: h.level, bad: troubled(s), note: s.state === "failed" ? failed(s) : doing[s.state] ? `${s.name}: ${doing[s.state]}` : lacks ? `${s.environment.after}’s version doesn’t have this hotfix, so it can’t go to ${s.name} yet` : "" }] : []] });
     });
     lines.push({ key: `at ${i}`, fixes: commits[i]?.hotfixes, labels: at.get(i).length ? at.get(i) : undefined, sha: commits[i]?.sha, title: commits[i]?.title ?? "", from: i, to: i, behind: i, level: level(i), water: water(i) });
     if (!i && left) lines.push({ key: "quarantine", side: true, labels: [{ key: "quarantine", name: `${left} in quarantine`, bad: true, note: quarantine ? "being sorted out" : "to be fixed" }], level: level(0), water: water(0) });
