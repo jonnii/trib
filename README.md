@@ -589,7 +589,7 @@ the commit it is at, so stages at the same commit share a line, and the commits 
 are what the later stage doesn't have yet. More than four of those fold up. Pick a label to
 see how the branch got there, newest at the top.
 
-While a stage is on its way to a newer commit, a line of its own runs beside the branch,
+While a stage is on its way to a newer commit, a line of its own runs left of the branch,
 from the commit it has passed to the one it will be at if all goes well, where its label
 waits as an outline. The line is hatched while the checks run or trib deploys, with how long
 that has taken and usually takes. It is dotted while something else goes first, and red with
