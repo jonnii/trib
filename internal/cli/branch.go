@@ -42,6 +42,6 @@ func branchCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 	case "drop":
 		return t.Drop(ctx, ref)
 	default:
-		return t.Hotfix(ctx, ref, flags.Arg(0), flags.Arg(1))
+		return hotfix(ctx, os.Stdout, t, ref, flags.Arg(0), flags.Arg(1))
 	}
 }

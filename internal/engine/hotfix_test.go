@@ -35,7 +35,7 @@ func inAHurry(t *testing.T) (a, b *fixture, staging, production *host, first, se
 
 func (f *fixture) hotfix(branch, file, content string, trailers ...string) {
 	f.t.Helper()
-	if err := f.Hotfix(context.Background(), "main", "production", branch); err != nil {
+	if _, _, err := f.StartHotfix(context.Background(), "main", "production", branch); err != nil {
 		f.t.Fatal(err)
 	}
 	f.write(file, content)
