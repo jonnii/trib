@@ -233,6 +233,7 @@ func sayBranches(out io.Writer, branches []Branch) {
 			continue
 		}
 		fmt.Fprintf(out, "  %s (%s)\n           %s\n", b.Title, b.Name, b.progress())
+		b.Extent.say(out, b.On, b.OnSource)
 		if p := b.Pull; p != nil {
 			fmt.Fprintf(out, "           %s\n", cmp.Or(p.why(), fmt.Sprintf("%s is approved: %s", p, p.URL)))
 		}
