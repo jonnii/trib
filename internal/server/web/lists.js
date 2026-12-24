@@ -30,6 +30,7 @@ function brief(p) {
   if (p.blockedBy) return `waits for ${p.blockedBy}`;
   if (p.why) return p.state === "held" && p.below ? `waits for ${p.below.pull ? `#${p.below.pull.number}` : `“${p.below.title}”`}` : p.why;
   if (p.stack) return `#${p.pull.number} · ${p.stack.members.length} PRs · ${approvalOf(p.stack)}`;
+  if (p.state === "review" && p.below?.pull) return `#${p.pull.number} on #${p.below.pull.number}`;
   if (p.pull) return `#${p.pull.number}${p.state === "closed" ? ` ${p.pull.state}` : ""}`;
   if (p.state === "draft") return `${p.commits ? plural(p.commits) : "no commits yet"}${p.on ? ", stacked" : ""}`;
   return "";
@@ -114,7 +115,15 @@ export function listStretch(data, stretch, pieces, by) {
       asleep.length ? more("dormant", `${asleep.length === 1 ? "1 branch" : `${asleep.length} branches`} with nothing new for over a day`, ...asleep.map(line)) : null, ...left];
   }
   const forge = data.queue.forge;
-  return [title, stretch.key === "review" && forge?.error ? el("p", "why", `can’t ask ${forge.from}: ${forge.error}`) : null, ...lines(stretch.key, of)];
+  const warning = stretch.key === "review" && forge?.error ? el("p", "why", `can’t ask ${forge.from}: ${forge.error}`) : null;
+  if (stretch.stacks?.length) {
+    const groups = stretch.stacks.map(group => el("section", "review-stack",
+      heading(`Stack · #${group[0].pull.number}`, `· ${group.length} to approve`),
+      ...lines(`stack ${group[0].name}`, group)));
+    return [title, warning, ...groups, ...(stretch.singles.length ?
+      [heading("Other pull requests"), ...lines("review", stretch.singles)] : [])];
+  }
+  return [title, warning, ...lines(stretch.key, of)];
 }
 
 // matcher returns what tells whether work matches a search, or null without one.

@@ -89,17 +89,26 @@ export function needs(data, pieces) {
         p.above.length ? `holds up ${p.above.length}` : ""].filter(Boolean).join(" · ") }))];
 }
 
-// stacked puts work that builds on other work right after that.
-function stacked(pieces) {
-  const all = new Set(pieces), sorted = new Set();
-  const add = p => {
-    if (sorted.has(p)) return;
-    sorted.add(p);
-    pieces.filter(o => o.below === p).forEach(add);
-  };
-  pieces.filter(p => !all.has(p.below)).forEach(add);
-  pieces.forEach(add);
-  return [...sorted];
+// Keep each stack together, starting at its base. Visit each branch once
+// even if the adapter reports a cycle or omits a parent.
+function stacksOf(pieces) {
+  const children = new Map(pieces.map(p => [p, []])), seen = new Set(), groups = [];
+  for (const p of pieces) children.get(p.below)?.push(p);
+  function visit(p, group) {
+    if (seen.has(p)) return;
+    seen.add(p);
+    group.push(p);
+    for (const child of children.get(p)) visit(child, group);
+  }
+  function start(p) {
+    if (seen.has(p)) return;
+    const group = [];
+    visit(p, group);
+    groups.push(group);
+  }
+  pieces.filter(p => !children.has(p.below)).forEach(start);
+  pieces.forEach(start);
+  return groups;
 }
 
 // runLength is how many seconds the checks usually take when work lands, or 0.
@@ -140,14 +149,17 @@ export function landing(data) {
 // are where work has stopped. Blocks are drawn apart from each other.
 export function stretches(data, pieces) {
   const of = state => pieces.filter(p => p.state === state), q = data.queue;
-  const drafts = [...stacked(of("draft").filter(p => !p.dormant)), ...of("draft").filter(p => p.dormant)];
+  const drafts = [...stacksOf(of("draft").filter(p => !p.dormant)).flat(), ...of("draft").filter(p => p.dormant)];
   const asleep = drafts.filter(p => p.dormant).length, back = of("back"), forgotten = back.filter(p => p.forgotten).length;
-  const review = of("review"), over = new Set(review.flatMap(p => p.above)).size;
+  // Group before filtering so an approved middle PR keeps its place in the chain.
+  const stacks = stacksOf(pieces).map(group => group.filter(p => p.state === "review")).filter(group => group.length > 1);
+  const members = new Set(stacks.flat()), singles = of("review").filter(p => !members.has(p));
+  const review = [...members, ...singles], over = new Set(review.flatMap(p => p.above)).size;
   const held = of("held"), { runs, left } = runsOf(data, pieces), checking = of("checking"), stuck = q?.stopped || q?.error;
   return [
     { key: "drafts", name: "In progress", pieces: drafts, blocks: [drafts], note: asleep ? `${asleep} quiet for a day` : "not handed over" },
     { key: "back", name: "Handed back", pieces: back, blocks: [back], side: true, bad: back.some(p => p.trouble), note: forgotten ? `${forgotten} not picked up` : "to whoever made it" },
-    { key: "review", name: "To approve", pieces: review, blocks: [review], side: true, note: q?.forge?.error ? `can’t ask ${q.forge.from}` : over ? `${over > 1 ? "hold" : "holds"} up ${over} more` : "by a person" },
+    { key: "review", name: "To approve", pieces: review, stacks, singles, blocks: singles.length ? [...stacks, singles] : stacks, side: true, note: q?.forge?.error ? `can’t ask ${q.forge.from}` : over ? `${over > 1 ? "hold" : "holds"} up ${over} more` : "by a person" },
     { key: "line", name: "In line", pieces: [...runs.flatMap(r => r.pieces), ...held], blocks: [held, ...runs.map(r => r.pieces).reverse()].filter(b => b.length),
       note: stuck ? "nothing can land" : held.length ? `${held.length} held` : runs[0]?.note || "next to be checked" },
     { key: "checking", name: "Checking", elapsed: checking.length ? length(Math.max(1, Math.floor(since(checking[0].at)))) : "", pieces: checking, blocks: [checking], note: stuck ? "stopped" : left != null ? left < 5 ? "lands any moment" : `lands in ${about(left)}` : checking.length ? "lands if it passes" : "" },
