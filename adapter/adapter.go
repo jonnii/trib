@@ -69,6 +69,7 @@ type PullsAnswer struct {
 
 // Pull is an open pull request, or whatever the forge calls that.
 type Pull struct {
+	Head   string `json:"head,omitempty"` // exact commit at the forge, required for Stackit consolidations
 	Branch string `json:"branch"`
 	Into   string `json:"into"` // the branch it asks to be merged into
 	Number int    `json:"number"`
