@@ -967,6 +967,26 @@ func (t *Trib) Land(ctx context.Context, target, title string, wait bool, limit,
 	if err != nil {
 		return err
 	}
+	if err := t.checkLanding(head, ref, target); err != nil {
+		return err
+	}
+	head, err = t.submit(ctx, head, ref, branch, target, title)
+	if err != nil {
+		return err
+	}
+	if !wait {
+		fmt.Fprintln(t.out, "not waiting; to see whether it landed, run trib land again")
+		return nil
+	}
+	if limit > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, limit)
+		defer cancel()
+	}
+	return t.await(ctx, target, branch, head, every)
+}
+
+func (t *Trib) checkLanding(head, ref, target string) error {
 	if merge, err := t.repo.lost(head, ref); err != nil {
 		return err
 	} else if merge != "" {
@@ -986,20 +1006,7 @@ func (t *Trib) Land(ctx context.Context, target, title string, wait bool, limit,
 		return fmt.Errorf("work on this branch was quarantined in %s after %s broke, so landing it again would leave that work out\n"+
 			"bring it back with: git merge %s && git cherry-pick -x -m 1 %s\nthen fix it and run trib land again", target, target, ref, short(s))
 	}
-	head, err = t.submit(ctx, head, ref, branch, target, title)
-	if err != nil {
-		return err
-	}
-	if !wait {
-		fmt.Fprintln(t.out, "not waiting; to see whether it landed, run trib land again")
-		return nil
-	}
-	if limit > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, limit)
-		defer cancel()
-	}
-	return t.await(ctx, target, branch, head, every)
+	return nil
 }
 
 // contains says whether a branch already has a commit.
@@ -1039,7 +1046,11 @@ func (t *Trib) await(ctx context.Context, target, branch, request string, every 
 		}
 		select {
 		case <-ctx.Done():
-			fmt.Fprintln(t.out, "stopped waiting, but the work is still in line; to go on waiting, run trib land again")
+			again := "trib land"
+			if strings.HasPrefix(branch, stackPrefix) {
+				again += " --stack"
+			}
+			fmt.Fprintf(t.out, "stopped waiting, but the work is still in line; to go on waiting, run %s again\n", again)
 			return ErrWaiting
 		case <-time.After(every):
 		}
@@ -1082,12 +1093,18 @@ func (t *Trib) answer(target, branch, request string, say func(string)) (done bo
 		if mine.Log != "" {
 			fmt.Fprintf(t.out, "\n%s\n\n", strings.TrimSpace(mine.Log))
 		}
+		if mine.consolidated() {
+			fmt.Fprintln(t.out, "Use trib land --stack to retry or trib land --stack --abort to withdraw before changing the stack.")
+			return true, ErrReturned
+		}
 		fmt.Fprintf(t.out, "To try again, fix it on %s and run trib land. %s/%s is up to date here if you need to merge it.\n", branch, remoteName, target)
 		return true, ErrReturned
 	case q.Error != "":
 		say("nothing can land right now: " + q.Error)
 	case mine.State == "held" && mine.BlockedBy != "" && mine.Next != "":
 		say("waiting: " + mine.Why + "\n" + mine.Next)
+	case mine.State == "held" && mine.consolidated():
+		say("waiting: " + mine.Why)
 	case mine.State == "held" && mine.Pull != nil && (mine.Pull.State == "review" || mine.Pull.State == "changed"):
 		say("waiting: " + mine.Why + "\nonce it is approved, it lands by itself, so nobody has to wait here")
 	case q.Stopped != nil && mine.State != "checking":

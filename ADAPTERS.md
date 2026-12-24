@@ -118,7 +118,7 @@ PATH="$bin:$PATH" go test ./internal/engine -run '^TestStackitProgressiveLanding
 
 ```json
 {"pulls": [{"branch": "add-report", "into": "main", "number": 12, "title": "Add a report",
-  "url": "https://github.com/o/r/pull/12", "draft": false,
+  "url": "https://github.com/o/r/pull/12", "draft": false, "head": "5db743e8…",
   "reviews": [{"by": "ann", "says": "approved", "commit": "5db743e8…"}]}]}
 ```
 
@@ -131,7 +131,8 @@ the `time` they said it instead of the `commit`. Leave out comments, programs, a
 people who can only read. Whether an approval still counts after another push is for trib
 to decide, and so is [whether the work needs one](README.md#asking-for-a-persons-approval).
 
-trib asks when work is handed over, and once a minute. The pull requests also say what
+trib asks when work is handed over, and once a minute. For a Stackit consolidation, return the full current commit in `head` for every PR.
+Only reviews with an exact `commit` count for that request. The pull requests also say what
 builds on what, so on GitHub this makes the adapter for stacks unnecessary. If you name one
 anyway, that one counts.
 

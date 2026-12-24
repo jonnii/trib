@@ -49,6 +49,14 @@ so wait for the parent to land before submitting the child for a separate
 release. If a restack changes submitted commits, check the new tips and
 submit them again. A push that changes a tip withdraws its previous request.
 
+For a single release with Stackit 0.32+, submit all member PRs with Stackit.
+From the tip, preview with `trib land --stack --dry-run`, then use
+`trib land --stack` once the worker advertises `stackit-preparation-v1`.
+Keep the members out of the separate queue. Approval of the consolidation
+or every member suffices, subject to drafts and change requests. Resume from
+the same branch and clone to finalize after landing. To withdraw an unlanded
+preparation, run `trib land --stack --abort`.
+
 ## Mending a break
 
 1. `trib explain` lists what is broken: the output, the commits it could be, what trib did

@@ -374,6 +374,35 @@ report, status shows `quiet`. A network outage can also interrupt reports.
 During landing, `trib land` and `trib status` show elapsed check times and the median
 of recent successful runs when at least three timings are available.
 
+### Landing a stack together
+
+With Stackit 0.32 or later, submit the member PRs with Stackit and run these
+commands from the submitted tip. Leave the individual branches out of the TRIB queue.
+
+```sh
+trib land --stack --dry-run
+trib land --stack
+```
+
+The preview lists the PRs without opening one. Before preparing anything, the
+client needs a live worker advertising `stackit-preparation-v1` and a forge
+adapter. Upgrade the worker and GitHub adapter together. Stackit prepares a
+consolidation PR on the submitting machine. TRIB checks and lands its pinned
+head as one request. Only TRIB pushes to main.
+
+Approve **the consolidation PR or every member PR** at the exact commits
+shown. A draft or request for changes on any of them blocks both paths.
+TRIB checks the merge tree, member heads, bases and reviews again before
+landing. A changed member requires a new preparation.
+
+After a timeout or `-no-wait`, run `trib land --stack` again on the same
+branch in the same clone. It resumes the request or asks Stackit to finalize
+the landed PR and clean up. Retry the same command if cleanup fails. To
+withdraw before landing, use `trib land --stack --abort` from that branch.
+Check `trib status` if a worker was already finishing the landing.
+
+### Landing each branch separately
+
 Submit each branch of a stack with `trib land -no-wait`. When the queue can see
 both requests, the parent lands first and the child waits for the next run. A child
 can't hide a failing parent by fixing it in the same batch. Independent branches

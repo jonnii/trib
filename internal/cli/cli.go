@@ -41,6 +41,9 @@ To get work onto main, make a branch and stage your changes, then run
       -wait 90s                          stop waiting after this long, with exit
                                          status 3; the work stays in line, and trib
                                          land goes on waiting for it
+      --stack                            prepare a Stackit consolidation and land it
+      --stack --dry-run                  show members without opening a PR
+      --stack --abort                    withdraw and abandon the prepared PR
       -no-wait                           hand it over and leave, with status 0
   trib run [-ref main] [-stage name]     check the newest commit, skipping what
                                          has evidence, and move the stage's tag
@@ -149,6 +152,7 @@ func run(ctx context.Context, args []string) error {
 	var title, only, from, page string
 	var follow bool
 	var last int
+	var stack, preview, abort bool
 	var local, asJSON, landing, reverting, quarantining, noWait, clean, worker bool
 	var every, cleanEvery, limit time.Duration
 	var msgs messages
@@ -164,6 +168,9 @@ func run(ctx context.Context, args []string) error {
 	case "start", "drop":
 		flags.StringVar(&ref, "ref", "main", "")
 	case "land":
+		flags.BoolVar(&stack, "stack", false, "")
+		flags.BoolVar(&preview, "dry-run", false, "")
+		flags.BoolVar(&abort, "abort", false, "")
 		flags.StringVar(&ref, "ref", "main", "")
 		flags.StringVar(&title, "m", "", "")
 		flags.BoolVar(&noWait, "no-wait", false, "")
@@ -238,6 +245,9 @@ func run(ctx context.Context, args []string) error {
 		return nil
 	}
 
+	if (preview || abort) && !stack || preview && abort {
+		return errors.New("use --dry-run or --abort with land --stack")
+	}
 	if last < 0 {
 		return errors.New("-n can't be less than zero")
 	}
@@ -339,6 +349,9 @@ func run(ctx context.Context, args []string) error {
 	case "drop":
 		return t.Drop(ctx, ref)
 	case "land":
+		if stack {
+			return t.LandStack(ctx, ref, title, !noWait, preview, abort, limit, 3*time.Second)
+		}
 		return t.Land(ctx, ref, title, !noWait, limit, 3*time.Second)
 	case "promote":
 		return t.Promote(ctx, ref, flags.Arg(0), flags.Arg(1), from, asJSON, !noWait, limit, 3*time.Second)
