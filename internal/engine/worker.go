@@ -183,6 +183,11 @@ func (w *Worker) Summary() string {
 
 // ProgressText describes the checks currently reported by the worker.
 func (w *Worker) ProgressText() string {
+	return w.progressAt(time.Now())
+}
+
+// A zero time leaves out changing clocks for the landing progress display.
+func (w *Worker) progressAt(now time.Time) string {
 	if w == nil {
 		return ""
 	}
@@ -195,15 +200,15 @@ func (w *Worker) ProgressText() string {
 		if c.Evidence != "" {
 			state = "proven"
 		}
-		if c.State == "running" && c.Started != nil {
-			state += " " + max(0, time.Since(*c.Started)).Round(time.Second).String()
+		if !now.IsZero() && c.State == "running" && c.Started != nil {
+			state += " " + max(0, now.Sub(*c.Started)).Round(time.Second).String()
 			if c.TypicalSeconds > 0 {
 				state += " (typically " + seconds(c.TypicalSeconds) + ")"
 			}
 		}
 		parts = append(parts, c.Name+" "+state)
 	}
-	if remaining := w.remaining(time.Now()); remaining > 0 {
+	if remaining := w.remaining(now); !now.IsZero() && remaining > 0 {
 		parts = append(parts, "about "+remaining.String()+" left on running checks")
 	}
 	return strings.Join(parts, ", ")
