@@ -15,6 +15,7 @@ can say that one branch builds on another, but not that something should land.
 | [Stacks](#stacks) | what does each branch build on? | goes by the commits | works, with stackit and GitHub |
 | [Forge](#forge) | which pull requests are open, and who approved what? | shows branches; anyone who can push can land | works, with GitHub |
 | [Builds](#builds) | run this check on this commit | runs it on this machine | design |
+| [Workers](#workers) | have this many machines ready for checks | uses the ones that connect | works, on one machine |
 | [Deployment](#deployment) | put this commit there | asks a URL what runs, and never deploys | works, with Railway |
 | [Manifest](#manifest) | what else should a person know before promoting this? | goes by the commits and their evidence | design |
 
@@ -74,9 +75,18 @@ still has the old commits, and would land them. With an adapter, trib knows bett
 - Each submitted parent must land before its child, even if the child contains every parent commit.
 - The stacks adapter can identify a parent that has no request yet. If
   that isn't handed over, or was handed back, `trib status` and the page say so.
-- A branch that landed or was deleted holds nothing up.
+- Once a parent lands, the next branch can proceed. If the worker saw a child
+  include a parent that was later rewritten or deleted, the child stays held
+  until the original commit lands or the child is restacked and resubmitted.
 
 trib asks when work is handed over, and once a minute.
+
+This repository uses `stacks: stackit` with `forge: github`. Stackit supplies
+published parent relationships. GitHub supplies reviews and pull request bases
+for approval checks. Creating branches locally with Stackit and handing them
+over with `trib land` alone leaves the metadata local. For those branches,
+submit parents first so the worker can use Git ancestry. Use `stackit submit`
+when you also want to publish the stack for review.
 
 | | `stackit` | `github` |
 |---|---|---|
@@ -192,6 +202,32 @@ already has.
 
 What trib keeps between runs, and running a failed check again from nothing, belong to the
 local backend. Another one brings its own.
+
+## Workers
+
+[Workers](README.md#running-checks-on-other-machines) connect to `trib watch` by themselves, so it
+needn't know where they are. How many there should be depends on the work, and `trib
+watch -scale 1-4 -scale-with local` asks `trib-workers-local` for that many. This is set where
+`trib watch` runs and not in `trib.yaml`, because it costs money.
+
+```json
+{"version": 1, "ask": "workers", "want": 3}
+```
+
+```json
+{"have": 2, "why": "the third is still being built"}
+```
+
+trib asks when the number changes, and the same again every minute, so that a worker that died is
+replaced. Start and stop only what it takes to get there, and answer right away. trib counts on a
+worker once that connects, not once the adapter says so. It asks for fewer only when nothing runs, so
+any of them can go. Send SIGTERM: a worker then says that it stops, and a check that it still got
+goes to another one. The adapter gets `TRIB_WORK_PASSWORD`, which the workers need.
+
+**On one machine:** `go install github.com/jonnii/trib/adapters/trib-workers-local@latest`, and
+set `TRIB_ADAPTER_LOCAL_WORKER` to the command for one worker. It runs each in the background in a
+repository of its own, under `trib-workers` in the `.git` directory of the watcher's clone, with
+its log next to that. They go on when `trib watch` stops, and wait for the next one.
 
 ## Deployment
 

@@ -111,6 +111,8 @@ func (k *kept) release(reusable bool) {
 	if reusable {
 		k.lock.WriteAt([]byte(k.asks), 0)
 	}
+	// Closing isn't enough while a program that is just being started still has a copy.
+	syscall.Flock(int(k.lock.Fd()), syscall.LOCK_UN)
 	k.lock.Close()
 }
 

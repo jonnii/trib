@@ -767,6 +767,19 @@ that did that to two workers counts as failed, since it may be why. If no worker
 work, it waits, and `trib watch` never runs it itself. `trib status` shows the workers, what they
 run and what waits, and so does `queue.worker.pool` in `trib status -json`.
 
+**As many as there is work for.** `trib watch` can start and stop workers through an
+[adapter](ADAPTERS.md#workers):
+
+```sh
+export TRIB_ADAPTER_LOCAL_WORKER='trib work -for http://localhost:7338 -take fast=2'
+trib watch -land -workers :7338 -scale 1-4 -scale-with local
+```
+
+When a check that somebody waits for has had no room for 15 seconds, there will be more workers,
+up to four here. When nothing has run for 5 minutes, there will be one again. In between trib
+doesn't stop any, because a check could be running there. All of them are alike, so give each a
+setup that takes every kind of work, or keep one that does running yourself.
+
 ## Finding what broke
 
 When a check fails and several commits have landed since the tag, trib searches
