@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -4 176 70" width="176" height="70">
+  <title>trib</title>
+  <path d="M6 21H14.5A12.5 12.5 0 0 1 27 33.5V38A19.5 19.5 0 0 0 46.5 57.5H56" fill="none" stroke="#7fb8f5" stroke-width="9"/>
+  <path d="M36 4V38A10.5 10.5 0 0 0 46.5 48.5H56M40 21H56" fill="none" stroke="#0f4c97" stroke-width="9"/>
+  <path d="M75 62V16.5M75 42A20.5 20.5 0 0 1 95.5 21.5H99" fill="none" stroke="#0f2a4d" stroke-width="10"/>
+  <path d="M113 62V16.5" fill="none" stroke="#0f2a4d" stroke-width="10"/>
+  <circle cx="113" cy="6" r="6.2" fill="#0f2a4d"/>
+  <path d="M133 62V0" fill="none" stroke="#0f2a4d" stroke-width="10"/>
+  <circle cx="151" cy="39" r="18" fill="none" stroke="#0f2a4d" stroke-width="10"/>
+</svg>
