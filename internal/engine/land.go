@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -85,14 +84,14 @@ func (t *Trib) checkLanding(head, ref, target string) error {
 func (t *Trib) await(ctx context.Context, target, branch, request string, every time.Duration) error {
 	started, hinted := time.Now(), false
 	delay := min(time.Second, every)
-	progress := pollProgress{out: t.out}
-	say := progress.say
+	progress := newLandProgress(t.out)
+	defer progress.clear()
 	for {
 		if err := t.repo.fetch(ctx, target); err != nil {
 			if ctx.Err() == nil {
-				say("can't reach " + remoteName + ", trying again")
+				progress.say("can't reach " + remoteName + ", trying again")
 			}
-		} else if done, err := t.answer(ctx, target, branch, request, say, true); done || err != nil {
+		} else if done, err := t.answer(ctx, target, branch, request, progress, true); done || err != nil {
 			return err
 		} else if !hinted && time.Since(started) > time.Minute && progress.last == nextInLine {
 			fmt.Fprintln(t.out, "still waiting, is trib watch -land running somewhere?")
@@ -100,6 +99,7 @@ func (t *Trib) await(ctx context.Context, target, branch, request string, every 
 		}
 		pause(ctx, delay)
 		if ctx.Err() != nil {
+			progress.clear()
 			again := "trib land"
 			if markers, err := t.repo.markers(target); err != nil {
 				return errors.Join(ErrWaiting, err)
@@ -117,7 +117,8 @@ const nextInLine = "next in line"
 
 // answer looks at how a request is doing. It is done once the work has landed or
 // was handed back.
-func (t *Trib) answer(ctx context.Context, target, branch, request string, say func(string), confirmMissing bool) (done bool, err error) {
+func (t *Trib) answer(ctx context.Context, target, branch, request string, progress *landProgress, confirmMissing bool) (done bool, err error) {
+	say := progress.say
 	head, err := t.repo.newest(target)
 	if err != nil {
 		return false, err
@@ -125,6 +126,7 @@ func (t *Trib) answer(ctx context.Context, target, branch, request string, say f
 	if landed, err := t.repo.contains(head, request); err != nil {
 		return false, err
 	} else if landed {
+		progress.clear()
 		return true, t.sayLanded(target, head, request)
 	}
 	q, err := t.readQueue(target, head, false)
@@ -148,10 +150,11 @@ func (t *Trib) answer(ctx context.Context, target, branch, request string, say f
 		if err := t.repo.fetch(ctx, target); err != nil {
 			return false, nil // await retries transport failures
 		}
-		return t.answer(ctx, target, branch, request, say, false)
+		return t.answer(ctx, target, branch, request, progress, false)
 	case mine == nil:
 		return false, fmt.Errorf("%s changed on %s after it was handed over, so it won't land; run trib land again", branch, remoteName)
 	case mine.State == "returned":
+		progress.clear()
 		fmt.Fprintf(t.out, "handed back: %s\n", mine.Why)
 		if mine.Log != "" {
 			fmt.Fprintf(t.out, "\n%s\n\n", strings.TrimSpace(mine.Log))
@@ -174,18 +177,8 @@ func (t *Trib) answer(ctx context.Context, target, branch, request string, say f
 		say("your work stays in line, but " + q.Stopped.String())
 	case mine.State == "held":
 		say("waiting: " + mine.Why)
-	case mine.State == "checking":
-		line := "checking it merged with " + target
-		if detail := q.Worker.ProgressText(); detail != "" {
-			line += ", " + detail
-		}
-		say(line)
-	case ahead > 0:
-		line := "waiting behind " + strconv.Itoa(ahead) + " more"
-		if detail := q.Worker.ProgressText(); detail != "" {
-			line += ", " + detail
-		}
-		say(line)
+	case mine.State == "checking" || ahead > 0:
+		progress.report(q, mine, target, ahead, time.Now())
 	case q.Worker != nil && q.Worker.State == "quiet":
 		say("next in line, worker reports stopped")
 	case q.Worker != nil && q.Worker.OnlyChecks:
