@@ -50,6 +50,19 @@ h1 { flex: 1; font-size: 1rem; }
 a { color: var(--link); }
 :focus-visible { outline: 2px solid var(--water); outline-offset: 2px; }
 
+/* What can be promoted, and from where. */
+#offers { margin-top: 1.25rem; }
+#offers:empty { display: none; }
+.offer + .offer { margin-top: 1rem; }
+.offer .top { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.offer li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .375rem 0; overflow-wrap: anywhere; }
+.offer .fold { flex: none; }
+.offer .from { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .5rem; }
+.offer .from .label { min-height: 0; padding: 0; cursor: default; font-size: var(--text); }
+.offer .title { font-size: var(--text); font-weight: 500; }
+.offer .go { min-width: 9.5rem; justify-content: center; white-space: nowrap; }
+@media (max-width: 480px) { .offer .go { min-width: 0; } .offer h2 .detail { display: none; } }
+
 #asks { margin-top: 1.25rem; }
 h2 { font-size: 1rem; line-height: 1.4; }
 #asks li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .5rem 0; overflow-wrap: anywhere; }
@@ -93,9 +106,6 @@ h2 { font-size: 1rem; line-height: 1.4; }
 .commit .note { flex-basis: 100%; margin-top: -.375rem; padding-bottom: .5rem; }
 .commit .note + .note { margin-top: -.5rem; }
 .commit .note.bad { color: var(--bad); }
-.promote { min-height: 44px; padding: 0; border: 0; background: none; color: var(--quiet); font: inherit; font-size: var(--small); cursor: pointer; }
-.promote b { display: block; padding: .1875rem .75rem; border: 1px solid var(--line); font-weight: 600; border-radius: var(--round); }
-.promote.ready b { border-color: transparent; background: var(--press); color: #fff; }
 .labels { display: flex; flex-wrap: wrap; max-width: 100%; }
 .label { min-height: 44px; padding: 0 .25rem 0 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .label b { display: block; padding: .0625rem .4375rem; border-radius: var(--round); color: #fff; background: color-mix(in oklab, var(--level) 62%, #04234a); overflow-wrap: anywhere; }
@@ -189,8 +199,9 @@ html:not(.raised) #happened .part { display: none; }
 @media (min-width: 900px) {
   html, .raised { scroll-padding: 1rem 0; }
   body, .raised body { max-width: 74rem; padding: 1.5rem 2rem 4rem; }
-  #work { display: grid; grid-template: "flow asks" auto "flow find" auto "flow pane" auto "flow events" 1fr / 27rem minmax(0, 1fr); gap: 0 3.5rem; margin-top: .5rem; }
+  #work { display: grid; grid-template: "flow offers" auto "flow asks" auto "flow find" auto "flow pane" auto "flow events" 1fr / 27rem minmax(0, 1fr); gap: 0 3.5rem; margin-top: .5rem; }
   #flow { grid-area: flow; align-self: start; position: sticky; }
+  #offers { grid-area: offers; margin-top: .25rem; }
   #asks { grid-area: asks; }
   #find { grid-area: find; }
   /* What is picked must not push the events out of sight. */

@@ -3,7 +3,7 @@
 import * as events from "./events.js";
 import { checksText, drawFlow, inOrder, layout, reach } from "./flow.js";
 import { isWeb, listMatches, listStretch, matcher, more, overview } from "./lists.js";
-import { act, open as openPromotion, ready, shownCommit, view as viewPromotion } from "./promote.js";
+import { act, offers, open as openPromotion, shownCommit, view as viewPromotion } from "./promote.js";
 import { strandedFixes } from "./hotfixes.js";
 import { lanesOf } from "./lanes.js";
 import { logLine, logOf, shows } from "./log.js";
@@ -32,6 +32,29 @@ function button(label, key) {
   b.type = "button";
   b.dataset.key = b.dataset.fold = key;
   return b;
+}
+
+// offered draws what can be promoted to a stage now. It is always there, so that people know
+// where to look, and says why if nothing can.
+function offered(o) {
+  const press = (className, label, commit, key) => {
+    const b = el("button", className, label);
+    b.type = "button";
+    b.dataset.promote = o.stage;
+    if (commit) b.dataset.commit = commit;
+    b.dataset.key = `promote ${o.stage} ${key}`;
+    return b;
+  };
+  const other = press("fold", "Other versions", o.runs, "other");
+  return el("section", "offer",
+    el("div", "top", el("h2", "", `Promote to ${o.stage}`, el("span", "detail", o.runs ? ` now ${short(o.runs)}` : "")), other),
+    o.news ? el("p", o.bad ? "why trouble" : "detail", o.news) : null,
+    o.from.length ? el("ul", "", ...o.from.map(f => {
+      const go = press("go", `Promote ${f.name}`, f.commit, f.name), label = el("span", `label${f.hotfix ? " hotfix" : ""}`, el("b", "", f.name));
+      label.style.setProperty("--level", "var(--level-0)");
+      return el("li", "", el("div", "", el("div", "from", label, el("span", "title", f.title)), el("p", "detail", f.note)), go);
+    })) : null,
+    o.rest ? el("p", "detail", o.rest) : null);
 }
 
 function promoteButton(stage) {
@@ -161,11 +184,7 @@ const asksAtFirst = () => innerWidth < 900 ? 2 : 3;
 
 function ask(n) {
   let go;
-  if (n.promote) {
-    go = el("button", "go", n.go);
-    go.type = "button";
-    go.dataset.promote = n.promote;
-  } else if (n.pull && isWeb(n.pull.url)) {
+  if (n.pull && isWeb(n.pull.url)) {
     go = el("a", "go", `Review #${n.pull.number}`);
     go.href = n.pull.url;
   } else {
@@ -290,7 +309,8 @@ function drawWork(bad) {
   put($("tracking"), tracking(upper));
   $("work").hidden = false;
   const stranded = strandedFixes(data);
-  const wanted = [...stranded, ...ready(data), ...needs(data, pieces.filter(p => !stranded.some(f => f.branch === p.name)))];
+  const wanted = [...stranded, ...needs(data, pieces.filter(p => !stranded.some(f => f.branch === p.name)))];
+  put($("offers"), offers(data).map(offered));
   put($("asks"), asks(wanted));
 
   const matches = upper.length ? matcher(view.find) : null, stretch = upper.find(s => s.key === view.show);
@@ -476,10 +496,10 @@ document.addEventListener("click", e => {
   draw();
 });
 $("work").addEventListener("click", e => {
-  const promote = e.target.closest("[data-promote]")?.dataset.promote, what = e.target.closest("[data-act]")?.dataset.act;
+  const { promote, commit } = e.target.closest("[data-promote]")?.dataset ?? {}, what = e.target.closest("[data-act]")?.dataset.act;
   if (what) return void act(what);
   if (promote) {
-    openPromotion(promote, null, drawPromotion);
+    openPromotion(promote, commit ?? null, drawPromotion);
     return show("promote", null, promote);
   }
   const to = e.target.closest("[data-show]")?.dataset;

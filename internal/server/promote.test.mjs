@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+// promote.js imports modules that ask this about the screen.
+globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {} });
+const { offers } = await import("./web/promote.js");
+
+const at = i => String.fromCharCode(97 + i).repeat(40);
+const fix = more => ({ sha: "f".repeat(40), title: "Stop login from looping", skipped: ["soak"], live: false, ...more });
+
+// report has production two commits behind staging, which is one behind the branch.
+function report(environment, more) {
+  return { branch: "origin/main", commits: [0, 1, 2, 3].map(i => ({ sha: at(i), title: `Change ${i}` })), stages: [
+    { name: "fast", behind: 0, state: "passed" },
+    { name: "staging", behind: 1, state: "checking", environment: { running: at(1), behind: 1, after: "fast" } },
+    { name: "production", behind: 3, state: "passed", environment: { running: at(3), behind: 3, after: "staging", deploys: true, promotions: [], ready: at(1), newer: 2, ...environment } }], ...more };
+}
+
+test("the branch and a hotfix can both be promoted, each by its own commit", () => {
+  const [o, ...rest] = offers(report({ hotfix: { fixes: [fix({ in: at(0) })] } }));
+  assert.equal(rest.length, 0);
+  assert.deepEqual(o.from.map(f => [f.name, f.commit]), [["hotfix", "f".repeat(40)], ["main", at(1)]]);
+  assert.match(o.from[0].note, /skipped soak$/);
+  assert.match(o.from[1].note, /and 1 earlier commit · passed staging$/);
+  assert.match(o.rest, /1 commit waits for staging/);
+});
+
+test("the branch says that it has the hotfix, if that landed there before", () => {
+  const passed = [{ name: "soak", state: "passed" }];
+  const [o] = offers(report({ hotfix: { fixes: [fix({ in: at(2), checks: passed })] } }));
+  assert.match(o.from[0].note, /skipped soak, which passed since/);
+  assert.match(o.from[1].note, /has the hotfix too/);
+});
+
+test("nothing can be promoted during a deployment, or if nothing is ready, and it says so", () => {
+  const [busy] = offers(report({ promotions: [{ commit: at(1), state: "deploying", time: new Date().toISOString() }] }));
+  assert.deepEqual(busy.from, []);
+  assert.match(busy.news, /Deploying bbbbbbbb/);
+  const [none] = offers(report({ ready: "", newer: 0 }));
+  assert.deepEqual(none.from, []);
+  assert.match(none.rest, /^Nothing to promote yet: /);
+});
