@@ -1,17 +1,29 @@
 // Lists what happened, newest first. trib says it in the same words as trib events does.
 import { view } from "./view.js";
-import { el, list } from "./words.js";
+import { around, failedRun, headlineOf, noteOf, outcomeOf, runOf } from "./runs.js";
+import { clock as when, el, length, list, short } from "./words.js";
 
-// What is here is about the search in find, and about one piece of work, commit or stage if
+// What is here is about the search in find, and about one piece of work, commit, stage or run if
 // one is picked. It is empty until the first ones are there.
 let events = null, more = false, asked = 0, problem = "", complete = false;
 let find = "", about = {};
 
 const wordsOf = text => text.toLowerCase().split(/\s+/).filter(Boolean);
-// matches says the same as wanted.has in live.go.
-const matches = e => wordsOf(find).every(w => `${e.text} ${e.by ?? ""} ${e.commit ?? ""}`.toLowerCase().includes(w))
-  && (!about.work || e.branch === about.work) && (!about.stage || e.stage === about.stage)
-  && (!about.commit || e.commit === about.commit || (e.commits ?? []).includes(about.commit));
+
+// things says the same as wanted.about in live.go: what the work, commit or run was a step of.
+function things(all) {
+  if (about.run) return new Set(around(about.run, all).map(id => `run ${id}`));
+  if (!about.work && !about.commit) return new Set();
+  return new Set(all.filter(e => about.work ? e.branch === about.work : e.commit === about.commit && e.kind === "work-landed").flatMap(e => e.of ?? []));
+}
+
+// matching says the same as wanted.has there. It goes by all events that this page knows.
+function matching(all) {
+  const of = things(all), words = wordsOf(find);
+  return e => words.every(w => `${e.text} ${e.by ?? ""} ${e.commit ?? ""}`.toLowerCase().includes(w)) && ((e.of ?? []).some(thing => of.has(thing))
+    || !about.run && (!about.work || e.branch === about.work) && (!about.stage || e.stage === about.stage)
+      && (!about.commit || e.commit === about.commit || (e.commits ?? []).includes(about.commit)));
+}
 const query = before => new URLSearchParams({ find, ...about, ...(before ? { before } : {}) });
 
 async function fetchSome(changed, before = 0) {
@@ -40,7 +52,7 @@ export function look(picked, changed) {
   if (asked && find === view.find && JSON.stringify(about) === JSON.stringify(picked)) return;
   find = view.find;
   about = picked;
-  events = events?.filter(matches) ?? null;
+  events = events?.filter(matching(events)) ?? null;
   more = complete = false;
   fetchSome(changed);
 }
@@ -52,7 +64,7 @@ export const again = changed => fetchSome(changed);
 // it turned out what they are a step of.
 export function happened(some) {
   if (!events) return;
-  const last = events[0]?.n ?? 0, again = new Map(some.map(e => [e.n, e]));
+  const last = events[0]?.n ?? 0, again = new Map(some.map(e => [e.n, e])), matches = matching([...some, ...events]);
   events = [...some.filter(e => e.n > last && matches(e)), ...events.map(e => again.get(e.n) ?? e)];
 }
 
@@ -74,10 +86,10 @@ export const numbered = n => events?.find(e => e.n === n);
 // more than once, so it is the first after that.
 export const landing = e => e.branch && events.findLast(l => l.kind === "work-landed" && l.branch === e.branch && l.n >= e.n)?.commit;
 
-const bad = new Set(["work-returned", "check-failed", "stage-failed", "stage-stuck", "landing-stuck", "line-stopped", "commit-reverted", "commits-quarantined", "evidence-disproved"]);
+const bad = new Set(["work-returned", "run-ended", "check-failed", "stage-failed", "stage-stuck", "landing-stuck", "line-stopped", "commit-reverted", "commits-quarantined", "evidence-disproved"]);
 const good = new Set(["work-landed", "stage-passed", "environment-changed", "line-started", "landing-unstuck", "stage-unstuck"]);
 
-const isBad = e => bad.has(e.kind) || e.kind === "promotion-changed" && ["failed", "refused"].includes(e.state);
+const isBad = e => bad.has(e.kind) && !["postponed", "interrupted", "passed"].includes(e.state) || e.kind === "promotion-changed" && ["failed", "refused"].includes(e.state);
 const isGood = e => good.has(e.kind) || e.kind === "promotion-changed" && e.state === "done";
 const colorOf = e => isBad(e) ? "event bad" : isGood(e) ? "event good" : "event";
 const isCheck = e => e.kind.startsWith("check-");
@@ -157,11 +169,57 @@ function notesOf(steps, now) {
 // stepText leaves out what the entry says already.
 const stepText = e => isCheck(e) ? e.text.slice(Math.max(0, e.text.lastIndexOf(`: ${e.check} `) + 2)) : e.text;
 
+const steps = (it, text = stepText) => el("ol", "", ...it.steps.map(e => el("li", colorOf(e), el("div", "", el("span", "text", text(e)), clock(e)))));
+
+function link(text, show, key) {
+  const b = el("button", "fold", text);
+  b.type = "button";
+  b.dataset.show = show;
+  b.dataset.key = key;
+  return b;
+}
+
+const marks = { passed: "✓", failed: "✕", running: "●", waiting: "○" };
+
+// runEntry draws a landing run: what became of it, and when people open it, all that it did.
+function runEntry(it) {
+  const run = runOf(it.of.slice(4), it.steps, events), kind = failedRun(run) ? "bad" : ["landed", "passed"].includes(run.state) ? "good" : "";
+  const several = run.work.length > 1, part = (name, ...what) => el("section", "", el("h4", "detail", name), ...what);
+  const named = id => {
+    const other = events.filter(e => e.of?.includes(`run ${id}`)); // it may not be here
+    return link(other.length ? headlineOf(runOf(id, other, events)) : "An earlier run", `run ${id}`, `to ${run.id} ${id}`);
+  };
+  const mark = c => {
+    const m = el("span", "mark", marks[c.state]);
+    m.setAttribute("aria-hidden", "true");
+    return el("li", c.state, m, c.name, el("span", "detail", noteOf(c)));
+  };
+  const work = w => el("li", "", el("p", "", w.title), el("p", `detail${w.how === "returned" ? " failure" : ""}`,
+    [outcomeOf(w, run), w.by].filter(Boolean).join(" · "), w.how === "landed" ? [" · ", link(short(w.commit), `commit ${w.commit}`, `at ${run.id} ${w.commit}`)] : null),
+    // One piece says its reason here, and what is about all of them is said once.
+    w.why ? el("p", "why", w.why) : null);
+  const all = el("details", "steps", el("summary", "", `All ${it.steps.length} steps`), steps(it));
+  all.dataset.key = `steps ${run.id}`;
+  const d = el("details", "run", el("summary", "", knot(), el("span", "text", headlineOf(run)), run.seconds != null ? el("span", "detail count", length(run.seconds)) : null, clock(it.steps[0])),
+    el("div", "what",
+      run.work.length ? part(several ? `${run.work.length} pieces of work` : "Work", el("ul", "", ...run.work.map(work))) : null,
+      run.checks.length ? part("Checks", el("ul", "checks", ...run.checks.map(mark))) : null,
+      run.why && !run.work.some(w => w.why === run.why) ? el("p", "why", run.why) : null,
+      run.into.length ? part(failedRun(run) ? "Tried after this one failed" : "What came next", el("ul", "", ...run.into.map(id => el("li", "", named(id))))) : null,
+      run.from ? part("Split from", el("p", "", named(run.from))) : null,
+      run.base ? part("Started from", el("p", "", link(short(run.base), `commit ${run.base}`, `base ${run.id}`), el("span", "detail", ` ${when(run.began)}`))) : null,
+      all));
+  d.dataset.key = `event ${it.of}`;
+  d.dataset.event = (run.work.find(w => w.how === "landed") && it.steps.find(e => e.kind === "work-landed") || it.steps.find(e => e.branch) || it.steps[0]).n;
+  const names = several ? el("p", "detail names", run.work.map(w => w.title).join(" · ")) : null;
+  return el("li", `event ${kind}`.trim(), d, names);
+}
+
 // entry draws something with its steps, which are there when people open it.
 function entry(it, spot) {
+  if (it.of?.startsWith("run ")) return runEntry(it);
   if (it.steps.length === 1) return line(it.steps[0], spot);
-  const now = standing(it), d = el("details", "", el("summary", "", knot(), el("span", "text", now.text), el("span", "detail count", `${it.steps.length} steps`), clock(it.steps[0])),
-    el("ol", "", ...it.steps.map(e => el("li", colorOf(e), el("div", "", el("span", "text", stepText(e)), clock(e))))));
+  const now = standing(it), d = el("details", "", el("summary", "", knot(), el("span", "text", now.text), el("span", "detail count", `${it.steps.length} steps`), clock(it.steps[0])), steps(it));
   d.dataset.key = `event ${it.of}`;
   d.dataset.event = now.n;
   return el("li", colorOf(now), d, ...notesOf(it.steps, now), gone(now, spot));
@@ -178,7 +236,8 @@ function button(label, act) {
 // about was found in the river.
 export function draw(spot) {
   if (!events) return [problem ? el("p", "none", `Can’t get the events: ${problem} `, button("Try again", "again")) : el("p", "none", "Loading")];
-  if (!events.length) return [el("p", "none", !complete ? "Loading" : find ? "Nothing that happened has those words."
+  if (!events.length) return [about.run ? link("Back to all events", "events", "all events") : null, el("p", "none", !complete ? "Loading" : find ? "Nothing that happened has those words."
+    : about.run && complete ? "That landing run was too long ago, so what it did isn’t kept any more."
     : Object.keys(about).length ? "Nothing has been written down about this." : "Nothing has been written down yet. trib watch does that.")];
   const days = [];
   for (const it of entries()) {
@@ -188,7 +247,7 @@ export function draw(spot) {
   }
   const name = day => day === new Date().toDateString() ? "Today"
     : new Date(day).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
-  return [...days.flatMap(d => [el("h3", "part", name(d.day)), el("ul", "events", ...d.lines)]),
+  return [about.run ? link("Back to all events", "events", "all events") : null, ...days.flatMap(d => [el("h3", "part", name(d.day)), el("ul", "events", ...d.lines)]),
     problem ? el("p", "none", `Can’t get more: ${problem}`) : null,
     more ? button("Show older ones", "older") : null];
 }

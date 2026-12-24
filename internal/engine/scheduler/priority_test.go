@@ -7,7 +7,7 @@ import (
 
 func TestDurationDoesNotOverridePriority(t *testing.T) {
 	short := Priority{TypicalSeconds: 1}
-	for _, later := range []Priority{{Aside: true, TypicalSeconds: 20}, {Rank: 1, TypicalSeconds: 20}} {
+	for _, later := range []Priority{{Aside: true, TypicalSeconds: 20}, {Rank: 1, TypicalSeconds: 20}, {Beside: true, TypicalSeconds: 20}} {
 		if !short.Before(later) || later.Before(short) {
 			t.Fatal(later)
 		}

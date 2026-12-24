@@ -156,7 +156,7 @@ func (o *overtaking) look(ctx context.Context) error {
 	tip, batch := o.head, o.batch
 	var work []Request
 	var trees []string
-	for _, q := range u.inOrder(requests) {
+	for _, q := range u.inOrder(requests, o.report.Places) {
 		if o.stopped() {
 			break // the batch shouldn't have to wait for this
 		}
@@ -185,9 +185,9 @@ func (o *overtaking) look(ctx context.Context) error {
 	if len(work) == 0 {
 		return nil
 	}
-	landing := o.head
+	landing, run := o.head, newRun("", o.head).ID
 	for i, q := range work {
-		if landing, err = o.commitTimed(clock, trees[i], landing, q, len(work), nil); err != nil {
+		if landing, err = o.commitTimed(clock, trees[i], landing, q, len(work), run, nil); err != nil {
 			return err
 		}
 	}

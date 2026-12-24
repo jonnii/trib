@@ -74,6 +74,9 @@ func writeQueue(out io.Writer, q *engine.Queue) {
 			}
 		}
 		writeExtent(out, r.Extent, r.On, r.OnSource)
+		if r.Risk != nil {
+			fmt.Fprintf(out, "           %s\n", r.Risk)
+		}
 		if r.Why != "" {
 			fmt.Fprintf(out, "           %s\n", r.Why)
 		}

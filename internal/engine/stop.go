@@ -107,6 +107,9 @@ func (l *lander) halt(s *Stop) {
 	s.Next = s.Since.Add(l.every)
 	l.report.Stopped = s
 	l.batch.forget()
+	if l.groups != nil {
+		l.groups.drop()
+	}
 	fmt.Fprintf(l.out, "%s\n%s", s, s.Output)
 	l.live.respond("stop", fmt.Sprintf("%s fails on %s too, which passed before", strings.Join(s.Checks, ", "), short(s.Commit)))
 }

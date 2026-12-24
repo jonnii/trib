@@ -163,8 +163,27 @@ func (u *unlanded) has(work, branch string) bool {
 	return below[u.tips[branch]] || below[u.finished(branch)]
 }
 
-// inOrder puts work after what it is built on, and otherwise leaves the order alone.
-func (u *unlanded) inOrder(requests []Request) []Request {
+// inOrder puts work after what it is built on, and otherwise goes by when it was handed
+// over. Work that has been handed back since has the place that its branch had then.
+func (u *unlanded) inOrder(requests []Request, places map[string]time.Time) []Request {
+	place := func(q Request) time.Time {
+		if first, ok := places[q.Branch]; ok && first.Before(q.Time) {
+			return first
+		}
+		return q.Time
+	}
+	requests = slices.Clone(requests)
+	slices.SortStableFunc(requests, func(a, b Request) int {
+		if fix := len(a.mends) > 0; fix || len(b.mends) > 0 {
+			if fix && len(b.mends) > 0 {
+				return 0
+			} else if fix {
+				return -1
+			}
+			return 1
+		}
+		return place(a).Compare(place(b))
+	})
 	var sorted []Request
 	seen := map[string]bool{}
 	var add func(q Request)
@@ -280,6 +299,9 @@ func (l *lander) holdBack(u *unlanded, head string, requests []Request) error {
 			continue
 		}
 		v.Request, v.Time = q.id(), now
+		if v.Refused {
+			l.keepPlace(q)
+		}
 		if same {
 			v.Time = was.Time
 		} else {

@@ -40,11 +40,24 @@ func (DeployAnswer) needs() string  { return "state" }
 func (RunningAnswer) needs() string { return "services" }
 func (WorkersAnswer) needs() string { return "have" }
 func (MergeAnswer) needs() string   { return "files" }
+func (RiskAnswer) needs() string    { return "work" }
 func (a NewsAnswer) needs() string {
 	if a.Refused {
 		return ""
 	}
 	return "news"
+}
+
+func (a RiskAnswer) check() error {
+	for i, w := range a.Work {
+		switch {
+		case w.Commit == "":
+			return fmt.Errorf("it doesn't say which commit answer %d is about", i+1)
+		case w.Level == "":
+			return fmt.Errorf("it has no level for %s", w.Commit)
+		}
+	}
+	return nil
 }
 
 func (a StacksAnswer) check() error {
