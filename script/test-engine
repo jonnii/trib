@@ -1,9 +1,19 @@
 #!/bin/sh
-# Keep the two shards complementary, including tests added later. Vet runs
-# separately. More slots help on larger workers, but contend on small ones.
+# Run one of four pieces of the engine tests. Small pieces let a worker that is free
+# help one that is busy or slow. The last piece is all that the others leave out, so
+# that every test is in exactly one, including those added later. Vet runs separately.
 set -eu
+case "${1:-}" in
+    1) set -- -run '^Test[A-C]' ;;
+    2) set -- -run '^Test[D-H]' ;;
+    3) set -- -run '^Test[I-R]' ;;
+    4) set -- -skip '^Test[A-R]' ;;
+    *) echo "usage: script/test-engine 1|2|3|4" >&2; exit 2 ;;
+esac
+# A worker with two CPUs runs two pieces at once, and trib commit as many as there are CPUs.
+# So with a few CPUs all four run together, and each gets fewer slots.
 parallel=4
-if [ "$(nproc 2>/dev/null || echo 1)" -ge 6 ]; then
-    parallel=8
-fi
-exec go test -vet=off -parallel "$parallel" "$1" '^Test[A-H]' ./internal/engine
+case "$(nproc 2>/dev/null || echo 1)" in
+    3|4|5) parallel=2 ;;
+esac
+exec go test -vet=off -parallel "$parallel" "$@" ./internal/engine
