@@ -39,12 +39,12 @@ func (l *lander) turn(ctx context.Context, ref string) (bool, error) {
 type interruptedBatch struct {
 	At       time.Time                `json:"at"`
 	Tree     string                   `json:"tree"`
-	Requests []string                 `json:"requests"`
+	Requests []RequestID              `json:"requests"`
 	Passed   map[string]time.Duration `json:"passed"`
 }
 
-func batchIDs(work []Request) []string {
-	ids := make([]string, len(work))
+func batchIDs(work []Request) []RequestID {
+	ids := make([]RequestID, len(work))
 	for i, q := range work {
 		ids[i] = q.id()
 	}

@@ -17,7 +17,7 @@ func TestReportAfterLanding(t *testing.T) {
 		{"no active batch", nil, nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			original := QueueReport{Checking: tc.checking, With: []string{"second"}, Error: "previous error"}
+			original := QueueReport{Checking: tc.checking, With: []RequestID{"second"}, Error: "previous error"}
 			got := original.afterLanding(tc.work)
 			if got.Error != "" {
 				t.Fatal(got.Error)

@@ -260,7 +260,7 @@ func (s *stageHotfixes) landNext(ctx context.Context, config *Config, ref, head 
 		return false, err
 	}
 	s.cleanRequests(ctx, stale)
-	s.about = map[string]Request{}
+	s.about = map[RequestID]Request{}
 	for _, q := range requests {
 		s.about[q.id()] = q
 	}

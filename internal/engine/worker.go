@@ -42,7 +42,7 @@ type Worker struct {
 	State        WorkerState `json:"state"`
 	// OnlyChecks means that it doesn't land work, so what is in line stays there.
 	OnlyChecks bool          `json:"only_checks,omitempty"`
-	Request    string        `json:"request,omitempty"`
+	Request    RequestID     `json:"request,omitempty"`
 	Checks     []CheckStatus `json:"checks,omitempty"`
 	// Pool has the machines that run the checks, if this one doesn't.
 	Pool *PoolStatus `json:"pool,omitempty"`
@@ -50,12 +50,12 @@ type Worker struct {
 
 type workerReporter struct {
 	mu      sync.Mutex
-	request string
+	request RequestID
 	checks  []CheckStatus
 	wake    chan struct{}
 }
 
-func (w *workerReporter) progress(request string, checks []CheckStatus) {
+func (w *workerReporter) progress(request RequestID, checks []CheckStatus) {
 	if w == nil {
 		return
 	}
