@@ -31,3 +31,27 @@ func TestBatchPolicy(t *testing.T) {
 		t.Fatal("isolation should end when the target moves")
 	}
 }
+
+func TestBatchFailureDecision(t *testing.T) {
+	b := batchPolicy{failedTree: "previous"}
+	for _, test := range []struct {
+		name   string
+		size   int
+		tree   string
+		twice  bool
+		before []string
+		want   failureDecision
+	}{
+		{"possible fluke", 1, "new", false, nil, failureDecision{confirm: true, checkEnvironment: true}},
+		{"already confirmed", 1, "new", true, nil, failureDecision{checkEnvironment: true}},
+		{"failed in earlier batch", 1, "previous", false, nil, failureDecision{checkEnvironment: true}},
+		{"broken branch", 1, "new", false, []string{"build"}, failureDecision{checkEnvironment: true}},
+		{"split batch first", 2, "new", false, nil, failureDecision{}},
+		{"batch on broken branch", 2, "new", false, []string{"build"}, failureDecision{checkEnvironment: true}},
+	} {
+		a := &attempt{work: make([]Request, test.size), tree: test.tree, before: test.before}
+		if got := b.afterFailure(a, test.twice); got != test.want {
+			t.Errorf("%s: got %+v, want %+v", test.name, got, test.want)
+		}
+	}
+}
