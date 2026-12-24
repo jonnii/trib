@@ -1,6 +1,10 @@
 package engine
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/jonnii/trib/internal/git"
+)
 
 func TestVerificationHistory(t *testing.T) {
 	a, b := twoMachines(t)
@@ -24,4 +28,22 @@ func TestVerificationHistory(t *testing.T) {
 	if err != nil || len(past) != 2 || !past[first] || !past[second] {
 		t.Fatalf("previous passes = %v, %v", past, err)
 	}
+}
+
+func TestStalePassHistoryLeavesConfidenceUnchanged(t *testing.T) {
+	f := newFixture(t)
+	old := f.git("rev-parse", "HEAD")
+	f.git("tag", "confidence/fast", old)
+	f.git("update-ref", passRefs+"fast", old)
+	f.write("new", "")
+	f.git("commit", "-qm", "next")
+	next := f.git("rev-parse", "HEAD")
+	tx := git.Transaction{
+		{Ref: "refs/tags/confidence/fast", Old: old, New: next},
+		{Ref: passRefs + "fast", New: next}, // another verifier already created it
+	}
+	if err := f.repo.publishVerification(t.Context(), tx, false); err == nil {
+		t.Fatal("accepted stale pass history")
+	}
+	f.wantTag(old)
 }
