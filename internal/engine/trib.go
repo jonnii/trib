@@ -206,7 +206,7 @@ func (t *Trib) planCommit(target string, config *Config, stage Stage) (*plan, er
 	if p.checks, err = t.planChecks(config, stage, p.running, found); err != nil {
 		return nil, err
 	}
-	return p, t.passedThere(p, config)
+	return p, t.passedThere(p)
 }
 
 func (t *Trib) planChecks(config *Config, stage Stage, commit string, found map[string]string) ([]plannedCheck, error) {
