@@ -2,6 +2,7 @@
 package github
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -149,11 +150,46 @@ func List[T any](ctx context.Context, r Repo, path string) (all []T, err error) 
 
 var client = &http.Client{Timeout: 15 * time.Second}
 
+// OpenAs is Open for something that takes the access of whoever runs this. Without a token in
+// the environment, it uses the one of GitHub's own command, gh.
+func OpenAs(ctx context.Context, remote string) (Repo, error) {
+	r, err := Open(ctx, remote)
+	if err == nil && r.Token == "" {
+		u, _ := url.Parse(r.API)
+		host := u.Hostname()
+		if host == "api.github.com" {
+			host = "github.com"
+		}
+		out, _ := exec.CommandContext(ctx, "gh", "auth", "token", "--hostname", host).Output()
+		if r.Token = strings.TrimSpace(string(out)); r.Token == "" {
+			err = errors.New("this changes pull requests on GitHub, so sign in with gh auth login, or set GH_TOKEN")
+		}
+	}
+	return r, err
+}
+
 // Get reads one answer.
 func (r Repo) Get(ctx context.Context, path string, into any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.API+path, nil)
+	return r.Send(ctx, http.MethodGet, path, nil, into)
+}
+
+// Send makes a request that can change something. Both what it sends and where the answer
+// goes can be nil.
+func (r Repo) Send(ctx context.Context, method, path string, what, into any) error {
+	var data io.Reader
+	if what != nil {
+		body, err := json.Marshal(what)
+		if err != nil {
+			return err
+		}
+		data = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, r.API+path, data)
 	if err != nil {
 		return err
+	}
+	if what != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	if r.Token != "" {
@@ -168,14 +204,30 @@ func (r Repo) Get(ctx context.Context, path string, into any) error {
 	if err != nil {
 		return err
 	}
-	if res.StatusCode != http.StatusOK {
-		var problem struct{ Message string }
+	if res.StatusCode/100 != 2 {
+		var problem struct {
+			Message string
+			Errors  []json.RawMessage // each is a text, or has one in message
+		}
 		json.Unmarshal(body, &problem)
-		err := fmt.Errorf("GitHub answered %s: %s", res.Status, cmp.Or(problem.Message, "no reason given"))
+		said := []string{cmp.Or(problem.Message, "no reason given")}
+		for _, e := range problem.Errors {
+			var more struct{ Message string }
+			if json.Unmarshal(e, &more) != nil {
+				json.Unmarshal(e, &more.Message)
+			}
+			if more.Message != "" {
+				said = append(said, more.Message)
+			}
+		}
+		err := fmt.Errorf("GitHub answered %s: %s", res.Status, strings.Join(said, ": "))
 		if res.StatusCode == http.StatusNotFound {
 			err = fmt.Errorf("%w: %w", ErrNotFound, err)
 		}
 		return err
+	}
+	if into == nil || len(body) == 0 {
+		return nil
 	}
 	if err := json.Unmarshal(body, into); err != nil {
 		return fmt.Errorf("reading what GitHub answered: %w", err)

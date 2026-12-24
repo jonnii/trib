@@ -13,6 +13,9 @@ func TestRead(t *testing.T) {
 		return `{"pulls": [{"branch": "a", "into": "main", "number": 1` + more + `}]}`
 	}
 	review := func(r string) string { return pull(`, "reviews": [` + r + `]`) }
+	member := func(branch, into string) string {
+		return `{"branch": "` + branch + `", "into": "` + into + `", "number": 1, "commit": "` + commit + `"}`
+	}
 	for _, c := range []struct {
 		answer Answer
 		data   string
@@ -58,6 +61,15 @@ func TestRead(t *testing.T) {
 		{&WorkersAnswer{}, `{"have": 0}`, ""},
 		{&WorkersAnswer{}, `{}`, `no "have"`},
 		{&WorkersAnswer{}, `{"have": -1}`, "-1"},
+		{&StackPlan{}, `{"members": [` + member("a", "main") + `, ` + member("b", "a") + `]}`, ""},
+		{&StackPlan{}, `{}`, `no "members"`},
+		{&StackPlan{}, `{"members": []}`, "no members"},
+		{&StackPlan{}, `{"members": [` + member("a", "main") + `, ` + member("b", "main") + `]}`, "not into a below it"},
+		{&StackPlan{}, `{"members": [{"branch": "a", "into": "main", "number": 1, "commit": "5db743e8"}]}`, "full commit hash"},
+		{&StackPlan{}, `{"members": [` + member("a", "main") + `], "combined": ` + member("all", "main") + `}`, "doesn't say that it combines"},
+		{&FinishAnswer{}, `{"done": true}`, ""},
+		{&FinishAnswer{}, `{"done": false}`, "isn't done"},
+		{&FinishAnswer{}, `{}`, `no "done"`},
 	} {
 		err := Read([]byte(c.data), c.answer)
 		if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {

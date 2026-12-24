@@ -10,12 +10,11 @@ import (
 // Exercise the actual Stackit metadata and rebase behavior without opening
 // pull requests. Both clones and their bare remote live under t.TempDir().
 func TestStackitProgressiveLanding(t *testing.T) {
-	for _, tool := range []string{"stackit", "trib-stacks-stackit"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("%s is not on PATH", tool)
-		}
+	if _, err := exec.LookPath("stackit"); err != nil {
+		t.Skip("stackit is not on PATH")
 	}
-	a, b := stackedOn(t, "stackit")
+	buildAdapter(t, "trib-stacks-stackit", "trib-stacks-progressive")
+	a, b := stackedOn(t, "progressive")
 	home := t.TempDir()
 	stackit := func(args ...string) {
 		t.Helper()

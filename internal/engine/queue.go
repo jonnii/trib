@@ -233,6 +233,9 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 	observer := lander{Trib: t, branch: branch, report: rep}
 	for i, r := range requests {
 		if !r.consolidated() {
+			if requests[i].Stack, err = t.repo.stackOf(u, rep.Pulls, r); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		var summary StackSummary

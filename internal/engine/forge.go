@@ -39,6 +39,8 @@ type Pull struct {
 	Title  string `json:"title"`
 	URL    string `json:"url"`
 	Into   string `json:"into"`
+	// Stacked says that the forge has it in a stack, and so doesn't let its base change.
+	Stacked bool `json:"stacked,omitempty"`
 	// State is one of:
 	//   draft     whoever made it isn't done
 	//   review    nobody has approved it
@@ -203,7 +205,7 @@ func (r Repo) pull(p *Pulls, branch, commit string) (*Pull, error) {
 	if !ok {
 		return nil, nil
 	}
-	found := &Pull{Number: open.Number, Title: open.Title, URL: open.URL, Into: open.Into, State: "review"}
+	found := &Pull{Number: open.Number, Title: open.Title, URL: open.URL, Into: open.Into, Stacked: open.Stacked, State: "review"}
 	by := map[string][]string{}
 	var same []string
 	for _, v := range open.Reviews {
@@ -351,6 +353,10 @@ func (l *lander) approval(u *unlanded, config *Config, head string, q Request) (
 				if v, err := missing(pull.Into, u.finished(pull.Into)); v != nil || err != nil {
 					return v, err
 				}
+			}
+			if pull.Stacked {
+				return &Verdict{Why: fmt.Sprintf("%s%s goes into %s, and the forge doesn't let that change while it is in a stack. Land the whole stack with trib land --stack from the top of it, or take it out of the stack and change its base to %s: %s",
+					about, pull, pull.Into, l.branch, pull.URL)}, nil
 			}
 			// GitHub calls a pull request merged if its base gets its commits, and
 			// afterwards it is too late to change the base.

@@ -52,7 +52,7 @@ func (t *Trib) CheckAdapter(ctx context.Context, seam, name, branch, stage strin
 	}
 	c := &adapterCheck{Trib: t, program: "trib-" + seam + "-" + name}
 	nonsense := question{ask: "nothing"}.json(nil)
-	if _, err := t.repo.runAdapter(ctx, c.program, nonsense, adapterEnv()); errors.Is(err, errNotInstalled) {
+	if _, err := t.repo.runAdapter(ctx, adapterTimeout, c.program, nonsense, adapterEnv()); errors.Is(err, errNotInstalled) {
 		return err
 	}
 	var questions []question
@@ -80,6 +80,8 @@ func (t *Trib) CheckAdapter(ctx context.Context, seam, name, branch, stage strin
 	switch seam {
 	case "forge":
 		c.doubtsNews(ctx)
+	case "stacks":
+		c.say("not tried", `"prepare" and "finish", because those change pull requests`)
 	case "deploy":
 		c.say("not tried", `"deploy", because that would deploy something`)
 	case "workers":
@@ -106,7 +108,7 @@ func (c *adapterCheck) wrong(format string, args ...any) {
 
 // refuses checks that the adapter fails, instead of answering something else.
 func (c *adapterCheck) refuses(ctx context.Context, what string, input []byte) {
-	if said, err := c.repo.runAdapter(ctx, c.program, input, adapterEnv()); err == nil {
+	if said, err := c.repo.runAdapter(ctx, adapterTimeout, c.program, input, adapterEnv()); err == nil {
 		c.wrong("%s: it has to exit with another status than 0, and it answered %s", what, quoted(said))
 		return
 	}
@@ -118,7 +120,7 @@ func (c *adapterCheck) refuses(ctx context.Context, what string, input []byte) {
 func (c *adapterCheck) answers(ctx context.Context, q question) {
 	ask := func(input []byte, env []string) (took time.Duration, said []byte, failed, wrong error) {
 		start := time.Now()
-		said, failed = c.repo.runAdapter(ctx, c.program, input, env)
+		said, failed = c.repo.runAdapter(ctx, adapterTimeout, c.program, input, env)
 		if failed == nil {
 			wrong = adapter.Read(said, q.answer())
 		}
@@ -159,7 +161,7 @@ func (c *adapterCheck) doubtsNews(ctx context.Context) {
 	q := question{ask: "news", fields: map[string]any{
 		"headers": map[string]string{"content-type": "application/json", "x-github-event": "push"},
 		"body":    []byte(`{"ref": "refs/heads/work"}`)}}
-	said, err := c.repo.runAdapter(ctx, c.program, q.json(nil), adapterEnv())
+	said, err := c.repo.runAdapter(ctx, adapterTimeout, c.program, q.json(nil), adapterEnv())
 	if err != nil {
 		c.say("ok", fmt.Sprintf(`"news" that nobody signed isn't believed: %v`, err))
 		return

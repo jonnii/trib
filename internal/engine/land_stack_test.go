@@ -3,105 +3,254 @@ package engine
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jonnii/trib/adapter"
 )
 
-func TestStackitClient(t *testing.T) {
-	for _, action := range []string{"abort", "finalize"} {
-		t.Run(action, func(t *testing.T) {
+// plans sets what the adapter for stacks says before and after it made one ready.
+func (f *fixture) plans(plan, ready adapter.StackPlan) {
+	f.t.Helper()
+	for name, p := range map[string]adapter.StackPlan{"plan": plan, "ready": ready} {
+		data, err := json.Marshal(p)
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		f.answers(name, string(data))
+	}
+}
+
+// calls is what the adapter for stacks was asked, in order.
+func (f *fixture) calls() string {
+	data, _ := os.ReadFile(filepath.Join(f.repo.Dir, ".git", "calls"))
+	return strings.Join(strings.Fields(string(data)), " ")
+}
+
+func (f *fixture) landStack(preview, abort bool) error {
+	f.out.Reset()
+	return f.LandStack(context.Background(), "main", "", false, preview, abort, 0, time.Millisecond)
+}
+
+// A tool can make one pull request of the whole stack, as Stackit does.
+func TestLandingACombinedStack(t *testing.T) {
+	for _, abort := range []bool{true, false} {
+		t.Run(map[bool]string{true: "abort", false: "finalize"}[abort], func(t *testing.T) {
 			a, b, p, pulls := preparedStack(t)
 			ctx := context.Background()
 			c := stackCandidate{stackRevision{p.branch(), pulls[2].Head}, 3, pulls[2].URL}
-			response := func(state string) string {
-				data, _ := json.Marshal(stackResult{preparation: p, State: state, Consolidation: c})
-				return string(data)
-			}
-			dir := t.TempDir()
-			client := stackClient{a.Trib, filepath.Join(dir, "stackit")}
-			script := fmt.Sprintf(`#!/bin/sh
-cd '%s'
-echo "$*" >>calls
-case "$*" in
- "merge ship --prepare-only --branch top --dry-run --no-interactive --json") echo '%s';;
- "merge ship --prepare-only --branch top --yes --no-interactive --json") echo '%s';;
- "merge %s --pr 3 --head %s --yes --no-interactive --json")
- if [ ! -f retry ]; then touch retry; exit 1; fi
- echo '%s';;
- *) exit 2;;
-esac
-`, dir, response("planned"), response("prepared"), action, c.SHA, response(map[string]string{"abort": "aborted", "finalize": "finalized"}[action]))
-			if err := os.WriteFile(client.executable, []byte(script), 0755); err != nil {
-				t.Fatal(err)
-			}
-			run := func(preview, abort bool) error {
-				return client.landStack(ctx, "main", "", false, preview, abort, 0, time.Millisecond)
-			}
-			if err := run(false, false); err == nil || !strings.Contains(err.Error(), stackCapability) {
+			plan := adapter.StackPlan{Combines: true, Members: p.plan()}
+			ready := plan
+			ready.Combined = &adapter.StackMember{Branch: c.Branch, Commit: c.SHA, Into: "main", Number: 3, URL: c.URL}
+			a.plans(plan, ready)
+			if err := a.landStack(false, false); err == nil || !strings.Contains(err.Error(), stackCapability) {
 				t.Fatalf("missing capability: %v", err)
 			}
-			if err := run(true, false); err != nil {
-				t.Fatal(err)
+			if err := a.landStack(true, false); err != nil || !strings.Contains(a.out.String(), "not ready: update trib watch") {
+				t.Fatalf("%v\n%s", err, a.out)
 			}
 			data, _ := json.Marshal(Worker{Capabilities: []string{stackCapability}, Updated: time.Now()})
 			if err := b.repo.publish(ctx, workerRefs+"main", string(data), true); err != nil {
 				t.Fatal(err)
 			}
 			for range 2 {
-				if err := run(false, false); err != nil {
+				if err := a.landStack(false, false); err != nil {
 					t.Fatal(err)
 				}
 			}
 			// Another clone has no local preparation. Only the exact pull ref
 			// and request together authorize waiting for this landing.
-			other := stackClient{b.Trib, client.executable}
 			a.git("push", "-q", "origin", c.SHA+":refs/pull/3/head", c.SHA+":refs/pull/4/head")
-			if err := other.resume(ctx, "main", 4, time.Second, time.Millisecond); err == nil || !strings.Contains(err.Error(), "different Stackit PR") {
+			if err := b.ResumeStack(ctx, "main", 4, time.Second, time.Millisecond); err == nil || !strings.Contains(err.Error(), "different Stackit PR") {
 				t.Fatalf("wrong PR: %v", err)
 			}
-			if err := other.resume(ctx, "main", 3, 200*time.Millisecond, time.Millisecond); err != ErrWaiting {
+			if err := b.ResumeStack(ctx, "main", 3, 200*time.Millisecond, time.Millisecond); err != ErrWaiting {
 				t.Fatalf("resume: %v", err)
 			}
-			abort := action == "abort"
 			if !abort {
 				pulls[2].Reviews = approved(c.SHA)
 				b.stackReviews(pulls)
 				b.mustTick()
 				a.wantLanded(c.Branch)
-				if err := run(false, true); err == nil || !strings.Contains(err.Error(), "already landed") {
+				if err := a.landStack(false, true); err == nil || !strings.Contains(err.Error(), "already landed") {
 					t.Fatalf("late abort: %v", err)
 				}
 			}
-			if err := run(false, abort); err == nil || !strings.Contains(err.Error(), "incomplete") {
+			if err := a.landStack(false, abort); err == nil || !strings.Contains(err.Error(), "repeat the command") {
 				t.Fatalf("cleanup failure: %v", err)
 			}
-			retry := func() error {
-				if abort {
-					return run(false, true)
-				}
-				return other.resume(ctx, "main", 3, 0, time.Millisecond)
+			a.answers("finish", `{"done": true}`)
+			b.answers("finish", `{"done": true}`)
+			want := "plan plan plan ready landed landed"
+			if abort {
+				want = "plan plan plan ready back back"
 			}
-			if err := retry(); err != nil {
+			if err := a.landStack(false, abort); err != nil {
 				t.Fatal(err)
 			}
-			calls, err := os.ReadFile(filepath.Join(dir, "calls"))
-			if err != nil || strings.Count(string(calls), "--dry-run") != 2 || strings.Count(string(calls), "top --yes") != 1 || strings.Count(string(calls), "merge "+action) != 2 {
-				t.Fatalf("calls: %s %v", calls, err)
+			if got := a.calls(); got != want {
+				t.Errorf("asked %q, want %q", got, want)
 			}
-			if abort {
-				if err := other.resume(ctx, "main", 3, time.Second, time.Millisecond); err == nil || !strings.Contains(err.Error(), "neither queued nor landed") {
-					t.Fatalf("withdrawn: %v", err)
+			if !abort {
+				if err := b.ResumeStack(ctx, "main", 3, 0, time.Millisecond); err != nil {
+					t.Fatal(err)
 				}
-				b.stackReviews(pulls)
-				b.mustTick()
-				if a.remoteMain() != p.Base.SHA || a.git("ls-remote", "origin", requestPrefix("main")+c.Branch) != "" {
-					t.Fatal("withdrawal left a request or landed")
-				}
+				return
+			}
+			if err := b.ResumeStack(ctx, "main", 3, time.Second, time.Millisecond); err == nil || !strings.Contains(err.Error(), "neither queued nor landed") {
+				t.Fatalf("withdrawn: %v", err)
+			}
+			b.stackReviews(pulls)
+			b.mustTick()
+			if a.remoteMain() != p.Base.SHA || a.git("ls-remote", "origin", requestPrefix("main")+c.Branch) != "" {
+				t.Fatal("withdrawal left a request or landed")
 			}
 		})
 	}
+}
+
+// chained makes a stack of two pull requests, as the forge has it.
+func chained(t *testing.T, top string) (a, b *fixture, pulls []adapter.Pull) {
+	a, b = withForge(t, "")
+	a.onTop("bottom", "origin/main", "one")
+	a.onTop("top", "bottom", top)
+	plan := adapter.StackPlan{Keep: "stack"}
+	for i, m := range []struct{ branch, into string }{{"bottom", "main"}, {"top", "bottom"}} {
+		sha := a.git("rev-parse", m.branch)
+		url := "https://forge.example/" + m.branch
+		plan.Members = append(plan.Members, adapter.StackMember{Branch: m.branch, Commit: sha, Into: m.into, Number: i + 1, URL: url})
+		pulls = append(pulls, adapter.Pull{Branch: m.branch, Head: sha, Into: m.into, Number: i + 1, URL: url, Stacked: true})
+	}
+	a.plans(plan, plan)
+	a.answers("finish", `{"done": true}`)
+	b.stackReviews(pulls)
+	b.mustTick()
+	return a, b, pulls
+}
+
+func flat(pulls []adapter.Pull) []adapter.Pull {
+	for i := range pulls {
+		pulls[i].Into, pulls[i].Stacked = "main", false
+	}
+	return pulls
+}
+
+// Without a combined pull request, the top of the stack lands once all of it is approved.
+func TestLandingAStackOfTheForge(t *testing.T) {
+	a, b, pulls := chained(t, "two")
+	pulls[0].Reviews = approved(pulls[0].Head)
+	b.stackReviews(pulls)
+	b.mustTick()
+	if err := a.landStack(false, false); err == nil || !strings.Contains(err.Error(), "#2 needs a person's approval") || strings.Contains(err.Error(), "#1") {
+		t.Fatalf("not approved: %v", err)
+	}
+	if err := a.landStack(true, false); err != nil || !strings.Contains(a.out.String(), "#2 top at") || !strings.Contains(a.out.String(), "not ready") {
+		t.Fatalf("%v\n%s", err, a.out)
+	}
+	if got := a.calls(); got != "plan plan" {
+		t.Fatalf("changed something without an approval: %q", got)
+	}
+	pulls[1].Reviews = approved(pulls[1].Head)
+	b.stackReviews(pulls)
+	b.mustTick()
+	if err := a.landStack(false, false); err != nil {
+		t.Fatal(err)
+	}
+	// Asking again doesn't put it at the end of the line, and it is still shown as a stack.
+	before := a.queued().Requests[0]
+	if err := a.landStack(false, false); err != nil {
+		t.Fatal(err)
+	}
+	after := a.queued().Requests
+	if len(after) != 1 || after[0].marker != before.marker {
+		t.Errorf("handed over again: %+v", after)
+	}
+	if s := after[0].Stack; s == nil || s.Approval != "individual" || len(s.Members) != 2 || s.Members[1].Base != "bottom" || !s.Members[0].Approved {
+		t.Errorf("stack = %+v", s)
+	}
+	b.stackReviews(flat(pulls))
+	b.mustTick()
+	a.wantLanded("top")
+	for _, m := range pulls {
+		a.git("fetch", "-q", "origin")
+		a.git("merge-base", "--is-ancestor", m.Head, "origin/main")
+	}
+	if err := a.landStack(false, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.calls(); got != "plan plan plan ready landed" {
+		t.Errorf("asked %q", got)
+	}
+}
+
+func TestAStackThatIsHandedBackIsAStackAgain(t *testing.T) {
+	a, b, pulls := chained(t, "broken")
+	for i := range pulls {
+		pulls[i].Reviews = approved(pulls[i].Head)
+	}
+	b.stackReviews(pulls)
+	b.mustTick()
+	if err := a.landStack(false, false); err != nil {
+		t.Fatal(err)
+	}
+	b.stackReviews(flat(pulls))
+	b.mustTick()
+	a.wantState("returned", "")
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var s localStack
+	local := strings.TrimSpace(a.git("for-each-ref", "--format=%(refname)", "refs/trib/local-stack/"))
+	if err := a.repo.readReport(local, &s); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.awaitStack(ctx, "main", local, s, 0, time.Millisecond); err != ErrReturned {
+		t.Fatal(err)
+	}
+	if got := a.calls(); got != "plan ready back" {
+		t.Errorf("asked %q", got)
+	}
+	if left := a.git("for-each-ref", "refs/trib/local-stack/"); left != "" {
+		t.Errorf("still remembers %s", left)
+	}
+}
+
+func TestStacksThatCannotLand(t *testing.T) {
+	a, _, _ := chained(t, "two")
+	plan := func() (p adapter.StackPlan) {
+		data, _ := os.ReadFile(filepath.Join(a.repo.Dir, ".git", "plan"))
+		json.Unmarshal(data, &p)
+		return p
+	}
+	good := plan()
+	other := good
+	other.Members = append([]adapter.StackMember{}, good.Members...)
+	other.Members[0].Commit = a.git("rev-parse", "origin/main")
+	a.plans(other, other)
+	if err := a.landStack(false, false); err == nil || !strings.Contains(err.Error(), "bottom changed") {
+		t.Errorf("not what the remote has: %v", err)
+	}
+	a.git("switch", "-q", "bottom")
+	a.git("commit", "-q", "--amend", "-m", "other")
+	a.git("push", "-q", "-f", "origin", "bottom")
+	other.Members[0].Commit = a.git("rev-parse", "bottom")
+	a.git("switch", "-q", "top")
+	a.plans(other, other)
+	if err := a.landStack(false, false); err == nil || !strings.Contains(err.Error(), "Restack it") {
+		t.Errorf("top lacks what is below: %v", err)
+	}
+	if got := a.calls(); strings.Contains(got, "ready") {
+		t.Errorf("asked %q", got)
+	}
+}
+
+func TestAPullRequestInAStackKeepsItsBase(t *testing.T) {
+	a, b, pulls := chained(t, "two")
+	pulls[0].Reviews, pulls[1].Reviews = approved(pulls[0].Head), approved(pulls[1].Head)
+	b.stackReviews(pulls)
+	a.handOverBranch("top")
+	b.mustTick()
+	a.wantState("held", "trib land --stack")
 }

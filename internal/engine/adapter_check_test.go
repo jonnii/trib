@@ -97,14 +97,19 @@ func TestCheckAnAdapterThatFails(t *testing.T) {
 	}
 }
 
+// buildAdapter installs one of the adapters in this repository under another name.
+func buildAdapter(t *testing.T, adapter, name string) {
+	t.Helper()
+	if out, err := exec.Command("go", "build", "-buildvcs=false", "-o", filepath.Join(testBin(t), name), "../../adapters/"+adapter).CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
 // The adapters that need nothing but git are checked as they are.
 func TestCheckStackitAdapter(t *testing.T) {
 	a, _ := twoMachines(t)
 	a.onTop("work", "origin/main", "one")
-	name := "trib-stacks-check-stackit"
-	if out, err := exec.Command("go", "build", "-buildvcs=false", "-o", filepath.Join(testBin(t), name), "../../adapters/trib-stacks-stackit").CombinedOutput(); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
+	buildAdapter(t, "trib-stacks-stackit", "trib-stacks-check-stackit")
 	if err := a.CheckAdapter(context.Background(), "stacks", "check-stackit", "main", ""); err != nil {
 		t.Errorf("%v\n%s", err, a.out)
 	}

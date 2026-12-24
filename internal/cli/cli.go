@@ -88,10 +88,10 @@ var commands = []command{
       -wait 90s                          stop waiting after this long, with exit
                                          status 3; the work stays in line, and trib
                                          land goes on waiting for it
-      --stack                            prepare a Stackit consolidation and land it
-      --stack --dry-run                  show members without opening a PR
-      --stack --resume PR                resume a queued or landed PR from any clone
-      --stack --abort                    withdraw and abandon the prepared PR
+      --stack                            land the whole stack below this branch at once
+      --stack --dry-run                  show its members and what is missing
+      --stack --resume PR                resume a Stackit PR from any clone
+      --stack --abort                    withdraw it and put the stack back
       -no-wait                           hand it over and leave, with status 0
       -hotfix production                 put it on top of what that stage runs, instead of
                                          on main; trib then merges it into main too

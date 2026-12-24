@@ -143,7 +143,7 @@ func (r Repo) recoverLegacy(branch, target, head, remote string) (string, error)
 	return remote, err
 }
 
-func (t *Trib) submit(ctx context.Context, head, ref, branch, target, title string) (string, error) {
+func (t *Trib) submit(ctx context.Context, head, ref, branch, target, title string, trailers ...string) (string, error) {
 	if landed, err := t.repo.contains(ref, head); err != nil || landed {
 		return head, err
 	}
@@ -197,7 +197,7 @@ func (t *Trib) submit(ctx context.Context, head, ref, branch, target, title stri
 		return t.submitCommit(ctx, head, branch, target, title)
 	}
 	// A retry in the same second must not inherit the previous verdict.
-	id, err := t.repo.emptyCommit(ctx, head, fmt.Sprintf("%s\n\nSubmitted: %d\n", title, time.Now().UnixNano()))
+	id, err := t.repo.emptyCommit(ctx, head, fmt.Sprintf("%s\n\nSubmitted: %d\n%s", title, time.Now().UnixNano(), strings.Join(trailers, "")))
 	if err != nil {
 		return "", err
 	}

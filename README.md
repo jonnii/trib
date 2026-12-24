@@ -418,13 +418,28 @@ check is already past its median.
 
 ### Landing a stack together
 
-With Stackit 0.32 or later, submit the member PRs with Stackit and run these
-commands from the submitted tip. Leave the individual branches out of the TRIB queue.
+Open a pull request for each branch, each into the one below it, and run these commands from the
+top branch. Leave the individual branches out of the TRIB queue.
 
 ```sh
 trib land --stack --dry-run
 trib land --stack
 ```
+
+This runs the [adapter for stacks](ADAPTERS.md#landing-a-whole-stack) on your machine, so install
+it there: `trib-stacks-stackit` for `stacks: stackit`, or `trib-stacks-github` for `forge: github`
+without one for stacks.
+
+**With GitHub alone**, for its own stacks and for pull requests chained by hand:
+
+- Every pull request has to be approved first. `--dry-run` lists what is missing.
+- trib then takes the stack apart on GitHub, points each pull request at main, and lands the top one,
+  so GitHub shows all of them as merged. It uses your sign-in with `gh`.
+- If the work is handed back, trib makes the stack again. `--abort` does the same before it lands.
+- After `-wait` or `-no-wait`, run the same command again in the same clone to go on.
+
+**With Stackit** 0.32 or later, submit the member PRs with it first. The rest of this section is
+about that.
 
 The preview lists the PRs without opening one. Before preparing anything, the
 client needs a live worker advertising `stackit-preparation-v1` and a forge

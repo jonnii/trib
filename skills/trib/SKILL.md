@@ -49,6 +49,11 @@ so wait for the parent to land before submitting the child for a separate
 release. If a restack changes submitted commits, check the new tips and
 submit them again. A push that changes a tip withdraws its previous request.
 
+To land a whole stack at once with only GitHub, get every pull request approved,
+then run `trib land --stack` from the top branch. `trib land --stack --dry-run`
+lists the members and what is missing. Run it again to go on, or with
+`--abort` to put the stack back.
+
 For a single release with Stackit 0.32+, submit all member PRs with Stackit.
 From the tip, preview with `trib land --stack --dry-run`, then use
 `trib land --stack` once the worker advertises `stackit-preparation-v1`.

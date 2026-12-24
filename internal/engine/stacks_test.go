@@ -16,7 +16,7 @@ func testAdapter(dir string) string {
 		panic(err)
 	}
 	for name, script := range map[string]string{
-		"trib-stacks-test": script,
+		"trib-stacks-test": landingScript + strings.TrimPrefix(script, "#!/bin/sh\n") + "}\n",
 		"trib-forge-test":  strings.ReplaceAll(strings.ReplaceAll(script, "stacks", "pulls"), "asked", "asked-pulls"),
 		"trib-deploy-test": strings.ReplaceAll(strings.ReplaceAll(script, "stacks", "deploy"), "asked", "asked-deploy"),
 		"trib-hook-test":   "#!/bin/sh\ntest -n \"$TRIB_ADAPTER_SECRET\" && printf '%s\\n' \"$(cat)\" >> .git/told\n",
@@ -28,6 +28,19 @@ func testAdapter(dir string) string {
 	}
 	return dir
 }
+
+// landingScript has the adapter for stacks answer about landing one with what a test put in
+// plan, ready and finish. It writes down which it was asked, and fails without an answer.
+const landingScript = `#!/bin/sh
+in=$(cat)
+case $in in
+*'"ask":"prepare"'*'"plan":'*) echo ready >>.git/calls; exec cat .git/ready ;;
+*'"ask":"prepare"'*) echo plan >>.git/calls; exec cat .git/plan ;;
+*'"ask":"finish"'*'"landed":true'*) echo landed >>.git/calls; exec cat .git/finish ;;
+*'"ask":"finish"'*) echo back >>.git/calls; exec cat .git/finish ;;
+esac
+printf '%s' "$in" | {
+`
 
 // stackedOn makes the remote's main use an adapter for stacks.
 func stackedOn(t *testing.T, name string) (a, b *fixture) {
