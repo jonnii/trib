@@ -24,6 +24,7 @@ import (
 // simOptions says what happens in a simulation. Zero values are a quiet one.
 type simOptions struct {
 	seed                 uint64
+	crashEventKind       string
 	clients, works       int  // how many clients there are, and how much each of them does
 	quarantines, reverts bool // what the watcher does about a broken main
 	declared             bool // checks say which files they need
@@ -88,10 +89,11 @@ type party struct {
 	name string
 	repo Repo
 	// The rest is for the watcher. It dies at a push of the kind in dieAt.
-	dead   atomic.Bool
-	die    func()
-	dieAt  string
-	before bool // the push doesn't get out any more
+	dead       atomic.Bool
+	die        func()
+	dieAt      string
+	crashEvent string
+	before     bool // the push doesn't get out any more
 }
 
 // parties are all of those that are alive now, by the directory of their clone.
@@ -163,11 +165,37 @@ func (p *party) run(cmd *exec.Cmd) error {
 	if err == nil {
 		p.arrived(kind, refs)
 	}
+	if err == nil && p.crashEvent != "" && p.published(refs, p.crashEvent) {
+		p.kill(p.crashEvent + ", after publishing")
+		p.crashEvent = ""
+		return errDead
+	}
 	if dies {
 		p.kill(kind + ", after its push")
 		return errDead
 	}
 	return err
+}
+
+// published inspects the successful push before its caller gets an answer.
+func (p *party) published(refs []pushed, kind string) bool {
+	for _, r := range refs {
+		if r.ref != eventRefs+"main" {
+			continue
+		}
+		data, err := p.repo.git("cat-file", "blob", r.commit+":"+reportFile)
+		if err != nil {
+			p.fail("reading pushed events: %v", err)
+			return false
+		}
+		events, err := parseEvents([]string{data})
+		if err != nil {
+			p.fail("decoding pushed events: %v", err)
+			return false
+		}
+		return slices.ContainsFunc(events, func(e Event) bool { return e.Kind == kind })
+	}
+	return false
 }
 
 // pushed is what one ref gets in a push.
@@ -550,7 +578,9 @@ func (w *world) watch() {
 		}
 		ctx, cancel := context.WithCancel(w.ctx)
 		p.die = cancel
-		if n < w.crashes {
+		if n == 0 && w.crashEventKind != "" {
+			p.crashEvent = w.crashEventKind
+		} else if n < w.crashes {
 			after := 30*time.Second + time.Duration(pick(w.seed, "crash", n)%uint64(10*time.Minute))
 			kind, before := kinds[pick(w.seed, "kind", n)%uint64(len(kinds))], w.chance(50, "before", n)
 			go func() {

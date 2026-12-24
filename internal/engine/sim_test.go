@@ -51,6 +51,9 @@ func simulation(seed uint64) simOptions {
 	if draw("hard", 3) == 0 {
 		o.quarantines, o.clients, o.pushes, o.crashes, o.outages = true, 3+draw("hard clients", 4), 3+draw("hard pushes", 4), 3+draw("hard crashes", 4), draw("hard outages", 3)
 	}
+	if seed > 3 && o.crashes > 0 && draw("event crash", 3) == 0 {
+		o.crashEventKind = []string{WorkLanded, CheckPassed, StagePassed, CommitsQuarantined}[draw("trigger", 4)]
+	}
 	return o
 }
 
@@ -467,6 +470,15 @@ func (w *world) toldAll(line []string, settled bool) {
 		if e.N != int64(i+1) {
 			w.fail("event %d has number %d", i+1, e.N)
 		}
+		w.count("event " + e.Kind)
+		// Landing checks name the branch tip, not the tested merge. Stage
+		// checks identify the exact tree, so judge those from the code alone.
+		if e.Kind == CheckSkipped && e.Branch == "" {
+			w.count("skipped stage checks verified")
+			if why := w.judge.read(e.Commit).fails(e.Check); why != "" {
+				w.fail("event %d reused %s for %s on %s: %s", e.N, e.Evidence, e.Check, e.Commit, why)
+			}
+		}
 		was := known.head
 		if known.take(e); known.head != was {
 			told = append(told, e.Commit)
@@ -570,5 +582,17 @@ func (w *world) checkPublications() {
 			}
 			w.count("report comparisons")
 		}
+	}
+}
+
+func TestCrashAfterLandingEvent(t *testing.T) {
+	o := simulation(2)
+	o.crashes, o.crashEventKind = 1, WorkLanded
+	w := simulate(t, o)
+	if w.seen["crashes at "+WorkLanded] != 1 {
+		t.Error("watcher did not stop after publishing the landing")
+	}
+	for _, wrong := range w.wrong {
+		t.Error(wrong)
 	}
 }
