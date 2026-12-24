@@ -1,6 +1,6 @@
 // Shows what a promotion would change and lets a person decide. What it shows comes from
 // manifest.json, and is about one commit, whatever becomes ready in the meantime.
-import { waitingFixes } from "./hotfixes.js";
+import { skipped, waitingFixes } from "./hotfixes.js";
 import { more } from "./lists.js";
 import { age, el, list, plural, short, since } from "./words.js";
 
@@ -10,14 +10,6 @@ let redraw = () => {};
 const now = data => data.stages.find(s => s.name === looking.stage)?.environment;
 const last = e => e?.promotions?.[0];
 const waiting = (data, stage) => data.asked?.find(a => a.stage === stage);
-
-// ready lists the stages that a hotfix could be promoted to, for what needs a person. What is
-// ready from the branch is said where the stage is.
-export function ready(data) {
-  const fixes = data.stages.filter(s => waitingFixes(s).length && s.environment.deploys && !underWay(data, s)).map(s => ({
-    key: `promote ${s.name}`, title: `Hotfix ready for ${s.name}`, note: waitingFixes(s)[0].title, promote: s.name, go: "Review hotfix" }));
-  return fixes;
-}
 
 const trouble = { failed: " (failed)", stuck: " (can’t be checked)", quiet: " (gone quiet)" };
 
@@ -34,14 +26,23 @@ function held(data, s) {
   return parts.map(([n, what], i) => i ? `${n} for ${what}` : `${plural(n)} ${n > 1 ? "wait" : "waits"} for ${what}`).join(", ");
 }
 
-// offer is what the line of a stage in the river says about promoting to it, if trib can.
-export function offer(data, s) {
-  const e = s.environment;
-  if (!e?.deploys) return null;
-  const busy = underWay(data, s);
-  return { stage: s.name, ready: Boolean(e.ready || waitingFixes(s).length) && !busy, note: busy ? `deploying ${short(busy.commit)}`
-    : waitingFixes(s).length ? "hotfix ready"
-    : e.ready ? `${plural(e.newer)} ready to promote` : held(data, s) || (e.same ? "nothing newer needs to go there" : "nothing newer to promote") };
+// offers says what could be promoted to each stage that trib deploys to, where it comes from,
+// and why the rest can't. A hotfix and the branch can both be ready, and people choose.
+export function offers(data) {
+  const main = data.branch.replace(/^origin\//, ""), place = sha => data.commits.findIndex(c => c.sha === sha);
+  return data.stages.filter(s => s.environment?.deploys).map(s => {
+    const e = s.environment, busy = underWay(data, s), fixes = waitingFixes(s), from = [], ready = place(e.ready);
+    if (fixes.length && !busy) from.push({ name: "hotfix", hotfix: true, commit: fixes[0].sha, title: fixes[0].title,
+      note: [fixes.length > 1 ? `the newest of ${fixes.length}` : "", `goes on top of what ${s.name} runs`, skipped(fixes)].filter(Boolean).join(" · ") });
+    if (e.ready && !busy) {
+      const has = fixes.length && fixes.every(f => f.in && ready >= 0 && place(f.in) >= ready);
+      from.push({ name: main, commit: e.ready, title: data.commits[ready]?.title ?? short(e.ready),
+        note: [e.newer > 1 ? `and ${plural(e.newer - 1, "earlier commit")}` : "", `passed ${e.after}`, has ? `has the ${fixes.length > 1 ? "hotfixes" : "hotfix"} too` : ""].filter(Boolean).join(" · ") });
+    }
+    const waits = held(data, s), news = going(data, s);
+    return { stage: s.name, runs: e.running, from, news, bad: last(e)?.state === "failed" || last(e)?.state === "refused",
+      rest: busy ? "" : waits ? `${from.length ? "Newer: " : "Nothing to promote yet: "}${waits}.` : from.length ? "" : e.same ? "Nothing newer needs to go there." : "Nothing newer to promote." };
+  });
 }
 
 export const underWay = (data, s) => waiting(data, s.name) || last(s.environment)?.ended === undefined && last(s.environment);
@@ -156,24 +157,30 @@ function decide(data, m) {
   if (!data.promotes) return el("div", "decide", el("p", "detail", "To do it, run this from a clone. This page can’t, because no trib watch asks it what to promote."),
     el("pre", "", `trib promote -from ${m.from ? short(m.from) : "unknown"} ${m.stage} ${to}`));
   if (looking.sending) return el("p", "detail", "Sending");
-  if (!looking.sure) return el("div", "decide", press(`${verb} ${to}`, "sure"));
+  if (!looking.sure) return el("div", "decide", press(m.back ? `${verb} ${to}` : `Promote ${to} to ${m.stage}`, "sure"));
   return el("div", "decide", el("p", "", `${m.stage} will run ${to}${m.from ? ` instead of ${short(m.from)}` : ""}.`), press(`Yes, ${verb.toLowerCase()} it`.replace("go back to it", "go back"), "yes"), press("Not now", "no", "fold"));
 }
 
 // view draws it all.
 export function view(data) {
-  const m = looking.manifest, title = el("h2", "", `Review ${looking.stage}`);
+  const m = looking.manifest, title = el("h2", "", `Promote ${m ? m.verification === "hotfix" ? "a hotfix " : `${data.branch.replace(/^origin\//, "")} ` : ""}to ${looking.stage}`);
   const error = looking.error ? el("p", "why", looking.error) : null;
   if (!m) return [title, error ?? el("p", "none", "Loading")];
   // A preview can name a commit outside the most recent choices.
   const candidates = m.choices ?? [];
   const options = candidates.some(c => c.sha === m.to.sha) ? candidates : [{ ...m.to, verification: m.verification }, ...candidates];
-  const stage = data.stages.find(s => s.name === m.stage), choice = el("select", "", ...options.map(c => {
+  const stage = data.stages.find(s => s.name === m.stage), option = c => {
     const status = c.verification ? ` · ${c.verification} ·` : "";
     const o = el("option", "", `${short(c.sha)}${status} ${c.title}`);
     o.value = c.sha;
     if (c.sha === m.to.sha) o.setAttribute("selected", "");
     return o;
+  };
+  // Hotfixes are on a branch of their own, so they are apart from the others.
+  const choice = el("select", "", ...[["Hotfixes", true], [data.branch.replace(/^origin\//, ""), false]].map(([name, fix]) => {
+    const group = el("optgroup", "", ...options.filter(c => (c.verification === "hotfix") === fix).map(option));
+    group.label = name;
+    return group.children.length ? group : null;
   }));
   choice.id = "choice";
   choice.dataset.key = "choice";
@@ -198,7 +205,7 @@ export function view(data) {
     el("p", "detail", `This commit: ${proven(m.proof)}.`),
     ...(m.look.length ? [el("h3", "part", "Worth a look"), el("ul", "look", ...m.look.map(l => el("li", "", l)))] : []),
     busy ? el("p", "why", busy, " ", follow) : null, error, decide(data, m),
-    later ? el("p", "detail", `Not ready for ${m.stage} yet: ${later}.`) : null,
+    later ? el("p", "detail", `What is newer isn’t ready for ${m.stage}: ${later}.`) : null,
     ...(m.changes.length ? [el("h3", "part", m.back ? "It would take away" : "It would bring"), ...m.changes.map(change),
       looking.diff == null ? press("View diff", "diff", "fold") : el("div", "", el("h3", "part", "Diff"), ...byFile(looking.diff))] : [])];
 }

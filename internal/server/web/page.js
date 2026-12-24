@@ -3,7 +3,7 @@
 import * as events from "./events.js";
 import { checksText, drawFlow, inOrder, layout, reach } from "./flow.js";
 import { isWeb, listMatches, listStretch, matcher, more, overview } from "./lists.js";
-import { act, open as openPromotion, ready, shownCommit, view as viewPromotion } from "./promote.js";
+import { act, offers, open as openPromotion, shownCommit, view as viewPromotion } from "./promote.js";
 import { strandedFixes } from "./hotfixes.js";
 import { lanesOf } from "./lanes.js";
 import { logLine, logOf, shows } from "./log.js";
@@ -12,7 +12,7 @@ import { colorLevels, drawRiver } from "./river.js";
 import { headline, rows, troubled } from "./rows.js";
 import { go, read, save, start, view } from "./view.js";
 import { closedOf, holder, needs, piecesOf, sizeOf, stretches } from "./work.js";
-import { age, el, length, plural, short, since } from "./words.js";
+import { age, clock, el, length, plural, short, since } from "./words.js";
 
 const $ = id => document.getElementById(id);
 const marks = { passed: "✓", failed: "✕", running: "●", waiting: "○" };
@@ -34,6 +34,29 @@ function button(label, key) {
   return b;
 }
 
+// offered draws what can be promoted to a stage now. It is always there, so that people know
+// where to look, and says why if nothing can.
+function offered(o) {
+  const press = (className, label, commit, key) => {
+    const b = el("button", className, label);
+    b.type = "button";
+    b.dataset.promote = o.stage;
+    if (commit) b.dataset.commit = commit;
+    b.dataset.key = `promote ${o.stage} ${key}`;
+    return b;
+  };
+  const other = press("fold", "Other versions", o.runs, "other");
+  return el("section", "offer",
+    el("div", "top", el("h2", "", `Promote to ${o.stage}`, el("span", "detail", o.runs ? ` now ${short(o.runs)}` : "")), other),
+    o.news ? el("p", o.bad ? "why trouble" : "detail", o.news) : null,
+    o.from.length ? el("ul", "", ...o.from.map(f => {
+      const go = press("go", `Promote ${f.name}`, f.commit, f.name), label = el("span", `label${f.hotfix ? " hotfix" : ""}`, el("b", "", f.name));
+      label.style.setProperty("--level", "var(--level-0)");
+      return el("li", "", el("div", "", el("div", "from", label, el("span", "title", f.title)), el("p", "detail", f.note)), go);
+    })) : null,
+    o.rest ? el("p", "detail", o.rest) : null);
+}
+
 function promoteButton(stage) {
   const env = data.stages.find(s => s.name === stage).environment;
   const b = el("button", "fold", env.ready ? `Review ${plural(env.newer, "change")}` : "Review releases");
@@ -43,29 +66,50 @@ function promoteButton(stage) {
   return b;
 }
 
+// checksOf draws checks beside each other, because most of them only passed.
+const checksOf = checks => checks?.length ? el("ul", "checks", ...checks.map(check)) : null;
+
+// pick is something in the history that people can pick, to see more of it.
+function pick(tag, className, key, ...children) {
+  const b = el(tag, className, ...children);
+  b.type = "button";
+  b.dataset.show = b.dataset.key = key;
+  b.setAttribute("aria-expanded", String(key === view.show));
+  return b;
+}
+
+function stageLabel(s) {
+  const b = pick("button", `label${s.bad ? " bad" : ""}`, `stage ${s.name}`, el("b", "", s.name));
+  b.style.setProperty("--level", `var(--level-${s.level})`);
+  return b;
+}
+
+// about says who made a commit and how it landed.
+const about = (c, said) => el("p", "detail", el("span", "sha", short(c.sha)), [` · ${c.author}`, clock(c.time), c.waited != null ? `waited ${length(c.waited)} to land` : "", c.together > 1 ? `with ${c.together - 1} more` : "", said].filter(Boolean).join(" · "));
+
+// row draws a line for something that happened, and what there is to know about it if people
+// picked it or a stage that is there.
 function row(r) {
-  if (r.group) return el("h2", "group", r.group, r.note ? el("span", "detail", ` ${r.note}`) : null);
-  const checks = r.checks?.length ? el("ul", "checks", ...r.checks.map(check)) : null;
-  if (r.stage) {
-    const name = el("b", "", r.stage);
-    name.style.setProperty("--level", `var(--level-${r.level})`);
-    return el("div", r.bad ? "row tag bad" : "row tag", el("div", "body",
-      el("p", "", name, el("span", "detail", ` ${r.text}`)),
-      ...(r.notes ?? []).filter(Boolean).map(n => el("p", "why", n)),
-      checks ? more(r.key, "Checks", checks, r.clean ? el("p", "detail", r.clean) : null) : null,
-      r.promote ? promoteButton(r.promote) : null));
-  }
-  const items = r.items ? more(`${r.key} items`, `Show all ${r.items.length}`,
-    el("ul", "items", ...r.items.map(([title, note]) => el("li", "", title, " ", el("span", "detail", note))))) : null;
-  const picked = r.commits?.some(c => `commit ${c.sha}` === view.show);
-  return el("div", `row${r.bad ? " bad" : ""}${picked ? " picked" : ""}`, el("div", "body",
-    el("div", "head", el("h3", "", r.title), r.time ? el("span", "time", r.time) : null),
+  if (r.group) return el("h2", "group", r.group);
+  const commits = r.commits ?? [], stages = r.stages ?? [];
+  const commit = commits.find(c => `commit ${c.sha}` === view.show), stage = stages.find(s => `stage ${s.name}` === view.show);
+  const several = commits.length > 1, first = commits[0], picked = Boolean(commit || stage);
+  const title = first && r.lane != null ? pick("button", "title", `commit ${(commit ?? first).sha}`, r.title) : el("span", "title", r.title);
+  if (first) title.dataset.key = `row ${r.key}`;
+  return el("div", `row${r.bad ? " bad" : ""}${picked ? " picked" : ""}${several ? " several" : ""}`,
+    el("div", "head", stages.length ? el("span", "labels", ...stages.map(stageLabel)) : null, title,
+      r.note || first && !several ? el("span", "by detail", r.note ?? first.author) : null, r.time ? el("span", "time", r.time) : null),
     ...r.meta.filter(Boolean).map(m => el("p", "detail", m)),
     r.why ? el("p", "why", r.why) : null,
-    checks, items,
+    ...stages.flatMap(s => (s.notes ?? []).filter(Boolean).map(n => el("p", s.bad ? "why trouble" : "why", n))),
+    commit && !several ? about(commit, r.said) : null,
+    ...stages.filter(s => s === stage || commit && !several).map(s => el("div", "stage", el("p", "", el("b", "", s.name), el("span", "detail", ` ${s.text}`)), checksOf(s.checks),
+      ...[s.clean, ...s.more ?? []].filter(Boolean).map(n => el("p", "detail", n)), s.promote ? promoteButton(s.promote) : null)),
+    several && commit ? el("ul", "items", ...commits.map(c => el("li", "", pick("button", "title", `commit ${c.sha}`, c.title), el("span", "by detail", c.author), c === commit ? about(c) : null))) : null,
+    checksOf(r.checks),
     r.output ? more(`${r.key} output`, "Output", el("pre", "", r.output)) : null,
     r.unfold ? button("Show what happened", r.unfold) : null,
-    r.fold ? button("Fold this up", r.fold) : null));
+    r.fold ? button("Fold this up", r.fold) : null);
 }
 
 const doers = { commit: "before committing", land: "before landing", run: "after landing", clean: "from nothing" };
@@ -140,11 +184,7 @@ const asksAtFirst = () => innerWidth < 900 ? 2 : 3;
 
 function ask(n) {
   let go;
-  if (n.promote) {
-    go = el("button", "go", n.go);
-    go.type = "button";
-    go.dataset.promote = n.promote;
-  } else if (n.pull && isWeb(n.pull.url)) {
+  if (n.pull && isWeb(n.pull.url)) {
     go = el("a", "go", `Review #${n.pull.number}`);
     go.href = n.pull.url;
   } else {
@@ -265,11 +305,12 @@ function drawWork(bad) {
   // What people look at stays, whatever happens in it.
   if (!view.show) start(bad ? "main" : "events");
   follow(upper);
-  if (!["promote", "events"].includes(view.show) && !upper.some(b => b.key === view.show) && !shows(log, view.show) && !data.commits.some(c => view.show === `commit ${c.sha}`)) view.show = "main";
+  if (!["promote", "events"].includes(view.show) && !upper.some(b => b.key === view.show) && !shows(log, view.show) && !data.commits.some(c => view.show === `commit ${c.sha}`) && !data.stages.some(s => view.show === `stage ${s.name}`)) view.show = "main";
   put($("tracking"), tracking(upper));
   $("work").hidden = false;
   const stranded = strandedFixes(data);
-  const wanted = [...stranded, ...ready(data), ...needs(data, pieces.filter(p => !stranded.some(f => f.branch === p.name)))];
+  const wanted = [...stranded, ...needs(data, pieces.filter(p => !stranded.some(f => f.branch === p.name)))];
+  put($("offers"), offers(data).map(offered));
   put($("asks"), asks(wanted));
 
   const matches = upper.length ? matcher(view.find) : null, stretch = upper.find(s => s.key === view.show);
@@ -311,6 +352,7 @@ function drawWork(bad) {
   $("river").hidden = !history;
   drawn = history ? rows(data, view.unfold) : [];
   if (!history) return;
+  $("river").classList.toggle("beside", drawn.some(r => r.lane === 1 || r.shape === "quarantine"));
   put($("rows"), drawn.map(row));
   drawRiver($("water"), $("rows"), drawn);
 }
@@ -368,7 +410,15 @@ function draw() {
 
 $("rows").addEventListener("click", e => {
   const key = e.target.closest("[data-fold]")?.dataset.fold;
-  if (key == null) return;
+  if (key == null) {
+    // The list stays where it is. Picking the same again closes it.
+    const to = e.target.closest("[data-show]")?.dataset.show;
+    if (!to) return;
+    e.stopPropagation();
+    spotted = 0;
+    go(to === view.show ? "main" : to);
+    return draw();
+  }
   if (!view.unfold.delete(key)) view.unfold.add(key);
   save();
   draw();
@@ -402,7 +452,7 @@ function reveal(name) {
 }
 
 function revealRow() {
-  const at = drawn.findIndex(r => r.stage ? `stage ${r.stage}` === view.show : r.commits?.some(c => `commit ${c.sha}` === view.show));
+  const at = drawn.findIndex(r => r.stages?.some(s => `stage ${s.name}` === view.show) || r.commits?.some(c => `commit ${c.sha}` === view.show));
   $("rows").children[at]?.scrollIntoView({ block: "nearest" });
 }
 
@@ -446,10 +496,10 @@ document.addEventListener("click", e => {
   draw();
 });
 $("work").addEventListener("click", e => {
-  const promote = e.target.closest("[data-promote]")?.dataset.promote, what = e.target.closest("[data-act]")?.dataset.act;
+  const { promote, commit } = e.target.closest("[data-promote]")?.dataset ?? {}, what = e.target.closest("[data-act]")?.dataset.act;
   if (what) return void act(what);
   if (promote) {
-    openPromotion(promote, null, drawPromotion);
+    openPromotion(promote, commit ?? null, drawPromotion);
     return show("promote", null, promote);
   }
   const to = e.target.closest("[data-show]")?.dataset;

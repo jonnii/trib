@@ -104,7 +104,7 @@ func (t *Trib) checkClean(ctx context.Context, p *plan) {
 			fmt.Fprintf(t.out, "  %s\n", line)
 		}
 		for name := range lacking {
-			fmt.Fprintf(t.out, "  %s\n", sayShort(name))
+			fmt.Fprintf(t.out, "  %s\n", ShortCheckWarning(name))
 		}
 		fmt.Fprint(t.out, result.Log)
 	})
@@ -147,7 +147,8 @@ func (t *Trib) explain(ctx context.Context, c plannedCheck, passed, target strin
 	return lacks, answer, err
 }
 
-func sayShort(check string) string {
+// ShortCheckWarning explains why a check now sees every file.
+func ShortCheckWarning(check string) string {
 	return check + " needs files that it doesn't declare, so it gets all of them until its files or what to ignore in " + config.File + " change"
 }
 

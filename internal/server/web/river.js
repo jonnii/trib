@@ -14,20 +14,21 @@ const color = level => level < 0 ? "var(--new)" : `var(--level-${level})`;
 export function drawRiver(svg, box, rows) {
   const top = box.getBoundingClientRect().top;
   const points = rows.map((r, i) => {
-    const b = box.children[i].getBoundingClientRect(), y = b.top - top;
-    return { ...r, y: y + (r.stage ? 18 : 23), bottom: y + b.height };
+    const b = box.children[i].getBoundingClientRect(), title = box.children[i].querySelector(".title");
+    // A dot is beside the first line of the title.
+    return { ...r, y: title ? title.getBoundingClientRect().top - top + parseFloat(getComputedStyle(title).paddingTop) + 11 : b.top - top, bottom: b.bottom - top };
   });
   const water = [], dots = [];
   const flow = (d, stroke, width, dashed) => water.push(shape("path", { d, fill: "none", stroke, "stroke-width": width,
     "stroke-linejoin": "round", ...(dashed ? { "stroke-dasharray": "7 7", class: "moving" } : {}) }));
 
   // The branch, from the newest row down.
-  const main = points.filter(p => p.stage || p.lane === 0);
+  const main = points.filter(p => p.lane === 0);
   main.forEach((p, i) => {
     const end = main[i + 1]?.y ?? p.bottom, d = `M${branchAt} ${p.y}V${end}`;
     if (p.water === "bad") return flow(d, "var(--bad)", wide);
     if (p.water === "maybe") return flow(d, "var(--bad)", wide, true);
-    flow(d, color(p.below ?? p.level), wide);
+    flow(d, color(p.level), wide);
     if (p.water === "moving") flow(d, "var(--water)", wide, true);
     const low = p.bottom - 10;
     if (p.shape === "broken") flow(`M${branchAt} ${p.y}V${low}`, "var(--bad)", wide);
@@ -42,7 +43,7 @@ export function drawRiver(svg, box, rows) {
   const suspects = points.filter(p => p.lane === 1);
   for (const quarantine of new Set(suspects.map(p => p.quarantine).filter(Boolean))) {
     const side = suspects.filter(p => p.quarantine === quarantine), first = side[0], last = side.at(-1);
-    const from = main.find(p => !p.stage && p.y > last.y)?.y ?? last.bottom + 12;
+    const from = main.find(p => p.y > last.y)?.y ?? last.bottom + 12;
     const start = `M${branchAt} ${from}${curve(branchAt, from, sideAt, last.y + 9)}`;
     const home = main.find(p => p.home === quarantine), sorting = suspects.find(p => p.busy && p.y < first.y);
     if (home) {
@@ -59,13 +60,12 @@ export function drawRiver(svg, box, rows) {
     if (text) dots.push(shape("text", { x, y: y + 4, "text-anchor": "middle", class: "mark", fill: ink }, text));
   };
   points.forEach(p => {
-    if (p.stage) return dots.push(shape("path", { d: `M${branchAt - 9} ${p.y}H70`, stroke: p.bad ? "var(--bad)" : color(p.level), "stroke-width": 2.5 }));
     if (p.lane == null) return;
     const x = p.lane ? sideAt : branchAt, bad = p.bad || p.water && p.water !== "moving";
     if (p.mark) return dot(x, p.y, 9, "var(--bad)", p.mark, p.mark === "↻" ? "var(--ink)" : "var(--bad)");
     const home = p.lane === 1 ? main.find(m => m.home === p.quarantine) : null;
     const text = p.count > 1 ? p.count : "";
-    dot(x, p.y, text ? size(text) : 7, bad ? "var(--bad)" : color(home?.level ?? p.level ?? -1), text);
+    dot(x, p.y, text ? size(text) : 5.5, bad ? "var(--bad)" : color(home?.level ?? p.level ?? -1), text);
   });
 
   // Only touch the page if something moved, or the animation would start over.

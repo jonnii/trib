@@ -50,6 +50,19 @@ h1 { flex: 1; font-size: 1rem; }
 a { color: var(--link); }
 :focus-visible { outline: 2px solid var(--water); outline-offset: 2px; }
 
+/* What can be promoted, and from where. */
+#offers { margin-top: 1.25rem; }
+#offers:empty { display: none; }
+.offer + .offer { margin-top: 1rem; }
+.offer .top { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.offer li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .375rem 0; overflow-wrap: anywhere; }
+.offer .fold { flex: none; }
+.offer .from { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .5rem; }
+.offer .from .label { min-height: 0; padding: 0; cursor: default; font-size: var(--text); }
+.offer .title { font-size: var(--text); font-weight: 500; }
+.offer .go { min-width: 9.5rem; justify-content: center; white-space: nowrap; }
+@media (max-width: 480px) { .offer .go { min-width: 0; } .offer h2 .detail { display: none; } }
+
 #asks { margin-top: 1.25rem; }
 h2 { font-size: 1rem; line-height: 1.4; }
 #asks li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .5rem 0; overflow-wrap: anywhere; }
@@ -93,9 +106,6 @@ h2 { font-size: 1rem; line-height: 1.4; }
 .commit .note { flex-basis: 100%; margin-top: -.375rem; padding-bottom: .5rem; }
 .commit .note + .note { margin-top: -.5rem; }
 .commit .note.bad { color: var(--bad); }
-.promote { min-height: 44px; padding: 0; border: 0; background: none; color: var(--quiet); font: inherit; font-size: var(--small); cursor: pointer; }
-.promote b { display: block; padding: .1875rem .75rem; border: 1px solid var(--line); font-weight: 600; border-radius: var(--round); }
-.promote.ready b { border-color: transparent; background: var(--press); color: #fff; }
 .labels { display: flex; flex-wrap: wrap; max-width: 100%; }
 .label { min-height: 44px; padding: 0 .25rem 0 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .label b { display: block; padding: .0625rem .4375rem; border-radius: var(--round); color: #fff; background: color-mix(in oklab, var(--level) 62%, #04234a); overflow-wrap: anywhere; }
@@ -189,8 +199,9 @@ html:not(.raised) #happened .part { display: none; }
 @media (min-width: 900px) {
   html, .raised { scroll-padding: 1rem 0; }
   body, .raised body { max-width: 74rem; padding: 1.5rem 2rem 4rem; }
-  #work { display: grid; grid-template: "flow asks" auto "flow find" auto "flow pane" auto "flow events" 1fr / 27rem minmax(0, 1fr); gap: 0 3.5rem; margin-top: .5rem; }
+  #work { display: grid; grid-template: "flow offers" auto "flow asks" auto "flow find" auto "flow pane" auto "flow events" 1fr / 27rem minmax(0, 1fr); gap: 0 3.5rem; margin-top: .5rem; }
   #flow { grid-area: flow; align-self: start; position: sticky; }
+  #offers { grid-area: offers; margin-top: .25rem; }
   #asks { grid-area: asks; }
   #find { grid-area: find; }
   /* What is picked must not push the events out of sight. */
@@ -203,34 +214,59 @@ html:not(.raised) #happened .part { display: none; }
   #raise { display: none; }
   .band > * { max-width: 9rem; }
 }
-/* The branch, with what happened on it. */
-#river { position: relative; }
-#water { position: absolute; left: 0; top: 0; width: 76px; pointer-events: none; overflow: visible; }
+/* The branch, with what happened on it: a line for each commit, with its stages in it. */
+#river { position: relative; --side: 34px; }
+#river.beside { --side: 58px; }
+#water { position: absolute; left: 0; top: 0; width: var(--side); pointer-events: none; overflow: visible; }
 #water .mark { font-size: 12px; font-weight: 600; }
-.group { padding: 1.25rem 0 .25rem 76px; font-size: var(--text); overflow-wrap: anywhere; }
-.row { padding-left: 76px; }
-.row.picked { padding-right: .5rem; background: var(--picked); border-radius: var(--round); }
-.body { padding: .6875rem 0; overflow-wrap: anywhere; }
-.head { display: flex; justify-content: space-between; gap: .75rem; }
+.group + .row { clear: both; }
+.group { padding: 0 0 .375rem var(--side); overflow-wrap: anywhere; }
+.row { padding: 0 .5rem 0 var(--side); border-radius: var(--round); font-size: var(--text); overflow-wrap: anywhere; }
+.row.picked { padding-bottom: .625rem; background: var(--picked); }
+.head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .625rem; }
+.row .title { flex: 1 1 0; padding: .3125rem 0; border: 0; background: none; color: inherit; font: inherit; line-height: 22px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row button.title { cursor: pointer; }
+.row button.title:hover { color: var(--link); }
+.row.several > .head .title { color: var(--link); }
+.row.picked .title { white-space: normal; }
+.row .by { display: none; }
+.row .labels { order: 1; flex: 1 0 100%; gap: .25rem; padding-bottom: .375rem; }
+.row .label { min-height: 28px; padding: 0; }
+.row .label[aria-expanded=true] b { box-shadow: 0 0 0 2px var(--picked), 0 0 0 3.5px var(--ink); }
+.row > .why { color: var(--quiet); font-size: var(--small); }
+.row > .why.trouble { color: var(--bad); }
+.row > .detail, .row > .why { margin: -.125rem 0 .375rem; }
+.stage { margin-top: .5rem; }
 h3 { font-size: var(--text); font-weight: 500; }
 .time { flex: none; color: var(--quiet); font-size: var(--small); line-height: 1.6; font-variant-numeric: tabular-nums; }
-.bad h3, .tag.bad .detail { color: var(--bad); }
-.why { font-size: var(--text); margin-top: .25rem; }
-.tag .body { padding: .5rem 0; }
-.tag p { font-size: var(--text); }
-.tag b { padding: .0625rem .5rem; border-radius: var(--round); color: #fff; background: color-mix(in oklab, var(--level) 62%, #04234a); }
-summary, .fold { display: inline-flex; align-items: center; min-height: 32px; padding: 0; border: 0; background: none; color: var(--link); font: inherit; font-size: var(--text); cursor: pointer; }
-summary { list-style: none; }
-summary::-webkit-details-marker { display: none; }
-.items li { padding: .1875rem 0; font-size: var(--text); }
-.checks { margin-top: .25rem; }
-.checks li { display: grid; grid-template-columns: 1.5rem minmax(4rem, 6rem) 1fr; align-items: baseline; padding: .125rem 0; }
-.checks .mark { font-weight: 700; }
+.row.bad > .head .title { color: var(--bad); }
+.why { font-size: var(--text); }
+.items li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: .625rem; align-items: baseline; }
+.items .detail:not(.by) { grid-column: 1 / -1; margin-bottom: .25rem; }
+.items .title[aria-expanded=true] { font-weight: 600; }
+.checks { display: flex; flex-wrap: wrap; gap: 0 1rem; margin: .125rem 0; }
+.checks .mark { margin-right: .375rem; font-weight: 700; }
+.checks .detail { margin-left: .375rem; }
 .passed .mark { color: var(--link); }
 .failed .mark { color: var(--bad); }
 .running .mark { color: var(--water); }
 .waiting .mark { color: var(--quiet); }
+@container (min-width: 34rem) {
+  .row .by { display: block; flex: none; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row.picked:not(.several) > .head .by { display: none; }
+  .row .time { min-width: 4rem; text-align: right; }
+  .row .labels { order: 0; flex: none; padding: 0; }
+  .row .title { flex-basis: 12rem; }
+}
+@media (pointer: coarse) {
+  .row .title { padding-block: .6875rem; }
+  .row .label { min-height: 44px; }
+}
 pre { margin: .25rem 0; font: .8125rem/1.5 ui-monospace, monospace; white-space: pre-wrap; max-height: 20rem; overflow: auto; }
+
+summary, .fold { display: inline-flex; align-items: center; min-height: 32px; padding: 0; border: 0; background: none; color: var(--link); font: inherit; font-size: var(--text); cursor: pointer; }
+summary { list-style: none; }
+summary::-webkit-details-marker { display: none; }
 
 /* What a promotion would change. */
 #choice { width: 100%; min-height: 44px; margin: .5rem 0; padding: 0 .75rem; border: 1px solid var(--line); border-radius: var(--round); background: var(--ground); color: inherit; font: inherit; }

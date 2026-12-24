@@ -88,7 +88,7 @@ func (c *client) save(files code, title string) {
 	}
 	if merging != nil && c.one(3) {
 		t := newTrib(c.repo, simBackend{party: c.party}, c.out)
-		if t.Commit(c.ctx, "", []string{"-m", title}) == nil {
+		if t.Commit(c.ctx, CommitOptions{}, []string{"-m", title}) == nil {
 			c.count("commits with evidence")
 			return
 		}

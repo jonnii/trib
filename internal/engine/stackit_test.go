@@ -28,7 +28,7 @@ func TestStackitProgressiveLanding(t *testing.T) {
 	stackit("init", "--trunk", "main")
 	stackit("create", "base")
 	a.write("base", "")
-	if err := a.Commit(context.Background(), "", []string{"-m", "add base"}); err != nil {
+	if err := a.Commit(context.Background(), CommitOptions{}, []string{"-m", "add base"}); err != nil {
 		t.Fatal(err)
 	}
 	stackit("create", "middle")

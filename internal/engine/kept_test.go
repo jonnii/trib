@@ -245,7 +245,7 @@ func TestACleanCheckCatchesAPassThatOnlyKeptFilesExplain(t *testing.T) {
 
 	// From here on it has to pass from nothing, and evidence doesn't help.
 	a.write("other", "")
-	if err := a.Commit(context.Background(), "", []string{"-m", "other"}); err == nil {
+	if err := a.Commit(context.Background(), CommitOptions{}, []string{"-m", "other"}); err == nil {
 		t.Fatal("the other machine still trusted its kept files")
 	}
 	a.git("commit", "-q", "-m", "other", "--trailer", trailer("good", evidenceKey(a.git("write-tree"), a.command()), time.Second))

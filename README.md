@@ -298,8 +298,10 @@ on a pass that no longer holds, and nobody has to start over.
 
 Work that is in line at the same time lands together, up to 32 branches on one run of
 the checks. Each still gets a merge of its own. If the checks fail, trib tries half of
-them, and so on until it has found the one to hand back. When work fails often, it
-tries fewer at once. The commits in between weren't checked by themselves: only the
+them, and so on until it has found the one to hand back. If the check that failed declares
+its files, only work that changes some of those can be to blame, or work that changes
+trib.yaml. The rest lands first, and doesn't wait for the search. When work fails often,
+trib tries fewer at once. The commits in between weren't checked by themselves: only the
 last merge carries the evidence.
 
 If the work conflicts or a check fails, it is handed back: `trib land` prints why
@@ -651,8 +653,9 @@ production runs 5db743e8, and it passed there
 - Anyone who can push that can promote, agents too, and the name is the one in their git
   settings.
 
-The page shows the same, with every changed line: choose Promote beside the stage in the
-river, which also says what newer commits still wait for. To let people promote from it too, give
+The page has this at the top, under "Promote to production": what is ready from main and what is
+ready as a hotfix, each with its own button, and what newer commits still wait for. A button shows
+the same as above first, with every changed line. **Other versions** is for going back. To let people promote from it too, give
 `trib watch` its address with `-page https://…` and its password in `TRIB_PASSWORD`. Then
 everybody with that password can promote, and trib notes the user name they gave. The page
 still can't write to the repository: `trib watch` asks it what people decided.
@@ -678,7 +681,8 @@ $ trib promote production
 hotfix comes. More hotfixes go on top of each other there. They need the checks of all
 stages before production, except for those of stages with an environment, such as staging,
 which never run a hotfix. An open pull request holds a hotfix like any other work.
-`trib promote production` then proposes the newest hotfix, and a person still decides.
+`trib promote production` then proposes the newest hotfix, and a person still decides. The page
+lists it beside what is ready from main.
 
 If there is no time for a check, a hotfix can skip it, with the reason:
 
@@ -1439,6 +1443,11 @@ several things happen in the same moment and their order can differ, so it may t
 tries. The log of the one that failed is kept.
 
 ## Developing trib
+
+Run `script/lint` with mise to check Go changes since the branch split from
+`origin/main`. Pass a different base as the first argument to check just one
+part of a stack. This local check supplements the formatting, vet and test
+checks that run on every commit.
 
 For the documentation site, see [Building the docs](doc/README.md).
 

@@ -58,7 +58,7 @@ func TestAChangeRunsOnlyTheChecksThatSeeIt(t *testing.T) {
 		{"elsewhere", ""},
 	} {
 		f.write(step.file, "")
-		if err := f.Commit(context.Background(), "", []string{"-m", step.file}); err != nil {
+		if err := f.Commit(context.Background(), CommitOptions{}, []string{"-m", step.file}); err != nil {
 			t.Fatal(step.file, err)
 		}
 		if got := f.ran(); got != step.ran {
@@ -98,7 +98,7 @@ func TestAPatternThatMatchesNothingIsNotTrusted(t *testing.T) {
 	f := newFixture(t)
 	f.withParts(strings.Replace(parts, "files: [web]", "files: [web, wbe]", 1))
 	f.write("api/docs/broken", "")
-	if err := f.Commit(context.Background(), "", []string{"-m", "break"}); err == nil {
+	if err := f.Commit(context.Background(), CommitOptions{}, []string{"-m", "break"}); err == nil {
 		t.Error("the web check didn't get all files")
 	}
 	if !strings.Contains(f.out.String(), `nothing matches "wbe" in its files, so it got all of them`) {
@@ -152,7 +152,7 @@ func TestWorkInDifferentPartsLandsOnItsOwnEvidence(t *testing.T) {
 	for _, part := range []string{"web", "api"} {
 		a.git("switch", "-q", "-c", "work-"+part, "main")
 		a.write(part+"/new", part)
-		if err := a.Commit(context.Background(), "", []string{"-m", "change " + part}); err != nil {
+		if err := a.Commit(context.Background(), CommitOptions{}, []string{"-m", "change " + part}); err != nil {
 			t.Fatal(err)
 		}
 		a.handOver()
@@ -167,6 +167,49 @@ func TestWorkInDifferentPartsLandsOnItsOwnEvidence(t *testing.T) {
 	}
 	if got := a.ran(); got != "" {
 		t.Errorf("ran %q", got)
+	}
+}
+
+func TestOnlyWorkThatAFailedCheckCanSeeIsToBlame(t *testing.T) {
+	a, b := twoMachines(t)
+	a.withParts(parts)
+	a.git("push", "-q", "origin", "main")
+	if err := b.run(); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"api/one", "web/broken", "api/two", "readme"} {
+		a.work("work-"+strings.ReplaceAll(file, "/", "-"), file, "")
+		a.handOver()
+	}
+	a.ran()
+	l := &lander{Trib: b.Trib, branch: "main"} // it remembers what failed
+	step := func() {
+		t.Helper()
+		ref, _, err := l.sync(context.Background(), "main")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := l.next(context.Background(), ref); err != nil {
+			t.Fatal(err)
+		}
+	}
+	step() // all of it fails
+	step() // the rest lands, and the api check has seen all of that already
+	files := a.remote("ls-tree", "-r", "--name-only", "main")
+	if !strings.Contains(files, "api/one") || !strings.Contains(files, "api/two") || !strings.Contains(files, "readme") || strings.Contains(files, "broken") {
+		t.Errorf("main has:\n%s\n%s", files, b.out)
+	}
+	if got := strings.Fields(a.ran()); len(got) != 2 {
+		t.Errorf("ran %q", got)
+	}
+	step()
+	a.git("fetch", "-q", "origin")
+	if q := a.queued().Requests; len(q) != 1 || q[0].State != "returned" || q[0].Branch != "work-web-broken" {
+		t.Errorf("left: %+v", q)
+	}
+	// It fails, fails from nothing, and the check still passes without it.
+	if got := strings.Fields(a.ran()); len(got) != 3 {
+		t.Errorf("then ran %q", got)
 	}
 }
 
@@ -207,7 +250,7 @@ func TestProvenWorkOvertakesWhatIsBeingChecked(t *testing.T) {
 			hand := func(file string) {
 				a.git("switch", "-q", "-c", "work-"+strings.ReplaceAll(file, "/", "-"), "main")
 				a.write(file, file)
-				if err := a.Commit(context.Background(), "", []string{"-m", file}); err != nil {
+				if err := a.Commit(context.Background(), CommitOptions{}, []string{"-m", file}); err != nil {
 					t.Error(err)
 				}
 				a.handOver()
@@ -308,7 +351,7 @@ stages: [{name: fast, checks: [web]}]
 	// From here on the check gets everything, on other machines too. Work that waits
 	// is no reason to go back to a commit that is broken as well.
 	a.write("other", "")
-	if err := a.Commit(context.Background(), "", []string{"-m", "other"}); err == nil {
+	if err := a.Commit(context.Background(), CommitOptions{}, []string{"-m", "other"}); err == nil {
 		t.Error("it still got only what it declares")
 	}
 	a.git("reset", "-q", "--hard", "main")

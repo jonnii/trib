@@ -276,7 +276,7 @@ func TestManifestSaysWhatWasTakenOut(t *testing.T) {
 	f.git("rm", "-q", "bad")
 	f.git("commit", "-q", "-m", "take it out\n\n"+revertTrailer+": "+bad)
 	f.write("proven", "x")
-	if err := f.Commit(context.Background(), "", []string{"-m", "proven"}); err != nil {
+	if err := f.Commit(context.Background(), CommitOptions{}, []string{"-m", "proven"}); err != nil {
 		t.Fatal(err)
 	}
 	f.git("tag", "confidence/fast", "main")

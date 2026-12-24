@@ -60,7 +60,7 @@ func landCommand(ctx context.Context, flags *flag.FlagSet, args []string) error 
 		}
 		return t.LandStack(ctx, ref, title, action, *wait)
 	}
-	if hotfix != "" {
+	if hotfix != "" { // it goes on top of what that stage runs, and trib brings it to ref later
 		return t.LandHotfix(ctx, ref, hotfix, title, *wait)
 	}
 	return t.Land(ctx, ref, title, *wait)
