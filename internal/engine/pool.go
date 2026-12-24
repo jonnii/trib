@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"cmp"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -13,6 +14,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"os/exec"
 	"slices"
 	"strings"
 	"sync"
@@ -28,6 +30,8 @@ const (
 	NextPath = "/work/next"
 	// JobPath and a job's id is where a worker says how it goes, for as long as it takes.
 	JobPath = "/work/job/"
+	// GitPath is where a worker fetches commits, with git.
+	GitPath = "/work/git"
 )
 
 // Other is how a worker says that it takes every kind of work that it doesn't name.
@@ -39,17 +43,13 @@ const (
 	nextWait   = 25 * time.Second // how long it waits for a job before it asks again
 	mostLosses = 2                // how many workers a job may take down with it
 	mostErrors = 2                // how many times workers may fail to run it
-	linger     = time.Minute      // how long a commit stays on the remote for more checks of it
 )
 
-// jobRefs has the commits that workers have to check and that no branch has yet.
-const jobRefs = tribRefs + "jobs/"
-
 // Pool is a backend that hands jobs to workers on other machines. They connect to it, so
-// it doesn't have to know where they are or how many there will be.
+// it doesn't have to know where they are or how many there will be. They get the commits from
+// it too, so they need no access to the remote, and what they check doesn't have to be there.
 type Pool struct {
 	repo     Repo
-	branch   string
 	out      io.Writer
 	password string
 	quiet    time.Duration
@@ -60,25 +60,22 @@ type Pool struct {
 	workers map[string]*poolWorker
 	since   map[string]string // when what earlier runs of a check left was last given up, by check
 	warm    map[string]string // the worker that last ran a check
-
-	refs   sync.Mutex // held while the remote's copies change, so a new one can't be deleted
-	copies map[string]*copied
 }
 
 // task is a job that somebody waits for.
 type task struct {
 	job    Job
-	ref    string // where the remote has the commit, if no branch has it
 	ctx    context.Context
 	ended  chan outcome
 	queued time.Time
 	took   time.Duration // to find a worker
 
-	id           string // of this attempt
-	worker       *poolWorker
-	lane         string // what it counts as there
-	silent       *time.Timer
-	losses, errs int
+	id     string // of this attempt
+	worker *poolWorker
+	lane   string // what it counts as there
+	silent *time.Timer
+	errs   int
+	lost   map[string]time.Time // the workers that went away with it, and when
 }
 
 type outcome struct {
@@ -91,7 +88,7 @@ type outcome struct {
 // that ends makes room at once.
 type poolWorker struct {
 	Offer
-	seen    time.Time
+	seen    time.Time // when it last asked for a job or said something about one
 	busy    int
 	running map[string]int
 	asks    chan *task // where it waits for a job, or nil
@@ -120,8 +117,6 @@ func (w *poolWorker) room(kind string) bool {
 // SentJob is a job on its way to a worker.
 type SentJob struct {
 	ID     string `json:"id"`
-	Branch string `json:"branch"`
-	Ref    string `json:"ref,omitempty"`
 	Since  string `json:"since,omitempty"`
 	Doubts bool   `json:"doubts,omitempty"`
 	Job    Job    `json:"job"`
@@ -141,19 +136,13 @@ type JobNews struct {
 func newPool(repo Repo, password string, out io.Writer) *Pool {
 	return &Pool{repo: repo, password: password, out: out, quiet: workQuiet,
 		running: map[string]*task{}, workers: map[string]*poolWorker{}, since: map[string]string{},
-		warm: map[string]string{}, copies: map[string]*copied{}}
+		warm: map[string]string{}}
 }
 
 // Workers has checks run on workers that connect to addr, instead of on this machine.
 func (t *Trib) Workers(addr, password string) error {
 	if len(password) < shortestWorkPassword {
 		return fmt.Errorf("%s needs at least %d characters", WorkPasswordVariable, shortestWorkPassword)
-	}
-	if t.local {
-		return errors.New("workers get the commits from the remote, so -workers can't go with -local")
-	}
-	if remote, err := t.repo.hasRemote(); err != nil || !remote {
-		return errors.Join(err, fmt.Errorf("workers get the commits from the remote, and there is none named %s", remoteName))
 	}
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -171,38 +160,9 @@ func (t *Trib) Workers(addr, password string) error {
 
 const shortestWorkPassword = 20
 
-// begin tells the pool which branch the work is for, and deletes what a watcher that stopped
-// left on the remote.
-func (p *Pool) begin(ctx context.Context, branch string) {
-	p.refs.Lock()
-	defer p.refs.Unlock()
-	p.branch = branch
-	out, err := p.repo.remoteGit(ctx, "ls-remote", "--refs", remoteName, jobRefs+branch+"/*")
-	args := []string{"push", "--quiet", "--no-verify", remoteName}
-	for line := range strings.Lines(out) {
-		if f := strings.Fields(line); len(f) == 2 {
-			args = append(args, ":"+f[1])
-		}
-	}
-	if err == nil && len(args) > 4 {
-		_, err = p.repo.remoteGit(ctx, args...)
-	}
-	if err != nil && ctx.Err() == nil {
-		fmt.Fprintf(p.out, "couldn't clean up after earlier checks: %v\n", err)
-	}
-}
-
 // Run waits until a worker has an answer. If a worker goes away, another one gets the job.
 func (p *Pool) Run(ctx context.Context, job Job, out io.Writer) (res Result, err error) {
-	start := time.Now()
-	ref, done, err := p.share(ctx, job.Commit)
-	if err != nil {
-		return res, err
-	}
-	defer done()
-	shared := time.Since(start)
-
-	t := &task{job: job, ref: ref, ctx: ctx, ended: make(chan outcome, 1), queued: time.Now()}
+	t := &task{job: job, ctx: ctx, ended: make(chan outcome, 1), queued: time.Now()}
 	p.mu.Lock()
 	if job.Forget {
 		p.since[job.Check] = time.Now().Format(time.RFC3339Nano)
@@ -215,7 +175,6 @@ func (p *Pool) Run(ctx context.Context, job Job, out io.Writer) (res Result, err
 		select {
 		case o := <-t.ended:
 			o.res.Queue += t.took
-			o.res.Setup += shared
 			if o.err == nil {
 				_, o.err = out.Write(o.output)
 			}
@@ -331,7 +290,8 @@ func (p *Pool) free(t *task) {
 	p.offer(w)
 }
 
-// lose puts a job back after its worker went away, unless it did that too often.
+// lose puts a job back after its worker went away, unless it did that too often. Workers that
+// were heard of again don't count, because then it was only the connection.
 func (p *Pool) lose(t *task, id string, blame bool, why string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -340,12 +300,21 @@ func (p *Pool) lose(t *task, id string, blame bool, why string) {
 	}
 	name := t.worker.Name
 	fmt.Fprintf(p.out, "  lost  %-12s on %s, %s\n", t.job.Check, name, why)
-	if blame {
-		t.losses++
-	}
 	p.free(t)
-	if t.losses >= mostLosses {
-		t.ended <- outcome{output: fmt.Appendf(nil, "%d workers went away while they ran this, so it may be what stops them, for example by using all memory\n", t.losses),
+	gone := 0
+	if blame {
+		if t.lost == nil {
+			t.lost = map[string]time.Time{}
+		}
+		t.lost[name] = time.Now()
+		for name, at := range t.lost {
+			if w := p.workers[name]; w == nil || !w.seen.After(at) {
+				gone++
+			}
+		}
+	}
+	if gone >= mostLosses {
+		t.ended <- outcome{output: fmt.Appendf(nil, "%d workers went away while they ran this, so it may be what stops them, for example by using all memory\n", gone),
 			res: Result{Note: "its workers went away"}}
 		return
 	}
@@ -361,6 +330,8 @@ func (p *Pool) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	id, isJob := strings.CutPrefix(r.URL.Path, JobPath)
 	switch {
+	case strings.HasPrefix(r.URL.Path, GitPath+"/"):
+		p.serve(w, r)
 	case r.Method != http.MethodPost:
 		http.Error(w, "only POST", http.StatusMethodNotAllowed)
 	case r.URL.Path == NextPath:
@@ -403,7 +374,6 @@ func (p *Pool) next(w http.ResponseWriter, r *http.Request) {
 	case <-time.After(nextWait):
 	}
 	p.mu.Lock()
-	worker.seen = time.Now()
 	if worker.asks == asks {
 		worker.asks = nil
 	}
@@ -418,7 +388,7 @@ func (p *Pool) next(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	sent := SentJob{ID: t.id, Branch: p.branch, Ref: t.ref, Since: p.since[t.job.Check], Doubts: t.job.Doubt != nil, Job: t.job}
+	sent := SentJob{ID: t.id, Since: p.since[t.job.Check], Doubts: t.job.Doubt != nil, Job: t.job}
 	p.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(sent) // if this fails, the job is missed soon
@@ -455,6 +425,11 @@ func (p *Pool) follow(w http.ResponseWriter, r *http.Request, id string) {
 			http.Error(w, "nobody waits for that any more", http.StatusGone)
 			return
 		}
+		p.mu.Lock()
+		if t.id == id {
+			t.worker.seen = time.Now()
+		}
+		p.mu.Unlock()
 		switch {
 		case news.Doubt != nil && t.job.Doubt != nil:
 			t.job.Doubt(news.Doubt, news.Took)
@@ -490,60 +465,46 @@ func (p *Pool) follow(w http.ResponseWriter, r *http.Request, id string) {
 	}
 }
 
-// copied is a commit that the remote has for workers.
-type copied struct {
-	users int
-	last  time.Time
-}
-
-// share makes sure that workers can fetch a commit. A merge that is being checked is on no
-// branch yet. The remote keeps it for a while after the last job is done with it.
-func (p *Pool) share(ctx context.Context, commit string) (ref string, done func(), err error) {
-	p.refs.Lock()
-	defer p.refs.Unlock()
-	c := p.copies[commit]
-	if c == nil {
-		if there, err := p.repo.contains(remoteName+"/"+p.branch, commit); err != nil {
-			return "", nil, err
-		} else if there {
-			return "", func() {}, nil
+// serve lets a worker fetch from this repository. It can't push.
+func (p *Pool) serve(w http.ResponseWriter, r *http.Request) {
+	const service = "git-upload-pack"
+	args := []string{"-c", "uploadpack.allowAnySHA1InWant=true", "upload-pack", "--stateless-rpc"}
+	body := io.Reader(r.Body)
+	switch {
+	case r.Method == http.MethodGet && r.URL.Path == GitPath+"/info/refs" && r.URL.Query().Get("service") == service:
+		args = append(args, "--http-backend-info-refs")
+	case r.Method == http.MethodPost && r.URL.Path == GitPath+"/"+service:
+		if r.Header.Get("Content-Encoding") == "gzip" {
+			unzipped, err := gzip.NewReader(body)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			body = unzipped
 		}
+	default:
+		http.Error(w, "workers can only fetch", http.StatusForbidden)
+		return
 	}
-	ref = jobRefs + p.branch + "/" + commit
-	if c == nil {
-		if _, err := p.repo.remoteGit(ctx, "push", "--quiet", "--no-verify", "--force", remoteName, commit+":"+ref); err != nil {
-			return "", nil, err
+	cmd := exec.CommandContext(r.Context(), "git", append(args, ".")...)
+	cmd.Dir, cmd.Env, cmd.WaitDelay = p.repo.Dir, cleanEnv(), time.Second
+	version := r.Header.Get("Git-Protocol")
+	if version == "version=1" || version == "version=2" {
+		cmd.Env = append(cmd.Env, "GIT_PROTOCOL="+version)
+	}
+	var said bytes.Buffer
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = body, w, &said
+	w.Header().Set("Cache-Control", "no-cache")
+	if r.Method == http.MethodGet {
+		w.Header().Set("Content-Type", "application/x-"+service+"-advertisement")
+		if version != "version=2" {
+			fmt.Fprintf(w, "%04x# service=%s\n0000", len("0000# service=\n")+len(service), service)
 		}
-		c = &copied{}
-		p.copies[commit] = c
+	} else {
+		w.Header().Set("Content-Type", "application/x-"+service+"-result")
 	}
-	c.users++
-	return ref, func() {
-		// Whoever has the lock may be busy with the network, and nobody should wait for this.
-		go func() {
-			p.refs.Lock()
-			c.users--
-			c.last = time.Now()
-			p.refs.Unlock()
-			time.AfterFunc(linger, p.unshare)
-		}()
-	}, nil
-}
-
-// unshare deletes what nobody has needed for a while.
-func (p *Pool) unshare() {
-	p.refs.Lock()
-	defer p.refs.Unlock()
-	args := []string{"push", "--quiet", "--no-verify", remoteName}
-	for commit, c := range p.copies {
-		if c.users == 0 && time.Since(c.last) >= linger {
-			args = append(args, ":"+jobRefs+p.branch+"/"+commit)
-			delete(p.copies, commit)
-		}
-	}
-	if len(args) > 4 {
-		// What stays behind if this fails goes when trib watch starts again.
-		p.repo.remoteGit(context.Background(), args...)
+	if err := cmd.Run(); err != nil && r.Context().Err() == nil {
+		fmt.Fprintf(p.out, "a worker couldn't fetch: %v\n%s", err, &said)
 	}
 }
 

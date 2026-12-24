@@ -36,6 +36,7 @@ type simOptions struct {
 	stacks, amends       bool
 	vanish               bool // some clients never come back
 	outages              int  // how often checks fail on everything for a while
+	workers              int  // how many machines run the checks, or none if the watcher does
 }
 
 // world is one simulation. It runs inside a synctest bubble, whose clock only moves
@@ -58,7 +59,8 @@ type world struct {
 	codes        map[string]code
 	moves        []move
 	publications [][]pushed
-	extra        []*work // what nobody looks after yet, as after a push right before the watcher's
+	extra        []*work    // what nobody looks after yet, as after a push right before the watcher's
+	workplace    *workplace // where the watcher waits for workers now, if it does
 	busy         atomic.Int32
 	racing       int
 	sorting      bool // a quarantine is open
@@ -84,6 +86,12 @@ func (w *world) down() bool {
 	return slices.ContainsFunc(w.outage, func(o outage) bool { return o.from <= now && now < o.to })
 }
 
+// ended says whether an outage did so not long before.
+func (w *world) ended(before time.Time) bool {
+	at := before.Sub(w.start)
+	return slices.ContainsFunc(w.outage, func(o outage) bool { return o.to <= at && at < o.to+10*time.Minute })
+}
+
 // party is somebody with a clone. All of its git commands go through run.
 type party struct {
 	*world
@@ -94,7 +102,8 @@ type party struct {
 	die        func()
 	dieAt      string
 	crashEvent string
-	before     bool // the push doesn't get out any more
+	before     bool        // the push doesn't get out any more
+	connected  func() bool // for workers, whether they can reach the watcher
 }
 
 // parties are all of those that are alive now, by the directory of their clone.
@@ -121,6 +130,12 @@ func (p *party) run(cmd *exec.Cmd) error {
 		return errDead
 	}
 	onTime(cmd)
+	if at := slices.Index(cmd.Args, "http://watcher"+GitPath); at > 0 {
+		if !p.connected() {
+			return errNet
+		}
+		cmd.Args[at] = filepath.Join(p.dir, "watcher")
+	}
 	push := cmd.Args[1] == "push"
 	if !push && cmd.Args[1] != "fetch" {
 		return p.start(cmd)
@@ -450,7 +465,10 @@ func (p *party) read(commit string) code {
 }
 
 // simBackend answers for checks without running anything. Time is all they take.
-type simBackend struct{ *party }
+type simBackend struct {
+	*party
+	slow func() int // how many times longer it takes, or nil
+}
 
 func (b simBackend) Run(ctx context.Context, job Job, out io.Writer) (res Result, err error) {
 	for try := 0; ; try++ {
@@ -460,6 +478,9 @@ func (b simBackend) Run(ctx context.Context, job Job, out io.Writer) (res Result
 		n := b.nth[key]
 		b.mu.Unlock()
 		took := 5*time.Second + time.Duration(pick(b.seed, key, n)%uint64(40*time.Second))
+		if b.slow != nil {
+			took *= time.Duration(b.slow())
+		}
 		select {
 		case <-ctx.Done():
 			return res, ctx.Err()
@@ -609,7 +630,12 @@ func (w *world) watch() {
 				}
 			}()
 		}
-		t := newTrib(p.repo, simBackend{p}, &voice{world: w, who: "watcher"})
+		t := newTrib(p.repo, simBackend{party: p}, &voice{world: w, who: "watcher"})
+		closed := func() {}
+		if w.workers > 0 {
+			closed = w.employ(t)
+			p.die = func() { cancel(); closed() }
+		}
 		t.quarantines, t.reverts, t.cleanEvery = w.quarantines, w.reverts, 20*time.Minute
 		w.say("watcher", "starts")
 		w.mu.Lock()
@@ -621,6 +647,7 @@ func (w *world) watch() {
 			w.fail("trib watch stopped by itself: %v", err)
 		}
 		cancel()
+		closed()
 		if !w.sleep(time.Duration(pick(w.seed, "down", n)%uint64(3*time.Minute)), "watcher") {
 			return
 		}

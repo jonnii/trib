@@ -64,7 +64,7 @@ To get work onto main, make a branch and stage your changes, then run
       -clean-every 1h                    how often to check from nothing what has
                                          already passed; 0 for never
   trib work -for http://...:7338         run checks for the trib watch at that address, in a
-                                         clone of its own; the remote can be read-only
+                                         clone or an empty repository; it fetches from there
       -take fast=4,soak=3                how many checks of which stages to run at once;
                                          other=1 is for the rest, and all if left out
       -most 5                            how many at once in all

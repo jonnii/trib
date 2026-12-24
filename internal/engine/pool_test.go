@@ -3,6 +3,8 @@ package engine
 import (
 	"bytes"
 	"context"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -18,7 +20,6 @@ func pooled(t *testing.T, f *fixture) (p *Pool, address string) {
 	t.Helper()
 	p = newPool(f.repo, testPassword, f.Trib.out)
 	p.quiet = 5 * time.Second
-	p.begin(context.Background(), "main")
 	f.backend = p
 	server := httptest.NewServer(p)
 	t.Cleanup(server.Close)
@@ -31,6 +32,10 @@ func worker(t *testing.T, a *fixture, address, take string, most int) (stop func
 	t.Helper()
 	dir := t.TempDir()
 	if _, err := (Repo{dir}).run("clone", "-q", a.git("remote", "get-url", "origin"), "."); err != nil {
+		t.Fatal(err)
+	}
+	// It gets nothing from the remote, only from the watcher.
+	if _, err := (Repo{dir}).run("remote", "remove", "origin"); err != nil {
 		t.Fatal(err)
 	}
 	repo, out := Repo{dir}, &bytes.Buffer{}
@@ -65,7 +70,7 @@ func worker(t *testing.T, a *fixture, address, take string, most int) (stop func
 // unpushed is a job for a commit that is only in the watcher's repository.
 func (f *fixture) unpushed(command, kind string) Job {
 	f.t.Helper()
-	commit, err := f.repo.commitTree(context.Background(), "not on any branch\n", f.git("rev-parse", "HEAD^{tree}"))
+	commit, err := f.repo.commitTree(context.Background(), "not on any branch: "+command+"\n", f.git("rev-parse", "HEAD^{tree}"))
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -101,13 +106,6 @@ func TestAWorkerGetsWhatNoBranchHas(t *testing.T) {
 	res, err := p.Run(context.Background(), job, &out)
 	if err != nil || !res.Passed || out.String() != "hello\n" {
 		t.Fatalf("%+v, %v:\n%s", res, err, &out)
-	}
-	if a.atRemote(jobRefs+"main/"+job.Commit) == "" {
-		t.Error("the remote doesn't have it any more, though another check may come")
-	}
-	newPool(b.repo, testPassword, &out).begin(context.Background(), "main")
-	if a.atRemote(jobRefs+"main/"+job.Commit) != "" {
-		t.Error("a new watcher left it on the remote")
 	}
 	job.Command = "echo why; exit 1"
 	out.Reset()
@@ -220,8 +218,10 @@ func TestAJobThatStopsWorkersFails(t *testing.T) {
 		res, err := p.Run(context.Background(), b.unpushed("true", "fast"), &out)
 		ended <- outcome{res: res, err: err}
 	}()
-	w := &workshop{Trib: a.Trib, base: address, password: testPassword, offer: Offer{Name: "w", Take: map[string]int{"fast": 1}, Most: 1}}
-	for range mostLosses {
+	w := &workshop{Trib: a.Trib, client: workClient, base: address, password: testPassword}
+	// The first two are the same worker, which is there again, so it only lost its connection.
+	for _, name := range []string{"a", "a", "b"} {
+		w.offer = Offer{Name: name, Take: map[string]int{"fast": 1}, Most: 1}
 		sent, err := w.next(context.Background())
 		if err != nil || sent == nil {
 			t.Fatal(sent, err)
@@ -264,12 +264,70 @@ func TestAWorkerStopsWhatNobodyWaitsFor(t *testing.T) {
 func TestWorkersNeedThePassword(t *testing.T) {
 	a, b := twoMachines(t)
 	_, address := pooled(t, b)
-	w := &workshop{Trib: a.Trib, base: address, password: "another one", offer: Offer{Name: "w", Most: 1}}
+	w := &workshop{Trib: a.Trib, client: workClient, base: address, password: "another one", offer: Offer{Name: "w", Most: 1}}
 	if job, err := w.next(context.Background()); err == nil || job != nil || !strings.Contains(err.Error(), "wrong password") {
 		t.Errorf("got %v, %v", job, err)
 	}
 	if err := b.Workers("127.0.0.1:0", "short"); err == nil {
 		t.Error("a short password will do")
+	}
+}
+
+func TestWorkersCanOnlyFetch(t *testing.T) {
+	_, b := twoMachines(t)
+	_, address := pooled(t, b)
+	ask := func(method, path, password string) int {
+		req, _ := http.NewRequest(method, address+path, nil)
+		req.SetBasicAuth("trib-work", password)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	for path, want := range map[string]int{
+		"/info/refs?service=git-upload-pack":  http.StatusOK,
+		"/info/refs?service=git-receive-pack": http.StatusForbidden,
+		"/config":                             http.StatusForbidden,
+		"/HEAD":                               http.StatusForbidden,
+	} {
+		if got := ask(http.MethodGet, GitPath+path, testPassword); got != want {
+			t.Errorf("%s answers %d, want %d", path, got, want)
+		}
+		if got := ask(http.MethodGet, GitPath+path, "another one"); got != http.StatusUnauthorized {
+			t.Errorf("%s without the password answers %d", path, got)
+		}
+	}
+	if got := ask(http.MethodPost, GitPath+"/git-receive-pack", testPassword); got != http.StatusForbidden {
+		t.Errorf("a push answers %d", got)
+	}
+}
+
+func TestAWorkerStartsWithAnEmptyRepository(t *testing.T) {
+	_, b := twoMachines(t)
+	b.git("tag", "confidence/fast", "main")
+	_, address := pooled(t, b)
+	dir := Repo{t.TempDir()}
+	if _, err := dir.run("init", "-q"); err != nil {
+		t.Fatal(err)
+	}
+	// Git speaks two versions of its protocol, and the older one is asked for by some settings.
+	for _, version := range []string{"2", "0"} {
+		if _, err := dir.run("config", "protocol.version", version); err != nil {
+			t.Fatal(err)
+		}
+		w := &workshop{Trib: newTrib(dir, newLocal(dir, 1), io.Discard), base: address, password: testPassword}
+		job := b.unpushed("version "+version, "fast")
+		if err := w.get(context.Background(), &SentJob{Job: job}); err != nil {
+			t.Fatalf("with version %s: %v", version, err)
+		}
+		if _, err := dir.commit("confidence/fast"); err != nil {
+			t.Error(err)
+		}
+	}
+	if config, err := os.ReadFile(filepath.Join(dir.Dir, ".git", "config")); err != nil || strings.Contains(string(config), "extraHeader") {
+		t.Errorf("the password stays in the settings: %s, %v", config, err)
 	}
 }
 
