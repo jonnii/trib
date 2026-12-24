@@ -2,9 +2,7 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"regexp"
 	"slices"
 	"strings"
@@ -282,90 +280,21 @@ func quote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// Explain prints what is broken, how to reproduce it and what to do then. If only isn't
+// Explain describes what is broken, how to reproduce it and what to do then. If only isn't
 // empty, it leaves out all that isn't about that commit, or work from that branch.
-func (t *Trib) Explain(ctx context.Context, branch, only string, asJSON bool) error {
+func (t *Trib) Explain(ctx context.Context, branch, only string) (*Explanation, error) {
 	s, err := t.Snapshot(ctx, branch)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	e, err := t.explanation(s)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if only != "" {
 		e.Breaks = slices.DeleteFunc(e.Breaks, func(b Break) bool {
 			return b.Branch != only && (len(only) < 4 || !strings.HasPrefix(b.Commit, only) && !strings.HasPrefix(b.Culprit, only))
 		})
 	}
-	if asJSON {
-		enc := json.NewEncoder(t.out)
-		enc.SetIndent("", "  ")
-		return enc.Encode(e)
-	}
-	if len(e.Breaks) == 0 && only != "" {
-		fmt.Fprintf(t.out, "nothing about %s is broken\n", only)
-	} else if len(e.Breaks) == 0 {
-		fmt.Fprintf(t.out, "nothing is broken on %s at %s\n", e.Branch, short(e.Commit))
-	}
-	for i, b := range e.Breaks {
-		if i > 0 {
-			fmt.Fprintln(t.out)
-		}
-		b.say(t.out)
-	}
-	return nil
-}
-
-func (b Break) say(out io.Writer) {
-	what := map[string]string{"broken": "BROKEN", "stuck": "STUCK", "stopped": "STOPPED", "taken-out": "TAKEN OUT", "handed-back": "HANDED BACK", "leftovers": "LEFTOVERS"}[b.Kind]
-	fmt.Fprintf(out, "%s: ", what)
-	if b.Commit != "" && b.Title != "" {
-		fmt.Fprintf(out, "%s %s", short(b.Commit), b.Title)
-		if b.Author != "" {
-			fmt.Fprintf(out, " (%s)", b.Author)
-		}
-		if b.Branch != "" {
-			fmt.Fprintf(out, ", from %s", b.Branch)
-		}
-		fmt.Fprint(out, "\n  ")
-	}
-	fmt.Fprintln(out, b.Why)
-	if b.Since != nil {
-		fmt.Fprintf(out, "  since %s\n", b.Since.Local().Format("2006-01-02 15:04:05"))
-	}
-	for _, f := range b.Found {
-		fmt.Fprintf(out, "  %s\n", f)
-	}
-	for _, c := range b.Checks {
-		if len(c.Files) > 0 {
-			fmt.Fprintf(out, "  %s sees only %s\n", c.Name, strings.Join(c.Files, " "))
-		}
-		if c.Env != nil {
-			fmt.Fprintf(out, "  %s gets no variables but the usual ones and %q\n", c.Name, c.Env)
-		}
-	}
-	section := func(title string, lines ...string) {
-		if len(lines) == 0 {
-			return
-		}
-		fmt.Fprintf(out, "\n  %s:\n", title)
-		for _, l := range lines {
-			for line := range strings.Lines(l) {
-				fmt.Fprintf(out, "    %s\n", strings.TrimRight(line, "\n"))
-			}
-		}
-	}
-	var suspects []string
-	for _, c := range b.Suspects {
-		suspects = append(suspects, fmt.Sprintf("%s %s (%s)", short(c.SHA), c.Title, c.Author))
-	}
-	section("it could be", suspects...)
-	if o := strings.TrimSpace(b.Output); o != "" {
-		section("output", o)
-	}
-	section("to reproduce it", b.Reproduce...)
-	if b.Next != "" {
-		fmt.Fprintf(out, "\n  %s\n", b.Next)
-	}
+	return e, nil
 }

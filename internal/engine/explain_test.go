@@ -2,23 +2,16 @@ package engine
 
 import (
 	"bytes"
-	"context"
-	"encoding/json"
 	"os/exec"
 	"strings"
 	"testing"
 	"time"
 )
 
-// explained is what trib explain -json says on this machine.
 func (f *fixture) explained() []Break {
 	f.t.Helper()
-	f.out.Reset()
-	if err := f.Explain(context.Background(), "main", "", true); err != nil {
-		f.t.Fatal(err)
-	}
-	var e Explanation
-	if err := json.Unmarshal(f.out.Bytes(), &e); err != nil {
+	e, err := f.Explain(f.t.Context(), "main", "")
+	if err != nil {
 		f.t.Fatal(err)
 	}
 	return e.Breaks
@@ -56,15 +49,7 @@ func TestExplainABrokenBranch(t *testing.T) {
 		t.Fatalf("explained %+v", got)
 	}
 	a.reproduces(got[0])
-	a.out.Reset()
-	if err := a.Explain(context.Background(), "main", "", false); err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"BROKEN: ", "good failed on origin/main", "add broken (t)", "    it is broken\n", "git switch -c mend-"} {
-		if !strings.Contains(a.out.String(), want) {
-			t.Errorf("no %q in:\n%s", want, a.out)
-		}
-	}
+
 }
 
 func TestExplainWhatWasReverted(t *testing.T) {
@@ -151,11 +136,11 @@ func TestExplainWorkThatWasHandedBack(t *testing.T) {
 		}
 	}
 	for only, want := range map[string]int{"clash": 1, got[0].Commit[:8]: 1, "main": 0} {
-		a.out.Reset()
-		if err := a.Explain(context.Background(), "main", only, false); err != nil {
+		e, err := a.Explain(t.Context(), "main", only)
+		if err != nil {
 			t.Fatal(err)
 		}
-		if n := strings.Count(a.out.String(), "HANDED BACK"); n != want {
+		if n := len(e.Breaks); n != want {
 			t.Errorf("explained %d breaks about %s, want %d", n, only, want)
 		}
 	}
