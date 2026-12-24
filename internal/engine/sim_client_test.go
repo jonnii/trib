@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -25,9 +26,10 @@ type work struct {
 type client struct {
 	*party
 	*rand.Rand
-	out  *voice
-	mine []*work
-	gone bool // it vanished
+	out      *voice
+	checking sync.Mutex // keeps the judge from reading work while it is being mended
+	mine     []*work
+	gone     bool // it vanished
 }
 
 func (w *world) client(name string) *client {
@@ -490,6 +492,8 @@ func (c *client) lookAfter() {
 // checkOn makes sure that all of the client's work is on main and good, and does
 // something about it otherwise.
 func (c *client) checkOn() {
+	c.checking.Lock()
+	defer c.checking.Unlock()
 	c.mu.Lock()
 	if c.name == "pusher" {
 		c.mine = append(c.mine, c.extra...)

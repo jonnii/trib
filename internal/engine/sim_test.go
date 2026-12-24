@@ -210,6 +210,10 @@ func (w *world) open(clients []*client) string {
 	}
 	now := p.read(head)
 	for _, c := range clients {
+		if !c.checking.TryLock() {
+			return c.name + " is checking its work"
+		}
+		defer c.checking.Unlock()
 		for _, work := range c.mine {
 			if !work.abandoned && (work.bug != "" || work.on(now) != "all") {
 				return fmt.Sprintf("main has %s of %s (%s)", work.on(now), work.id, work)
@@ -431,6 +435,7 @@ func worse(before, after code) bool {
 }
 
 func TestSimulation(t *testing.T) {
+	t.Parallel()
 	var report *json.Encoder
 	if *simReport != "" {
 		f, err := os.Create(*simReport)
@@ -664,6 +669,7 @@ func (w *world) checkPublications() {
 }
 
 func TestCrashAfterLandingEvent(t *testing.T) {
+	t.Parallel()
 	o := simulation(2)
 	o.crashes, o.crashEventKind = 1, WorkLanded
 	w := simulate(t, o)
