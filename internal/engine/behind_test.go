@@ -23,7 +23,7 @@ func TestLaterStagesGiveWay(t *testing.T) {
 	slow := Job{Check: "slow", Commit: head, Command: "echo started; echo x >> " + at("slow") + "; until test -e " + at("go") + "; do sleep 0.02; done"}
 	urgent := Job{Check: "urgent", Commit: head, Command: "touch " + at("urgent") + "; until test -e " + at("landed") + "; do sleep 0.02; done"}
 	starts := func() int { data, _ := os.ReadFile(at("slow")); return bytes.Count(data, []byte("x")) }
-	run := func(b Backend, job Job) (string, chan Result) {
+	run := func(b Backend, job Job) chan Result {
 		var out bytes.Buffer
 		done := make(chan Result, 1)
 		go func() {
@@ -36,12 +36,12 @@ func TestLaterStagesGiveWay(t *testing.T) {
 			}
 			done <- res
 		}()
-		return "", done
+		return done
 	}
 
-	_, slowDone := run(later, slow)
+	slowDone := run(later, slow)
 	eventually(t, "it runs while there is nothing else", func() bool { return starts() == 1 })
-	_, urgentDone := run(first, urgent)
+	urgentDone := run(first, urgent)
 	eventually(t, "work to land runs", func() bool { return is("urgent") })
 	time.Sleep(200 * time.Millisecond)
 	if starts() != 1 {
@@ -57,9 +57,9 @@ func TestLaterStagesGiveWay(t *testing.T) {
 	os.Remove(at("landed"))
 	os.Remove(at("urgent"))
 	later.limit = 100 * time.Millisecond
-	_, urgentDone = run(first, urgent)
+	urgentDone = run(first, urgent)
 	eventually(t, "work to land runs", func() bool { return is("urgent") })
-	_, slowDone = run(later, slow)
+	slowDone = run(later, slow)
 	select {
 	case <-slowDone:
 	case <-time.After(10 * time.Second):
