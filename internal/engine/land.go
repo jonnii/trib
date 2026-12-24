@@ -213,7 +213,8 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 			q.State, q.Since = "checking", rep.Checking.Time
 		}
 	}
-	q := &Queue{Worker: t.repo.workerStatus(branch, rep.Checking), Stopped: rep.Stopped, Requests: requests, Error: rep.Error, Together: maxTogether, unlanded: u}
+	worker := t.repo.workerStatus(branch, rep.Checking, requests...)
+	q := &Queue{Worker: worker, Stopped: rep.Stopped, Requests: requests, Error: rep.Error, Together: maxTogether, unlanded: u}
 	for i := range requests {
 		if details {
 			requests[i].On, requests[i].OnSource = u.on(requests[i].Branch, rep.Stacks)
@@ -741,7 +742,11 @@ func (l *lander) push(ctx context.Context, head, commit string, work ...Request)
 		}
 	}
 	done := l.report
-	done.Checking, done.With, done.Error = nil, nil, ""
+	// An overtaking push lands unrelated work while this batch still runs.
+	if done.Checking == nil || slices.ContainsFunc(work, func(q Request) bool { return q.id() == done.Checking.Request }) {
+		done.Checking, done.With = nil, nil
+	}
+	done.Error = ""
 	data, err := json.Marshal(done)
 	if err != nil {
 		return false, err
@@ -1251,8 +1256,17 @@ func (t *Trib) sayQueue(q *Queue) {
 	if s := q.Stacks; s != nil && s.Error != "" {
 		fmt.Fprintf(t.out, "  can't ask %s what builds on what: %s\n", s.From, s.Error)
 	}
+	position, total := 0, q.waiting()
 	for _, r := range q.Requests {
 		fmt.Fprintf(t.out, "  %-8s %s (%s)\n", r.State, r.Title, r.Branch)
+		if r.State != "returned" {
+			position++
+			fmt.Fprintf(t.out, "           %d of %d, submitted %s ago", position, total, round(max(0, time.Since(r.Time))))
+			if r.State == "checking" {
+				fmt.Fprintf(t.out, ", checking for %s", round(max(0, time.Since(r.Since))))
+			}
+			fmt.Fprintln(t.out)
+		}
 		r.Extent.say(t.out, r.On, r.OnSource)
 		if r.Why != "" {
 			fmt.Fprintf(t.out, "           %s\n", r.Why)
