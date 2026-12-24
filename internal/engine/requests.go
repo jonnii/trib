@@ -170,7 +170,7 @@ func (t *Trib) submit(ctx context.Context, head, ref, branch, target, title stri
 	if pending && title == "" {
 		// A legacy trailer can be present locally before its first push.
 		if m.id == head && remote != head {
-			_, err = t.repo.remoteGit(ctx, "push", "--quiet", "--no-verify", remoteName, head+":refs/heads/"+branch)
+			_, err = t.repo.commands().Remote(ctx, "push", "--quiet", "--no-verify", remoteName, head+":refs/heads/"+branch)
 		}
 		return head, err
 	}
@@ -212,7 +212,7 @@ func (t *Trib) submit(ctx context.Context, head, ref, branch, target, title stri
 			return "", readErr
 		}
 		var pushErr error
-		_, pushErr = t.repo.remoteGit(ctx, "push", "--quiet", "--no-verify", "--atomic", "--force-with-lease="+place[1]+":"+old, remoteName, head+":refs/heads/"+branch, id+":"+place[1])
+		_, pushErr = t.repo.commands().Remote(ctx, "push", "--quiet", "--no-verify", "--atomic", "--force-with-lease="+place[1]+":"+old, remoteName, head+":refs/heads/"+branch, id+":"+place[1])
 		if pushErr == nil {
 			err = nil
 			break
@@ -240,7 +240,7 @@ func (t *Trib) submitCommit(ctx context.Context, head, branch, target, title str
 	if err != nil {
 		return "", err
 	}
-	if _, err = t.repo.remoteGit(ctx, "push", "--quiet", "--no-verify", remoteName, id+":refs/heads/"+branch); err != nil {
+	if _, err = t.repo.commands().Remote(ctx, "push", "--quiet", "--no-verify", remoteName, id+":refs/heads/"+branch); err != nil {
 		return "", err
 	}
 	_, err = t.repo.git("update-ref", "-m", "trib land", "refs/heads/"+branch, id, head)
@@ -248,7 +248,7 @@ func (t *Trib) submitCommit(ctx context.Context, head, branch, target, title str
 }
 
 func (r Repo) emptyCommit(ctx context.Context, head, message string) (string, error) {
-	return r.gitInput(ctx, message, "-c", "commit.gpgSign=false", "commit-tree", head+"^{tree}", "-p", head)
+	return r.commands().Input(ctx, message, "-c", "commit.gpgSign=false", "commit-tree", head+"^{tree}", "-p", head)
 }
 
 // scan matches requests only to unmerged branch tips. A push or deletion
@@ -316,7 +316,7 @@ func (l *lander) cleanRequests(ctx context.Context, stale []marker) {
 		deletes = append(deletes, ":"+m.ref)
 	}
 	args = append(args, remoteName)
-	if _, err := l.repo.remoteGit(ctx, append(args, deletes...)...); err != nil {
+	if _, err := l.repo.commands().Remote(ctx, append(args, deletes...)...); err != nil {
 		fmt.Fprintf(l.out, "could not clean up old landing requests: %v\n", err)
 	}
 }
@@ -352,7 +352,7 @@ func (l *lander) guardRequests(ctx context.Context, work []Request) (leases, del
 	for name := range want {
 		args = append(args, name)
 	}
-	out, err := l.repo.remoteGit(ctx, args...)
+	out, err := l.repo.commands().Remote(ctx, args...)
 	if err != nil {
 		return nil, nil, false, err
 	}

@@ -97,7 +97,7 @@ func (r Repo) only(tree string, patterns []string) (subset, unmatched string, er
 	defer os.RemoveAll(tmp)
 	env := []string{"GIT_INDEX_FILE=" + filepath.Join(tmp, "index")}
 	git := func(input string, args ...string) (string, error) {
-		return r.gitEnv(context.Background(), env, input, args...)
+		return r.commands().RunEnv(context.Background(), env, input, args...)
 	}
 	if _, err := git("", "read-tree", tree); err != nil {
 		return "", "", err

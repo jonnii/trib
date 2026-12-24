@@ -280,7 +280,7 @@ func (w *workshop) get(ctx context.Context, sent *SentJob) error {
 		"GIT_TERMINAL_PROMPT=0"}
 	// Checks may look at the branch and the tags, so these come along as trib watch has them.
 	own := "refs/remotes/" + remoteName + "/"
-	_, err := w.repo.gitEnv(ctx, env, "", "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", at, sent.Job.Commit,
+	_, err := w.repo.commands().RunEnv(ctx, env, "", "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", at, sent.Job.Commit,
 		"+"+own+"*:"+own+"*", "^"+own+"HEAD",
 		"+refs/tags/confidence/*:refs/tags/confidence/*",
 		"+refs/tags/env/*:refs/tags/env/*")

@@ -737,7 +737,7 @@ func (t *Trib) Diff(ctx context.Context, ref, from, to string) (string, error) {
 			return "", errors.New("those commits aren't on the branch")
 		}
 	}
-	out, err := t.repo.gitContext(ctx, "diff", "--no-ext-diff", "--no-textconv", from, to)
+	out, err := t.repo.commands().Run(ctx, "diff", "--no-ext-diff", "--no-textconv", from, to)
 	if len(out) > mostDiff {
 		out = out[:mostDiff] + "\n\nThe rest is too long to show here.\n"
 	}

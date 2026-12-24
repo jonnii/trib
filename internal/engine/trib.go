@@ -735,7 +735,7 @@ func (t *Trib) Skip(checks, why string) error {
 }
 
 func (t *Trib) staging(name string) (*staged, error) {
-	tree, err := t.repo.git("write-tree")
+	tree, err := t.repo.commands().WriteTree(context.Background())
 	if err != nil {
 		return nil, err
 	}
@@ -826,7 +826,7 @@ func (t *Trib) checkStaged(ctx context.Context, s *staged) ([]string, error) {
 
 // commitStaged commits the staged files, if they are still what was checked.
 func (t *Trib) commitStaged(s *staged, trailers, gitArgs []string) error {
-	if now, err := t.repo.git("write-tree"); err != nil {
+	if now, err := t.repo.commands().WriteTree(context.Background()); err != nil {
 		return err
 	} else if now != s.tree {
 		return errors.New("staged files changed while the checks ran, so nothing was committed")
