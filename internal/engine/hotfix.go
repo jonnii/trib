@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jonnii/trib/internal/git"
 )
 
 // A hotfix goes on top of what an environment runs, without all that landed since. It lands
@@ -685,7 +687,7 @@ func (s *hotfixing) track(ctx context.Context, ref, tip, running string) (gone b
 	}
 	next := hotfixReport{Running: running, Runs: s.kept.Runs}
 	if tip == "" {
-		return false, s.keep(ctx, next, alongside{})
+		return false, s.keep(ctx, next, nil)
 	}
 	base, own, err := s.repo.offLine(tip, ref)
 	if err != nil {
@@ -694,12 +696,11 @@ func (s *hotfixing) track(ctx context.Context, ref, tip, running string) (gone b
 	line := append(slices.Clone(own), base)
 	at, before := slices.Index(line, running), slices.Index(line, was)
 	if at >= 0 && (before < 0 || at <= before) {
-		return false, s.keep(ctx, next, alongside{})
+		return false, s.keep(ctx, next, nil)
 	}
 	next.Runs = nil
 	name := "refs/heads/" + s.branch
-	with := alongside{leases: []string{"--force-with-lease=" + name + ":" + tip}, refs: []string{":" + name},
-		updates: "delete " + branchRefs + s.branch + "\n"}
+	with := git.Transaction{{Ref: name, Old: tip}}
 	if err := s.keep(ctx, next, with); err != nil {
 		return false, err
 	}
@@ -708,7 +709,7 @@ func (s *hotfixing) track(ctx context.Context, ref, tip, running string) (gone b
 }
 
 // keep shares a new report. It needs mu.
-func (s *hotfixing) keep(ctx context.Context, rep hotfixReport, with alongside, events ...Event) error {
+func (s *hotfixing) keep(ctx context.Context, rep hotfixReport, with git.Transaction, events ...Event) error {
 	data, err := json.Marshal(rep)
 	if err != nil {
 		return err
@@ -814,7 +815,7 @@ func (s *hotfixing) noteRun(ctx context.Context, run hotfixRun) error {
 	} else {
 		next.Runs = append(next.Runs, run)
 	}
-	return s.keep(ctx, next, alongside{})
+	return s.keep(ctx, next, nil)
 }
 
 // landNext lands the oldest hotfix that was handed over, or hands it back. They go one at a

@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/jonnii/trib/internal/git"
 )
 
 // Each request ref points at a disposable commit whose sole parent is the
@@ -323,7 +325,7 @@ func (l *lander) cleanRequests(ctx context.Context, stale []marker) {
 
 // Recheck the source tips after running checks. Consume the exact request
 // refs in the same atomic push as the merge, so replacing one stops the batch.
-func (l *lander) guardRequests(ctx context.Context, work []Request) (leases, deletes []string, changed bool, err error) {
+func (l *lander) guardRequests(ctx context.Context, work []Request) (deletes git.Transaction, changed bool, err error) {
 	want := map[string]string{}
 	for _, q := range work {
 		if q.reverts != "" || len(q.restores) > 0 {
@@ -333,7 +335,7 @@ func (l *lander) guardRequests(ctx context.Context, work []Request) (leases, del
 		if q.consolidated() {
 			p, err := l.repo.preparation(q.Branch, q.SHA, l.branch, remoteBranchRef(l.branch))
 			if err != nil {
-				return nil, nil, false, err
+				return nil, false, err
 			}
 			for _, m := range p.Members {
 				want["refs/heads/"+m.Branch] = m.SHA
@@ -341,12 +343,11 @@ func (l *lander) guardRequests(ctx context.Context, work []Request) (leases, del
 		}
 		if q.marker != "" {
 			want[q.markerRef] = q.marker
-			leases = append(leases, "--force-with-lease="+q.markerRef+":"+q.marker)
-			deletes = append(deletes, ":"+q.markerRef)
+			deletes = append(deletes, git.RefUpdate{Ref: q.markerRef, Old: q.marker})
 		}
 	}
 	if len(want) == 0 {
-		return nil, nil, false, nil
+		return nil, false, nil
 	}
 	args := []string{"ls-remote", "--refs", remoteName}
 	for name := range want {
@@ -354,7 +355,7 @@ func (l *lander) guardRequests(ctx context.Context, work []Request) (leases, del
 	}
 	out, err := l.repo.commands().Remote(ctx, args...)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, false, err
 	}
 	for line := range strings.Lines(out) {
 		id, name, _ := strings.Cut(strings.TrimSpace(line), "\t")
@@ -362,5 +363,5 @@ func (l *lander) guardRequests(ctx context.Context, work []Request) (leases, del
 			delete(want, name)
 		}
 	}
-	return leases, deletes, len(want) > 0, nil
+	return deletes, len(want) > 0, nil
 }
