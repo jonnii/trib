@@ -931,6 +931,36 @@ By default it only moves tags. To land work too, start it with `tini -- trib-sta
 watch -land`. The key then writes to main as well. Add `-revert` or `-quarantine` to let it take out
 what breaks main.
 
+### For your own project
+
+`deploy/Dockerfile` is made for trib's own repository. For another one, use the published
+images. They have no project's tools or caches in them:
+
+| Image | What for |
+|---|---|
+| `ghcr.io/jonnii/trib` | `watch`, the default, or `serve` for the page |
+| `ghcr.io/jonnii/trib-worker` | running the checks, see [Running checks on other machines](#running-checks-on-other-machines) |
+
+They take the variables described here, and `TRIB_REPO`, the address of your repository. Run
+checks on a worker, since the first image has only git.
+
+The worker installs what your `mise.toml` asks for, with [mise](https://mise.jdx.dev), when a
+check first needs it. So `go test ./...` finds the right Go, even if the check never mentions
+mise. A check that declares its `files` has to include `mise.toml` for that. The image also
+has a C compiler, Python and the usual tools for unpacking and downloading. If you
+need more, such as a database, build an image from it:
+
+```dockerfile
+FROM ghcr.io/jonnii/trib-worker:latest
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql
+```
+
+Checks run as the user `checks`, without root. They don't get the container's variables. If
+your tools need some, name them in `TRIB_ENV`, such as `TRIB_ENV="RUSTUP_HOME CARGO_HOME"`.
+`TRIB_WITH` is the command that each check runs through, `mise exec --` in this image.
+
+### The image for trib itself
+
 The image comes with this repository's build cache already filled, because a new
 container would otherwise compile Go's standard library during its first check.
 What checks leave behind lasts until the container restarts.

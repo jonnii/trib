@@ -1,0 +1,46 @@
+#!/bin/sh
+# Tries both images on a small project: the worker installs its tool with mise and runs its
+# check, and the watcher moves the tag.
+#   deploy/images/smoke trib trib-worker
+set -eu
+watcher=$1 worker=$2
+name=trib-smoke-$$
+dir=$(mktemp -d)
+trap 'docker rm -f $name-watcher $name-worker >/dev/null 2>&1; docker network rm $name >/dev/null 2>&1; rm -rf "$dir"' EXIT
+git init -q --bare -b main "$dir/project.git"
+git clone -q "$dir/project.git" "$dir/work" 2>/dev/null
+cd "$dir/work"
+cat >mise.toml <<END
+[tools]
+node = "${SMOKE_NODE:-26}"
+[env]
+GREETING = "hello"
+END
+cat >trib.yaml <<'END'
+checks:
+  tool: node --version && test "$(id -un)" = checks && test "$GREETING" = hello && test "$KEPT" = yes
+stages:
+  - name: fast
+    checks: [tool]
+END
+git add .
+git -c user.name=smoke -c user.email=smoke@example.invalid commit -qm "Try trib"
+git push -q origin HEAD:main
+password=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+docker network create $name >/dev/null
+docker run -d --name $name-watcher --network $name -v "$dir/project.git:/project.git" -e TRIB_REPO=/project.git \
+	-e TRIB_DEPLOY_KEY=unused -e TRIB_WORKERS=:7338 -e TRIB_WORK_PASSWORD="$password" "$watcher" >/dev/null
+docker run -d --name $name-worker --network $name -e TRIB_WATCHER=http://$name-watcher:7338 \
+	-e KEPT=yes -e TRIB_ENV=KEPT -e TRIB_WORK_PASSWORD="$password" ${SMOKE_ARGS:-} "$worker" >/dev/null
+for _ in $(seq "${SMOKE_SECONDS:-120}"); do
+	if git ls-remote --exit-code -q "$dir/project.git" refs/tags/confidence/fast >/dev/null; then
+		echo "the tag moved"
+		docker logs $name-worker 2>&1 | tail -5
+		exit
+	fi
+	sleep 1
+done
+echo "the tag didn't move" >&2
+docker logs $name-watcher >&2
+docker logs $name-worker >&2
+exit 1

@@ -17,6 +17,7 @@ type Options struct {
 	Lookahead                        bool
 	Jobs                             int
 	CheckUser                        string
+	With                             []string // a command that runs the shell of each check
 	Local, Revert, Quarantine, Clean bool
 	CleanEvery, Drain                time.Duration
 }
@@ -33,6 +34,7 @@ func Open(dir string, out io.Writer, opts Options) (*Trib, error) {
 			return nil, err
 		}
 	}
+	backend.with = opts.With
 	t := newTrib(repo, backend, out)
 	t.local, t.reverts, t.quarantines = opts.Local, opts.Revert, opts.Quarantine
 	t.clean, t.schedule.interval = opts.Clean, opts.CleanEvery

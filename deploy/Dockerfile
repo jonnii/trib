@@ -25,6 +25,9 @@ RUN useradd --create-home checks \
 RUN setpriv --reuid=checks --regid=checks --clear-groups \
 	env -i PATH="$PATH" HOME=/home/checks sh -c 'go vet ./... && go test -run "^$" ./...'
 
+# The images for other projects have no default, see deploy/images.
+ENV TRIB_REPO=git@github.com:jonnii/trib.git
+
 WORKDIR /srv
 ENTRYPOINT ["tini", "--", "trib-start"]
 CMD ["watch"]
