@@ -734,3 +734,30 @@ func TestObserverSeesRequestWithoutBranchMovement(t *testing.T) {
 		}
 	}
 }
+
+func TestWaitingQueueSkipsBranchDetails(t *testing.T) {
+	a, b := twoMachines(t)
+	a.work("one", "one", "")
+	a.handOver()
+	a.work("two", "two", "")
+	a.handOver()
+	a.work("other", "other", "")
+	a.git("push", "-q", "origin", "HEAD")
+	full := b.queued()
+	if len(full.Requests) != 2 || len(full.Branches) == 0 {
+		t.Fatal("missing queue details")
+	}
+	light, err := b.readQueue("main", b.remoteMain(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(light.Requests) != len(full.Requests) || light.Branches != nil || light.Landed != nil {
+		t.Fatal("wrong waiting queue")
+	}
+	for i, r := range light.Requests {
+		want := full.Requests[i]
+		if r.SHA != want.SHA || r.State != want.State || r.Next != want.Next {
+			t.Fatalf("waiting for %+v, status says %+v", r, want)
+		}
+	}
+}
