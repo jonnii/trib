@@ -862,7 +862,7 @@ short, so it is best if they never wait for a slow one: `-take fast=2,soak=1,oth
 the build tools. Each has its own checkout and its own `TMPDIR`. `TRIB_SLOT` is a number from 0 that no
 other job on the worker has at the time, for checks that need a port or a database.
 [What stays between runs](#what-stays-between-runs) stays on each worker, and a check goes back to
-the worker that ran it last if that has room.
+the worker that ran it last if no other one has less to do.
 
 **What it needs.** Workers connect to `trib watch`, so they can come and go. They fetch commits
 from it too, with git, so they need no access to the remote and no key. That way they

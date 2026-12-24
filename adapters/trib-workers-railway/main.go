@@ -31,8 +31,8 @@ type railway struct{ api.Client }
 
 type object = map[string]any
 
-// workers changes the number of replicas, if it has to. New ones run what the others do:
-// Railway builds and deploys nothing for that.
+// workers changes the number of replicas, if it has to. Railway can also deploy the newest
+// commit when it applies that, although its docs say that it doesn't.
 func (r railway) workers(ctx context.Context, want int, service string) (a adapter.WorkersAnswer, err error) {
 	at, err := r.Place(ctx)
 	if err != nil {

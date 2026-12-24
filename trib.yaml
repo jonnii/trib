@@ -9,9 +9,12 @@ checks:
   vet:
     run: go vet ./...
   # More at once than there are cores, because the tests also wait a lot. The check
-  # above has vetted everything.
+  # above has vetted everything. They are in two halves by name, so that two workers can
+  # share them.
   test:
-    run: go test -vet=off -parallel 4 ./...
+    run: go test -vet=off -parallel 4 -run '^Test[A-H]' ./...
+  test-rest:
+    run: go test -vet=off -parallel 4 -skip '^Test[A-H]' ./...
   # A minute of simulations, other ones each hour. It gives way to checks of new work, and
   # can take many times as long while there are some. So it does one at a time, and has a
   # limit of its own for simulations that are stuck rather than slow.
@@ -29,7 +32,7 @@ checks:
 
 stages:
   - name: fast
-    checks: [format, vet, test]
+    checks: [format, vet, test, test-rest]
   - name: soak
     checks: [soak]
   - name: staging
