@@ -46,7 +46,11 @@ func (l *lander) overtake(ctx context.Context, head, batch string, checks []plan
 	go func() {
 		defer close(o.done)
 		for {
-			if err := o.look(ctx); err != nil {
+			err := o.settleBeside(ctx)
+			if err == nil {
+				err = o.look(ctx)
+			}
+			if err != nil {
 				if ctx.Err() == nil {
 					fmt.Fprintf(l.out, "can't land anything ahead of what is being checked: %v\n", err)
 				}
@@ -57,6 +61,7 @@ func (l *lander) overtake(ctx context.Context, head, batch string, checks []plan
 				return
 			case <-ctx.Done():
 				return
+			case <-l.probed:
 			case <-time.After(overtakeEvery):
 			}
 			if err := l.repo.fetch(ctx, l.branch); err != nil {
@@ -79,13 +84,21 @@ func (l *lander) keepAsking(ctx context.Context, cancel func(), head string) (st
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		for l.report.Pulls != nil {
+		for l.report.Pulls != nil || len(l.probes) > 0 {
+			if err := l.settleBeside(ctx); err != nil {
+				if ctx.Err() == nil {
+					fmt.Fprintf(l.out, "can't hand back what failed while checks run: %v\n", err)
+				}
+				return
+			}
 			select {
 			case <-ctx.Done():
 				return
+			case <-l.probed:
+				continue
 			case <-time.After(overtakeEvery):
 			}
-			if !l.page.asksPulls(l.askPulls.at) {
+			if l.report.Pulls == nil || !l.page.asksPulls(l.askPulls.at) {
 				continue
 			}
 			err := l.lookAtPulls(ctx, head)
@@ -100,6 +113,18 @@ func (l *lander) keepAsking(ctx context.Context, cancel func(), head string) (st
 		<-done
 		return head
 	}
+}
+
+// settleBeside hands back what probes are done with while other work is being checked. If
+// the line has to stop, that waits until those checks are over.
+func (l *lander) settleBeside(ctx context.Context) error {
+	if len(l.probes) == 0 {
+		return nil
+	}
+	if stop, err := l.settle(); err != nil || stop != nil {
+		return err
+	}
+	return l.publish(ctx)
 }
 
 func (l *lander) lookAtPulls(ctx context.Context, head string) error {

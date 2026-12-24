@@ -435,18 +435,21 @@ func queueEvents(was, now *QueueReport, about func(kind, request string) Event) 
 		if v := verdict(r.Held, request); v != nil {
 			return v
 		}
+		if v := verdict(r.Probing, request); v != nil {
+			return v
+		}
 		return verdict(r.Behind, request)
 	}
-	for _, v := range slices.Concat(now.Held, now.Behind) {
+	for _, v := range slices.Concat(now.Held, now.Probing, now.Behind) {
 		if o := waits(was, v.Request); o == nil || o.Why != v.Why {
 			e := about(WorkHeld, v.Request)
-			if e.Why = v.Why; v.Refused {
+			if e.Why, e.Checks = v.Why, v.Checks; v.Refused {
 				e.Kind = WorkReturned
 			}
 			events = append(events, e)
 		}
 	}
-	for _, v := range slices.Concat(was.Held, was.Behind) {
+	for _, v := range slices.Concat(was.Held, was.Probing, was.Behind) {
 		if waits(now, v.Request) == nil && verdict(now.Returned, v.Request) == nil {
 			// Work that isn't in line any more has other events.
 			if e := about(WorkReleased, v.Request); e.Branch != "" {

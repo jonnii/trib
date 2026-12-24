@@ -189,7 +189,7 @@ func TestOnlyWorkThatAFailedCheckCanSeeIsToBlame(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := l.next(context.Background(), ref); err != nil {
+		if err := l.nextSettled(context.Background(), ref); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -296,7 +296,7 @@ func TestProvenWorkOvertakesWhatIsBeingChecked(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, err := l.next(context.Background(), ref); err != nil {
+				if err := l.nextSettled(context.Background(), ref); err != nil {
 					t.Fatal(err)
 				}
 			}
