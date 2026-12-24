@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 )
@@ -12,7 +13,7 @@ func TestQueueVerdictPrecedence(t *testing.T) {
 		Held:     []Verdict{{Request: "failed"}, {Request: "held", Why: "wait"}},
 		Behind:   []Verdict{{Request: "held"}, {Request: "child", BlockedBy: "parent", Restack: true}, {Request: "refused", Refused: true}},
 		Checking: &Verdict{Request: "first", Time: now},
-		With:     []string{"second", "failed", "held", "child", "refused"},
+		With:     []RequestID{"second", "failed", "held", "child", "refused"},
 	}
 	for id, want := range map[string]QueueState{
 		"first": QueueStateChecking, "second": QueueStateChecking, "failed": QueueStateReturned,
@@ -66,5 +67,20 @@ func TestHeartbeatRecoveryAtQuietBoundary(t *testing.T) {
 		} else if requests[1].State != tc.state || len(w.Checks) > 0 {
 			t.Fatalf("stale check: %+v, %+v", w, requests)
 		}
+	}
+}
+
+func TestRequestIDsStayStringsOnTheWire(t *testing.T) {
+	const previous = `{"gateWait":{"retry":1000},"checking":{"request":"retry"},"with":["other"]}`
+	var report QueueReport
+	if err := json.Unmarshal([]byte(previous), &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.Checking == nil || report.Checking.Request != "retry" || report.GateWait["retry"] != time.Microsecond || len(report.With) != 1 || report.With[0] != "other" {
+		t.Fatalf("decoded %+v", report)
+	}
+	data, err := json.Marshal(report.With)
+	if err != nil || string(data) != `["other"]` {
+		t.Fatalf("encoded %s, %v", data, err)
 	}
 }

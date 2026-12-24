@@ -29,7 +29,7 @@ type lander struct {
 	report        QueueReport
 	loaded        bool
 	published     string // the report the remote has
-	about         map[string]Request
+	about         map[RequestID]Request
 
 	batch    batchPolicy
 	examined string        // the newest commit, if it fails and the last verified one doesn't
@@ -39,7 +39,7 @@ type lander struct {
 	fitsOn string
 
 	askStacks, askPulls asking
-	pullsKnown          map[string]bool // the requests that the last answer about pull requests covers
+	pullsKnown          map[RequestID]bool // the requests that the last answer about pull requests covers
 	seen                map[string]seenWork
 
 	// These are about the quarantine in the report, while that is open.
@@ -234,14 +234,14 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 
 // refuse deals with work that can't land as things are.
 func (l *lander) refuse(v Verdict) error {
-	if l.back != nil && v.Request == l.back.SHA {
+	if l.back != nil && v.Request == l.back.id() {
 		l.notPutBack(v)
 		return nil
 	}
 	if wait, err := l.waitsForQuarantine(v.Request); err != nil {
 		return err
 	} else if wait {
-		fmt.Fprintf(l.out, "%s waits for what is in quarantine: %s\n", short(v.Request), v.Why)
+		fmt.Fprintf(l.out, "%s waits for what is in quarantine: %s\n", short(string(v.Request)), v.Why)
 		v.Why += ". It builds on commits that are in quarantine, so it waits until trib has decided about those"
 		l.report.Held = append(l.report.Held, v)
 		return nil
@@ -279,7 +279,7 @@ func (l *lander) refuseConflicts(head string, waiting, work []Request) error {
 }
 
 func (l *lander) handBack(v Verdict) {
-	fmt.Fprintf(l.out, "handed back %s: %s\n", short(v.Request), v.Why)
+	fmt.Fprintf(l.out, "handed back %s: %s\n", short(string(v.Request)), v.Why)
 	l.report.Returned = append(l.report.Returned, v)
 }
 
@@ -656,7 +656,7 @@ func (l *lander) share(ctx context.Context, report string, with git.Transaction)
 		var was, now QueueReport
 		json.Unmarshal([]byte(l.published), &was)
 		json.Unmarshal([]byte(report), &now)
-		events = queueEvents(&was, &now, func(kind, request string) Event {
+		events = queueEvents(&was, &now, func(kind string, request RequestID) Event {
 			q := l.about[request]
 			return Event{Kind: kind, Commit: q.SHA, Branch: q.Branch, Title: q.Title, By: q.Author}
 		})
