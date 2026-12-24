@@ -39,6 +39,7 @@ func (PullsAnswer) needs() string   { return "pulls" }
 func (DeployAnswer) needs() string  { return "state" }
 func (RunningAnswer) needs() string { return "services" }
 func (WorkersAnswer) needs() string { return "have" }
+func (MergeAnswer) needs() string   { return "files" }
 func (a NewsAnswer) needs() string {
 	if a.Refused {
 		return ""
@@ -142,6 +143,22 @@ func (a WorkersAnswer) check() error {
 	return nil
 }
 
+func (a MergeAnswer) check() error {
+	seen := map[string]bool{}
+	for i, f := range a.Files {
+		switch {
+		case f.Path == "":
+			return fmt.Errorf("file %d has no path", i+1)
+		case f.Merged == nil:
+			return fmt.Errorf("it doesn't say what %s is once merged", f.Path)
+		case seen[f.Path]:
+			return fmt.Errorf("it has %s twice", f.Path)
+		}
+		seen[f.Path] = true
+	}
+	return nil
+}
+
 // An adapter in Go that finds nothing has a nil list, and that is written as an empty one.
 
 func (a StacksAnswer) MarshalJSON() ([]byte, error) {
@@ -165,6 +182,12 @@ func (a NewsAnswer) MarshalJSON() ([]byte, error) {
 func (a RunningAnswer) MarshalJSON() ([]byte, error) {
 	type plain RunningAnswer
 	a.Services = list(a.Services)
+	return json.Marshal(plain(a))
+}
+
+func (a MergeAnswer) MarshalJSON() ([]byte, error) {
+	type plain MergeAnswer
+	a.Files = list(a.Files)
 	return json.Marshal(plain(a))
 }
 

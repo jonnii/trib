@@ -21,6 +21,8 @@ import (
 type Repo struct {
 	Dir  string
 	view *refs // only while building a read-only status snapshot
+	// settler asks a merge tool about conflicts. Only what lands work has one.
+	settler *settler
 }
 
 // git runs a git command, unless it only reads and it is known what it would say.

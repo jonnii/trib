@@ -62,6 +62,7 @@ func TestCheckAdapter(t *testing.T) {
 		"good stacks":            {"stacks", adapterThat("stacks", `{"branches": []}`, ""), ""},
 		"good deploy":            {"deploy", adapterThat("running", `{"services": []}`, ""), ""},
 		"good workers":           {"workers", adapterThat("workers", `{"have": 1}`, ""), ""},
+		"good merge":             {"merge", adapterThat("merge", `{"files": []}`, ""), ""},
 		"answers with an error":  {"forge", adapterThat("pulls", `{"error": "the token expired"}`, refused), `it has no "pulls"`},
 		"answers anything":       {"forge", "#!/bin/sh\ncat >/dev/null; echo '{\"pulls\": []}'\n", "a question it can't know"},
 		"ignores the version":    {"forge", strings.Replace(forge, "exit 1", ":", 1), "version from the future"},

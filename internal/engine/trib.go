@@ -206,7 +206,7 @@ func (t *Trib) planCommit(target string, config *Config, stage Stage) (*plan, er
 	if p.checks, err = t.planChecks(config, stage, p.running, found); err != nil {
 		return nil, err
 	}
-	return p, t.passedThere(p, config)
+	return p, t.passedThere(p)
 }
 
 func (t *Trib) planChecks(config *Config, stage Stage, commit string, found map[string]string) ([]plannedCheck, error) {
@@ -280,6 +280,9 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 	fmt.Fprintf(t.out, "watching %s every %s\n", branch, every)
 	remote, err := t.repo.hasRemote()
 	remote = remote && err == nil && !t.local
+	if land {
+		t.repo.settler = newSettler(branch, stageName, t.out) // before anything here copies the repo
+	}
 	defer t.page.start(ctx)()
 	if p, ok := t.backend.(*Pool); ok {
 		defer p.startScaling(ctx)()
