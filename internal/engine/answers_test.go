@@ -148,7 +148,7 @@ func TestAnswersAreRemembered(t *testing.T) {
 func TestReportsAreStoredLikeGitWould(t *testing.T) {
 	for _, format := range []string{"sha1", "sha256"} {
 		dir := t.TempDir()
-		r := Repo{dir}
+		r := Repo{Dir: dir}
 		if _, err := r.run("init", "-q", "--object-format="+format); err != nil {
 			t.Fatal(err)
 		}

@@ -17,7 +17,10 @@ import (
 )
 
 // Repo runs the real git program in a repository.
-type Repo struct{ Dir string }
+type Repo struct {
+	Dir  string
+	view *refs // only while building a read-only status snapshot
+}
 
 // git runs a git command, unless it only reads and it is known what it would say.
 func (r Repo) git(args ...string) (string, error) {
@@ -36,8 +39,8 @@ func (r Repo) commands() git.Repository {
 }
 
 func openRepo(dir string) (Repo, error) {
-	top, err := Repo{dir}.commands().TopLevel(context.Background())
-	return Repo{top}, err
+	top, err := Repo{Dir: dir}.commands().TopLevel(context.Background())
+	return Repo{Dir: top}, err
 }
 
 func (r Repo) commit(ref string) (string, error) {

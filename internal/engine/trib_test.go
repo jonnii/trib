@@ -81,7 +81,7 @@ func skipFetches(run func(*exec.Cmd) error) func(*exec.Cmd) error {
 	return func(cmd *exec.Cmd) error {
 		n, _ := gitRan.LoadOrStore(cmd.Dir, new(atomic.Int64))
 		n.(*atomic.Int64).Add(1)
-		here, args := Repo{cmd.Dir}, cmd.Args[2:]
+		here, args := Repo{Dir: cmd.Dir}, cmd.Args[2:]
 		switch cmd.Args[1] {
 		case "fetch":
 			if reports, there, ok := toFetch(here, args); ok && (len(reports) == 0 || again(here, "fetch") && copyReports(there, here, reports)) {
@@ -115,7 +115,7 @@ func toPush(r Repo, args []string) (reports map[string]string, there Repo, ok bo
 	if at < 0 || url == nil {
 		return nil, there, false
 	}
-	there = Repo{url[1]}
+	there = Repo{Dir: url[1]}
 	if _, err := os.Stat(filepath.Join(there.Dir, "hooks")); err == nil {
 		return nil, there, false // one could refuse it
 	}
@@ -269,7 +269,7 @@ func toFetch(r Repo, args []string) (reports map[string]string, remote Repo, ok 
 	if !ok {
 		return nil, remote, false
 	}
-	remote = Repo{url[1]}
+	remote = Repo{Dir: url[1]}
 	there, ok := remote.refs()
 	if !ok {
 		return nil, remote, false
@@ -329,7 +329,7 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	t.Parallel()
-	repo := Repo{t.TempDir()}
+	repo := Repo{Dir: t.TempDir()}
 	out := &bytes.Buffer{}
 	f := &fixture{newTrib(repo, newLocal(repo, 2), out), t, out, filepath.Join(t.TempDir(), "log")}
 	f.copy(filepath.Join(templates(), "work"), repo.Dir)
@@ -346,7 +346,7 @@ var templates = sync.OnceValue(func() string {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			panic(err)
 		}
-		if _, err := (Repo{dir}).run(args...); err != nil {
+		if _, err := (Repo{Dir: dir}).run(args...); err != nil {
 			panic(err)
 		}
 	}
@@ -473,7 +473,7 @@ func shareFixture(t *testing.T, a *fixture) (*fixture, *fixture) {
 	own = filepath.Join(dir, ".git")
 	put(filepath.Join(own, "config"), "[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n")
 	put(filepath.Join(own, "refs", "remotes", "origin", "HEAD"), "ref: refs/remotes/origin/main\n")
-	repo, out := Repo{dir}, &bytes.Buffer{}
+	repo, out := Repo{Dir: dir}, &bytes.Buffer{}
 	b := &fixture{newTrib(repo, newLocal(repo, 2), out), t, out, a.log}
 	return a, b
 }
@@ -605,7 +605,7 @@ func eventually(t *testing.T, what string, ok func() bool) {
 // tests that wait for something ask often, and ls-remote takes several programs.
 func (f *fixture) atRemote(ref string) string {
 	f.t.Helper()
-	commit, err := Repo{f.git("remote", "get-url", "origin")}.ref(ref)
+	commit, err := Repo{Dir: f.git("remote", "get-url", "origin")}.ref(ref)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -615,7 +615,7 @@ func (f *fixture) atRemote(ref string) string {
 // remote runs git in the remote.
 func (f *fixture) remote(args ...string) string {
 	f.t.Helper()
-	out, err := Repo{f.git("remote", "get-url", "origin")}.git(args...)
+	out, err := Repo{Dir: f.git("remote", "get-url", "origin")}.git(args...)
 	if err != nil {
 		f.t.Fatal(err)
 	}
