@@ -47,6 +47,7 @@ type Pull struct {
 
 // End is a branch that a pull request goes from or to.
 type End struct {
+	SHA  string
 	Ref  string
 	Repo *struct { // null if someone deleted their fork
 		FullName string `json:"full_name"`

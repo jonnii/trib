@@ -330,6 +330,15 @@ func (l *lander) guardRequests(ctx context.Context, work []Request) (leases, del
 			continue
 		}
 		want["refs/heads/"+q.Branch] = q.SHA
+		if q.consolidated() {
+			p, err := l.repo.preparation(q.Branch, q.SHA, l.branch, remoteName+"/"+l.branch)
+			if err != nil {
+				return nil, nil, false, err
+			}
+			for _, m := range p.Members {
+				want["refs/heads/"+m.Branch] = m.SHA
+			}
+		}
 		if q.marker != "" {
 			want[q.markerRef] = q.marker
 			leases = append(leases, "--force-with-lease="+q.markerRef+":"+q.marker)
