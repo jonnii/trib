@@ -2,9 +2,11 @@ package engine
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -37,7 +39,17 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 	if note == nil {
 		note = func(int, func(*CheckStatus)) {}
 	}
-	for i, c := range checks {
+	pool, _ := t.backend.(*Pool)
+	order := make([]int, len(checks))
+	for i := range order {
+		order[i] = i
+	}
+	if pool != nil {
+		// Keep progress and trailers in configuration order.
+		slices.SortStableFunc(order, func(i, j int) int { return cmp.Compare(checks[j].typical, checks[i].typical) })
+	}
+	for _, i := range order {
+		c := checks[i]
 		// A pass is remembered so that retrying a refused push doesn't repeat it.
 		mu.Lock()
 		took, seen := t.passed[c.key]
@@ -72,6 +84,12 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 			note(i, func(s *CheckStatus) { s.State, s.Started, s.Evidence = state, started, "" })
 		}
 		turn(!saysTurns(t.backend))
+		// Wait only for submission, never for a result. Launch order alone
+		// cannot ensure that the longest job reaches an idle worker first.
+		var queued chan struct{}
+		if pool != nil && c.typical > 0 {
+			queued = make(chan struct{})
+		}
 		wg.Go(func() {
 			var output bytes.Buffer
 			job, err := t.job(c, commit)
@@ -90,7 +108,14 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 			}
 			var res Result
 			if err == nil {
-				res, err = t.backend.Run(ctx, job, &output)
+				if queued != nil {
+					job.typical = c.typical
+					res, err = pool.run(ctx, job, &output, queued)
+				} else {
+					res, err = t.backend.Run(ctx, job, &output)
+				}
+			} else if queued != nil {
+				close(queued)
 			}
 			mu.Lock()
 			defer mu.Unlock()
@@ -141,6 +166,9 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 				}
 			}
 		})
+		if queued != nil {
+			<-queued
+		}
 	}
 	wg.Wait()
 	if len(errs) > 0 {

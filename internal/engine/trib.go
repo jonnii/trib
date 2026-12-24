@@ -143,7 +143,8 @@ type plan struct {
 }
 
 type plannedCheck struct {
-	name string
+	typical float64 // median successful run time in seconds, if known
+	name    string
 	Check
 	all      bool   // whether it gets all files, whatever it declares
 	key      string // of its evidence
@@ -199,6 +200,9 @@ func (t *Trib) planCommit(target string, config *Config, stage Stage) (*plan, er
 	p.timings = timings
 	if stage.Environment == "" {
 		p.checks, err = t.planChecks(config, stage, target, found)
+		for i := range p.checks {
+			p.checks[i].typical = typicalDuration(p.checks[i].name, timings)
+		}
 		return p, err
 	}
 	if p.pending == 0 && target != p.tagged {
