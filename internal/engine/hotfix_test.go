@@ -114,8 +114,27 @@ func TestHotfixGoesFromProductionToMain(t *testing.T) {
 	if err := a.promote(fix, second); err == nil || !strings.Contains(err.Error(), "it lacks the hotfix "+short(fix)) {
 		t.Errorf("err = %v", err)
 	}
+	// Whoever looks hears of it before what the promotion would bring.
+	if e := a.stage("production").Environment; e.Ready != second || !strings.Contains(e.Refused, "it lacks the hotfix "+short(fix)) {
+		t.Errorf("status has %+v", e)
+	}
+	a.out.Reset()
+	if err := a.promote("", second); err != nil {
+		t.Fatal(err)
+	}
+	if why, brings := strings.Index(a.out.String(), "it can't be promoted: it lacks the hotfix"), strings.Index(a.out.String(), "it would bring:"); why < 0 || brings < why {
+		t.Errorf("it doesn't start with why not:\n%s", a.out)
+	}
 	staging.running.Store(merged)
 	eventually(t, "staging passes with it", func() bool { return a.shared("confidence/staging") == merged })
+	if e := a.stage("production").Environment; e.Ready != merged || e.Refused != "" {
+		t.Errorf("status has %+v", e)
+	}
+	a.refuse("refs/trib/promote/asked/*")
+	if err := a.promote(fix, merged); err == nil || !strings.Contains(err.Error(), "promote it on trib's page") {
+		t.Errorf("err = %v", err)
+	}
+	a.refuse("nothing")
 	a.ship(production, fix, merged)
 	eventually(t, "the hotfix branch is gone", func() bool { return a.hotfixTip() == "" })
 	if l := a.lineOf(); l != nil {
