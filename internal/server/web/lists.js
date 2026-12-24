@@ -28,7 +28,7 @@ export const isWeb = url => /^https?:\/\//.test(url);
 function brief(p) {
   if (p.restack) return "needs restacking";
   if (p.blockedBy) return `waits for ${p.blockedBy}`;
-  if (p.why) return p.why;
+  if (p.why) return p.state === "held" && p.below ? `waits for ${p.below.pull ? `#${p.below.pull.number}` : `“${p.below.title}”`}` : p.why;
   if (p.pull) return `#${p.pull.number}`;
   if (p.state === "draft") return `${p.commits ? plural(p.commits) : "no commits yet"}${p.on ? ", stacked" : ""}`;
   return "";
