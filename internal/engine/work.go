@@ -45,9 +45,10 @@ func ParseTake(s string) (map[string]int, error) {
 // errNobody is why a job stops when trib watch doesn't want the answer any more.
 var errNobody = errors.New("nobody waits for this any more")
 
-// Work runs jobs for the trib watch at an address, until ctx is cancelled. They share this
+// Work runs jobs for the trib watch at an address. It takes no more once closing is cancelled,
+// and returns when the ones it has are done. If ctx is cancelled, they stop. They share this
 // machine's repository, and what their tools keep in their home directory.
-func (t *Trib) Work(ctx context.Context, watcher, password string, take map[string]int, most int) error {
+func (t *Trib) Work(ctx, closing context.Context, watcher, password string, take map[string]int, most int) error {
 	at, err := url.Parse(watcher)
 	if err != nil || at.Host == "" || at.Scheme != "http" && at.Scheme != "https" {
 		return fmt.Errorf("-for needs the address that trib watch hears workers on, such as http://watcher.internal:7338, and not %q", watcher)
@@ -62,32 +63,38 @@ func (t *Trib) Work(ctx context.Context, watcher, password string, take map[stri
 	host, _ := os.Hostname()
 	w := &workshop{Trib: t, client: workClient, password: password, base: strings.TrimSuffix(watcher, "/"),
 		offer: Offer{Name: fmt.Sprintf("%s-%s", host, strings.ToLower(rand.Text()[:6])), Take: take, Most: most}}
-	w.run(ctx)
+	w.run(ctx, closing)
 	return nil
 }
 
-// run asks for jobs and does them until ctx is cancelled.
-func (w *workshop) run(ctx context.Context) {
+// run asks for jobs and does them until ctx is cancelled, or only asks until closing is.
+func (w *workshop) run(ctx, closing context.Context) {
+	asking, stop := context.WithCancel(ctx)
+	defer stop()
+	defer context.AfterFunc(closing, stop)()
 	fmt.Fprintf(w.out, "working for %s as %s, takes %s\n", w.base, w.offer.Name, w.offer)
 	defer w.jobs.Wait()
 	wait := time.Second
 	for {
 		// If this machine is what is wrong, another one should get to try.
-		pause(ctx, w.rest())
-		job, err := w.next(ctx)
-		if ctx.Err() != nil {
+		pause(asking, w.rest())
+		job, err := w.next(asking)
+		if job != nil {
+			w.jobs.Go(func() { w.do(ctx, closing, job) })
+		}
+		if asking.Err() != nil {
+			if ctx.Err() == nil {
+				fmt.Fprintln(w.out, "takes no more work, and finishes what it has")
+			}
 			return
 		}
 		if err != nil {
 			fmt.Fprintf(w.out, "trib: can't get work: %v\nretrying in %s\n", err, wait)
-			pause(ctx, wait)
+			pause(asking, wait)
 			wait = min(wait*2, 10*time.Second)
 			continue
 		}
 		wait = time.Second
-		if job != nil {
-			w.jobs.Go(func() { w.do(ctx, job) })
-		}
 	}
 }
 
@@ -142,7 +149,10 @@ func (w *workshop) next(ctx context.Context) (*SentJob, error) {
 		return nil, nil
 	case http.StatusOK:
 		var job SentJob
-		return &job, json.NewDecoder(res.Body).Decode(&job)
+		if err := json.NewDecoder(res.Body).Decode(&job); err != nil {
+			return nil, err
+		}
+		return &job, nil
 	}
 	said, _ := io.ReadAll(io.LimitReader(res.Body, 200))
 	return nil, fmt.Errorf("%s: %s", res.Status, strings.TrimSpace(string(said)))
@@ -150,7 +160,7 @@ func (w *workshop) next(ctx context.Context) (*SentJob, error) {
 
 // do runs a job, and says how it goes on a connection that stays open. When that ends early,
 // nobody wants the answer.
-func (w *workshop) do(leaving context.Context, sent *SentJob) {
+func (w *workshop) do(leaving, closing context.Context, sent *SentJob) {
 	job := sent.Job
 	fmt.Fprintf(w.out, "  run   %-12s on %s\n", job.Check, short(job.Commit))
 	ctx, stop := context.WithCancelCause(leaving)
@@ -177,7 +187,8 @@ func (w *workshop) do(leaving context.Context, sent *SentJob) {
 	beating, still := context.WithCancel(context.Background())
 	defer still()
 	go func() {
-		for say(JobNews{}); ; say(JobNews{}) {
+		say(JobNews{})
+		for ; ; say(JobNews{Closing: closing.Err() != nil}) {
 			pause(beating, workBeat)
 			if beating.Err() != nil {
 				return

@@ -55,7 +55,8 @@ func workers(ctx context.Context, q adapter.WorkersRequest) (a adapter.WorkersAn
 			continue
 		}
 		if pid := running(ctx, file); pid > 0 {
-			if err := syscall.Kill(pid, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
+			// It doesn't get to finish what it runs, because the next one uses the same directory.
+			if err := syscall.Kill(pid, syscall.SIGINT); err != nil && !errors.Is(err, syscall.ESRCH) {
 				return a, fmt.Errorf("stopping worker %d: %w", n, err)
 			}
 		}

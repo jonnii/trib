@@ -909,6 +909,10 @@ that speaks HTTPS. Use `-check-user` on workers for the reasons [above](#watchin
 Whoever has the password can read the repository and say that a check passed, so checks don't
 get to see it.
 
+**Stopping a worker.** On SIGTERM it takes no more work and stops when it has finished what it runs.
+A second SIGTERM, or Ctrl-C, stops it at once, and then another worker gets its jobs. Whatever runs
+it should wait for that: on Railway, set the service's draining time, such as 600 seconds.
+
 **When a worker goes away,** or says nothing for 30 seconds, another one gets its job. A job
 that did that to two workers counts as failed, since it may be why. If no worker takes a kind of
 work, it waits, and `trib watch` never runs it itself. `trib status` shows the workers, what they

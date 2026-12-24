@@ -219,8 +219,17 @@ func (w *world) worker(i int) {
 		p.die = func() { cancel(); m.cut() }
 		p.connected = m.connected
 		done := make(chan struct{})
-		go func() { defer close(done); shop.run(ctx) }()
+		closing, last := context.WithCancel(ctx)
+		go func() { defer close(done); shop.run(ctx, closing) }()
 		w.trouble(p, m, n)
+		if pick(w.seed, who, "finishes", n)%2 == 0 {
+			last()
+			select {
+			case <-done:
+			case <-time.After(10 * time.Minute):
+			}
+		}
+		last()
 		cancel()
 		m.mu.Lock()
 		if m.frozen != nil {
