@@ -45,3 +45,5 @@ stages:
 # An open pull request asks for a person's approval. Without one, work just lands.
 adapters:
   forge: github
+  # Published Stackit parents survive rewrites. Other branches use Git ancestry.
+  stacks: stackit
