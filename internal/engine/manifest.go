@@ -37,6 +37,10 @@ type Manifest struct {
 	Choices []Commit `json:"choices"`
 	// Refused says why To can't go there, if it can't.
 	Refused string `json:"refused,omitempty"`
+	// Hotfix is set if To is a hotfix, on top of what runs there and not on the branch.
+	Hotfix bool `json:"hotfix,omitempty"`
+	// Hotfixes are the ones that run there or are about to, and how To has them, newest first.
+	Hotfixes []Hotfix `json:"hotfixes,omitempty"`
 }
 
 // Change is one piece of work that reaches an environment.
@@ -60,6 +64,7 @@ type Proof struct {
 	//   land    trib ran it before landing the work
 	//   run     trib ran it afterwards
 	//   later   it only passed on a later commit, with this one in it
+	//   skipped a hotfix went without it
 	//   none    nothing says that it passed
 	By     string     `json:"by"`
 	Commit string     `json:"commit,omitempty"` // where it passed
@@ -117,6 +122,17 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 	if err != nil {
 		return nil, err
 	}
+	tip, err := t.repo.hotfixTip(stage.Name)
+	if err != nil {
+		return nil, err
+	}
+	fixes, err := t.hotfixes(ref, stage.Name, tip)
+	if err != nil {
+		return nil, err
+	}
+	if commit == "" && fixes != nil && !fixes.Fixes[0].Live {
+		commit = tip // somebody is in a hurry
+	}
 	if commit == "" {
 		commit = passed
 	}
@@ -127,16 +143,48 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 	if err != nil {
 		return nil, fmt.Errorf("there is no commit %s here", commit)
 	}
-	at := slices.Index(line, to)
+	fix, why, err := t.refuseHotfixes(ref, stage.Name, from, to)
+	if err != nil {
+		return nil, err
+	}
+	on := line // what the branch has been at, for finding the way from one commit to another
+	if fix {
+		if on, err = t.repo.mainline(to); err != nil {
+			return nil, err
+		}
+	}
+	at := slices.Index(on, to)
 	if at < 0 {
 		return nil, fmt.Errorf("%s was never the newest commit on %s, so it can't be promoted", short(to), ref)
 	}
 	m := &Manifest{Version: 1, Stage: stage.Name, After: before.Name, From: from, Changes: []Change{}, Look: []string{}}
-	m.Refused = refusal(line, before, passed, to, ref)
+	if m.Hotfix, m.Refused = fix, why; !fix && why == "" {
+		m.Refused = refusal(line, before, passed, to, ref)
+	}
+	if fixes != nil {
+		m.Hotfixes = fixes.Fixes
+		for i := range m.Hotfixes {
+			f := &m.Hotfixes[i]
+			// This is about the commit that would go there, and not the newest one.
+			if f.In, f.How, err = t.repo.mended(f.SHA, fixes.Base, to); err != nil {
+				return nil, err
+			}
+			if fix {
+				f.In, f.How = "", ""
+			}
+		}
+	}
 	if start := slices.Index(line, passed); start >= 0 {
 		if m.Choices, err = t.repo.history(passed, 0, 50); err != nil {
 			return nil, err
 		}
+	}
+	if fixes != nil {
+		var also []Commit
+		for _, f := range fixes.Fixes {
+			also = append(also, f.Commit)
+		}
+		m.Choices = append(also, m.Choices...)
 	}
 	if it, err := t.repo.history(to, 0, 1); err != nil {
 		return nil, err
@@ -163,12 +211,33 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 	if err != nil {
 		return nil, err
 	}
-	if m.Proof, err = t.proofs(config, stage, line, to, found, runs); err != nil {
+	mine := config
+	if fix {
+		// It had to pass what was asked for then, and its own stage may be new.
+		if mine, err = t.repo.config(to); err != nil {
+			return nil, err
+		}
+	}
+	if m.Proof, err = t.proofs(mine, stage, on, to, found, runs); err != nil {
 		return nil, err
 	}
 
-	was := slices.Index(line, from)
+	was := slices.Index(on, from)
 	low, high := from, to
+	if was < 0 && from != "" {
+		// Hotfixes run there. Either they are on the way back, or the branch parts before them.
+		theirs, err := t.repo.mainline(from)
+		if err != nil {
+			return nil, err
+		}
+		if back := slices.Index(theirs, to); back > 0 {
+			on, was, at = theirs, 0, back
+		} else if base, own, err := t.repo.offLine(from, ref); err != nil {
+			return nil, err
+		} else if len(own) > 0 && base != "" {
+			was, low = slices.Index(on, base), base
+		}
+	}
 	if was >= 0 && was < at {
 		m.Back, low, high = true, to, from
 	}
@@ -179,7 +248,7 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 	if from == to {
 		return m, nil
 	}
-	if err := t.changes(m, config, line, low, high, runs); err != nil {
+	if err := t.changes(m, config, on, low, high, runs); err != nil {
 		return nil, err
 	}
 	out, err := t.repo.git("diff", "--no-ext-diff", "--no-renames", "--numstat", from, to)
@@ -191,7 +260,11 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 			m.Files, m.Added, m.Cut = m.Files+1, m.Added+added, m.Cut+cut
 		}
 	}
-	return m, t.lookFor(m, config, stage, from, to)
+	if err := t.lookFor(m, config, stage, from, to); err != nil {
+		return nil, err
+	}
+	m.lookAtHotfixes()
+	return m, nil
 }
 
 // refusal says why a commit can't go to a stage, if it can't. The line is where the branch
@@ -212,6 +285,16 @@ func refusal(line []string, before Stage, passed, commit, ref string) string {
 // proofs says how a commit got through the stages before one.
 func (t *Trib) proofs(config *Config, until Stage, line []string, commit string, found map[string]string, runs map[string]Timing) ([]Proof, error) {
 	proofs := []Proof{}
+	skipped, _, err := t.repo.skips(commit)
+	if err != nil {
+		return nil, err
+	}
+	var since hotfixReport
+	if len(skipped) > 0 {
+		if err := t.repo.readReport(hotfixRefs+until.Name, &since); err != nil {
+			return nil, err
+		}
+	}
 	for _, s := range config.Stages {
 		if s.Name == until.Name {
 			break
@@ -256,6 +339,12 @@ func (t *Trib) proofs(config *Config, until Stage, line []string, commit string,
 				p.By, p.Commit = "run", commit
 			case reached:
 				p.By, p.Commit = "later", tagged
+			}
+			if p.By == "none" && slices.Contains(skipped, c.name) {
+				p.By = "skipped"
+				if run := since.run(commit); run != nil && slices.ContainsFunc(run.Checks, func(r CheckStatus) bool { return r.Name == c.name && r.State == "passed" }) {
+					p.By, p.Commit, p.Time = "run", commit, run.Ended
+				}
 			}
 			proofs = append(proofs, p)
 		}
@@ -523,6 +612,9 @@ func (p Proof) say(commit string) string {
 	case "later":
 		return p.Name + " passed later, on " + short(p.Commit)
 	}
+	if p.By == "skipped" {
+		return p.Name + " skipped"
+	}
 	return p.Name + " not proven"
 }
 
@@ -597,8 +689,16 @@ func (t *Trib) Diff(ctx context.Context, ref, from, to string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !slices.Contains(line, from) || !slices.Contains(line, to) {
-		return "", errors.New("those commits aren't on the branch")
+	for _, commit := range []string{from, to} {
+		if slices.Contains(line, commit) {
+			continue
+		}
+		// It can be a hotfix.
+		if fix, err := t.repo.isHotfix(commit); err != nil {
+			return "", err
+		} else if !fix {
+			return "", errors.New("those commits aren't on the branch")
+		}
 	}
 	out, err := t.repo.gitContext(ctx, "diff", "--no-ext-diff", "--no-textconv", from, to)
 	if len(out) > mostDiff {
