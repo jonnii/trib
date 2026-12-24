@@ -56,7 +56,7 @@ func simulation(seed uint64) simOptions {
 		o.quarantines, o.clients, o.pushes, o.crashes, o.outages = true, 3+draw("hard clients", 4), 3+draw("hard pushes", 4), 3+draw("hard crashes", 4), draw("hard outages", 3)
 	}
 	if seed > 3 && o.crashes > 0 && draw("event crash", 3) == 0 {
-		o.crashEventKind = []string{WorkLanded, CheckPassed, StagePassed, CommitsQuarantined}[draw("trigger", 4)]
+		o.crashEventKind = []EventKind{WorkLanded, CheckPassed, StagePassed, CommitsQuarantined}[draw("trigger", 4)]
 	}
 	if seed > 3 && draw("workers", 2) == 0 {
 		n := 1 + draw("how many workers", 3)
@@ -594,7 +594,7 @@ func (w *world) toldAll(line []string, settled bool) {
 		if e.N != int64(i+1) {
 			w.fail("event %d has number %d", i+1, e.N)
 		}
-		w.count("event " + e.Kind)
+		w.count("event " + string(e.Kind))
 		// Landing checks name the branch tip, not the tested merge. Stage
 		// checks identify the exact tree, so judge those from the code alone.
 		if e.Kind == CheckSkipped && e.Branch == "" {

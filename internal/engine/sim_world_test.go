@@ -25,7 +25,7 @@ import (
 // simOptions says what happens in a simulation. Zero values are a quiet one.
 type simOptions struct {
 	seed                 uint64
-	crashEventKind       string
+	crashEventKind       EventKind
 	clients, works       int  // how many clients there are, and how much each of them does
 	quarantines, reverts bool // what the watcher does about a broken main
 	declared             bool // checks say which files they need
@@ -120,7 +120,7 @@ type party struct {
 	dead       atomic.Bool
 	die        func()
 	dieAt      string
-	crashEvent string
+	crashEvent EventKind
 	before     bool        // the push doesn't get out any more
 	connected  func() bool // for workers, whether they can reach the watcher
 }
@@ -204,7 +204,7 @@ func (p *party) run(cmd *exec.Cmd) error {
 		p.arrived(kind, refs)
 	}
 	if err == nil && p.crashEvent != "" && p.published(refs, p.crashEvent) {
-		p.kill(p.crashEvent + ", after publishing")
+		p.kill(string(p.crashEvent) + ", after publishing")
 		return errDead
 	}
 	if dies {
@@ -215,7 +215,7 @@ func (p *party) run(cmd *exec.Cmd) error {
 }
 
 // published inspects the successful push before its caller gets an answer.
-func (p *party) published(refs []pushed, kind string) bool {
+func (p *party) published(refs []pushed, kind EventKind) bool {
 	for _, r := range refs {
 		if r.ref != protocol.Events+"main" {
 			continue

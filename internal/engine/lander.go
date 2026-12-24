@@ -598,7 +598,7 @@ func (l *lander) share(ctx context.Context, report string, with git.Transaction)
 		var was, now QueueReport
 		json.Unmarshal([]byte(l.published), &was)
 		json.Unmarshal([]byte(report), &now)
-		events = queueEvents(&was, &now, func(kind string, request RequestID) Event {
+		events = queueEvents(&was, &now, func(kind EventKind, request RequestID) Event {
 			q := l.about[request]
 			return Event{Kind: kind, Commit: q.SHA, Branch: q.Branch, Title: q.Title, By: q.Author}
 		})
