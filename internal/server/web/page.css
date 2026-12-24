@@ -286,3 +286,17 @@ header { flex-wrap: wrap; row-gap: .25rem; }
   html:not(.raised) #work > #events #happened > :not(:first-of-type), html:not(.raised) #work > #events .events > li ~ li { display: none; }
   html:not(.raised) #happened .none { padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
+
+/* A place for each check that a worker can run at once, hatched like the lines of the branch. */
+#workers:not(:empty) { border-bottom: 1px solid var(--line); padding-block: .25rem; }
+#workers button { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; width: 100%; min-height: 44px; padding: .375rem .75rem; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+#workers button:hover, #workers button[aria-pressed=true] { background: var(--picked); }
+.places { display: flex; flex-wrap: wrap; gap: .375rem .875rem; }
+.worker { display: flex; gap: 3px; }
+.place { flex: none; width: 14px; height: 14px; border: 1.5px solid var(--bed); border-radius: 4px; }
+.place.busy { --c: var(--level, var(--water)); border-color: var(--c); background: repeating-linear-gradient(135deg, var(--c) 0 2px, var(--ground) 2px 4.25px); }
+.trouble.detail, .why.trouble { color: var(--bad); }
+.job { display: grid; grid-template-columns: auto 1fr auto; align-items: center; column-gap: .625rem; padding: .5rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.job .by { grid-column: 2 / -1; }
+.job .time { color: var(--quiet); font-size: .875rem; }
+@media (max-width: 720px) { #workers button { padding-inline: .375rem; font-size: .875rem; } }

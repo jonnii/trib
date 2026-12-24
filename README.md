@@ -383,6 +383,18 @@ the child stays held while it includes the superseded commit. Restack the
 child and submit its new tip. In `trib status -json`, `blockedBy` names the
 parent and `restack: true` flags this case.
 
+In `trib status` and the dashboard, expand or read the branch details to see
+where a parent relationship came from and which commits recorded passing checks.
+For held work, follow the suggested next step. It can point several levels down
+a stack to the branch that needs submission, repair or approval.
+
+In `trib status -json`, `onSource` identifies the source of `on` (Git ancestry
+or the adapter name). For work with file changes, `evidence` maps first-stage
+checks to commit IDs and `unproven` lists checks without matching evidence.
+These describe the branch tip. The worker checks the actual merge separately
+and can reuse evidence if the inputs still match. A request's `next` gives
+recovery guidance when available.
+
 A configured stacks adapter can identify an unsubmitted parent, even after a
 rewrite. Submit that parent too. Without an adapter, Git ancestry only orders
 requests the worker sees together. Submitting the top alone can still take
@@ -630,6 +642,10 @@ down to move between stretches, then left and right to pick a dot and Enter to o
 Opening a branch highlights its dependencies and the work that builds on it. Pick
 **Follow branch** to keep its position above the river while you look at other work.
 The link remembers the branch and shows where it landed while it is in the recent history.
+
+If [workers](#running-checks-on-other-machines) run the checks, a line under the stages has a
+place for each check that they can run at once, hatched where one runs. Pick it to see what
+each worker runs, for how long, and what waits for one.
 
 On wide screens the right column shows work and recent landings until you select something.
 On a phone, details open full screen with matching events below them.

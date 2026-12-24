@@ -35,6 +35,8 @@ var (
 
 // Request is work that was handed over and hasn't landed.
 type Request struct {
+	OnSource  string    `json:"onSource,omitempty"`
+	Next      string    `json:"next,omitempty"`      // how to unblock this request
 	BlockedBy string    `json:"blockedBy,omitempty"` // parent preventing this request from landing
 	Restack   bool      `json:"restack,omitempty"`   // request still includes a superseded parent
 	SHA       string    `json:"sha"`
@@ -221,13 +223,13 @@ func (t *Trib) queue(branch, head string) (*Queue, error) {
 		return nil, err
 	}
 	for i := range requests {
-		requests[i].On = u.on(requests[i].Branch, rep.Stacks)
+		requests[i].On, requests[i].OnSource = u.on(requests[i].Branch, rep.Stacks)
 		if requests[i].Pull, err = t.repo.pull(rep.Pulls, requests[i].Branch, requests[i].SHA); err != nil {
 			return nil, err
 		}
 	}
 	for i := range q.Branches {
-		q.Branches[i].On = u.on(q.Branches[i].Name, rep.Stacks)
+		q.Branches[i].On, q.Branches[i].OnSource = u.on(q.Branches[i].Name, rep.Stacks)
 		if q.Branches[i].Pull, err = t.repo.pull(rep.Pulls, q.Branches[i].Name, q.Branches[i].SHA); err != nil {
 			return nil, err
 		}
@@ -241,6 +243,7 @@ func (t *Trib) queue(branch, head string) (*Queue, error) {
 	if f := rep.Quarantine; f.open() || f != nil && len(f.Out) > 0 && time.Since(*f.Ended) < showQuarantine {
 		q.Quarantine = f
 	}
+	q.nextSteps(branch)
 	return q, nil
 }
 
@@ -1124,6 +1127,8 @@ func (t *Trib) answer(target, branch, request string, say func(string)) (done bo
 		return true, ErrReturned
 	case q.Error != "":
 		say("nothing can land right now: " + q.Error)
+	case mine.State == "held" && mine.BlockedBy != "" && mine.Next != "":
+		say("waiting: " + mine.Why + "\n" + mine.Next)
 	case mine.State == "held" && mine.Pull != nil && (mine.Pull.State == "review" || mine.Pull.State == "changed"):
 		say("waiting: " + mine.Why + "\nonce it is approved, it lands by itself, so nobody has to wait here")
 	case q.Stopped != nil && mine.State != "checking":
@@ -1214,11 +1219,12 @@ func (t *Trib) sayQueue(q *Queue) {
 	}
 	for _, r := range q.Requests {
 		fmt.Fprintf(t.out, "  %-8s %s (%s)\n", r.State, r.Title, r.Branch)
-		if r.On != "" {
-			fmt.Fprintf(t.out, "           built on %s\n", r.On)
-		}
+		r.Extent.say(t.out, r.On, r.OnSource)
 		if r.Why != "" {
 			fmt.Fprintf(t.out, "           %s\n", r.Why)
+		}
+		if r.Next != "" {
+			fmt.Fprintln(t.out, "           "+r.Next)
 		}
 	}
 	t.sayPulls(q)
