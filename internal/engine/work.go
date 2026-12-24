@@ -247,7 +247,7 @@ func (w *workshop) do(leaving, closing context.Context, sent *SentJob) {
 	}
 	still()
 	switch {
-	case context.Cause(ctx) == errNobody:
+	case errors.Is(context.Cause(ctx), errNobody):
 		fmt.Fprintf(w.out, "  stop  %-12s %v\n", job.Check, errNobody)
 	case leaving.Err() != nil:
 		say(JobNews{Leaves: true})

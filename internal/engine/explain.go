@@ -131,10 +131,9 @@ func (t *Trib) brokenStage(s *Snapshot, st StageSnapshot, config *Config) (*Brea
 		b.Found = append(b.Found, fmt.Sprintf("answered with a %s, because %s", o.Response, o.Why))
 	}
 	for _, q := range st.Searches {
-		switch {
-		case q.Answer == "":
+		if q.Answer == "" {
 			b.Found = append(b.Found, fmt.Sprintf("%s: finding what broke among %s", q.Check, commits(q.Among)))
-		default:
+		} else {
 			b.Found = append(b.Found, q.Check+": "+q.Answer)
 		}
 		if q.Culprit != "" {
@@ -199,11 +198,12 @@ func (t *Trib) takenOut(s *Snapshot, stage string, o Outage, config *Config) (fo
 		}
 	}
 	for _, commit := range o.Out {
-		why := fmt.Sprintf("trib quarantined it in %s when %s broke, and kept it there", short(o.Quarantine), strings.Join(o.Checks, ", "))
+		var why strings.Builder
+		fmt.Fprintf(&why, "trib quarantined it in %s when %s broke, and kept it there", short(o.Quarantine), strings.Join(o.Checks, ", "))
 		if s.Queue != nil && s.Queue.Quarantine != nil {
 			for _, l := range s.Queue.Quarantine.Out {
 				if l.Commit == commit {
-					why += ": " + l.Why
+					why.WriteString(": " + l.Why)
 				}
 			}
 		}
@@ -211,7 +211,7 @@ func (t *Trib) takenOut(s *Snapshot, stage string, o Outage, config *Config) (fo
 		if err != nil {
 			return nil, err
 		}
-		if err := add(commit, o.Quarantine, why, pick); err != nil {
+		if err := add(commit, o.Quarantine, why.String(), pick); err != nil {
 			return nil, err
 		}
 	}

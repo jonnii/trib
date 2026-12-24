@@ -66,6 +66,11 @@ func simulation(seed uint64) simOptions {
 			o.workers.Min = draw("minimum workers", min(n, 2))
 		}
 	}
+	if seed > 3 && draw("groups", 2) == 0 {
+		o.groups = 2 + draw("how many groups", 5)
+	}
+	o.ahead = o.workers.Max > 0 && draw("ahead", 2) == 0
+	o.risk = seed > 3 && draw("risk", 2) == 0
 	if seed > 3 && draw("production", 2) == 0 {
 		o.production, o.staged = true, draw("staged", 2) == 0
 		o.fixes, o.backs = draw("fixes", 4), draw("backs", 3)
@@ -314,7 +319,7 @@ func (w *world) verdict(clients []*client, settled bool) {
 	// Each piece of work landed once.
 	landed := map[string]bool{}
 	out := w.setUp(p.repo.Dir, "log", "--first-parent", "--format=%(trailers:key="+landedTrailer+",valueonly,separator=%x20)", "refs/all/heads/main")
-	for _, field := range strings.Fields(out) {
+	for field := range strings.FieldsSeq(out) {
 		if request, ok := strings.CutPrefix(field, "request="); ok {
 			if landed[request] {
 				w.fail("%.8s landed twice", request)

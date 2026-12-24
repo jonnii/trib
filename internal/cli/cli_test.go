@@ -25,6 +25,7 @@ func TestCommandValidation(t *testing.T) {
 	for args, want := range map[string]string{
 		"land --resume 1":  "--stack",
 		"watch -lookahead": "-workers",
+		"watch -ahead":     "-workers",
 		"watch -drain -1s": "-drain",
 		"help unknown":     "unknown command",
 		"commit -jobs 0":   "-jobs",

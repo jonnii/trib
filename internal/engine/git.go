@@ -184,10 +184,8 @@ func (r Repo) fetchedWithin(d time.Duration) bool {
 // pushTag points the remote's tag at commit, unless someone moved it from old
 // first. An empty old means the tag must not exist yet.
 func (r Repo) pushTag(ctx context.Context, name, commit, old string) error {
-	ref := git.Tag(name).String()
-	_, err := r.commands().Remote(ctx, "push", "--quiet", "--no-verify",
-		"--force-with-lease="+ref+":"+old, remoteName, commit+":"+ref)
-	return err
+	tx := git.Transaction{{Ref: git.Tag(name), Old: old, New: commit}}
+	return r.commands().Push(ctx, remoteName, tx)
 }
 
 func (r Repo) config(tree string) (*Config, error) {

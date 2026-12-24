@@ -22,7 +22,7 @@ func TestPublicationResult(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			retry, err := publicationResult("old", tc.tip, tc.remote, tc.try, failed)
-			if retry != tc.retry || err != tc.want {
+			if retry != tc.retry || !errors.Is(err, tc.want) {
 				t.Fatalf("retry=%t err=%v, want %t %v", retry, err, tc.retry, tc.want)
 			}
 		})

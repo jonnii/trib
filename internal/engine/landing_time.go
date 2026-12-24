@@ -32,7 +32,7 @@ func (c landingClock) split(handed, now time.Time, gate time.Duration) (time.Dur
 	return total, LandingPhases{approval, before - approval, verification, total - before - verification}
 }
 
-func (l *lander) commitTimed(clock landingClock, tree, head string, q Request, together int, trailers []string) (string, error) {
+func (l *lander) commitTimed(clock landingClock, tree, head string, q Request, together int, run string, trailers []string) (string, error) {
 	// Main's history says who made each piece of work, without a look at its branch.
 	work, err := l.repo.work(head, q.SHA)
 	if err != nil {
@@ -40,7 +40,7 @@ func (l *lander) commitTimed(clock landingClock, tree, head string, q Request, t
 	}
 	trailers = append(slices.Clone(trailers), madeBy(work, q.handedBy).trailers()...)
 	waited, p := clock.split(q.Time, time.Now(), l.report.GateWait[q.id()])
-	fields := fmt.Sprintf(" approval=%s queue=%s verification=%s merge=%s", p.Approval, p.Queue, p.Verification, p.Merge)
+	fields := fmt.Sprintf(" approval=%s queue=%s verification=%s merge=%s run=%s", p.Approval, p.Queue, p.Verification, p.Merge, run)
 	return l.repo.makeLanding(tree, head, q, together, trailers, waited, fields)
 }
 
@@ -49,7 +49,7 @@ func readPhases(entry string, seconds float64) *LandingPhases {
 	var p LandingPhases
 	fields := map[string]*time.Duration{"approval": &p.Approval, "queue": &p.Queue, "verification": &p.Verification, "merge": &p.Merge}
 	var sum time.Duration
-	for _, field := range strings.Fields(entry) {
+	for field := range strings.FieldsSeq(entry) {
 		key, value, _ := strings.Cut(field, "=")
 		if dest, ok := fields[key]; ok {
 			d, err := time.ParseDuration(value)

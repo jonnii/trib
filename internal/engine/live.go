@@ -384,11 +384,11 @@ func (r Repo) reportCommit(ctx context.Context, subject, report string, parents 
 	blob := add(3, "blob", report)
 	tree := add(2, "tree", "100644 "+reportFile+"\x00"+string(blob))
 	by := fmt.Sprintf("trib <trib@localhost> %d +0000", time.Now().Unix())
-	before := ""
+	var before strings.Builder
 	for _, parent := range parents {
-		before += "parent " + parent + "\n"
+		before.WriteString("parent " + parent + "\n")
 	}
-	id := add(1, "commit", fmt.Sprintf("tree %x\n%sauthor %s\ncommitter %s\n\n%s\n", tree, before, by, by, subject))
+	id := add(1, "commit", fmt.Sprintf("tree %x\n%sauthor %s\ncommitter %s\n\n%s\n", tree, before.String(), by, by, subject))
 	sum := newHash()
 	sum.Write(pack.Bytes())
 	pack.Write(sum.Sum(nil))

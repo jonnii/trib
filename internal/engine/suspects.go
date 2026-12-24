@@ -38,7 +38,9 @@ func (l *lander) suspects(head string, a *attempt, trees []string) ([]Request, e
 		if err != nil {
 			return nil, err
 		}
-		if !slices.Equal(was, now) {
+		// What builds on a suspect can't land without it.
+		on := slices.ContainsFunc(l.below[q.SHA], func(p Request) bool { return contains(found, p.SHA) })
+		if on || !slices.Equal(was, now) {
 			found = append(found, q)
 		}
 		was = now

@@ -74,7 +74,7 @@ func (l *lander) environment(ctx context.Context, good string, only func(planned
 func (l *lander) suspectEnvironment(ctx context.Context, head string, failed []plannedCheck, before []string) (*Stop, error) {
 	among := func(checks []plannedCheck) func(plannedCheck) bool {
 		return func(c plannedCheck) bool {
-			return slices.ContainsFunc(checks, func(f plannedCheck) bool { return f.name == c.name && f.Check.Equal(c.Check) })
+			return slices.ContainsFunc(checks, func(f plannedCheck) bool { return f.name == c.name && f.Equal(c.Check) })
 		}
 	}
 	var passed, others []plannedCheck
@@ -107,6 +107,9 @@ func (l *lander) halt(s *Stop) {
 	s.Next = s.Since.Add(l.every)
 	l.report.Stopped = s
 	l.batch.forget()
+	if l.groups != nil {
+		l.groups.drop()
+	}
 	fmt.Fprintf(l.out, "%s\n%s", s, s.Output)
 	l.live.respond("stop", fmt.Sprintf("%s fails on %s too, which passed before", strings.Join(s.Checks, ", "), short(s.Commit)))
 }
@@ -162,7 +165,7 @@ func (l *lander) tryNew(ctx context.Context, head string, waiting []Request) (bu
 	s.Tried = slices.DeleteFunc(s.Tried, func(request string) bool { return !contains(waiting, request) })
 	for _, q := range waiting {
 		// Commit times are only good to a second.
-		if q.reverts != "" || len(q.restores) > 0 || q.Time.Before(s.Since.Truncate(time.Second)) || slices.Contains(s.Tried, q.SHA) {
+		if q.reverts != "" || len(q.restores) > 0 || q.Time.Before(s.Since.Truncate(time.Second)) || slices.Contains(s.Tried, q.SHA) || !l.stands(q, nil) {
 			continue
 		}
 		a, err := l.land(ctx, head, []Request{q})

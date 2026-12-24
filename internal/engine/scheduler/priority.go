@@ -7,6 +7,7 @@ type Priority struct {
 	Rank           int  // stage order, starting at zero
 	Aside          bool // nobody is waiting for the result
 	Behind         bool // later stage that gives way to landing and environments
+	Beside         bool // a group of work that is tried next to what is landing
 	Speculative    bool // expendable work on an idle worker
 	TypicalSeconds float64
 }
@@ -19,6 +20,9 @@ func (p Priority) Before(other Priority) bool {
 	}
 	if p.Rank != other.Rank {
 		return p.Rank < other.Rank
+	}
+	if p.Beside != other.Beside {
+		return other.Beside
 	}
 	return p.TypicalSeconds > other.TypicalSeconds
 }

@@ -1,6 +1,8 @@
 package git
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -26,7 +28,17 @@ type RefUpdate struct {
 // the local update from the same expected and replacement object IDs.
 type Transaction []RefUpdate
 
-func (tx Transaction) PushArgs(remote string) []string {
+// Push publishes a transaction atomically. Never invoke Git without a
+// refspec: that would let push.default choose what to publish.
+func (r Repository) Push(ctx context.Context, remote string, tx Transaction) error {
+	if len(tx) == 0 {
+		return errors.New("cannot push an empty ref transaction")
+	}
+	_, err := r.Remote(ctx, tx.pushArgs(remote)...)
+	return err
+}
+
+func (tx Transaction) pushArgs(remote string) []string {
 	args := []string{"push", "--quiet", "--no-verify"}
 	if len(tx) > 1 {
 		args = append(args, "--atomic")

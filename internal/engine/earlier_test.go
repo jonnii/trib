@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -174,30 +175,26 @@ func TestChangingOrDroppingWorkStillTakesItBack(t *testing.T) {
 	}
 }
 
-// What comes later may well be the fix, so it has to get its turn.
+// What comes later may well be the fix, so what came back doesn't hold that up.
 func TestLaterWorkIsTriedAfterEarlierWorkCameBack(t *testing.T) {
 	a, b := twoMachines(t)
 	b.letsGoOn()
 	a.work("work", "broken", "")
 	a.handOver()
+	b.mustTick()
+	a.wantState("returned", "good failed")
 	a.git("rm", "-q", "broken")
 	a.more("fixed")
-	a.handOver()
-	b.mustTick()
-	if got := inQueue(a.queued()); !strings.Contains(got, "returned") || !strings.Contains(got, ", work ") {
+	a.git("push", "-q", "origin", "work")
+	if got := inQueue(a.queued()); !strings.HasSuffix(got, " returned") {
 		t.Fatalf("queue = %s", got)
 	}
+	a.handOver()
 	if back, err := a.repo.cameBack("main"); err != nil || len(back) != 0 {
-		t.Errorf("came back = %+v, %v, but what is in line may fix it", back, err)
+		t.Errorf("came back = %+v, %v, but what is in line has the fix", back, err)
 	}
 	b.mustTick()
-	if a.landed() != "work" {
-		t.Errorf("the fix didn't land:\n%s", b.out)
-	}
-	b.mustTick()
-	if q := a.queued(); len(q.Requests) != 0 {
-		t.Errorf("queue = %s", inQueue(q))
-	}
+	a.wantLanded("work")
 }
 
 func TestAnotherBranchWaitsForWhatItIsBuiltOn(t *testing.T) {
@@ -253,5 +250,21 @@ func TestABranchGoesOnWhileItsWorkIsChecked(t *testing.T) {
 	a.git("push", "-q", "--force", "origin", "work")
 	if _, changed, err := l.guardRequests(t.Context(), work); err != nil || !changed {
 		t.Errorf("changed = %t, %v, though the work is gone", changed, err)
+	}
+}
+
+// Else what fails only because the branch is broken goes ahead of what mends it, each time.
+func TestPlaceIsNotKeptWhereTheBranchIsBroken(t *testing.T) {
+	q := Request{Branch: "work", SHA: "a7b17df4", Time: time.Now()}
+	var l lander
+	l.out = io.Discard
+	l.about = map[RequestID]Request{q.id(): q}
+	l.handBack(Verdict{Request: q.id(), Why: "test failed once merged with main"})
+	if len(l.report.Places) != 1 {
+		t.Errorf("work that failed by itself has places %v", l.report.Places)
+	}
+	l.handBack(Verdict{Request: q.id(), Why: "test failed once merged with main, where test " + brokenAnyway})
+	if len(l.report.Places) != 0 {
+		t.Errorf("work that a broken branch failed has places %v", l.report.Places)
 	}
 }

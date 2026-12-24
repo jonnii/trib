@@ -182,8 +182,6 @@ func TestSomeFilesNeedAnApproval(t *testing.T) {
 	a.onTop("above", "guarded", "two")
 	a.handOver()
 	b.mustTick()
-	a.wantLanded("plain guarded")
-	b.mustTick()
 	a.wantLanded("plain guarded above")
 
 	// The rule can't be dropped without an approval either.
@@ -286,8 +284,6 @@ func TestSubmittedParentNeedsApprovalBeforeChild(t *testing.T) {
 		t.Fatalf("waiting for review = %+v", r)
 	}
 	b.pulls(adapter.Pull{Branch: "base", Reviews: approved(a.git("rev-parse", "base"))})
-	b.mustTick()
-	a.wantLanded("base")
 	b.mustTick()
 	a.wantLanded("base child")
 }

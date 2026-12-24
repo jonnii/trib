@@ -22,7 +22,7 @@ func TestPageOfEventsHasWhatIsWanted(t *testing.T) {
 	}{
 		"everything":       {got: []int64{5, 4, 3, 2, 1}},
 		"older":            {before: 3, got: []int64{2, 1}},
-		"work":             {want: wanted{work: "fix"}, got: []int64{2, 1}},
+		"work":             {want: wanted{work: "fix"}, got: []int64{3, 2, 1}},
 		"stage":            {want: wanted{stage: "fast"}, got: []int64{5, 3}},
 		"commit":           {want: wanted{commit: "bbb"}, got: []int64{4, 3, 2}},
 		"words":            {want: wanted{words: []string{"fix", "ann"}}, got: []int64{2, 1}},

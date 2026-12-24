@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -269,7 +270,7 @@ func (t *Trib) submit(ctx context.Context, s submission, trailers ...string) (st
 			{Mode: git.FastForward, Ref: s.Branch.Ref(), New: head},
 			{Ref: place.remote, Old: old, New: id},
 		}
-		_, pushErr := t.repo.commands().Remote(ctx, tx.PushArgs(remoteName)...)
+		pushErr := t.repo.commands().Push(ctx, remoteName, tx)
 		if pushErr == nil {
 			err = nil
 			break
@@ -296,8 +297,7 @@ func (t *Trib) submit(ctx context.Context, s submission, trailers ...string) (st
 
 func (r Repo) pushTip(ctx context.Context, branch git.BranchName, head git.CommitID) error {
 	tx := git.Transaction{{Mode: git.FastForward, Ref: branch.Ref(), New: string(head)}}
-	_, err := r.commands().Remote(ctx, tx.PushArgs(remoteName)...)
-	return err
+	return r.commands().Push(ctx, remoteName, tx)
 }
 
 // submitCommit hands work over with an empty commit on its branch.
@@ -392,57 +392,51 @@ func (l *lander) cleanRequests(ctx context.Context, stale []marker) {
 // Recheck the source tips after running checks. Consume the exact request
 // refs in the same atomic push as the merge, so replacing one stops the batch.
 func (l *lander) guardRequests(ctx context.Context, work []Request) (deletes git.Transaction, changed bool, err error) {
-	want := map[string]string{}    // what refs have to hold
-	below := map[string][]string{} // what branches need to have, below what came later
+	want := map[git.Ref]git.CommitID{} // what refs have to hold
+	below := map[string][]string{}     // what branches need to have, below what came later
 	for _, q := range work {
 		if q.reverts != "" || len(q.restores) > 0 {
 			continue
 		}
-		if name := "refs/heads/" + q.work(); q.consolidated() || l.hotfix != "" {
-			want[name] = q.SHA
+		if q.consolidated() || l.hotfix != "" {
+			want[git.Branch(q.Branch)] = git.CommitID(q.SHA)
 		} else {
-			below[name] = append(below[name], q.SHA)
+			below[q.work()] = append(below[q.work()], q.SHA)
 		}
 		if q.consolidated() {
 			for _, m := range q.plan.Members {
-				want["refs/heads/"+m.Branch] = m.Commit
+				want[git.Branch(m.Branch)] = git.CommitID(m.Commit)
 			}
 		}
 		if q.marker != "" {
-			want[q.markerRef] = q.marker
-			deletes = append(deletes, git.RefUpdate{Ref: git.Ref(q.markerRef), Old: q.marker})
+			ref := git.Ref(q.markerRef)
+			want[ref] = git.CommitID(q.marker)
+			deletes = append(deletes, git.RefUpdate{Ref: ref, Old: q.marker})
 		}
 	}
-	if len(want)+len(below) == 0 {
-		return nil, false, nil
+	refs := slices.Collect(maps.Keys(want))
+	for branch := range below {
+		refs = append(refs, git.Branch(branch))
 	}
-	args := []string{"ls-remote", "--refs", remoteName}
-	for name := range want {
-		args = append(args, name)
-	}
-	for name := range below {
-		args = append(args, name)
-	}
-	out, err := l.repo.commands().Remote(ctx, args...)
+	now, err := l.repo.commands().RemoteRefs(ctx, remoteName, refs...)
 	if err != nil {
 		return nil, false, err
 	}
-	for line := range strings.Lines(out) {
-		id, name, _ := strings.Cut(strings.TrimSpace(line), "\t")
-		if want[name] == id {
-			delete(want, name)
-		}
-		if ok, err := l.stillHas(ctx, strings.TrimPrefix(name, "refs/heads/"), id, below[name]); err != nil {
-			return nil, false, err
-		} else if ok {
-			delete(below, name)
+	for ref, commit := range want {
+		if now[ref] != commit {
+			return deletes, true, nil
 		}
 	}
-	return deletes, len(want)+len(below) > 0, nil
+	for branch, shas := range below {
+		if ok, err := l.stillHas(ctx, branch, string(now[git.Branch(branch)]), shas); err != nil || !ok {
+			return deletes, !ok, err
+		}
+	}
+	return deletes, false, nil
 }
 
 // stillHas says whether a branch has some work that was handed over from it, now that the
-// remote has the branch at tip. That can be newer than what was last fetched.
+// remote has the branch at tip. That can be newer than what was last fetched, or empty.
 func (l *lander) stillHas(ctx context.Context, branch, tip string, work []string) (bool, error) {
 	for _, sha := range work {
 		if sha == tip {
@@ -450,6 +444,8 @@ func (l *lander) stillHas(ctx context.Context, branch, tip string, work []string
 		}
 		if known, err := l.repo.ref(protocol.Branches + branch); err != nil {
 			return false, err
+		} else if tip == "" {
+			return false, nil
 		} else if known != tip {
 			if err := l.repo.fetch(ctx, l.branch); err != nil {
 				return false, err

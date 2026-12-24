@@ -1,6 +1,9 @@
 package engine
 
-import "time"
+import (
+	"maps"
+	"time"
+)
 
 // checkHistory belongs to a single watcher or staged commit attempt.
 // Callers serialize updates from concurrent checks in checkRun.execute.
@@ -19,6 +22,27 @@ func (h *checkHistory) recordPass(key string, took time.Duration) {
 // A retry can invalidate passes without erasing the failure history used
 // to recognize a flaky check on its next pass.
 func (h *checkHistory) forgetPasses() { clear(h.passed) }
+
+// forGroup is what checks that run beside a landing start from. They record what they find
+// in this copy.
+func (h *checkHistory) forGroup() checkHistory {
+	return checkHistory{passed: maps.Clone(h.passed), failed: maps.Clone(h.failed)}
+}
+
+// learn takes in what such a copy found out.
+func (h *checkHistory) learn(from checkHistory) {
+	for key, took := range from.passed {
+		h.recordPass(key, took)
+	}
+	for key, f := range from.failed {
+		if h.failed == nil {
+			h.failed = map[string]failures{}
+		}
+		if f.count > h.failed[key].count {
+			h.failed[key] = f
+		}
+	}
+}
 
 // failures is how often a check failed with one evidence key, in this process or in
 // earlier tries to commit the same files.

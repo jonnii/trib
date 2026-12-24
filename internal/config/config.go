@@ -220,6 +220,9 @@ func (c *Config) Stage(name string) (Stage, error) {
 //	disproved    a check passed, but fails from nothing on the same commit
 var HookEvents = []string{"broken", "blamed", "mended", "stopped", "started", "taken-out", "handed-back", "flaky", "disproved"}
 
+// RiskHook is the hook that isn't told of anything, but asked how risky work is.
+const RiskHook = "risk"
+
 // Check is a shell command and the files that its answer depends on. In trib.yaml it
 // is only the command if it doesn't declare any.
 type Check struct {
