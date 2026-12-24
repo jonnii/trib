@@ -13,8 +13,11 @@ set -- run --no-config --allow-parallel-runners --concurrency=2 --timeout=5m \
     --max-issues-per-linter=0 --max-same-issues=0 \
     --default=none -E staticcheck,modernize,exhaustive,unparam,errorlint "$@" ./...
 
+if [ "$(golangci-lint version --short 2>/dev/null || true)" = "$version" ]; then
+    exec golangci-lint "$@"
+fi
 if command -v mise >/dev/null; then
     exec mise x "golangci-lint@$version" -- golangci-lint "$@"
 fi
-# Hosted checks have only Go and a snapshot of the source tree.
+# Older worker images and bare Go installations can still run the check.
 exec go run -p=2 "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v$version" "$@"

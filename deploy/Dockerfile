@@ -9,6 +9,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends tini && rm -rf 
 # https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints
 RUN echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > /etc/ssh/ssh_known_hosts
 
+# Keep the version in sync with script/lint so checks can run offline.
+COPY --from=golangci/golangci-lint:v2.16.0@sha256:8e228091f8898f4c47250baee41ec2a45efe3a4e8d34872a3d041b05ce86ff93 /usr/bin/golangci-lint /usr/local/bin/golangci-lint
+
 # This trib holds the key, so it comes from the deployed commit, not from main.
 WORKDIR /src
 COPY . .

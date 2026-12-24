@@ -1735,7 +1735,7 @@ tries. The log of the one that failed is kept.
 Run `script/lint` to check Go changes since the branch split from
 `origin/main`. Pass a different base to check just one part of a stack,
 or `--all` to check the full tree without Git history. The script uses
-mise when available and falls back to building the same linter with Go.
+the pinned linter if installed, then tries mise, then builds it with Go.
 
 For the documentation site, see [Building the docs](doc/README.md).
 
