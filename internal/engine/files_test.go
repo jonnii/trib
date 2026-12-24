@@ -195,6 +195,7 @@ func (b arriving) Run(ctx context.Context, job Job, out io.Writer) (Result, erro
 }
 
 func TestProvenWorkOvertakesWhatIsBeingChecked(t *testing.T) {
+	t.Parallel()
 	for _, broken := range []bool{false, true} {
 		t.Run(fmt.Sprint("broken=", broken), func(t *testing.T) {
 			a, b := twoMachines(t)

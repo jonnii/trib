@@ -172,8 +172,11 @@ func (p *party) run(cmd *exec.Cmd) error {
 	if kind == "main" && p.name == "watcher" && p.racing > 0 && fault%4 == 0 {
 		p.race()
 	}
+	p.mu.Lock()
+	before := p.before
 	dies := p.dieAt != "" && (kind == p.dieAt || p.dieAt == "main" && strings.HasPrefix(ref, "refs/heads/"))
-	if dies && p.before {
+	p.mu.Unlock()
+	if dies && before {
 		p.kill(kind + ", before its push")
 		return errDead
 	}
@@ -183,7 +186,6 @@ func (p *party) run(cmd *exec.Cmd) error {
 	}
 	if err == nil && p.crashEvent != "" && p.published(refs, p.crashEvent) {
 		p.kill(p.crashEvent + ", after publishing")
-		p.crashEvent = ""
 		return errDead
 	}
 	if dies {
@@ -289,10 +291,11 @@ func (p *party) message(commit string) string {
 }
 
 func (p *party) kill(when string) {
+	if p.dead.Swap(true) {
+		return
+	}
 	p.count("crashes at " + strings.Split(when, ",")[0])
 	p.say(p.name, "dies at "+when)
-	p.dead.Store(true)
-	p.dieAt = ""
 	p.die()
 }
 
@@ -602,10 +605,17 @@ func (w *world) watch() {
 		}
 		ctx, cancel := context.WithCancel(w.ctx)
 		p.die = cancel
+		t := newTrib(p.repo, simBackend{party: p}, &voice{world: w, who: "watcher"})
+		closed := func() {}
+		if w.workers > 0 {
+			closed = w.employ(t)
+			p.die = func() { cancel(); closed() }
+		}
 		if n == 0 && w.crashEventKind != "" {
 			p.crashEvent = w.crashEventKind
 		} else if n < w.crashes {
 			after := 30*time.Second + time.Duration(pick(w.seed, "crash", n)%uint64(10*time.Minute))
+			p := p // A delayed crash belongs to this watcher, even after a restart.
 			kind, before := kinds[pick(w.seed, "kind", n)%uint64(len(kinds))], w.chance(50, "before", n)
 			go func() {
 				select {
@@ -626,15 +636,11 @@ func (w *world) watch() {
 						p.kill("sorting a quarantine")
 					}
 				default:
+					p.mu.Lock()
 					p.before, p.dieAt = before, kind
+					p.mu.Unlock()
 				}
 			}()
-		}
-		t := newTrib(p.repo, simBackend{party: p}, &voice{world: w, who: "watcher"})
-		closed := func() {}
-		if w.workers > 0 {
-			closed = w.employ(t)
-			p.die = func() { cancel(); closed() }
 		}
 		t.quarantines, t.reverts, t.cleanEvery = w.quarantines, w.reverts, 20*time.Minute
 		w.say("watcher", "starts")
