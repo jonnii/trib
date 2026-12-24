@@ -379,6 +379,24 @@ report, status shows `quiet`. A network outage can also interrupt reports.
 During landing, `trib land` and `trib status` show elapsed check times and the median
 of recent successful runs when at least three timings are available.
 
+### Replacing a landing worker
+
+`trib watch -land -drain 20s` gives the active landing up to 20 seconds to finish
+on shutdown. The CLI defaults to immediate cancellation. The deployment script
+uses 20 seconds. Allow additional time for the final queue report before
+forcing the process to exit.
+
+If checks are interrupted, the watcher records completed passes in the shared
+queue report. A replacement can reuse them for 30 minutes when the request IDs,
+merge tree and check inputs still match. It checks approvals again. Clean runs
+and distrusted checks skip this recovery. Running checks restart. A hard kill
+before publication can lose this progress.
+
+During a landing, `trib status` shows queue position, time since submission and
+time checking. The estimate uses the slowest remaining parallel check. It is
+omitted while jobs are waiting, when history is insufficient or when a running
+check is already past its median.
+
 ### Landing a stack together
 
 With Stackit 0.32 or later, submit the member PRs with Stackit and run these

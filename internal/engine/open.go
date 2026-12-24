@@ -17,7 +17,7 @@ type Options struct {
 	Jobs                             int
 	CheckUser                        string
 	Local, Revert, Quarantine, Clean bool
-	CleanEvery                       time.Duration
+	CleanEvery, Drain                time.Duration
 }
 
 // Open creates an engine for the repository containing dir.
@@ -35,5 +35,6 @@ func Open(dir string, out io.Writer, opts Options) (*Trib, error) {
 	t := newTrib(repo, backend, out)
 	t.local, t.reverts, t.quarantines = opts.Local, opts.Revert, opts.Quarantine
 	t.clean, t.cleanEvery = opts.Clean, opts.CleanEvery
+	t.drain = opts.Drain
 	return t, nil
 }

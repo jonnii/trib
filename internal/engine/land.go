@@ -102,18 +102,19 @@ type Queue struct {
 // QueueReport is what the machine landing work last said about it. Work is known
 // by its request, so handing it over again starts afresh.
 type QueueReport struct {
-	RequestRefs     bool        `json:"request_refs,omitempty"`     // the worker understands request refs
-	RequestBranches bool        `json:"request_branches,omitempty"` // and the ones that are branches
-	Checking        *Verdict    `json:"checking,omitempty"`         // the first of the work being checked
-	With            []string    `json:"with,omitempty"`             // the requests being checked along with it
-	Returned        []Verdict   `json:"returned,omitempty"`
-	Held            []Verdict   `json:"held,omitempty"`
-	Behind          []Verdict   `json:"behind,omitempty"` // held for a branch below it, or for an approval
-	Pulls           *Pulls      `json:"pulls,omitempty"`
-	Stacks          *Stacks     `json:"stacks,omitempty"`
-	Stopped         *Stop       `json:"stopped,omitempty"`
-	Quarantine      *Quarantine `json:"quarantine,omitempty"`
-	Error           string      `json:"error,omitempty"`
+	Interrupted     *interruptedBatch `json:"interrupted,omitempty"`
+	RequestRefs     bool              `json:"request_refs,omitempty"`     // the worker understands request refs
+	RequestBranches bool              `json:"request_branches,omitempty"` // and the ones that are branches
+	Checking        *Verdict          `json:"checking,omitempty"`         // the first of the work being checked
+	With            []string          `json:"with,omitempty"`             // the requests being checked along with it
+	Returned        []Verdict         `json:"returned,omitempty"`
+	Held            []Verdict         `json:"held,omitempty"`
+	Behind          []Verdict         `json:"behind,omitempty"` // held for a branch below it, or for an approval
+	Pulls           *Pulls            `json:"pulls,omitempty"`
+	Stacks          *Stacks           `json:"stacks,omitempty"`
+	Stopped         *Stop             `json:"stopped,omitempty"`
+	Quarantine      *Quarantine       `json:"quarantine,omitempty"`
+	Error           string            `json:"error,omitempty"`
 }
 
 type Verdict struct {
@@ -666,6 +667,7 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 	for i := range p.checks {
 		p.checks[i].once = len(a.work) > 1 // nothing is handed back for that yet
 	}
+	l.recoverChecks(a, p.checks)
 	if slices.ContainsFunc(p.checks, func(c plannedCheck) bool { return c.evidence == "" }) {
 		l.report.Checking, l.report.With = &Verdict{Request: a.work[0].id(), Time: time.Now()}, nil
 		for _, q := range a.work[1:] {
@@ -683,6 +685,9 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 	}
 	trailers, err := l.runChecks(ctx, tip, p.checks, note)
 	a.head = stop()
+	if ctx.Err() != nil {
+		l.saveChecks(a, p.checks)
+	}
 	var f *failure
 	// A revert has already got its own check to pass. If others were failing before
 	// it, they have their own culprits.

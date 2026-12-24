@@ -60,6 +60,7 @@ To get work onto main, make a branch and stage your changes, then run
                                          -stage, it follows every stage
       -land                              also land the work handed over by trib
                                          land, together if they pass together
+      -drain 20s                         finish the active landing for up to 20s on shutdown
       -revert                            also take out commits that break a check;
                                          needs -land
       -quarantine                        also keep work landing when a check breaks,
@@ -163,7 +164,7 @@ func run(ctx context.Context, args []string) error {
 	var stack, preview, abort bool
 	var resume int
 	var local, asJSON, landing, reverting, quarantining, noWait, clean, worker bool
-	var every, cleanEvery, limit time.Duration
+	var every, cleanEvery, limit, drain time.Duration
 	var msgs messages
 	jobs := runtime.NumCPU()
 	switch args[0] {
@@ -200,6 +201,7 @@ func run(ctx context.Context, args []string) error {
 	case "run", "watch":
 		if args[0] == "watch" {
 			flags.DurationVar(&every, "every", 10*time.Second, "")
+			flags.DurationVar(&drain, "drain", 0, "")
 			flags.DurationVar(&cleanEvery, "clean-every", time.Hour, "")
 			flags.BoolVar(&landing, "land", false, "")
 			flags.BoolVar(&reverting, "revert", false, "")
@@ -295,6 +297,9 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("-land needs a remote, so it can't go with -local")
 	}
 
+	if drain < 0 {
+		return errors.New("-drain needs a nonnegative duration")
+	}
 	if reverting && !landing {
 		return errors.New("-revert needs -land")
 	}
@@ -326,7 +331,7 @@ func run(ctx context.Context, args []string) error {
 
 	t, err := engine.Open(".", os.Stdout, engine.Options{
 		Jobs: jobs, CheckUser: checkUser, Local: local, Revert: reverting,
-		Quarantine: quarantining, Clean: clean, CleanEvery: cleanEvery,
+		Quarantine: quarantining, Clean: clean, CleanEvery: cleanEvery, Drain: drain,
 	})
 	if err != nil {
 		return err
