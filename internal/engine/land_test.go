@@ -506,6 +506,66 @@ func TestRetryKeepsWorkAndTitle(t *testing.T) {
 	}
 }
 
+func TestPreparedLanding(t *testing.T) {
+	for _, action := range []string{"publish", "withdraw", "fail"} {
+		t.Run(action, func(t *testing.T) {
+			a, b := twoMachines(t)
+			base := a.remoteMain()
+			file := "one"
+			if action == "fail" {
+				file = "broken"
+			}
+			a.work("work", file, "")
+			a.handOver()
+			if action == "publish" {
+				a.work("second", "another", "")
+				a.handOver()
+			}
+			l := lander{Trib: b.Trib, branch: "main"}
+			result := &attempt{head: base}
+			runs := a.runs()
+			batch, err := l.planLanding(base, b.queued().Requests, result)
+			if err != nil || batch == nil || a.runs() != runs || a.remoteMain() != base {
+				t.Fatalf("planning: %+v, %v, runs %d", result, err, a.runs())
+			}
+			ready, err := l.prepareLanding(t.Context(), batch)
+			if err != nil || a.remoteMain() != base || a.runs() == runs {
+				t.Fatalf("checking: %+v, %v, runs %d", result, err, a.runs())
+			}
+			if action == "fail" {
+				if ready != nil || len(result.failed) == 0 {
+					t.Fatalf("failed checks yielded %v, result %+v", ready, result)
+				}
+				return
+			}
+			if ready == nil {
+				t.Fatalf("nothing to publish: %+v", result)
+			}
+			if action == "withdraw" {
+				a.write("two", "")
+				a.git("commit", "-q", "-m", "more")
+				a.git("push", "-q", "origin", "work")
+			}
+			commits, err := ready.apply(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if action == "withdraw" {
+				if len(commits) != 0 || a.remoteMain() != base {
+					t.Fatalf("published withdrawn work: %v", commits)
+				}
+				return
+			}
+			if len(commits) != 2 || a.remoteMain() != commits[1] {
+				t.Fatalf("expected both merges to land: %v", commits)
+			}
+			if b.git("rev-parse", commits[1]+"^{tree}") != b.git("rev-parse", batch.verification.target+"^{tree}") {
+				t.Fatalf("didn't publish the checked tree: %v", commits)
+			}
+		})
+	}
+}
+
 func TestWithdrawDuringChecks(t *testing.T) {
 	a, b := twoMachines(t)
 	base := a.remoteMain()
