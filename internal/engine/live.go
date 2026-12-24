@@ -347,6 +347,10 @@ func (r Repo) publish(ctx context.Context, ref, report string, shared bool) erro
 // commit one at a time, but takes all three at once as a pack, which is what it sends when
 // it pushes. See git help format-pack.
 func (r Repo) addReport(ctx context.Context, report string, parents ...string) (commit string, err error) {
+	return r.reportCommit(ctx, "trib: progress report", report, parents...)
+}
+
+func (r Repo) reportCommit(ctx context.Context, subject, report string, parents ...string) (commit string, err error) {
 	newHash := sha1.New
 	if config, ok := r.shared("config"); ok && usesSHA256.MatchString(config) {
 		newHash = sha256.New
@@ -379,7 +383,7 @@ func (r Repo) addReport(ctx context.Context, report string, parents ...string) (
 	for _, parent := range parents {
 		before += "parent " + parent + "\n"
 	}
-	id := add(1, "commit", fmt.Sprintf("tree %x\n%sauthor %s\ncommitter %s\n\ntrib: progress report\n", tree, before, by, by))
+	id := add(1, "commit", fmt.Sprintf("tree %x\n%sauthor %s\ncommitter %s\n\n%s\n", tree, before, by, by, subject))
 	sum := newHash()
 	sum.Write(pack.Bytes())
 	pack.Write(sum.Sum(nil))

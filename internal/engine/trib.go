@@ -492,7 +492,7 @@ func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) 
 		t.live.state("passed")
 		return nil
 	}
-	if err := t.repo.moveTag(p.stage.Tag(), p.target, p.tagRaw); err != nil {
+	if err := t.repo.advanceConfidence(ctx, p.stage, p.target, p.tagRaw, false); err != nil {
 		return err
 	}
 	fmt.Fprintf(t.out, "moved %s to %s\n", p.stage.Tag(), short(p.target))
@@ -505,12 +505,10 @@ func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) 
 func (t *Trib) share(ctx context.Context, branch string, p *plan) error {
 	tag, old := p.stage.Tag(), p.tagRaw
 	for {
-		pushErr := t.repo.pushTag(ctx, tag, p.target, old)
+		pushErr := t.repo.advanceConfidence(ctx, p.stage, p.target, old, true)
 		if pushErr == nil {
 			fmt.Fprintf(t.out, "moved %s to %s on %s\n", tag, short(p.target), remoteName)
-			defer t.repo.lockRefs()()
-			_, err := t.repo.git("update-ref", "refs/tags/"+tag, p.target) // which a fetch may have done already
-			return err
+			return nil
 		}
 		if err := t.repo.fetch(ctx, branch); err != nil {
 			return errors.Join(pushErr, err)
