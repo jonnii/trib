@@ -1,0 +1,691 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+// maxTogether is the most work that lands on the same checks.
+const maxTogether = 32
+
+// lander lands work on one branch. It merges everything in line and checks the
+// result once. If that fails, it halves the work until it has found what to hand back.
+type lander struct {
+	worker *workerReporter
+	*Trib
+	branch, stage string
+	retried       string     // the newest commit when a hotfix that was handed back last had another go
+	hotfix, main  string     // the stage this lands hotfixes for and the ref they part from, if it does that
+	later         *followers // they find commits to revert too
+	report        QueueReport
+	loaded        bool
+	published     string // the report the remote has
+	about         map[string]Request
+
+	most     int           // how much work to try at once
+	landed   int           // how much landed since some was last handed back
+	suspects []string      // requests that failed together
+	doubted  string        // the files they failed with
+	broken   string        // the newest commit, if it fails without any more work
+	examined string        // the newest commit, if it fails and the last verified one doesn't
+	every    time.Duration // how soon to try again whether a stopped line can start
+
+	fits   map[string]bool // requests that are known to merge into fitsOn
+	fitsOn string
+
+	askStacks, askPulls asking
+	pullsKnown          map[string]bool // the requests that the last answer about pull requests covers
+	seen                map[string]seenWork
+
+	// These are about the quarantine in the report, while that is open.
+	triage      *triage // nil unless it is under way or has an answer
+	stopTriage  func()
+	triageAfter time.Time
+	back        *Request // puts back what triage found, and is the first in line
+}
+
+// next lands the oldest work in the queue, or hands it back. It reports whether
+// it dealt with any, in which case there may be more.
+func (l *lander) next(ctx context.Context, ref string) (busy bool, err error) {
+	if !l.loaded {
+		// The stage's last report says which checks can't be trusted.
+		if config, err := l.repo.config(ref); err == nil {
+			if stage, err := config.Stage(l.stage); err == nil {
+				l.live.open(l.repo, stage.Name, true)
+			}
+		}
+		// Remember what an earlier process handed back. If its report can't be
+		// read, the worst that happens is that the work is tried again.
+		l.repo.readReport(queueRefs+l.branch, &l.report)
+		data, _ := json.Marshal(l.report)
+		l.published = string(data)
+		l.report.RequestRefs, l.report.RequestBranches = true, true
+		if s := l.report.Stopped; s != nil {
+			s.Next, s.Tries = time.Now(), 0 // this may be another machine
+		}
+		if l.quarantines {
+			if err := l.resume(ref); err != nil {
+				return false, err
+			}
+		} else {
+			l.report.Held = nil // nothing would ever let it go
+		}
+		l.loaded = true
+	}
+	busy, err = l.step(ctx, ref)
+	l.report.Checking, l.report.With, l.report.Error = nil, nil, ""
+	if ctx.Err() != nil {
+		// Interrupted, so take back the claim that something is being checked.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+	} else if err != nil {
+		l.report.Error = err.Error()
+	}
+	return busy, errors.Join(err, l.publish(ctx))
+}
+
+func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
+	head, err := l.repo.commit(ref)
+	if err != nil {
+		return false, err
+	}
+	if (l.quarantines || l.reverts) && l.report.Stopped == nil && head == l.failed && l.examined != head {
+		// Before taking a commit out, make sure that it can be to blame. If trib doesn't
+		// do that, this can wait until there is work that fails.
+		good, err := l.verified(head)
+		if err != nil {
+			return false, err
+		}
+		if good != head {
+			s, err := l.environment(ctx, good, nil)
+			if err != nil {
+				return false, err
+			}
+			l.examined = head
+			if s != nil {
+				l.halt(s)
+				return false, nil
+			}
+		}
+	}
+	if l.report.Stopped != nil {
+		if started, err := l.restart(ctx, head); started || err != nil {
+			return started, err // verifying the branch comes next
+		}
+	} else {
+		if l.quarantines {
+			if err := l.tend(ctx, head); err != nil {
+				return false, err
+			}
+		}
+		if busy, err := l.revert(ctx, ref, head); busy || err != nil || l.report.Stopped != nil {
+			return busy, err
+		}
+	}
+	requests, stale, err := l.repo.scan(l.branch, head)
+	if err != nil {
+		return false, err
+	}
+	l.cleanRequests(ctx, stale)
+	u, err := l.repo.unlanded(l.branch, head, requests)
+	if err != nil {
+		return false, err
+	}
+	requests = u.inOrder(requests)
+	if err := l.learn(ctx, head, u, requests); err != nil {
+		return false, err
+	}
+	if err := l.holdBack(u, head, requests); err != nil {
+		return false, err
+	}
+	if l.back != nil {
+		requests = append([]Request{*l.back}, requests...)
+	}
+	if err := l.retryHotfix(head, requests); err != nil {
+		return false, err
+	}
+	// Forget work that has landed, or that has been changed since.
+	gone := func(request string) bool {
+		return !slices.ContainsFunc(requests, func(q Request) bool { return q.id() == request })
+	}
+	l.report.Returned = slices.DeleteFunc(l.report.Returned, func(v Verdict) bool { return gone(v.Request) })
+	l.report.Held = slices.DeleteFunc(l.report.Held, func(v Verdict) bool { return gone(v.Request) })
+
+	l.about = map[string]Request{}
+	for _, q := range requests {
+		l.about[q.id()] = q
+	}
+	waiting := slices.DeleteFunc(requests, func(q Request) bool {
+		return verdict(l.report.Returned, q.id()) != nil || verdict(l.report.Held, q.id()) != nil ||
+			verdict(l.report.Behind, q.id()) != nil
+	})
+	// A previously suspected child may now be waiting for its parent.
+	// It must not keep the parent out of the next batch.
+	l.suspects = slices.DeleteFunc(l.suspects, func(sha string) bool { return !contains(waiting, sha) })
+	if l.report.Stopped != nil {
+		return l.tryNew(ctx, head, waiting)
+	}
+	held := 0
+	if q := l.report.Quarantine; q.open() && l.back == nil {
+		held = len(q.undecided()) // trib can't tell what to put back on a broken branch
+	}
+	if l.quarantines && len(waiting)+held > 0 && head == l.failed {
+		if busy, err := l.quarantine(ctx, head, len(waiting)+held); busy || err != nil {
+			return busy, err
+		}
+	}
+	work := l.choose(head, slices.Clone(waiting)) // it changes what it gets
+	if len(work) == 0 {
+		return false, nil
+	}
+	if err := l.refuseConflicts(head, waiting, work); err != nil {
+		return false, err
+	}
+	a, err := l.land(ctx, head, work)
+	for err == nil && a.overtaken {
+		// Its checks passed, and still count on top of what landed meanwhile.
+		var left []Request
+		for _, q := range a.work {
+			on, err := l.repo.contains(a.head, q.SHA)
+			if err != nil {
+				return false, err
+			}
+			if !on {
+				left = append(left, q)
+			}
+		}
+		conflicts := a.conflicts
+		if a, err = l.land(ctx, a.head, left); err == nil {
+			a.conflicts = append(conflicts, a.conflicts...)
+		}
+	}
+	if err != nil {
+		return false, err
+	}
+	for _, v := range a.conflicts {
+		if err := l.refuse(v); err != nil {
+			return false, err
+		}
+	}
+	if a.landed {
+		if l.back != nil && contains(a.work, l.back.SHA) {
+			l.endQuarantine(a.commits[slices.IndexFunc(a.work, func(q Request) bool { return q.SHA == l.back.SHA })])
+		}
+		l.landed += len(a.work)
+		l.suspects = slices.DeleteFunc(l.suspects, func(request string) bool { return contains(a.work, request) })
+		if len(l.suspects) == 0 {
+			l.most = min(l.most*2, maxTogether)
+		}
+		return true, nil
+	}
+	if a.stopped != nil {
+		l.halt(a.stopped)
+		return false, nil
+	}
+	if a.why == "" {
+		return true, nil // the branch moved or has to be verified first, or nothing was left to try
+	}
+	if len(a.work) > 1 && len(a.before) == len(a.failed) && len(a.before) > 0 {
+		// Only work that mends the branch can land, and what comes with it could
+		// hide that. So try each on its own.
+		fmt.Fprintf(l.out, "%s is broken at %s, trying one at a time\n", l.branch, short(head))
+		l.broken, l.suspects = a.head, nil
+		return true, nil
+	}
+	if len(a.work) > 1 {
+		fmt.Fprintf(l.out, "%d together failed, trying fewer\n", len(a.work))
+		l.suspects, l.doubted = nil, a.tree
+		for _, q := range a.work {
+			l.suspects = append(l.suspects, q.SHA)
+		}
+		return true, nil
+	}
+	if err := l.refuse(Verdict{Request: a.work[0].id(), Time: time.Now(), Why: a.why, Log: a.output, Checks: names(a.failed)}); err != nil {
+		return false, err
+	}
+	l.suspects = nil
+	if len(a.before) == 0 {
+		// If work fails often, trying a lot at once mostly tells that it failed.
+		l.most, l.landed = min(max(2, l.landed*2), maxTogether), 0
+	}
+	return true, nil
+}
+
+// refuse deals with work that can't land as things are.
+func (l *lander) refuse(v Verdict) error {
+	if l.back != nil && v.Request == l.back.SHA {
+		l.notPutBack(v)
+		return nil
+	}
+	if wait, err := l.waitsForQuarantine(v.Request); err != nil {
+		return err
+	} else if wait {
+		fmt.Fprintf(l.out, "%s waits for what is in quarantine: %s\n", short(v.Request), v.Why)
+		v.Why += ". It builds on commits that are in quarantine, so it waits until trib has decided about those"
+		l.report.Held = append(l.report.Held, v)
+		return nil
+	}
+	l.explainQuarantine(&v)
+	if q := l.about[v.Request]; isHotfixBranch(q.Branch) {
+		v.Why += q.byHand(l.branch)
+	}
+	l.handBack(v)
+	return nil
+}
+
+// refuseConflicts hands back what is in line behind the work that is tried next and
+// conflicts with the branch already. Checking that work can take long, and nobody has to
+// wait for it to hear about a conflict.
+func (l *lander) refuseConflicts(head string, waiting, work []Request) error {
+	if l.fitsOn != head {
+		l.fits, l.fitsOn = map[string]bool{}, head
+	}
+	for _, q := range waiting {
+		if l.fits[q.SHA] || contains(work, q.SHA) {
+			continue
+		}
+		_, why, err := l.repo.merge(head, q.SHA, l.branch)
+		if err != nil {
+			return err
+		}
+		if why == "" {
+			l.fits[q.SHA] = true
+		} else if err := l.refuse(Verdict{Request: q.id(), Time: time.Now(), Why: why + l.restack(q)}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (l *lander) handBack(v Verdict) {
+	fmt.Fprintf(l.out, "handed back %s: %s\n", short(v.Request), v.Why)
+	l.report.Returned = append(l.report.Returned, v)
+}
+
+func contains(work []Request, request string) bool {
+	return slices.ContainsFunc(work, func(q Request) bool { return q.SHA == request })
+}
+
+// choose picks what to try next from the work in line.
+func (l *lander) choose(head string, waiting []Request) []Request {
+	if l.most == 0 {
+		l.most = maxTogether
+	}
+	if l.broken == head {
+		return waiting[:min(len(waiting), 1)]
+	}
+	if len(l.suspects) > 0 {
+		// These failed, but the first half of them may not.
+		n := max(1, len(l.suspects)/2)
+		return slices.DeleteFunc(waiting, func(q Request) bool { return !slices.Contains(l.suspects[:n], q.SHA) })
+	}
+	return waiting[:min(len(waiting), l.most)]
+}
+
+// attempt is what came of trying to land some work.
+type attempt struct {
+	work      []Request // what was merged, in order
+	trees     []string  // the files after each of them
+	tree      string    // the last of those
+	landed    bool
+	commits   []string  // the merges that landed it, in order
+	conflicts []Verdict // work that can't be merged as it is
+	head      string    // where the branch was afterwards, if this didn't land
+	overtaken bool      // the checks passed, but other work landed first
+	// The rest is only there if the merged work can't land. why is about the last of it.
+	why     string
+	output  string
+	failed  []plannedCheck
+	before  []string // the failed checks that fail without the work too
+	stopped *Stop    // set if it isn't about the work at all
+}
+
+// land merges work into the branch, if the result passes the stage's checks.
+func (l *lander) land(ctx context.Context, head string, work []Request) (a *attempt, err error) {
+	a = &attempt{head: head}
+	tip := head
+	for _, q := range work {
+		tree, why, err := l.repo.merge(tip, q.SHA, l.branch)
+		if err == nil && why != "" && tip != head {
+			// It may be at odds with work that won't land, so it waits its turn.
+			if _, why, err = l.repo.merge(head, q.SHA, l.branch); why == "" && err == nil {
+				continue
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+		if why != "" {
+			a.conflicts = append(a.conflicts, Verdict{Request: q.id(), Time: time.Now(), Why: why + l.restack(q)})
+			continue
+		}
+		if tip, err = l.repo.commitLanding(tree, tip, q, 0, nil); err != nil {
+			return nil, err
+		}
+		a.work, a.trees, a.tree = append(a.work, q), append(a.trees, tree), tree
+	}
+	if len(a.work) == 0 {
+		return a, nil
+	}
+	fmt.Fprintf(l.out, "landing %s\n", describe(a.work))
+	config, err := l.repo.config(a.tree)
+	if err != nil {
+		a.why = err.Error()
+		return a, nil
+	}
+	stage, err := l.stageOf(config, work[0].skipped)
+	if err != nil {
+		a.why = err.Error()
+		return a, nil
+	}
+	if stage.Environment != "" {
+		return nil, fmt.Errorf("%s checks what is running, so it can't check work before it lands", stage.Name)
+	}
+	p, err := l.planCommit(tip, config, stage)
+	if err != nil {
+		return nil, err
+	}
+	for i := range p.checks {
+		p.checks[i].once = len(a.work) > 1 // nothing is handed back for that yet
+	}
+	l.recoverChecks(a, p.checks)
+	if slices.ContainsFunc(p.checks, func(c plannedCheck) bool { return c.evidence == "" }) {
+		l.report.Checking, l.report.With = &Verdict{Request: a.work[0].id(), Time: time.Now()}, nil
+		for _, q := range a.work[1:] {
+			l.report.With = append(l.report.With, q.id())
+		}
+		if err := l.publish(ctx); err != nil {
+			return nil, err
+		}
+	}
+	note := l.noteChecks(a.work, p)
+	defer l.worker.progress("", nil)
+	stop := func() string { return head }
+	if a.work[0].reverts == "" && l.hotfix == "" {
+		stop = l.overtake(ctx, head, tip, p.checks)
+	}
+	trailers, err := l.runChecks(ctx, tip, p.checks, note)
+	a.head = stop()
+	if ctx.Err() != nil {
+		l.saveChecks(a, p.checks)
+	}
+	var f *failure
+	// A revert has already got its own check to pass. If others were failing before
+	// it, they have their own culprits.
+	if errors.As(err, &f) && !(a.work[0].reverts != "" && l.knownBroken(head, f.checks)) {
+		if l.quarantines && head != l.failed && head != p.tagged && slices.ContainsFunc(f.checks, func(c plannedCheck) bool { return !l.passes(head, c) }) {
+			// It may be the branch that is broken. Verifying it comes next, and if it
+			// fails, the work can land without what broke it.
+			fmt.Fprintf(l.out, "%s failed, so %s has to be verified first\n", describe(a.work), short(head))
+			return a, nil
+		}
+		if a.before, err = l.failBefore(ctx, head, f.checks); err != nil {
+			return nil, err
+		}
+		if len(a.work) == 1 && len(a.before) == 0 && !f.twice && a.tree != l.doubted {
+			// Nobody should have to look into a fluke.
+			fmt.Fprintf(l.out, "%s failed, making sure\n", short(a.work[0].SHA))
+			if trailers, err = l.runChecks(ctx, tip, p.checks, note); err == nil {
+				f = nil
+			} else if !errors.As(err, &f) {
+				return nil, err
+			}
+		}
+		if f != nil {
+			a.failed, a.output = f.checks, tail(f.output)
+			a.why = explain(l.branch, head, f.checks, a.before)
+			if l.hotfix == "" && l.report.Stopped == nil && (len(a.work) == 1 || len(a.before) > 0) {
+				a.stopped, err = l.suspectEnvironment(ctx, head, f.checks, a.before)
+			}
+			return a, err
+		}
+	} else if err != nil && f == nil {
+		return nil, err
+	}
+	if a.head != head {
+		a.overtaken = true
+		return a, nil
+	}
+	landing := head
+	for i, q := range a.work {
+		if l.hotfix == "" && len(q.mends) == 0 {
+			if q.mends, err = l.repo.mends(head, q.SHA); err != nil {
+				return nil, err
+			}
+		}
+		var evidence []string
+		if i == len(a.work)-1 {
+			evidence = trailers // it is only about what came of all of them
+		}
+		if landing, err = l.repo.commitLanding(a.trees[i], landing, q, len(a.work), evidence); err != nil {
+			return nil, err
+		}
+		a.commits = append(a.commits, landing)
+	}
+	if moved, err := l.push(ctx, head, landing, a.work...); err != nil || moved {
+		return a, err
+	}
+	a.landed = true
+	fmt.Fprintf(l.out, "landed %s on %s as %s\n", describe(a.work), l.branch, short(landing))
+	return a, nil
+}
+
+// push moves the branch on from head to a commit that follows it, unless someone else
+// moved it first. The report that this ends the checking goes along with it.
+func (l *lander) push(ctx context.Context, head, commit string, work ...Request) (moved bool, err error) {
+	if ok, err := l.recheck(ctx, head, work); !ok || err != nil {
+		return !ok, err
+	}
+	if l.hotfix != "" {
+		if moved, err := l.movedOn(ctx, head); moved || err != nil {
+			return moved, err
+		}
+	}
+	done := l.report
+	// An overtaking push lands unrelated work while this batch still runs.
+	if done.Checking == nil || slices.ContainsFunc(work, func(q Request) bool { return q.id() == done.Checking.Request }) {
+		done.Checking, done.With = nil, nil
+	}
+	done.Error = ""
+	data, err := json.Marshal(done)
+	if err != nil {
+		return false, err
+	}
+	leases, deletes, changed, err := l.guardRequests(ctx, work)
+	if changed || err != nil {
+		return changed, err
+	}
+	updates := fmt.Sprintf("update %s%s %s\n", branchRefs, l.branch, commit)
+	if l.hotfix == "" {
+		updates += fmt.Sprintf("update refs/remotes/%s/%s %s\n", remoteName, l.branch, commit)
+	}
+	pushErr := l.share(ctx, string(data), alongside{
+		leases: leases,
+		// This isn't forced, so it can only add to the branch.
+		refs:    append([]string{commit + ":refs/heads/" + l.branch}, deletes...),
+		updates: updates,
+	})
+	if pushErr != nil {
+		if err := l.repo.fetch(ctx, l.branch); err != nil {
+			return false, errors.Join(pushErr, err)
+		}
+		now, err := l.repo.newest(l.branch)
+		if err != nil {
+			return false, err
+		}
+		if now == head {
+			return false, pushErr // the branch didn't move, so that isn't the reason
+		}
+		if on, err := l.repo.contains(now, commit); err != nil {
+			return false, err
+		} else if on {
+			l.published = string(data)
+			return false, nil // it got there, and only the answer was lost
+		}
+		fmt.Fprintf(l.out, "%s moved in the meantime, trying again\n", l.branch)
+		return true, nil
+	}
+	return false, nil
+}
+
+func describe(work []Request) string {
+	if len(work) == 1 {
+		return fmt.Sprintf("%s from %s: %s", short(work[0].SHA), work[0].Branch, work[0].Title)
+	}
+	var branches []string
+	for _, q := range work {
+		branches = append(branches, q.Branch)
+	}
+	return fmt.Sprintf("%d together (%s)", len(work), strings.Join(branches, ", "))
+}
+
+// stageOf returns the stage that work has to pass before it lands.
+func (l *lander) stageOf(config *Config, skipped []string) (Stage, error) {
+	if l.hotfix != "" {
+		return hotfixStage(config, l.hotfix, skipped)
+	}
+	return config.Stage(l.stage)
+}
+
+// passes says whether a check is known to pass on a commit of the branch.
+func (l *lander) passes(head string, c plannedCheck) bool {
+	config, err := l.repo.config(head)
+	if err != nil || !config.Checks[c.name].Equal(c.Check) {
+		return true // whatever brought the check is what fails it
+	}
+	stage, err := l.stageOf(config, nil)
+	if err != nil {
+		return true
+	}
+	if l.live.distrusts(c.name) {
+		return false
+	}
+	p, err := l.planCommit(head, config, stage)
+	return err == nil && (p.tagged == head || slices.ContainsFunc(p.checks, func(b plannedCheck) bool {
+		return b.name == c.name && (b.evidence != "" || l.passed[b.key] > 0)
+	}))
+}
+
+// failBefore returns those of the failed checks that a branch fails without the work
+// that was merged into it.
+func (l *lander) failBefore(ctx context.Context, head string, failed []plannedCheck) (before []string, err error) {
+	for _, c := range failed {
+		if l.passes(head, c) {
+			continue
+		}
+		if !l.knownBroken(head, []plannedCheck{c}) {
+			job, err := l.job(c, head)
+			if err != nil {
+				return nil, err
+			}
+			res, err := l.backend.Run(ctx, job, discard{})
+			if err != nil {
+				return nil, err
+			}
+			if res.Passed {
+				continue
+			}
+		}
+		before = append(before, c.name)
+	}
+	return before, nil
+}
+
+func names(checks []plannedCheck) (found []string) {
+	for _, c := range checks {
+		found = append(found, c.name)
+	}
+	return found
+}
+
+// brokenAnyway is what explain says if the work isn't to blame, or not alone.
+const brokenAnyway = "fails without this work too"
+
+// explain says why failing checks stop some work from landing. When a branch is
+// already broken, that isn't the fault of the work that comes next.
+func explain(branch, head string, failed []plannedCheck, before []string) string {
+	why := fmt.Sprintf("%s failed once merged with %s at %s", strings.Join(names(failed), ", "), branch, short(head))
+	if len(before) > 0 {
+		why += fmt.Sprintf(", where %s %s", strings.Join(before, ", "), brokenAnyway)
+	}
+	return why
+}
+
+// share writes down what a report changes, together with what is alongside.
+func (l *lander) share(ctx context.Context, report string, with alongside) error {
+	if l.events == nil {
+		l.events = newRecorder(l.repo, l.branch)
+	}
+	var events []Event
+	if report != l.published {
+		var was, now QueueReport
+		json.Unmarshal([]byte(l.published), &was)
+		json.Unmarshal([]byte(report), &now)
+		events = queueEvents(&was, &now, func(kind, request string) Event {
+			q := l.about[request]
+			return Event{Kind: kind, Commit: q.SHA, Branch: q.Branch, Title: q.Title, By: q.Author}
+		})
+		events = changing(events, strings.TrimPrefix(queueRefs, tribRefs)+l.branch, []byte(report))
+	}
+	if err := l.events.flush(ctx, with, events...); err != nil {
+		return err
+	}
+	l.published = report
+	l.page.found(events)
+	l.page.tell()
+	return nil
+}
+
+// noteChecks writes down how the checks of some work are getting on.
+func (l *lander) noteChecks(work []Request, p *plan) func(int, func(*CheckStatus)) {
+	checks := checkStatuses(p.checks)
+	for i := range checks {
+		checks[i].TypicalSeconds = typicalDuration(checks[i].Name, p.timings)
+	}
+	var mu sync.Mutex
+	return func(i int, change func(*CheckStatus)) {
+		mu.Lock()
+		defer mu.Unlock()
+		was := checks[i]
+		change(&checks[i])
+		l.worker.progress(work[0].id(), checks)
+		if e, ok := checkEvent(was, checks[i]); ok {
+			q := work[0]
+			e.Stage, e.Commit, e.Branch, e.Title, e.Among = p.stage.Name, q.SHA, q.Branch, q.Title, len(work)
+			l.events.record(e)
+		}
+	}
+}
+
+// publish shares the report if it changed.
+func (l *lander) publish(ctx context.Context) error {
+	data, err := json.Marshal(l.report)
+	if err != nil {
+		return err
+	}
+	if string(data) == l.published {
+		return nil
+	}
+	return l.share(ctx, string(data), alongside{})
+}
+
+// tail keeps the end of a check's output, which is where most tools say what went
+// wrong. The rest is in the log of whatever ran it.
+func tail(output string) string {
+	const most = 8 << 10
+	if len(output) > most {
+		output = "[...]\n" + output[len(output)-most:]
+	}
+	return strings.ToValidUTF8(output, "?")
+}
+
+type discard struct{}
+
+func (discard) Write(p []byte) (int, error) { return len(p), nil }
