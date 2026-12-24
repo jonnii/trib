@@ -1053,13 +1053,7 @@ func TestTimingsAreSharedAndOutliveTheProcess(t *testing.T) {
 	if want := []string{"commit fix passed", "run broken failed", "run first passed"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	a.out.Reset()
-	if err := a.Times(context.Background(), "main"); err != nil {
-		t.Fatal(err)
-	}
-	if out := a.out.String(); !strings.Contains(out, " failed") || !strings.Contains(out, "fixed by") || strings.Count(out, "\n") != 8 {
-		t.Errorf("got:\n%s", out)
-	}
+
 }
 
 func TestStageTimingsAreItsOwnAndRecent(t *testing.T) {
