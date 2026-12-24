@@ -34,5 +34,6 @@ func promoteCommand(ctx context.Context, flags *flag.FlagSet, args []string) err
 	if err != nil {
 		return err
 	}
+	// Without -from this only shows what would change; from has to be what runs there now.
 	return t.Promote(ctx, ref, flags.Arg(0), flags.Arg(1), from, asJSON, !noWait, limit, 3*time.Second)
 }
