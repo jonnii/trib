@@ -3,6 +3,8 @@ package engine
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -44,7 +46,7 @@ func ParseTake(s string) (map[string]int, error) {
 var errNobody = errors.New("nobody waits for this any more")
 
 // Work runs jobs for the trib watch at an address, until ctx is cancelled. They share this
-// machine's clone, and what their tools keep in their home directory.
+// machine's repository, and what their tools keep in their home directory.
 func (t *Trib) Work(ctx context.Context, watcher, password string, take map[string]int, most int) error {
 	at, err := url.Parse(watcher)
 	if err != nil || at.Host == "" || at.Scheme != "http" && at.Scheme != "https" {
@@ -56,10 +58,17 @@ func (t *Trib) Work(ctx context.Context, watcher, password string, take map[stri
 	}
 	local.slots = make(chan struct{}, most)
 	local.numbers = &slotNumbers{}
+	// A machine that starts again is another worker, so that trib watch knows that it was gone.
 	host, _ := os.Hostname()
-	w := &workshop{Trib: t, local: local, password: password, base: strings.TrimSuffix(watcher, "/"),
-		offer: Offer{Name: fmt.Sprintf("%s-%d", host, os.Getpid()), Take: take, Most: most}}
-	fmt.Fprintf(t.out, "working for %s as %s, takes %s\n", w.base, w.offer.Name, w.offer)
+	w := &workshop{Trib: t, client: workClient, password: password, base: strings.TrimSuffix(watcher, "/"),
+		offer: Offer{Name: fmt.Sprintf("%s-%s", host, strings.ToLower(rand.Text()[:6])), Take: take, Most: most}}
+	w.run(ctx)
+	return nil
+}
+
+// run asks for jobs and does them until ctx is cancelled.
+func (w *workshop) run(ctx context.Context) {
+	fmt.Fprintf(w.out, "working for %s as %s, takes %s\n", w.base, w.offer.Name, w.offer)
 	defer w.jobs.Wait()
 	wait := time.Second
 	for {
@@ -67,10 +76,10 @@ func (t *Trib) Work(ctx context.Context, watcher, password string, take map[stri
 		pause(ctx, w.rest())
 		job, err := w.next(ctx)
 		if ctx.Err() != nil {
-			return nil
+			return
 		}
 		if err != nil {
-			fmt.Fprintf(t.out, "trib: can't get work: %v\nretrying in %s\n", err, wait)
+			fmt.Fprintf(w.out, "trib: can't get work: %v\nretrying in %s\n", err, wait)
 			pause(ctx, wait)
 			wait = min(wait*2, 10*time.Second)
 			continue
@@ -93,7 +102,7 @@ func pause(ctx context.Context, d time.Duration) {
 
 type workshop struct {
 	*Trib
-	local    *Local
+	client   *http.Client
 	base     string
 	password string
 	offer    Offer
@@ -112,7 +121,7 @@ func (w *workshop) post(ctx context.Context, path string, body io.Reader) (*http
 		return nil, err
 	}
 	req.SetBasicAuth("trib-work", w.password)
-	return workClient.Do(req)
+	return w.client.Do(req)
 }
 
 // next asks for a job, and waits for one. There is none if it returns nothing.
@@ -158,11 +167,11 @@ func (w *workshop) do(leaving context.Context, sent *SentJob) {
 		stop(errNobody)
 		body.CloseWithError(errNobody)
 	}()
-	var mu sync.Mutex
+	turn := make(chan struct{}, 1)
 	lines := json.NewEncoder(news)
 	say := func(n JobNews) {
-		mu.Lock()
-		defer mu.Unlock()
+		turn <- struct{}{}
+		defer func() { <-turn }()
 		lines.Encode(n)
 	}
 	beating, still := context.WithCancel(context.Background())
@@ -188,7 +197,7 @@ func (w *workshop) do(leaving context.Context, sent *SentJob) {
 	err := w.get(ctx, sent)
 	got := time.Since(start)
 	if err == nil {
-		res, err = w.local.Run(ctx, job, &output)
+		res, err = w.backend.Run(ctx, job, &output)
 	}
 	still()
 	switch {
@@ -242,20 +251,23 @@ func (w *workshop) get(ctx context.Context, sent *SentJob) error {
 	if has() {
 		return nil // another job was after the same one
 	}
-	args := []string{"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", remoteName,
-		"+refs/heads/" + sent.Branch + ":refs/remotes/" + remoteName + "/" + sent.Branch,
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute) // the first time, that is everything
+	defer cancel()
+	// The password goes along in the environment, where checks that run as somebody else
+	// can't see it, and it isn't sent on to another address.
+	at := w.base + GitPath
+	login := base64.StdEncoding.EncodeToString([]byte("trib-work:" + w.password))
+	env := []string{"GIT_CONFIG_COUNT=2",
+		"GIT_CONFIG_KEY_0=http." + at + ".extraHeader", "GIT_CONFIG_VALUE_0=Authorization: Basic " + login,
+		"GIT_CONFIG_KEY_1=http.followRedirects", "GIT_CONFIG_VALUE_1=false",
+		"GIT_TERMINAL_PROMPT=0"}
+	// Checks may look at the branch and the tags, so these come along as trib watch has them.
+	own := "refs/remotes/" + remoteName + "/"
+	_, err := w.repo.gitEnv(ctx, env, "", "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", at, sent.Job.Commit,
+		"+"+own+"*:"+own+"*", "^"+own+"HEAD",
 		"+refs/tags/confidence/*:refs/tags/confidence/*",
-		"+refs/tags/env/*:refs/tags/env/*"}
-	if sent.Ref != "" {
-		args = append(args, sent.Ref)
-	}
-	if _, err := w.repo.remoteGit(ctx, args...); err != nil {
-		return err
-	}
-	if !has() {
-		return fmt.Errorf("the remote doesn't have %s", short(sent.Job.Commit))
-	}
-	return nil
+		"+refs/tags/env/*:refs/tags/env/*")
+	return err
 }
 
 // slotNumbers gives each job that runs the smallest number that no other has.

@@ -716,7 +716,7 @@ container from the watcher. It never writes to the repository, so give it a
 read-only deploy key.
 
 It is also a [worker](#running-checks-on-other-machines) if you start it with `tini -- trib-start
-work`. That needs a read-only deploy key too, `TRIB_WATCHER` for the address, and
+work`. That needs no deploy key, only `TRIB_WATCHER` for the address, and
 `TRIB_WORK_PASSWORD`. `TRIB_TAKE` and `TRIB_MOST` say what it takes. Set `TRIB_WORKERS` on the
 watcher to the address to listen on, such as `:7338`, and the same password.
 
@@ -730,7 +730,7 @@ command in `trib.yaml` runs elsewhere, including the runs that look for what bro
 # Both need the same password, of at least 20 characters.
 export TRIB_WORK_PASSWORD=...
 trib watch -land -workers :7338                                  # needs a key that can push
-trib work -for http://watcher.internal:7338 -take fast=2,soak=1  # in a clone of its own
+trib work -for http://watcher.internal:7338 -take fast=2,soak=1  # in a clone, or after git init
 ```
 
 **What a worker takes.** The kind of a check is the stage it is for. `-take fast=4,soak=3 -most 5`
@@ -746,12 +746,13 @@ other job on the worker has at the time, for checks that need a port or a databa
 [What stays between runs](#what-stays-between-runs) stays on each worker, and a check goes back to
 the worker that ran it last if that has room.
 
-**What it needs.** Workers connect to `trib watch`, so they can come and go. They fetch from the
-remote, and a key that can only read will do. A merge that is being checked is on no branch
-yet, so `trib watch` pushes it to `refs/trib/jobs/` and deletes it a minute after the last check.
+**What it needs.** Workers connect to `trib watch`, so they can come and go. They fetch commits
+from it too, with git, so they need no access to the remote and no key. That way they
+also get merges that are being checked and are on no branch yet. They can't push anything.
 The connection isn't encrypted. Keep it on a private network, or put something in front
 that speaks HTTPS. Use `-check-user` on workers for the reasons [above](#watching-from-a-server).
-Whoever has the password can say that a check passed, so checks don't get to see it.
+Whoever has the password can read the repository and say that a check passed, so checks don't
+get to see it.
 
 **When a worker goes away,** or says nothing for 30 seconds, another one gets its job. A job
 that did that to two workers counts as failed, since it may be why. If no worker takes a kind of
@@ -989,7 +990,8 @@ made-up clients that share a repository for half an hour or so, with a real `tri
 and `trib land`. What happens is random: they make conflicting changes, break things,
 stack branches, change work that is in line, push straight to main, or never come back. The
 network fails, checks are flaky, the environment breaks, and the watcher gets killed in the
-middle of a push.
+middle of a push. In half of the simulations, workers run the checks, and
+those stop, crash, get slow, or can't be reached for a while.
 
 ```
 go test ./internal/engine -run TestSimulation -v                # a few, as part of the tests

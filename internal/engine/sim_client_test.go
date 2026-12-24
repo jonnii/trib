@@ -83,7 +83,7 @@ func (c *client) save(files code, title string) {
 		return
 	}
 	if merging != nil && c.one(3) {
-		t := newTrib(c.repo, simBackend{c.party}, c.out)
+		t := newTrib(c.repo, simBackend{party: c.party}, c.out)
 		if t.Commit(c.ctx, "", []string{"-m", title}) == nil {
 			c.count("commits with evidence")
 			return
@@ -176,7 +176,7 @@ func (w *work) String() string {
 func (c *client) land(w *work, wait bool, limit time.Duration) (said string, err error) {
 	w.handed = true
 	c.out.all.Reset()
-	t := newTrib(c.repo, simBackend{c.party}, c.out)
+	t := newTrib(c.repo, simBackend{party: c.party}, c.out)
 	err = t.Land(c.ctx, "main", "", wait, limit, 20*time.Second)
 	if err != nil {
 		c.say(c.name, err.Error())
