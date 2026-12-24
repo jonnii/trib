@@ -76,3 +76,21 @@ func (r Repo) advanceConfidence(ctx context.Context, stage Stage, target, old st
 	_, err := r.gitInput(context.Background(), updates, "update-ref", "--stdin")
 	return err
 }
+
+type stagePasses struct {
+	latest string
+	past   map[string]bool
+}
+
+func (r Repo) stagePasses(stage Stage) (stagePasses, error) {
+	_, latest, err := r.tag(stage.Tag())
+	if err != nil {
+		return stagePasses{}, err
+	}
+	past, err := r.previousPasses(stage.Name)
+	return stagePasses{latest, past}, err
+}
+
+func (v stagePasses) verified(commit string) bool {
+	return commit != "" && (commit == v.latest || v.past[commit])
+}

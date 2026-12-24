@@ -109,10 +109,11 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, passed, err := t.repo.tag(before.Tag())
+	passes, err := t.repo.stagePasses(before)
 	if err != nil {
 		return nil, err
 	}
+	passed := passes.latest
 	_, from, err := t.repo.tag(stage.EnvironmentTag())
 	if err != nil {
 		return nil, err
@@ -132,7 +133,7 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 		return nil, fmt.Errorf("%s was never the newest commit on %s, so it can't be promoted", short(to), ref)
 	}
 	m := &Manifest{Version: 1, Stage: stage.Name, After: before.Name, From: from, Changes: []Change{}, Look: []string{}}
-	m.Refused = refusal(line, before, passed, to, ref)
+	m.Refused = passes.refusal(line, before, to, ref)
 	if start := slices.Index(line, passed); start >= 0 {
 		if m.Choices, err = t.repo.history(passed, 0, 50); err != nil {
 			return nil, err
@@ -196,7 +197,8 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 
 // refusal says why a commit can't go to a stage, if it can't. The line is where the branch
 // has been, newest first.
-func refusal(line []string, before Stage, passed, commit, ref string) string {
+func (v stagePasses) refusal(line []string, before Stage, commit, ref string) string {
+	passed := v.latest
 	at, good := slices.Index(line, commit), slices.Index(line, passed)
 	switch {
 	case at < 0:
@@ -205,6 +207,8 @@ func refusal(line []string, before Stage, passed, commit, ref string) string {
 		return "nothing has passed " + before.Name + " yet"
 	case at < good:
 		return fmt.Sprintf("%s hasn't passed %s", short(commit), before.Name)
+	case !v.verified(commit):
+		return fmt.Sprintf("%s has no recorded pass for %s. Only a later commit (%s) is known to have passed", short(commit), before.Name, short(passed))
 	}
 	return ""
 }

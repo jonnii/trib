@@ -288,3 +288,46 @@ func TestManifestSaysWhatWasTakenOut(t *testing.T) {
 		t.Errorf("look = %q", m.Look)
 	}
 }
+
+func TestSkippedRelease(t *testing.T) {
+	a, b, staging, _, first := withDeploys(t)
+	ctx := context.Background()
+	for _, stage := range []string{"fast", "staging", "production"} {
+		if err := b.Run(ctx, "main", stage); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.push("skipped")
+	skipped := a.git("rev-parse", "main")
+	a.push("next")
+	next := a.git("rev-parse", "main")
+	staging.running.Store(next)
+	for _, stage := range []string{"fast", "staging"} {
+		if err := b.Run(ctx, "main", stage); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := a.Promote(ctx, "main", "production", skipped, first, false, false, 0, 0); err == nil || !strings.Contains(err.Error(), "no recorded pass") {
+		t.Fatalf("client: %v", err)
+	}
+	for _, id := range []string{first, skipped, next} {
+		m, err := a.Manifest("origin/main", "production", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (m.Refused != "") != (id == skipped) {
+			t.Fatalf("preview %s: %s", id, m.Refused)
+		}
+	}
+	// A request can also reach the watcher without going through the CLI.
+	id, err := a.ask(ctx, "production", Ask{Commit: skipped, From: first, Time: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := b.watch()
+	defer stop()
+	eventually(t, "watcher refuses skipped commit", func() bool {
+		p := a.promoted()
+		return p.ID == id && p.State == "refused" && strings.Contains(p.Why, "no recorded pass")
+	})
+}
