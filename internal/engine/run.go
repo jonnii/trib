@@ -18,6 +18,7 @@ type Run struct {
 
 // How a run ended that didn't land anything.
 const (
+	RunPassed      = "passed"      // it was beside what was landing, and its work lands in another run
 	RunSplit       = "split"       // to find out which of the work is to blame
 	RunFailed      = "failed"      // there was only one piece of work
 	RunStopped     = "stopped"     // its checks fail without the work too, so the line stopped
@@ -31,14 +32,19 @@ func newRun(from, base string) Run {
 	return Run{ID: hex.EncodeToString(id), From: from, Base: base}
 }
 
+// ending is what there is to say about the end of a run that landed nothing.
+func (a *attempt) ending() Event {
+	q := a.work[0]
+	return Event{Kind: RunEnded, Commit: q.SHA, Branch: q.Branch, Title: q.Title, By: q.Author, Among: len(a.work),
+		Run: a.run.ID, From: a.run.From, Base: a.run.Base, Checks: names(a.failed), Why: a.why}
+}
+
 // endRun writes down why a run didn't land anything. If it did, the commits say so.
 func (l *lander) endRun(ctx context.Context, a *attempt, err error) {
 	if a.landed || a.overtaken || len(a.work) == 0 {
 		return // it landed, goes on, or never got to check anything
 	}
-	q := a.work[0]
-	e := Event{Kind: RunEnded, Commit: q.SHA, Branch: q.Branch, Title: q.Title, By: q.Author, Among: len(a.work),
-		Run: a.run.ID, From: a.run.From, Base: a.run.Base, Checks: names(a.failed), Why: a.why}
+	e := a.ending()
 	switch {
 	case err != nil || ctx.Err() != nil:
 		e.State = RunInterrupted

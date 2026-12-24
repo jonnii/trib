@@ -80,7 +80,7 @@ const (
 	WorkHeld       = "work-held"
 	WorkReleased   = "work-released" // it no longer has to wait
 	WorkReturned   = "work-returned"
-	RunEnded       = "run-ended" // without landing anything; State has how, and Checks what failed
+	RunEnded       = "run-ended" // without landing anything itself; State has how, and Checks what failed
 	PullOpened     = "pull-opened"
 	PullReviewed   = "pull-reviewed"
 	PullClosed     = "pull-closed"
@@ -611,9 +611,13 @@ func (e Event) String() string {
 		if e.Among > 1 {
 			work = fmt.Sprintf("%d together", e.Among)
 		}
-		said = "didn't land: " + work
-		if e.State == RunSplit {
-			said += ", split to find out why"
+		switch e.State {
+		case RunPassed:
+			said = "ready to land: " + work
+		case RunSplit:
+			said = "didn't land: " + work + ", split to find out why"
+		default:
+			said = "didn't land: " + work
 		}
 	case WorkHeld:
 		said = "held: " + work

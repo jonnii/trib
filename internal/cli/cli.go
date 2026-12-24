@@ -112,6 +112,8 @@ var commands = []command{
                                          -stage, it follows every stage
       -land                              also land the work handed over by trib
                                          land, together if they pass together
+      -groups 8                          try up to that many batches of work at once,
+                                         and land what passed together; needs -land
       -lookahead                         try one check of the next merge on an idle worker
       -drain 20s                         finish the active landing for up to 20s on shutdown
       -revert                            also take out commits that break a check;

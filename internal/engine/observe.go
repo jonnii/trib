@@ -430,6 +430,16 @@ func queueEvents(was, now *QueueReport, about func(kind, request string) Event) 
 			events = append(events, e)
 		}
 	}
+	for _, t := range now.Groups {
+		if slices.ContainsFunc(was.Groups, func(o Trial) bool { return o.Since.Equal(t.Since) && slices.Equal(o.Requests, t.Requests) }) {
+			continue
+		}
+		for _, request := range t.Requests {
+			e := about(WorkChecking, request)
+			e.Among, e.Run, e.From, e.Base = len(t.Requests), t.Run.ID, t.Run.From, t.Run.Base
+			events = append(events, e)
+		}
+	}
 	for _, v := range now.Returned {
 		if verdict(was.Returned, v.Request) == nil {
 			e := about(WorkReturned, v.Request)

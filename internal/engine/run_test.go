@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 )
@@ -84,10 +85,52 @@ func TestEventsNameTheRunTheyBelongTo(t *testing.T) {
 	if i := slices.IndexFunc(last, func(e Event) bool { return e.Kind == RunEnded }); i < 0 || last[i].State != RunFailed || last[i].Branch != "bad" {
 		t.Errorf("the broken work ended with %+v", last)
 	}
+	if open := a.openRuns(); open != "" {
+		t.Error(open)
+	}
 	// The commits have it too, for whoever starts from those.
 	for _, l := range a.queued().Landed {
 		if len(runs[l.Run]) == 0 {
 			t.Errorf("%s landed in run %q, which no event is about", l.Branch, l.Run)
 		}
 	}
+}
+
+// openRuns says what doesn't add up about the runs in the events: one that never ended, or
+// more than once, or that was split from one nobody has heard of.
+func (f *fixture) openRuns() string {
+	f.t.Helper()
+	f.happened() // fetches them
+	events, err := f.Events("main")
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	seen, ended, from := map[string]bool{}, map[string]int{}, map[string]string{}
+	for _, e := range events {
+		switch e.Kind {
+		case WorkChecking, CheckStarted, WorkReturned, WorkLanded, RunEnded:
+			if e.Branch == "" {
+				continue // that is about a stage
+			}
+			if e.Run == "" {
+				return fmt.Sprintf("no run in %s", e)
+			}
+			seen[e.Run] = true
+			if e.From != "" {
+				from[e.Run] = e.From
+			}
+			if e.Kind == RunEnded || e.Kind == WorkLanded && ended[e.Run] == 0 {
+				ended[e.Run]++
+			}
+		}
+	}
+	for run := range seen {
+		if ended[run] != 1 {
+			return fmt.Sprintf("run %s ended %d times", run, ended[run])
+		}
+		if from[run] != "" && !seen[from[run]] {
+			return fmt.Sprintf("run %s is from %s", run, from[run])
+		}
+	}
+	return ""
 }

@@ -89,7 +89,7 @@ export const landing = e => e.branch && events.findLast(l => l.kind === "work-la
 const bad = new Set(["work-returned", "run-ended", "check-failed", "stage-failed", "stage-stuck", "landing-stuck", "line-stopped", "commit-reverted", "commits-quarantined", "evidence-disproved"]);
 const good = new Set(["work-landed", "stage-passed", "environment-changed", "line-started", "landing-unstuck", "stage-unstuck"]);
 
-const isBad = e => bad.has(e.kind) && !["postponed", "interrupted"].includes(e.state) || e.kind === "promotion-changed" && ["failed", "refused"].includes(e.state);
+const isBad = e => bad.has(e.kind) && !["postponed", "interrupted", "passed"].includes(e.state) || e.kind === "promotion-changed" && ["failed", "refused"].includes(e.state);
 const isGood = e => good.has(e.kind) || e.kind === "promotion-changed" && e.state === "done";
 const colorOf = e => isBad(e) ? "event bad" : isGood(e) ? "event good" : "event";
 const isCheck = e => e.kind.startsWith("check-");
@@ -183,7 +183,7 @@ const marks = { passed: "✓", failed: "✕", running: "●", waiting: "○" };
 
 // runEntry draws a landing run: what became of it, and when people open it, all that it did.
 function runEntry(it) {
-  const run = runOf(it.of.slice(4), it.steps, events), kind = failedRun(run) ? "bad" : run.state === "landed" ? "good" : "";
+  const run = runOf(it.of.slice(4), it.steps, events), kind = failedRun(run) ? "bad" : ["landed", "passed"].includes(run.state) ? "good" : "";
   const several = run.work.length > 1, part = (name, ...what) => el("section", "", el("h4", "detail", name), ...what);
   const named = id => {
     const other = events.filter(e => e.of?.includes(`run ${id}`)); // it may not be here
@@ -205,7 +205,7 @@ function runEntry(it) {
       run.work.length ? part(several ? `${run.work.length} pieces of work` : "Work", el("ul", "", ...run.work.map(work))) : null,
       run.checks.length ? part("Checks", el("ul", "checks", ...run.checks.map(mark))) : null,
       run.why && !run.work.some(w => w.why === run.why) ? el("p", "why", run.why) : null,
-      run.into.length ? part("Tried after this one failed", el("ul", "", ...run.into.map(id => el("li", "", named(id))))) : null,
+      run.into.length ? part(failedRun(run) ? "Tried after this one failed" : "What came next", el("ul", "", ...run.into.map(id => el("li", "", named(id))))) : null,
       run.from ? part("Split from", el("p", "", named(run.from))) : null,
       run.base ? part("Started from", el("p", "", link(short(run.base), `commit ${run.base}`, `base ${run.id}`), el("span", "detail", ` ${when(run.began)}`))) : null,
       all));

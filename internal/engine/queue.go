@@ -46,8 +46,10 @@ type Request struct {
 	Log   string     `json:"output,omitempty"` // the end of what the failing checks printed
 	// Checks are the ones that failed, if it was handed back for that.
 	Checks []string `json:"checks,omitempty"`
-	Pull   *Pull    `json:"pull,omitempty"`
-	Run    string   `json:"run,omitempty"` // the landing run it is in, while it is being checked
+	// Among is how much work it is tried with, if that is beside what is landing.
+	Among int    `json:"among,omitempty"`
+	Pull  *Pull  `json:"pull,omitempty"`
+	Run   string `json:"run,omitempty"` // the landing run it is in, while it is being checked
 	Extent
 
 	marker, markerRef string             // request ref object, separate from the work at SHA, and where it is
@@ -106,6 +108,7 @@ type QueueReport struct {
 	Checking        *Verdict          `json:"checking,omitempty"`         // the first of the work being checked
 	With            []string          `json:"with,omitempty"`             // the requests being checked along with it
 	Run             *Run              `json:"run,omitempty"`              // the run that those are in
+	Groups          []Trial           `json:"groups,omitempty"`           // what is tried beside that
 	Returned        []Verdict         `json:"returned,omitempty"`
 	Held            []Verdict         `json:"held,omitempty"`
 	Behind          []Verdict         `json:"behind,omitempty"` // held for a branch below it, or for an approval
@@ -252,6 +255,9 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 			if rep.Run != nil {
 				q.Run = rep.Run.ID
 			}
+		} else if i := slices.IndexFunc(rep.Groups, func(t Trial) bool { return slices.Contains(t.Requests, q.id()) }); i >= 0 {
+			q.State, q.Since, q.Among = QueueStateChecking, rep.Groups[i].Since, len(rep.Groups[i].Requests)
+			q.Run = rep.Groups[i].Run.ID
 		}
 	}
 	worker := t.repo.workerStatus(branch, rep.Checking, requests...)

@@ -41,8 +41,9 @@ export function runOf(id, steps, all = steps) {
     if (ends[e.kind] && e.run === id) Object.assign(w, { how: ends[e.kind], commit: e.commit, why: e.why });
   }
   const landed = [...work.values()].filter(w => w.how === "landed").length;
-  const state = landed ? "landed" : end?.state ?? "running";
-  const from = steps.find(e => e.from)?.from, into = state === "running" ? [] : around(id, all).filter(other => other !== id && other !== from);
+  let state = landed ? "landed" : end?.state ?? "running";
+  const from = steps.find(e => e.from)?.from, into = around(id, all).filter(other => other !== id && other !== from);
+  if (state === "running" && into.length) state = "interrupted"; // trib was stopped before it could say so
   for (const w of work.values()) w.again = !w.how && all.some(e => e.branch === w.branch && into.includes(e.run));
   const last = inOrder.findLast(e => e.run === id) ?? inOrder.at(-1);
   // Checks that didn't get to an answer were still running when it ended.
@@ -63,6 +64,7 @@ export function headlineOf(run) {
       return `Landed ${landed.length === 1 ? landed[0].title : `${landed.length} together`}${rest ? `, ${rest} didn’t` : ""}`;
     }
     case "running": return `Checking ${them}`;
+    case "passed": return `${them} passed, to land next`;
     case "split": return `${them} ${failed}, so trib tried fewer`;
     case "failed": return `${them}: ${run.failed.length ? `${list(run.failed)} failed` : "couldn’t land"}`;
     case "stopped": return `${them} ${failed}, and so does the branch by itself`;
@@ -77,6 +79,7 @@ export function outcomeOf(w, run) {
   if (w.how === "returned") return "handed back";
   if (w.how === "held") return "held";
   if (run.state === "running") return "";
+  if (run.state === "passed") return "passed";
   return w.again ? "tried again" : "went back in the queue";
 }
 

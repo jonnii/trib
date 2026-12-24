@@ -27,6 +27,7 @@ type simOptions struct {
 	seed                 uint64
 	crashEventKind       string
 	clients, works       int  // how many clients there are, and how much each of them does
+	groups               int  // batches of work tried at once
 	quarantines, reverts bool // what the watcher does about a broken main
 	declared             bool // checks say which files they need
 	later                bool // there is a second, slower stage
@@ -695,6 +696,7 @@ func (w *world) watch() {
 				}
 			}()
 		}
+		t.together = w.groups
 		t.quarantines, t.reverts, t.schedule.interval = w.quarantines, w.reverts, 20*time.Minute
 		w.say("watcher", "starts")
 		w.mu.Lock()

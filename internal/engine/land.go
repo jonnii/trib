@@ -175,6 +175,10 @@ func (t *Trib) answer(ctx context.Context, target, branch, request string, say f
 	case mine.State == "held":
 		say("waiting: " + mine.Why)
 	case mine.State == "checking":
+		if mine.Among > 0 {
+			say(fmt.Sprintf("checking it merged with %s, in a group of %d beside others", target, mine.Among))
+			break
+		}
 		line := "checking it merged with " + target
 		if detail := q.Worker.progressText(); detail != "" {
 			line += ", " + detail
