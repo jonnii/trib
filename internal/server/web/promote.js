@@ -13,8 +13,32 @@ const waiting = (data, stage) => data.asked?.find(a => a.stage === stage);
 // ready lists the stages that something could be promoted to, for what needs a person.
 export function ready(data) {
   return data.stages.filter(s => s.environment?.ready && s.environment.running && s.environment.deploys && !underWay(data, s)).map(s => ({
-    key: `promote ${s.name}`, title: `Ready for ${s.name}`, note: `Running ${short(s.environment.running)} · ${short(s.environment.ready)} passed ${s.environment.after}`,
+    key: `promote ${s.name}`, title: `Ready to promote to ${s.name}`, note: `Running ${short(s.environment.running)} · ${short(s.environment.ready)} passed ${s.environment.after}`,
     promote: s.name, go: `Review ${plural(s.environment.newer, "change")}` }));
+}
+
+const trouble = { failed: " (failed)", stuck: " (can’t be checked)", quiet: " (gone quiet)" };
+
+// held says what the commits wait for that can't go to a stage yet, or nothing if there are none.
+function held(data, s) {
+  const e = s.environment, before = data.stages.slice(0, data.stages.findIndex(o => o.name === e.after) + 1);
+  let counted = 0; // how many of the newest commits wait for an earlier stage
+  const parts = before.flatMap(o => {
+    const n = Math.min(o.behind, e.behind) - counted;
+    if (n <= 0) return [];
+    counted += n;
+    return [[n, `${o.name}${trouble[o.state] ?? ""}`]];
+  }).reverse();
+  return parts.map(([n, what], i) => i ? `${n} for ${what}` : `${plural(n)} ${n > 1 ? "wait" : "waits"} for ${what}`).join(", ");
+}
+
+// offer is what the line of a stage in the river says about promoting to it, if trib can.
+export function offer(data, s) {
+  const e = s.environment;
+  if (!e?.deploys) return null;
+  const busy = underWay(data, s);
+  return { stage: s.name, ready: Boolean(e.ready) && !busy, note: busy ? `deploying ${short(busy.commit)}`
+    : e.ready ? `${plural(e.newer)} ready` : held(data, s) || (e.same ? "nothing newer needs to go there" : "nothing newer to promote") };
 }
 
 export const underWay = (data, s) => waiting(data, s.name) || last(s.environment)?.ended === undefined && last(s.environment);
@@ -149,7 +173,7 @@ export function view(data) {
   const relied = m.changes.filter(c => !c.gone && c.proof.length && c.proof.every(p => p.by === "commit")).length;
   const sums = [`${plural(m.changes.length, "change")}, ${plural(m.files, "file")}, +${m.added} −${m.cut}`,
     relied ? `${relied} rely on checks that whoever made them ran` : ""].filter(Boolean).join(". ");
-  const busy = stage ? going(data, stage) : "";
+  const busy = stage ? going(data, stage) : "", later = stage?.environment ? held(data, stage) : "";
   const p = stage && last(stage.environment);
   let follow = null;
   if (busy && !waiting(data, m.stage) && /^https:\/\//.test(p?.url ?? "")) {
@@ -166,6 +190,7 @@ export function view(data) {
     el("p", "detail", `This commit: ${proven(m.proof)}.`),
     ...(m.look.length ? [el("h3", "part", "Worth a look"), el("ul", "look", ...m.look.map(l => el("li", "", l)))] : []),
     busy ? el("p", "why", busy, " ", follow) : null, error, decide(data, m),
+    later ? el("p", "detail", `Not ready for ${m.stage} yet: ${later}.`) : null,
     ...(m.changes.length ? [el("h3", "part", m.back ? "It would take away" : "It would bring"), ...m.changes.map(change),
       looking.diff == null ? press("View diff", "diff", "fold") : el("div", "", el("h3", "part", "Diff"), ...byFile(looking.diff))] : [])];
 }

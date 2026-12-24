@@ -144,11 +144,11 @@ function ask(n) {
 
 function asks(all) {
   if (!all.length) return [];
-  const rest = all.slice(asksAtFirst());
+  const rest = all.length - asksAtFirst(), open = view.open.has("asks");
+  const fold = rest > 0 ? button(open ? "Show fewer" : `Show ${rest} more`, "asks") : null;
   return [el("h2", "", `Needs attention · ${all.length}`,
     all.length > 1 && all.some(n => n.piece?.above.length) ? el("span", "detail", " biggest blocker first") : null),
-  el("ul", "", ...all.slice(0, asksAtFirst()).map(ask)),
-  rest.length ? more("asks", `Show ${rest.length} more`, el("ul", "", ...rest.map(ask))) : null];
+  el("ul", "", ...(open ? all : all.slice(0, asksAtFirst())).map(ask)), fold];
 }
 
 // A running deployment can be ahead of the last verified commit.
@@ -226,7 +226,7 @@ function drawWork(bad) {
   const gate = gateOf(data);
   put($("stages"), data.stages.map(s => s.name === gate?.name ? stageButton(gate, true) : stageButton(s, false)));
   $("work").hidden = false;
-  put($("asks"), asks([...needs(data, pieces), ...ready(data)]));
+  put($("asks"), asks([...ready(data), ...needs(data, pieces)]));
 
   const matches = upper.length ? matcher(view.find) : null, stretch = upper.find(s => s.key === view.show);
   const about = pickedOf(matches);
@@ -414,6 +414,12 @@ $("list").addEventListener("change", e => {
 });
 
 $("close").addEventListener("click", () => show("events"));
+$("asks").addEventListener("click", e => {
+  if (!e.target.closest("[data-fold]")) return;
+  if (!view.open.delete("asks")) view.open.add("asks");
+  save();
+  draw();
+});
 $("raise").addEventListener("click", () => {
   if (!view.open.delete("events")) view.open.add("events");
   save();

@@ -68,12 +68,18 @@ h2 { font-size: 1.0625rem; line-height: 1.3; }
 .commit:not(.at) .title { color: var(--quiet); }
 .commit .detail { font-size: .8125rem; }
 .commit .note { flex-basis: 100%; margin-top: -.375rem; padding-bottom: .5rem; }
+.commit .note + .note { margin-top: -.5rem; }
 .commit .note.bad { color: var(--bad); }
 .labels { display: flex; flex-wrap: wrap; max-width: 100%; }
 .label { min-height: 44px; padding: 0 .25rem 0 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .label b { display: block; padding: .0625rem .4375rem; border-radius: 5px; color: #fff; background: color-mix(in oklab, var(--level) 62%, #04234a); overflow-wrap: anywhere; }
 .label.bad b { background: light-dark(#c32c2d, #b33a3b); }
 .label[aria-pressed=true] b { box-shadow: 0 0 0 2px var(--picked), 0 0 0 3.5px var(--ink); }
+.promote { min-height: 44px; padding: 0; border: 0; background: none; color: var(--link); font: inherit; font-size: .8125rem; cursor: pointer; }
+.promote b { display: block; padding: .1875rem .625rem; border: 1px solid var(--line); border-radius: 6px; }
+.promote.ready b { border-color: transparent; background: light-dark(#0f4c97, #2b69b5); color: #fff; }
+/* The note under it says how much is waiting. */
+@media (max-width: 720px) { .commit:has(.promote) > .detail:not(.note) { display: none; } }
 #tip { position: absolute; z-index: 2; pointer-events: none; max-width: 15rem; padding: .25rem .5rem; border-radius: 6px; background: var(--ink); color: var(--ground); font-size: .8125rem; line-height: 1.35; }
 
 #pane { margin-top: 1.25rem; scroll-margin-top: 1rem; }

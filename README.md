@@ -486,7 +486,8 @@ production runs 5db743e8, and it passed there
 - Anyone who can push that can promote, agents too, and the name is the one in their git
   settings.
 
-The page shows the same, with every changed line. To let people promote from it too, give
+The page shows the same, with every changed line: choose Promote beside the stage in the
+river, which also says what newer commits still wait for. To let people promote from it too, give
 `trib watch` its address with `-page https://…` and its password in `TRIB_PASSWORD`. Then
 everybody with that password can promote, and trib notes the user name they gave. The page
 still can't write to the repository: `trib watch` asks it what people decided.
