@@ -286,7 +286,7 @@ func TestAConflictIsHandedBackBeforeOtherWorkIsChecked(t *testing.T) {
 		t.Fatal("the check got an answer")
 	}
 	for _, r := range a.queued().Requests {
-		if want := map[string]string{"w3": "returned"}[r.Branch]; want != "" && r.State != want || want == "" && r.State != "waiting" {
+		if want := map[string]QueueState{"w3": "returned"}[r.Branch]; want != "" && r.State != want || want == "" && r.State != "waiting" {
 			t.Errorf("%s is %s: %s", r.Branch, r.State, r.Why)
 		}
 	}

@@ -36,10 +36,10 @@ func Version() string {
 const hotfixCapability = "hotfixes"
 
 type Worker struct {
-	Version      string    `json:"version,omitempty"`
-	Updated      time.Time `json:"updated"`
-	Capabilities []string  `json:"capabilities"`
-	State        string    `json:"state"`
+	Version      string      `json:"version,omitempty"`
+	Updated      time.Time   `json:"updated"`
+	Capabilities []string    `json:"capabilities"`
+	State        WorkerState `json:"state"`
 	// OnlyChecks means that it doesn't land work, so what is in line stays there.
 	OnlyChecks bool          `json:"only_checks,omitempty"`
 	Request    string        `json:"request,omitempty"`
@@ -126,7 +126,7 @@ func (r Repo) workerStatus(branch string, checking *Verdict, requests ...Request
 	if err := r.readReport(protocol.Workers+branch, &w); err != nil || w.Updated.IsZero() {
 		return nil
 	}
-	w.State = "online"
+	w.State = WorkerStateOnline
 	// Older watchers cleared Checking when unrelated work overtook a batch.
 	// Only recover a live check for this exact attempt. Holds and returns win.
 	if checking == nil && w.Request != "" && time.Since(w.Updated) <= quietAfter {
@@ -150,10 +150,10 @@ func (r Repo) workerStatus(branch string, checking *Verdict, requests ...Request
 		w.Request = ""
 	}
 	if checking != nil {
-		w.State = "checking"
+		w.State = WorkerStateChecking
 	}
 	if time.Since(w.Updated) > quietAfter {
-		w.State = "quiet"
+		w.State = WorkerStateQuiet
 		w.Checks, w.Pool = nil, nil
 	}
 	return &w
@@ -171,12 +171,12 @@ func (w *Worker) progressText() string {
 	if w == nil {
 		return ""
 	}
-	if w.State == "quiet" {
+	if w.State == WorkerStateQuiet {
 		return "worker reports stopped"
 	}
 	var parts []string
 	for _, c := range w.Checks {
-		state := c.State
+		state := string(c.State)
 		if c.Evidence != "" {
 			state = "proven"
 		}

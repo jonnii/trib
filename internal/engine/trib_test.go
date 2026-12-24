@@ -1046,7 +1046,7 @@ func TestTimingsAreSharedAndOutliveTheProcess(t *testing.T) {
 			t.Errorf("bad timing: %+v", timing)
 			continue
 		}
-		got = append(got, timing.By+" "+a.git("log", "-1", "--format=%s", timing.Commit)+" "+timing.Checks[0].State)
+		got = append(got, timing.By+" "+a.git("log", "-1", "--format=%s", timing.Commit)+" "+string(timing.Checks[0].State))
 	}
 	slices.Sort(got) // commit times are only good to a second
 	if want := []string{"commit fix passed", "run broken failed", "run first passed"}; !slices.Equal(got, want) {
@@ -1111,7 +1111,7 @@ func TestReportsThatStopOrGoOutOfDate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for want, r := range map[string]Report{
+	for want, r := range map[StageState]Report{
 		"checking": {Target: head, State: "checking", Updated: time.Now()},
 		"quiet":    {Target: head, State: "checking", Updated: time.Now().Add(-time.Hour)},
 		"failed":   {Target: head, State: "failed", Updated: time.Now().Add(-time.Hour)},

@@ -57,7 +57,7 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 		// Unless it turned out that this check can pass when it shouldn't.
 		distrusted := t.doubts(c)
 		if seen && !distrusted {
-			note(i, func(s *CheckStatus) { s.State = "passed" })
+			note(i, func(s *CheckStatus) { s.State = CheckStatePassed })
 			if c.evidence == "" {
 				mu.Lock()
 				trailers[i] = afterFailures(trailer(c.name, c.key, took), t.failed[c.key].count)
@@ -78,10 +78,10 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 		}
 		t.giveWay()
 		turn := func(running bool) {
-			state, started := "waiting", (*time.Time)(nil)
+			state, started := CheckStateWaiting, (*time.Time)(nil)
 			if running {
 				now := time.Now()
-				state, started = "running", &now
+				state, started = CheckStateRunning, &now
 			}
 			note(i, func(s *CheckStatus) { s.State, s.Started, s.Evidence = state, started, "" })
 		}
@@ -123,12 +123,12 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 			defer mu.Unlock()
 			if err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", c.name, err))
-				note(i, func(s *CheckStatus) { s.State, s.Started = "waiting", nil })
+				note(i, func(s *CheckStatus) { s.State, s.Started = CheckStateWaiting, nil })
 				return
 			}
-			word, state := "pass", "passed"
+			word, state := "pass", CheckStatePassed
 			if !res.Passed {
-				word, state, failed = "FAIL", "failed", append(failed, c)
+				word, state, failed = "FAIL", CheckStateFailed, append(failed, c)
 				twice = twice && res.Twice
 			}
 			note(i, func(s *CheckStatus) { s.State, s.Seconds = state, res.Run.Seconds() })

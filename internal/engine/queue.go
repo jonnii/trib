@@ -39,11 +39,11 @@ type Request struct {
 	Time      time.Time     `json:"time"` // when it was handed over
 	// State is waiting, checking, held or returned. Held work waits for something it
 	// builds on: a branch, or commits that trib hasn't decided about. Returned work is no longer in line.
-	State string    `json:"state"`
-	Since time.Time `json:"since"`            // when that state began
-	On    string    `json:"on,omitempty"`     // the branch it is stacked on, if that hasn't landed either
-	Why   string    `json:"why,omitempty"`    // what has to change before it can land
-	Log   string    `json:"output,omitempty"` // the end of what the failing checks printed
+	State QueueState `json:"state"`
+	Since time.Time  `json:"since"`            // when that state began
+	On    string     `json:"on,omitempty"`     // the branch it is stacked on, if that hasn't landed either
+	Why   string     `json:"why,omitempty"`    // what has to change before it can land
+	Log   string     `json:"output,omitempty"` // the end of what the failing checks printed
 	// Checks are the ones that failed, if it was handed back for that.
 	Checks []string `json:"checks,omitempty"`
 	Pull   *Pull    `json:"pull,omitempty"`
@@ -232,17 +232,17 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 	for i := range requests {
 		q := &requests[i]
 		if v := verdict(rep.Returned, q.id()); v != nil {
-			q.State, q.Since, q.Why, q.Log, q.Checks = "returned", v.Time, v.Why, v.Log, v.Checks
+			q.State, q.Since, q.Why, q.Log, q.Checks = QueueStateReturned, v.Time, v.Why, v.Log, v.Checks
 		} else if v := verdict(rep.Held, q.id()); v != nil {
-			q.State, q.Since, q.Why, q.Log = "held", v.Time, v.Why, v.Log
+			q.State, q.Since, q.Why, q.Log = QueueStateHeld, v.Time, v.Why, v.Log
 		} else if v := verdict(rep.Behind, q.id()); v != nil {
-			q.State, q.Since, q.Why = "held", v.Time, v.Why
+			q.State, q.Since, q.Why = QueueStateHeld, v.Time, v.Why
 			q.BlockedBy, q.Restack = v.BlockedBy, v.Restack
 			if v.Refused {
-				q.State = "returned"
+				q.State = QueueStateReturned
 			}
 		} else if rep.Checking != nil && (rep.Checking.Request == q.id() || slices.Contains(rep.With, q.id())) {
-			q.State, q.Since = "checking", rep.Checking.Time
+			q.State, q.Since = QueueStateChecking, rep.Checking.Time
 		}
 	}
 	worker := t.repo.workerStatus(branch, rep.Checking, requests...)
@@ -250,7 +250,7 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 	for i := range requests {
 		if details {
 			requests[i].On, requests[i].OnSource = u.on(requests[i].Branch, rep.Stacks)
-		} else if requests[i].State != "held" && requests[i].State != "returned" {
+		} else if requests[i].State != QueueStateHeld && requests[i].State != QueueStateReturned {
 			continue
 		}
 		if requests[i].Pull, err = t.repo.pull(rep.Pulls, requests[i].Branch, requests[i].SHA); err == nil && requests[i].Pull == nil {

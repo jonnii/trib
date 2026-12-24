@@ -63,7 +63,7 @@ type Report struct {
 type CheckStatus struct {
 	TypicalSeconds float64    `json:"typical_seconds,omitempty"`
 	Name           string     `json:"name"`
-	State          string     `json:"state"`              // waiting, running, passed or failed
+	State          CheckState `json:"state"`              // waiting, running, passed or failed
 	Evidence       string     `json:"evidence,omitempty"` // the commit that proves it, if it didn't have to run
 	Started        *time.Time `json:"started,omitempty"`
 	Seconds        float64    `json:"seconds,omitempty"`
@@ -243,9 +243,9 @@ func (r *reporter) problem(err error) {
 func checkStatuses(checks []plannedCheck) []CheckStatus {
 	statuses := make([]CheckStatus, len(checks))
 	for i, c := range checks {
-		statuses[i] = CheckStatus{Name: c.name, State: "waiting"}
+		statuses[i] = CheckStatus{Name: c.name, State: CheckStateWaiting}
 		if c.evidence != "" {
-			statuses[i].State, statuses[i].Evidence = "passed", c.evidence
+			statuses[i].State, statuses[i].Evidence = CheckStatePassed, c.evidence
 		}
 	}
 	return statuses

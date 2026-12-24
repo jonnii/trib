@@ -48,7 +48,7 @@ func (f *fixture) mustTick() {
 }
 
 // wantState checks how the only work in line is doing.
-func (f *fixture) wantState(state, why string) {
+func (f *fixture) wantState(state QueueState, why string) {
 	f.t.Helper()
 	q := f.queued()
 	if len(q.Requests) != 1 || q.Requests[0].State != state || !strings.Contains(q.Requests[0].Why, why) {

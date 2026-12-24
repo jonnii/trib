@@ -107,7 +107,7 @@ func writeMetrics(w io.Writer, s *engine.Snapshot, h *landingHistogram) {
 	}
 	family("stage_state", "One for the current state of the stage, zero otherwise.", "gauge")
 	for _, stage := range s.Stages {
-		for _, state := range []string{"passed", "waiting", "checking", "failed", "stuck", "quiet"} {
+		for _, state := range engine.StageStates() {
 			fmt.Fprintf(w, "trib_stage_state{stage=\"%s\",state=\"%s\"} %d\n", escapeLabel.Replace(stage.Name), state, flag(stage.State == state))
 		}
 	}
@@ -128,9 +128,9 @@ func writeMetrics(w io.Writer, s *engine.Snapshot, h *landingHistogram) {
 		return
 	}
 	gauge("queue_stopped", "One if a stop or queue error prevents landing.", flag(q.Stopped != nil || q.Error != ""))
-	states := []string{"waiting", "held", "checking", "returned"}
-	counts := map[string]int{}
-	oldest := map[string]float64{}
+	states := engine.QueueStates()
+	counts := map[engine.QueueState]int{}
+	oldest := map[engine.QueueState]float64{}
 	for _, r := range q.Requests {
 		counts[r.State]++
 		if !r.Time.IsZero() {
