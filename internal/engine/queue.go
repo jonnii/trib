@@ -284,6 +284,14 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 	return q, nil
 }
 
+// blocked reports whether a verdict keeps this attempt out of both the
+// next batch and the work allowed to overtake it. A new request for the
+// same commit gets its own verdict.
+func (r *QueueReport) blocked(q Request) bool {
+	id := q.id()
+	return verdict(r.Returned, id) != nil || verdict(r.Held, id) != nil || verdict(r.Behind, id) != nil
+}
+
 func verdict(among []Verdict, request string) *Verdict {
 	i := slices.IndexFunc(among, func(v Verdict) bool { return v.Request == request })
 	if i < 0 {

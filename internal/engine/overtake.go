@@ -159,7 +159,7 @@ func (o *overtaking) look(ctx context.Context) error {
 		if o.stopped() {
 			break // the batch shouldn't have to wait for this
 		}
-		if o.seen[q.SHA+o.head] || verdict(o.report.Returned, q.id()) != nil || verdict(o.report.Held, q.id()) != nil || verdict(o.report.Behind, q.id()) != nil {
+		if o.seen[q.SHA+o.head] || o.report.blocked(q) {
 			continue
 		}
 		next, tree, err := o.with(tip, q, nil)
