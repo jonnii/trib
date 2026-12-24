@@ -591,6 +591,9 @@ trib saying so. For that, `trib watch` needs to know the page (`-page`, as for
 [promoting](https://jonnii.github.io/trib/stages/#promoting)): it then tells the page whenever it did something. Otherwise, or if
 that doesn't get through, the page looks every few seconds while someone has it open.
 
+A tab that was open when `trib serve` was replaced says so if the new version has another page,
+and offers to reload. It never reloads by itself. A reload keeps what you were looking at.
+
 The page never writes to the repository and only accepts connections from the machine it runs on. To
 let others in, set `TRIB_PASSWORD` to at least 20 random characters and pass an
 address such as `-addr 0.0.0.0:7337`. The browser asks for the password, and any
