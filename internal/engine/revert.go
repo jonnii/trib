@@ -91,7 +91,7 @@ func (r Repo) commitTree(ctx context.Context, message, tree string, parents ...s
 	for _, p := range parents {
 		args = append(args, "-p", p)
 	}
-	return r.gitInput(ctx, message, args...)
+	return r.commands().Input(ctx, message, args...)
 }
 
 // reverts returns the commit that another one reverts, if trib made that one.

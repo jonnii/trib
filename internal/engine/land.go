@@ -15,7 +15,7 @@ import (
 // again carries on waiting, unless the work was handed back: then it tries again. It
 // waits for as long as limit says, or until there is an answer if that is 0.
 func (t *Trib) Land(ctx context.Context, target, title string, wait bool, limit, every time.Duration) error {
-	branch, err := t.repo.currentBranch()
+	branch, err := t.repo.commands().CurrentBranch(ctx)
 	if err != nil {
 		return errors.New("not on a branch, so there is nothing to hand over; make one with git switch -c")
 	}

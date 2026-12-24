@@ -136,7 +136,7 @@ func TestBranchAndTagShareName(t *testing.T) {
 	for _, name := range []string{"main", "origin/main"} {
 		a.git("tag", name, old)
 		a.local = name == "main"
-		if got, err := a.repo.currentBranch(); err != nil || got != "main" {
+		if got, err := a.repo.commands().CurrentBranch(t.Context()); err != nil || got != "main" {
 			t.Fatalf("current branch = %q, %v", got, err)
 		}
 		s, err := a.Snapshot(t.Context(), "main")
