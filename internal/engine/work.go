@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -62,6 +63,8 @@ func (t *Trib) Work(ctx context.Context, watcher, password string, take map[stri
 	host, _ := os.Hostname()
 	w := &workshop{Trib: t, client: workClient, password: password, base: strings.TrimSuffix(watcher, "/"),
 		offer: Offer{Name: fmt.Sprintf("%s-%s", host, strings.ToLower(rand.Text()[:6])), Take: take, Most: most}}
+	limit, _ := os.ReadFile("/sys/fs/cgroup/cpu.max")
+	fmt.Fprintf(w.out, "worker %s: %d logical CPUs, GOMAXPROCS=%d, cpu.max=%q\n", w.offer.Name, runtime.NumCPU(), runtime.GOMAXPROCS(0), strings.TrimSpace(string(limit)))
 	w.run(ctx)
 	return nil
 }
@@ -109,7 +112,8 @@ type workshop struct {
 	jobs     sync.WaitGroup
 
 	mu      sync.Mutex
-	trouble time.Time // when this machine last couldn't run something
+	running map[*SentJob]int // peak concurrent jobs during each assignment, including itself
+	trouble time.Time        // when this machine last couldn't run something
 }
 
 // workClient has no time limit, since a job has none.
@@ -152,6 +156,8 @@ func (w *workshop) next(ctx context.Context) (*SentJob, error) {
 // nobody wants the answer.
 func (w *workshop) do(leaving context.Context, sent *SentJob) {
 	job := sent.Job
+	finish := w.measure(sent)
+	defer finish()
 	fmt.Fprintf(w.out, "  run   %-12s on %s\n", job.Check, short(job.Commit))
 	ctx, stop := context.WithCancelCause(leaving)
 	defer stop(nil)
@@ -293,4 +299,48 @@ func (n *slotNumbers) back(i int) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.used[i] = false
+}
+
+// measure counts overlapping assignments, including ones that are cancelled.
+// cpu.stat is cumulative across the whole cgroup. A delta describes the
+// worker during the job, and cannot be attributed to the check alone.
+func (w *workshop) measure(sent *SentJob) func() {
+	start := time.Now()
+	before := throttled()
+	w.mu.Lock()
+	if w.running == nil {
+		w.running = make(map[*SentJob]int)
+	}
+	w.running[sent] = 1
+	for job, peak := range w.running {
+		w.running[job] = max(peak, len(w.running))
+	}
+	w.mu.Unlock()
+	return func() {
+		w.mu.Lock()
+		peak := w.running[sent]
+		delete(w.running, sent)
+		w.mu.Unlock()
+		throttle := ""
+		if after := throttled(); before >= 0 && after >= before {
+			throttle = ", cgroup throttled " + (after - before).String()
+		}
+		fmt.Fprintf(w.out, "  worker %s %s on %s: elapsed %s, peak jobs %d%s\n", w.offer.Name, sent.Job.Check, short(sent.Job.Commit), round(time.Since(start)), peak, throttle)
+	}
+}
+
+func throttled() time.Duration {
+	data, _ := os.ReadFile("/sys/fs/cgroup/cpu.stat")
+	return throttleTime(string(data))
+}
+
+func throttleTime(stat string) time.Duration {
+	for line := range strings.SplitSeq(stat, "\n") {
+		if value, ok := strings.CutPrefix(line, "throttled_usec "); ok {
+			if n, err := strconv.ParseInt(value, 10, 64); err == nil && n >= 0 {
+				return time.Duration(n) * time.Microsecond
+			}
+		}
+	}
+	return -1
 }
