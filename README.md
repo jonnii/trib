@@ -1,4 +1,9 @@
-# trib
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="doc/src/assets/logo-dark.svg">
+    <img src="doc/src/assets/logo.svg" alt="trib" height="56">
+  </picture>
+</h1>
 
 **[Read the docs](https://jonnii.github.io/trib/)**
 

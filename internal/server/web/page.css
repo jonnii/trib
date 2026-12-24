@@ -30,6 +30,7 @@ code, .sha { font: .8125rem/1.5 ui-monospace, monospace; }
 h1, h2, h3, p, ul { margin: 0; padding: 0; }
 ul { list-style: none; }
 header { display: flex; align-items: baseline; gap: 1rem; }
+header img { align-self: center; margin-right: -.375rem; }
 h1 { flex: 1; font-size: 1rem; }
 #fresh, .detail { color: var(--quiet); font-size: .875rem; font-weight: 400; }
 #outdated { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; padding: .5rem .5rem .5rem 1rem; border-radius: 12px; background: var(--shoal); }
