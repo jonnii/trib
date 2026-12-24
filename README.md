@@ -995,7 +995,8 @@ Open it and add a project by its address. For each one you get:
 
 Checks never run on the host itself, so a project needs a worker before anything happens. Workers
 connect to the page's address, so they can be anywhere. A worker has the password of one project,
-and can't reach another one. `trib init` in a repository drafts its `trib.yaml`.
+and can't reach another one. It says how a check goes in many short calls, so a proxy on the way
+that cuts off long ones does no harm. `trib init` in a repository drafts its `trib.yaml`.
 
 Each project runs as its own `trib watch` and `trib serve`, so one that breaks leaves the others
 alone. Settings and clones are in `/data`, or in `-dir` for `trib host` without the image. Keep that

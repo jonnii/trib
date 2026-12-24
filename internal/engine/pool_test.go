@@ -6,10 +6,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -231,6 +235,62 @@ func TestAJobSurvivesItsWorker(t *testing.T) {
 	if !slices.Equal(said, []bool{true, false, true}) {
 		t.Errorf("want it to say that it runs, waits and runs again, got %v", said)
 	}
+}
+
+// Between the two there can be something that passes on what a worker says only once it is
+// done, and that ends whatever takes long.
+func TestAJobCanTakeLongerThanACall(t *testing.T) {
+	a, b := twoMachines(t)
+	p, address := pooled(t, b)
+	p.quiet = 500 * time.Millisecond
+	at, err := url.Parse(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := httputil.NewSingleHostReverseProxy(at)
+	var calls atomic.Int32
+	between := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, JobPath) {
+			calls.Add(1)
+			ctx, cancel := context.WithTimeout(r.Context(), 400*time.Millisecond)
+			defer cancel()
+			defer context.AfterFunc(ctx, func() { http.NewResponseController(w).SetReadDeadline(time.Now()) })()
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				http.Error(w, "that took too long", http.StatusRequestTimeout)
+				return
+			}
+			r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	defer between.Close()
+	ctx, stop := context.WithCancel(context.Background())
+	w := &workshop{Trib: a.Trib, client: workClient, base: between.URL, password: testPassword, beat: 20 * time.Millisecond, callFor: 100 * time.Millisecond,
+		offer: Offer{Name: "a", Take: map[string]int{"fast": 1}, Most: 1}}
+	done := make(chan struct{})
+	go func() { defer close(done); w.run(ctx, ctx) }()
+	defer func() { stop(); <-done }()
+	dir := t.TempDir()
+	res, err := p.Run(context.Background(), b.unpushed("echo ran >> "+dir+"/log; sleep 1.5; echo said", "fast"), &bytes.Buffer{})
+	if ran, _ := os.ReadFile(dir + "/log"); err != nil || !res.Passed || string(ran) != "ran\n" || calls.Load() < 5 {
+		t.Errorf("%+v, %v, ran %q in %d calls", res, err, ran, calls.Load())
+	}
+
+	// Nobody wants to know any more, which the next call finds out.
+	ctx2, cancel := context.WithCancel(context.Background())
+	ended := make(chan error, 1)
+	go func() {
+		_, err := p.Run(ctx2, b.unpushed("echo $$ > "+dir+"/pid; sleep 30", "fast"), &bytes.Buffer{})
+		ended <- err
+	}()
+	eventually(t, "it runs", func() bool { data, _ := os.ReadFile(dir + "/pid"); return len(data) > 1 })
+	cancel()
+	<-ended
+	eventually(t, "it stops", func() bool {
+		data, _ := os.ReadFile(dir + "/pid")
+		return exec.Command("kill", "-0", strings.TrimSpace(string(data))).Run() != nil
+	})
 }
 
 func TestAJobThatStopsWorkersFails(t *testing.T) {
