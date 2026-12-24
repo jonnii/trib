@@ -61,6 +61,9 @@ To get work onto main, make a branch and stage your changes, then run
       -workers :7338                     run the checks on the workers that connect to that
                                          address, and none here; they need the same
                                          TRIB_WORK_PASSWORD
+      -scale 1-4                         start and stop workers as there is work, within
+                                         these limits
+      -scale-with local                  with this adapter, trib-workers-local
       -clean-every 1h                    how often to check from nothing what has
                                          already passed; 0 for never
   trib work -for http://...:7338         run checks for the trib watch at that address, in a
@@ -138,7 +141,7 @@ func run(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	flags.Usage = func() { fmt.Fprint(flags.Output(), usage) }
 	var ref, stage, checkUser string
-	var workers, watcher, taking string
+	var workers, watcher, taking, scale, scaleWith string
 	var most int
 	var addr string
 	var title, only, from, page string
@@ -180,6 +183,8 @@ func run(ctx context.Context, args []string) error {
 			flags.StringVar(&checkUser, "check-user", "", "")
 			flags.StringVar(&page, "page", "", "")
 			flags.StringVar(&workers, "workers", "", "")
+			flags.StringVar(&scale, "scale", "", "")
+			flags.StringVar(&scaleWith, "scale-with", "", "")
 		}
 		flags.BoolVar(&clean, "clean", false, "")
 		flags.IntVar(&jobs, "jobs", jobs, "")
@@ -285,6 +290,18 @@ func run(ctx context.Context, args []string) error {
 	}
 	if workers != "" {
 		if err := t.Workers(workers, os.Getenv(engine.WorkPasswordVariable)); err != nil {
+			return err
+		}
+	}
+	if (scale != "") != (scaleWith != "") {
+		return errors.New("-scale and -scale-with need each other")
+	}
+	if scale != "" {
+		limits, err := engine.ParseScale(scale)
+		if err != nil {
+			return err
+		}
+		if err := t.Scale(scaleWith, limits); err != nil {
 			return err
 		}
 	}

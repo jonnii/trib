@@ -276,6 +276,9 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 	remote, err := t.repo.hasRemote()
 	remote = remote && err == nil && !t.local
 	defer t.page.start(ctx)()
+	if p, ok := t.backend.(*Pool); ok && p.scale != nil {
+		go p.scale(ctx)
+	}
 	var seen *observer
 	if remote {
 		defer t.startRecording(ctx, branch)()
