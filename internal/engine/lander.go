@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jonnii/trib/internal/git"
 )
 
 // maxTogether is the most work that lands on the same checks.
@@ -28,11 +30,7 @@ type lander struct {
 	published     string // the report the remote has
 	about         map[string]Request
 
-	most     int           // how much work to try at once
-	landed   int           // how much landed since some was last handed back
-	suspects []string      // requests that failed together
-	doubted  string        // the files they failed with
-	broken   string        // the newest commit, if it fails without any more work
+	batch    batchPolicy
 	examined string        // the newest commit, if it fails and the last verified one doesn't
 	every    time.Duration // how soon to try again whether a stopped line can start
 
@@ -168,7 +166,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	})
 	// A previously suspected child may now be waiting for its parent.
 	// It must not keep the parent out of the next batch.
-	l.suspects = slices.DeleteFunc(l.suspects, func(sha string) bool { return !contains(waiting, sha) })
+	l.batch.retain(waiting)
 	if l.report.Stopped != nil {
 		return l.tryNew(ctx, head, waiting)
 	}
@@ -181,7 +179,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 			return busy, err
 		}
 	}
-	work := l.choose(head, slices.Clone(waiting)) // it changes what it gets
+	work := l.batch.choose(head, waiting)
 	if len(work) == 0 {
 		return false, nil
 	}
@@ -218,11 +216,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		if l.back != nil && contains(a.work, l.back.SHA) {
 			l.endQuarantine(a.commits[slices.IndexFunc(a.work, func(q Request) bool { return q.SHA == l.back.SHA })])
 		}
-		l.landed += len(a.work)
-		l.suspects = slices.DeleteFunc(l.suspects, func(request string) bool { return contains(a.work, request) })
-		if len(l.suspects) == 0 {
-			l.most = min(l.most*2, maxTogether)
-		}
+		l.batch.accept(a.work)
 		return true, nil
 	}
 	if a.stopped != nil {
@@ -232,29 +226,18 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	if a.why == "" {
 		return true, nil // the branch moved or has to be verified first, or nothing was left to try
 	}
-	if len(a.work) > 1 && len(a.before) == len(a.failed) && len(a.before) > 0 {
-		// Only work that mends the branch can land, and what comes with it could
-		// hide that. So try each on its own.
-		fmt.Fprintf(l.out, "%s is broken at %s, trying one at a time\n", l.branch, short(head))
-		l.broken, l.suspects = a.head, nil
-		return true, nil
-	}
 	if len(a.work) > 1 {
-		fmt.Fprintf(l.out, "%d together failed, trying fewer\n", len(a.work))
-		l.suspects, l.doubted = nil, a.tree
-		for _, q := range a.work {
-			l.suspects = append(l.suspects, q.SHA)
+		if l.batch.retry(a) {
+			fmt.Fprintf(l.out, "%s is broken at %s, trying one at a time\n", l.branch, short(head))
+		} else {
+			fmt.Fprintf(l.out, "%d together failed, trying fewer\n", len(a.work))
 		}
 		return true, nil
 	}
 	if err := l.refuse(Verdict{Request: a.work[0].id(), Time: time.Now(), Why: a.why, Log: a.output, Checks: names(a.failed)}); err != nil {
 		return false, err
 	}
-	l.suspects = nil
-	if len(a.before) == 0 {
-		// If work fails often, trying a lot at once mostly tells that it failed.
-		l.most, l.landed = min(max(2, l.landed*2), maxTogether), 0
-	}
+	l.batch.reject(len(a.before) == 0)
 	return true, nil
 }
 
@@ -311,22 +294,6 @@ func (l *lander) handBack(v Verdict) {
 
 func contains(work []Request, request string) bool {
 	return slices.ContainsFunc(work, func(q Request) bool { return q.SHA == request })
-}
-
-// choose picks what to try next from the work in line.
-func (l *lander) choose(head string, waiting []Request) []Request {
-	if l.most == 0 {
-		l.most = maxTogether
-	}
-	if l.broken == head {
-		return waiting[:min(len(waiting), 1)]
-	}
-	if len(l.suspects) > 0 {
-		// These failed, but the first half of them may not.
-		n := max(1, len(l.suspects)/2)
-		return slices.DeleteFunc(waiting, func(q Request) bool { return !slices.Contains(l.suspects[:n], q.SHA) })
-	}
-	return waiting[:min(len(waiting), l.most)]
 }
 
 // attempt is what came of trying to land some work.
@@ -429,7 +396,7 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 		if a.before, err = l.failBefore(ctx, head, f.checks); err != nil {
 			return nil, err
 		}
-		if len(a.work) == 1 && len(a.before) == 0 && !f.twice && a.tree != l.doubted {
+		if len(a.work) == 1 && len(a.before) == 0 && !f.twice && a.tree != l.batch.failedTree {
 			// Nobody should have to look into a fluke.
 			fmt.Fprintf(l.out, "%s failed, making sure\n", short(a.work[0].SHA))
 			if trailers, err = l.runChecks(ctx, tip, p.checks, note); err == nil {
@@ -498,20 +465,12 @@ func (l *lander) push(ctx context.Context, head, commit string, work ...Request)
 	if err != nil {
 		return false, err
 	}
-	leases, deletes, changed, err := l.guardRequests(ctx, work)
+	deletes, changed, err := l.guardRequests(ctx, work)
 	if changed || err != nil {
 		return changed, err
 	}
-	updates := fmt.Sprintf("update %s%s %s\n", branchRefs, l.branch, commit)
-	if l.hotfix == "" {
-		updates += fmt.Sprintf("update refs/remotes/%s/%s %s\n", remoteName, l.branch, commit)
-	}
-	pushErr := l.share(ctx, string(data), alongside{
-		leases: leases,
-		// This isn't forced, so it can only add to the branch.
-		refs:    append([]string{commit + ":refs/heads/" + l.branch}, deletes...),
-		updates: updates,
-	})
+	tx := git.Transaction{{Mode: git.FastForward, Ref: "refs/heads/" + l.branch, New: commit}}
+	pushErr := l.share(ctx, string(data), append(tx, deletes...))
 	if pushErr != nil {
 		if err := l.repo.fetch(ctx, l.branch); err != nil {
 			return false, errors.Join(pushErr, err)
@@ -619,7 +578,7 @@ func explain(branch, head string, failed []plannedCheck, before []string) string
 }
 
 // share writes down what a report changes, together with what is alongside.
-func (l *lander) share(ctx context.Context, report string, with alongside) error {
+func (l *lander) share(ctx context.Context, report string, with git.Transaction) error {
 	if l.events == nil {
 		l.events = newRecorder(l.repo, l.branch)
 	}
@@ -673,7 +632,7 @@ func (l *lander) publish(ctx context.Context) error {
 	if string(data) == l.published {
 		return nil
 	}
-	return l.share(ctx, string(data), alongside{})
+	return l.share(ctx, string(data), nil)
 }
 
 // tail keeps the end of a check's output, which is where most tools say what went

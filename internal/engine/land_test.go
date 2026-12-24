@@ -278,7 +278,7 @@ func TestAConflictIsHandedBackBeforeOtherWorkIsChecked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l := &lander{Trib: machine, branch: "main", most: 1}
+	l := &lander{Trib: machine, branch: "main", batch: batchPolicy{limit: 1}}
 	if _, err := l.next(context.Background(), ref); err == nil {
 		t.Fatal("the check got an answer")
 	}

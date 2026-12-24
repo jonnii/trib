@@ -62,7 +62,7 @@ func (t *Trib) LandStack(ctx context.Context, target, title string, wait, previe
 }
 
 func (t stackClient) landStack(ctx context.Context, target, title string, wait, preview, abort bool, limit, every time.Duration) error {
-	branch, err := t.repo.currentBranch()
+	branch, err := t.repo.commands().CurrentBranch(ctx)
 	if err != nil || branch == target {
 		return errors.New("run trib land --stack from the submitted stack tip")
 	}
@@ -228,7 +228,7 @@ func (t *Trib) submitStack(ctx context.Context, target, title string, c stackCan
 	if err != nil {
 		return err
 	}
-	if _, err = t.repo.remoteGit(ctx, "push", "--quiet", "--no-verify", "--force-with-lease="+name+":"+old, remoteName, id+":"+name); err != nil {
+	if _, err = t.repo.commands().Remote(ctx, "push", "--quiet", "--no-verify", "--force-with-lease="+name+":"+old, remoteName, id+":"+name); err != nil {
 		return err
 	}
 	fmt.Fprintf(t.out, "handed over Stackit PR #%d to land on %s\n", c.PR, target)
@@ -250,7 +250,7 @@ func (t stackClient) finishStack(ctx context.Context, target, local string, c st
 			if m.head != c.SHA {
 				return errors.New("the stack request has been replaced")
 			}
-			if _, err := t.repo.remoteGit(ctx, "push", "--quiet", "--no-verify", "--force-with-lease="+m.ref+":"+m.id, remoteName, ":"+m.ref); err != nil {
+			if _, err := t.repo.commands().Remote(ctx, "push", "--quiet", "--no-verify", "--force-with-lease="+m.ref+":"+m.id, remoteName, ":"+m.ref); err != nil {
 				return err
 			}
 		}
@@ -286,7 +286,7 @@ func (t stackClient) resume(ctx context.Context, target string, pr int, limit, e
 		return errors.New("stack recovery needs origin")
 	}
 	name := fmt.Sprintf("refs/pull/%d/head", pr)
-	line, err := t.repo.remoteGit(ctx, "ls-remote", "--refs", remoteName, name)
+	line, err := t.repo.commands().Remote(ctx, "ls-remote", "--refs", remoteName, name)
 	if err != nil {
 		return err
 	}

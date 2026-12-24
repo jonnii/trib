@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jonnii/trib/internal/git"
 )
 
 // Whatever happens to a branch is written down as a series of events. Like all that trib
@@ -271,7 +273,7 @@ func (r Repo) reportBlobs(commits []string) ([]string, error) {
 	for _, commit := range commits {
 		fmt.Fprintf(&ask, "%s:%s\n", commit, reportFile)
 	}
-	out, err := r.gitInput(context.Background(), ask.String(), "cat-file", "--batch")
+	out, err := r.commands().Input(context.Background(), ask.String(), "cat-file", "--batch")
 	if err != nil {
 		return nil, err
 	}
@@ -306,16 +308,9 @@ func parseEvents(datas []string) (all []Event, err error) {
 	return all, nil
 }
 
-// alongside is what has to reach the remote together with some events, or not at all.
-type alongside struct {
-	leases  []string // flags for git push
-	refs    []string // what to push
-	updates string   // for git update-ref --stdin, once that is done
-}
-
 // add writes events down after all that others wrote, and shares the reports that they
 // change.
-func (l *eventLog) add(ctx context.Context, events []Event, with alongside) error {
+func (l *eventLog) add(ctx context.Context, events []Event, with git.Transaction) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	reports := map[string]string{} // the commit that holds each one, by ref
@@ -327,8 +322,7 @@ func (l *eventLog) add(ctx context.Context, events []Event, with alongside) erro
 		if err != nil {
 			return err
 		}
-		push := append([]string{"push", "--quiet", "--no-verify", "--atomic"}, with.leases...)
-		refs, updates := slices.Clone(with.refs), with.updates
+		tx := slices.Clone(with)
 		tip := l.tip
 		if len(batch) > 0 {
 			before := []string{tip}
@@ -345,9 +339,7 @@ func (l *eventLog) add(ctx context.Context, events []Event, with alongside) erro
 				return err
 			}
 			// It only gets there if nobody else wrote something in the meantime.
-			push = append(push, "--force-with-lease="+l.ref+":"+l.tip)
-			refs = append(refs, tip+":"+l.ref)
-			updates += "update " + l.ref + " " + tip + "\n"
+			tx = append(tx, git.RefUpdate{Ref: l.ref, Old: l.tip, New: tip})
 		}
 		for _, e := range events {
 			if e.about == "" {
@@ -363,17 +355,16 @@ func (l *eventLog) add(ctx context.Context, events []Event, with alongside) erro
 					return err
 				}
 			}
-			refs = append(refs, "+"+reports[ref]+":"+ref)
-			updates += "update " + ref + " " + reports[ref] + "\n"
+			tx = append(tx, git.RefUpdate{Mode: git.Force, Ref: ref, New: reports[ref]})
 		}
-		if len(refs) == 0 {
+		if len(tx) == 0 {
 			return nil
 		}
 		unlock := func() {}
-		if len(with.refs) > 0 {
-			unlock = l.repo.lockRefs() // git also updates its own copy of a branch
-		}
-		_, pushErr := l.repo.remoteGit(ctx, slices.Concat(push, []string{remoteName}, refs)...)
+		if len(with) > 0 {
+			unlock = l.repo.lockRefs()
+		} // Git also updates remote-tracking branches.
+		_, pushErr := l.repo.commands().Remote(ctx, tx.PushArgs(remoteName)...)
 		unlock()
 		if pushErr != nil {
 			if err := l.repo.fetchEvents(ctx, l.ref); err != nil {
@@ -391,7 +382,7 @@ func (l *eventLog) add(ctx context.Context, events []Event, with alongside) erro
 			// It got there, and only the answer was lost.
 		}
 		// The next fetch would do this too, but this way it has nothing to bring.
-		if err := l.repo.updateRefs(updates); err != nil {
+		if err := l.repo.updateRefs(localMirrors(tx).UpdateRefInput()); err != nil {
 			return err
 		}
 		if len(batch) > 0 {
@@ -457,14 +448,36 @@ func (l *eventLog) shorten(batch []Event, now state) (kept []Event) {
 
 func (r Repo) fetchEvents(ctx context.Context, ref string) error {
 	defer r.lockRefs()()
-	_, err := r.remoteGit(ctx, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", remoteName, "+"+ref+":"+ref)
+	_, err := r.commands().Remote(ctx, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", remoteName, "+"+ref+":"+ref)
 	return err
+}
+
+// localMirrors maps a successful publication to the refs a fetch would
+// update. Request markers are reconciled by the next fetch, as a client
+// may already have replaced one.
+func localMirrors(tx git.Transaction) git.Transaction {
+	var local git.Transaction
+	for _, u := range tx {
+		if strings.HasPrefix(u.Ref, requestRefs) || strings.HasPrefix(u.Ref, "refs/heads/"+requestBranches) {
+			continue
+		}
+		mirror := func(ref string) { local = append(local, git.RefUpdate{Mode: git.Force, Ref: ref, New: u.New}) }
+		if branch, ok := strings.CutPrefix(u.Ref, "refs/heads/"); ok {
+			mirror(branchRefs + branch)
+			if !isHotfixBranch(branch) {
+				mirror(remoteBranchRef(branch))
+			}
+		} else {
+			mirror(u.Ref)
+		}
+	}
+	return local
 }
 
 // updateRefs does what git update-ref --stdin takes.
 func (r Repo) updateRefs(updates string) error {
 	defer r.lockRefs()()
-	_, err := r.gitInput(context.Background(), updates, "update-ref", "--stdin")
+	_, err := r.commands().Input(context.Background(), updates, "update-ref", "--stdin")
 	return err
 }
 
@@ -529,7 +542,7 @@ func changing(events []Event, about string, now []byte) []Event {
 
 // flush writes down what is pending, and then some events that only happen if what is
 // alongside gets there too.
-func (r *recorder) flush(ctx context.Context, with alongside, events ...Event) error {
+func (r *recorder) flush(ctx context.Context, with git.Transaction, events ...Event) error {
 	r.sending.Lock()
 	defer r.sending.Unlock()
 	r.mu.Lock()
@@ -553,7 +566,7 @@ func (t *Trib) startRecording(ctx context.Context, branch string) (stop func()) 
 	quit, done := make(chan struct{}), make(chan struct{})
 	complained := false
 	send := func(ctx context.Context) bool {
-		err := r.flush(ctx, alongside{})
+		err := r.flush(ctx, nil)
 		if err != nil && ctx.Err() == nil && !complained {
 			fmt.Fprintf(t.out, "couldn't write down what happened: %v\n", err)
 		}

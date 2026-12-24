@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jonnii/trib/internal/git"
 )
 
 // happened lists the events that everybody can see, in short.
@@ -96,7 +98,7 @@ func TestEventsFromTwoWriters(t *testing.T) {
 	ctx := context.Background()
 	logs := []*eventLog{newEventLog(a.repo, "main"), newEventLog(b.repo, "main")}
 	for i := range 10 {
-		if err := logs[i%2].add(ctx, []Event{{Kind: fmt.Sprint(i)}}, alongside{}); err != nil {
+		if err := logs[i%2].add(ctx, []Event{{Kind: fmt.Sprint(i)}}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -112,7 +114,7 @@ func TestEventsAreCutShort(t *testing.T) {
 	ctx := context.Background()
 	writer, reader := newEventLog(a.repo, "main"), newEventLog(b.repo, "main")
 	for range 25 {
-		if err := writer.add(ctx, []Event{{Kind: "small"}}, alongside{}); err != nil {
+		if err := writer.add(ctx, []Event{{Kind: "small"}}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -130,7 +132,7 @@ func TestEventsAreCutShort(t *testing.T) {
 	if n := len(read()); n != 25 {
 		t.Fatalf("read %d events, want 25", n)
 	}
-	if err := writer.add(ctx, make([]Event, 2*keepEvents), alongside{}); err != nil {
+	if err := writer.add(ctx, make([]Event, 2*keepEvents), nil); err != nil {
 		t.Fatal(err)
 	}
 	last := int64(25 + 2*keepEvents) // what comes after that isn't shown
@@ -206,16 +208,16 @@ func TestReportsFollowFromEvents(t *testing.T) {
 	r := newRecorder(a.repo, "main")
 	r.record(changing(nil, "queue/main", []byte(`{"n":1}`))...)
 	r.record(changing([]Event{{Kind: "second"}}, "queue/main", []byte(`{"n":2,"list":["x"]}`))...)
-	if err := r.flush(ctx, alongside{}, changing(nil, "live/fast", []byte(`{"n":3}`))...); err != nil {
+	if err := r.flush(ctx, nil, changing(nil, "live/fast", []byte(`{"n":3}`))...); err != nil {
 		t.Fatal(err)
 	}
 	r.record(changing([]Event{{Kind: "third"}}, "queue/main", []byte(`{"n":2,"list":["x","y"]}`))...)
 	// What can't get there takes the events that depend on it along, but not the others.
-	never := alongside{refs: []string{"HEAD~99:refs/heads/main"}}
+	never := git.Transaction{{Mode: git.FastForward, Ref: "refs/heads/main", New: "HEAD~99"}}
 	if err := r.flush(ctx, never, Event{Kind: "never"}); err == nil {
 		t.Fatal("it got there")
 	}
-	if err := r.flush(ctx, alongside{}); err != nil {
+	if err := r.flush(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := b.happened(); !slices.Equal(got, []string{"second", "third"}) {
@@ -237,7 +239,7 @@ func TestReportsFollowFromEvents(t *testing.T) {
 		t.Errorf("the report says %v: %v", queue, err)
 	}
 	// They still do once the older ones are gone, to those who read them before and to others.
-	if err := r.log.add(ctx, make([]Event, 2*keepEvents), alongside{}); err != nil {
+	if err := r.log.add(ctx, make([]Event, 2*keepEvents), nil); err != nil {
 		t.Fatal(err)
 	}
 	b.happened()
@@ -259,7 +261,7 @@ func TestReadersAcrossCompactions(t *testing.T) {
 			writer.since = 2 * keepEvents
 		}
 		events := changing([]Event{{Kind: WorkLanded, Commit: fmt.Sprint(i)}}, "queue/main", fmt.Appendf(nil, `{"n":%d}`, i))
-		if err := writer.add(ctx, events, alongside{}); err != nil {
+		if err := writer.add(ctx, events, nil); err != nil {
 			t.Fatal(err)
 		}
 		if err := b.repo.fetchEvents(ctx, eventRefs+"main"); err != nil {
@@ -297,5 +299,19 @@ func TestShortenKeepsNewestVisibleEvents(t *testing.T) {
 	got := log.shorten(batch, state{})
 	if len(got) != keepEvents+1 || got[0].N != 1 || got[1].N != 2 || got[2].N != 4 || got[keepEvents-1].N != keepEvents+1 || got[keepEvents].Kind != Noted || got[keepEvents].N != keepEvents+3 {
 		t.Fatal("lost or reordered events at the batch boundary")
+	}
+}
+
+func TestLocalMirrors(t *testing.T) {
+	tx := git.Transaction{
+		{Mode: git.FastForward, Ref: "refs/heads/main", New: "merge"},
+		{Ref: requestRefs + "main/topic", Old: "marker"},
+		{Ref: "refs/heads/" + requestBranches + "main/other", Old: "marker"},
+		{Ref: "refs/heads/" + hotfixBranch("prod"), Old: "tip"},
+		{Ref: eventRefs + "main", Old: "last", New: "next"},
+	}
+	want := "update refs/trib/branches/main merge\nupdate refs/remotes/origin/main merge\ndelete refs/trib/branches/trib/hotfix/prod\nupdate refs/trib/events/main next\n"
+	if got := localMirrors(tx).UpdateRefInput(); got != want {
+		t.Errorf("local mirrors = %q", got)
 	}
 }

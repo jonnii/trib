@@ -544,7 +544,7 @@ func (p *promoter) report(ctx context.Context, stage Stage, rep PromotionReport)
 	if err != nil {
 		return err
 	}
-	err = p.events.flush(ctx, alongside{}, changing(nil, strings.TrimPrefix(doneRefs, tribRefs)+stage.Name, data)...)
+	err = p.events.flush(ctx, nil, changing(nil, strings.TrimPrefix(doneRefs, tribRefs)+stage.Name, data)...)
 	p.page.tell()
 	return err
 }

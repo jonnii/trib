@@ -148,7 +148,7 @@ func TestAnswersAreRemembered(t *testing.T) {
 func TestReportsAreStoredLikeGitWould(t *testing.T) {
 	for _, format := range []string{"sha1", "sha256"} {
 		dir := t.TempDir()
-		r := Repo{dir}
+		r := Repo{Dir: dir}
 		if _, err := r.run("init", "-q", "--object-format="+format); err != nil {
 			t.Fatal(err)
 		}
@@ -158,11 +158,11 @@ func TestReportsAreStoredLikeGitWould(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s: %v", format, err)
 			}
-			blob, err := r.gitInput(ctx, report, "hash-object", "-w", "--stdin")
+			blob, err := r.commands().Input(ctx, report, "hash-object", "-w", "--stdin")
 			if err != nil {
 				t.Fatal(err)
 			}
-			tree, err := r.gitInput(ctx, "100644 blob "+blob+"\t"+reportFile+"\n", "mktree")
+			tree, err := r.commands().Input(ctx, "100644 blob "+blob+"\t"+reportFile+"\n", "mktree")
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -2,12 +2,10 @@ package engine
 
 import (
 	"context"
-
 	"fmt"
 	"os"
 	"path"
 	"path/filepath"
-
 	"slices"
 	"strings"
 	"time"
@@ -27,9 +25,12 @@ func (in input) key(c plannedCheck) string { return evidenceKey(in.tree, c.Comma
 // in, so git deletes those after some weeks.
 const inputTTL = time.Hour
 
-// input returns what a check gets to see of a commit. If it declares its files, that is
-// a commit that has nothing else, not even a history.
+// Planning and status only need the tree to compare evidence.
 func (t *Trib) input(c plannedCheck, commit string) (input, error) {
+	return t.checkInput(c, commit, false)
+}
+
+func (t *Trib) checkInput(c plannedCheck, commit string, checkout bool) (input, error) {
 	tree, err := t.repo.tree(commit)
 	if err != nil || len(c.Files) == 0 || c.all {
 		return input{commit: commit, tree: tree}, err
@@ -40,33 +41,35 @@ func (t *Trib) input(c plannedCheck, commit string) (input, error) {
 		t.inputs.known, t.inputs.since = map[string]input{}, time.Now()
 	}
 	id := fmt.Sprintf("%s %q", tree, c.Files)
-	if in, ok := t.inputs.known[id]; ok {
-		if !in.only {
-			in.commit = commit // another one may have had the same files
+	in, ok := t.inputs.known[id]
+	if !ok {
+		subset, unmatched, err := t.repo.only(tree, c.Files)
+		if err != nil {
+			return input{}, err
 		}
-		return in, nil
-	}
-	in := input{commit: commit, tree: tree}
-	subset, unmatched, err := t.repo.only(tree, c.Files)
-	if err != nil {
-		return in, err
-	}
-	if unmatched != "" {
-		// It may be a typing error, and then the check would miss what it is for.
-		in.note = fmt.Sprintf("%s in its files, so it got all of them", unmatched)
-	} else {
-		in.tree, in.only = subset, true
-		if in.commit, err = t.repo.commitTree(context.Background(), "trib: only the files that a check declares\n", subset); err != nil {
-			return in, err
+		if unmatched != "" {
+			// A typo must never hide files from a check.
+			in.tree, in.note = tree, fmt.Sprintf("%s in its files, so it got all of them", unmatched)
+		} else {
+			in.tree, in.only = subset, true
 		}
+		t.inputs.known[id] = in
 	}
-	t.inputs.known[id] = in
+	if !in.only {
+		in.commit = commit // several commits can have the same tree
+	} else if checkout && in.commit == "" {
+		in.commit, err = t.repo.commitTree(context.Background(), "trib: only the files that a check declares\n", in.tree)
+		if err != nil {
+			return input{}, err
+		}
+		t.inputs.known[id] = in
+	}
 	return in, nil
 }
 
 // job prepares a check to run on a commit.
 func (t *Trib) job(c plannedCheck, commit string) (Job, error) {
-	in, err := t.input(c, commit)
+	in, err := t.checkInput(c, commit, true)
 	job := Job{Check: c.name, Command: c.Run, Commit: in.commit, Env: c.Env, Kind: c.kind, Rank: c.rank}
 	if in.only {
 		job.Files = c.Files
@@ -90,6 +93,10 @@ func pathspecs(patterns []string) (specs []string) {
 // says what is wrong with the patterns. What git needs to treat the files the same way
 // comes along: the .gitignore and .gitattributes in the directories that lead to them.
 func (r Repo) only(tree string, patterns []string) (subset, unmatched string, err error) {
+	return r.selectFiles(tree, patterns, literalPaths(patterns))
+}
+
+func (r Repo) selectFiles(tree string, patterns []string, literal bool) (subset, unmatched string, err error) {
 	tmp, err := os.MkdirTemp("", "trib-index-")
 	if err != nil {
 		return "", "", err
@@ -97,7 +104,14 @@ func (r Repo) only(tree string, patterns []string) (subset, unmatched string, er
 	defer os.RemoveAll(tmp)
 	env := []string{"GIT_INDEX_FILE=" + filepath.Join(tmp, "index")}
 	git := func(input string, args ...string) (string, error) {
-		return r.gitEnv(context.Background(), env, input, args...)
+		return r.commands().RunEnv(context.Background(), env, input, args...)
+	}
+	if literal {
+		entries, why, err := r.literalEntries(tree, patterns)
+		if err != nil || why != "" {
+			return "", why, err
+		}
+		return writeSubset(git, entries)
 	}
 	if _, err := git("", "read-tree", tree); err != nil {
 		return "", "", err
@@ -141,9 +155,13 @@ func (r Repo) only(tree string, patterns []string) (subset, unmatched string, er
 	if err := os.Remove(filepath.Join(tmp, "index")); err != nil {
 		return "", "", err
 	}
-	if _, err := git(entries.String(), "update-index", "-z", "--index-info"); err != nil {
+	return writeSubset(git, entries.String())
+}
+
+func writeSubset(git func(string, ...string) (string, error), entries string) (string, string, error) {
+	if _, err := git(entries, "update-index", "-z", "--index-info"); err != nil {
 		return "", "", err
 	}
-	subset, err = git("", "write-tree")
+	subset, err := git("", "write-tree")
 	return subset, "", err
 }

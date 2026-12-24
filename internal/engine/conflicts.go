@@ -35,7 +35,7 @@ func (t *Trib) Conflicts(ctx context.Context, branch string, asJSON bool) error 
 	if err != nil {
 		return err
 	}
-	current, err := t.repo.currentBranch()
+	current, err := t.repo.commands().CurrentBranch(ctx)
 	if err != nil && exitCode(err) != 1 {
 		return err
 	}
@@ -63,7 +63,7 @@ func (t *Trib) Conflicts(ctx context.Context, branch string, asJSON bool) error 
 	if parent != "" {
 		u := s.Queue.unlanded
 		if sha := u.finished(parent); sha != "" {
-			_, err := t.repo.gitContext(ctx, "merge-base", "--is-ancestor", sha, head)
+			_, err := t.repo.commands().Run(ctx, "merge-base", "--is-ancestor", sha, head)
 			if exitCode(err) == 1 {
 				p.Restack = parent
 			} else if err != nil {
@@ -85,7 +85,7 @@ func (t *Trib) Conflicts(ctx context.Context, branch string, asJSON bool) error 
 		// attribute those changes to HEAD. A rename can put a conflict on
 		// a path we didn't edit, so confirm it also conflicts without us.
 		if own == nil {
-			paths, err := t.repo.gitContext(ctx, "diff", "--name-only", "--no-renames", "-z", target+"..."+head)
+			paths, err := t.repo.commands().Run(ctx, "diff", "--name-only", "--no-renames", "-z", target+"..."+head)
 			if err != nil {
 				return err
 			}
@@ -136,7 +136,7 @@ func (t *Trib) Conflicts(ctx context.Context, branch string, asJSON bool) error 
 }
 
 func (c *comparison) compare(ctx context.Context, r Repo, head string) error {
-	base, err := r.gitContext(ctx, "merge-base", c.SHA, head)
+	base, err := r.commands().Run(ctx, "merge-base", c.SHA, head)
 	if exitCode(err) == 1 {
 		c.Unrelated = true
 		return nil
@@ -149,7 +149,7 @@ func (c *comparison) compare(ctx context.Context, r Repo, head string) error {
 	}
 	// Ask Git even when the two sets of paths are disjoint. Directory renames
 	// and file/directory conflicts can involve different names on each side.
-	out, err := r.gitContext(ctx, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", c.SHA, head)
+	out, err := r.commands().Run(ctx, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", c.SHA, head)
 	blocked := map[string]bool{}
 	if exitCode(err) == 1 {
 		_, names, _ := strings.Cut(out, "\x00")
@@ -167,7 +167,7 @@ func (c *comparison) compare(ctx context.Context, r Repo, head string) error {
 	}
 	changed := map[string]bool{}
 	for i, tip := range []string{head, c.SHA} {
-		files, err := r.gitContext(ctx, "diff", "--no-renames", "--name-only", "-z", base, tip)
+		files, err := r.commands().Run(ctx, "diff", "--no-renames", "--name-only", "-z", base, tip)
 		if err != nil {
 			return err
 		}

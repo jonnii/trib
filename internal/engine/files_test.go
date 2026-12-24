@@ -349,3 +349,23 @@ stages: [{name: fast, checks: [web]}]
 		t.Errorf("%v is still said to need more", s.Short)
 	}
 }
+
+func TestOnlyJobsNeedFilteredCommits(t *testing.T) {
+	f := newFixture(t)
+	f.withParts(parts)
+	c := plannedCheck{name: "web", Check: Check{Files: []string{"web"}}}
+	head := f.git("rev-parse", "HEAD")
+	in, err := f.input(c, head)
+	if err != nil || in.commit != "" || !in.only || in.tree == "" {
+		t.Fatal(in, err)
+	}
+	job, err := f.job(c, head)
+	if err != nil || job.Commit == "" || f.git("rev-parse", job.Commit+"^{tree}") != in.tree {
+		t.Fatal(job, err)
+	}
+	before := gitRuns(f.repo.Dir)
+	again, err := f.job(c, head)
+	if err != nil || again.Commit != job.Commit || gitRuns(f.repo.Dir) != before {
+		t.Fatal("repeated job recreated its checkout commit", err)
+	}
+}

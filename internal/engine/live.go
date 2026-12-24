@@ -333,7 +333,7 @@ func (r Repo) publish(ctx context.Context, ref, report string, shared bool) erro
 		return err
 	}
 	if shared {
-		if _, err := r.remoteGit(ctx, "push", "--quiet", "--no-verify", "--force", remoteName, commit+":"+ref); err != nil {
+		if _, err := r.commands().Remote(ctx, "push", "--quiet", "--no-verify", "--force", remoteName, commit+":"+ref); err != nil {
 			return err
 		}
 	}
@@ -387,7 +387,7 @@ func (r Repo) reportCommit(ctx context.Context, subject, report string, parents 
 	sum := newHash()
 	sum.Write(pack.Bytes())
 	pack.Write(sum.Sum(nil))
-	_, err = r.gitInput(ctx, pack.String(), "unpack-objects", "-q")
+	_, err = r.commands().Input(ctx, pack.String(), "unpack-objects", "-q")
 	return hex.EncodeToString(id), err
 }
 
