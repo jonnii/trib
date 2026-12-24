@@ -5,7 +5,7 @@
 // around it fills up with the checks that passed. Red with a cross is work that failed or
 // that conflicts, and nothing else is red.
 // Dots are as close as rings allow.
-const step = 18, sizes = [3, 4.25, 5.5], ring = 2.25, thick = 1.5, gap = 8, trunk = 4, branchAt = 15, sideAt = 31;
+const step = 18, sizes = [3, 4.25, 5.5], ring = 2.25, thick = 1.5, gap = 8, trunk = 4, branchAt = 15, sideAt = 31, apart = 14;
 // Changes of up to this many lines are small, and up to that many middling.
 const small = 50, middling = 400;
 const inks = { draft: ["--hollow"], review: ["--ink", true], back: ["--ink", true], held: ["--water"], ready: ["--water", true], checking: ["--deep", true] };
@@ -78,12 +78,14 @@ export function drawFlow(svg, plan, lit, track) {
     const y = spot(l), last = i === commits.length - 1, d = `M${branchAt} ${y}V${last ? y + 26 : spot(commits[i + 1])}`;
     // Below the last stage the branch goes on, but there is nothing to say about it.
     flow(d, colorOf(l), last ? 3 : 2 * trunk, last ? { "stroke-dasharray": "3 5" } : {});
-    if (l.water === "moving") flow(d, "var(--water)", 2 * trunk, { "stroke-dasharray": "7 7", class: "moving" });
   });
   for (const l of log.filter(l => l.side)) {
     flow(`M${branchAt} ${head}C${branchAt} ${spot(l) - 8} ${sideAt} ${head + 12} ${sideAt} ${spot(l)}`, "var(--bad)", 3);
     water.push(svgNode("circle", { cx: sideAt, cy: spot(l), r: 5, fill: "var(--ground)", stroke: "var(--bad)", "stroke-width": 2.5 }));
   }
+  // The higher up a stage leaves the branch, the closer to it its line runs, so none cross.
+  const out = sideAt + apart * log.filter(l => l.side).length, from = l => l.from ?? Infinity;
+  plan.lanes.toSorted((a, b) => from(a) - from(b)).forEach((lane, i) => water.push(...laneNodes(lane, out + i * apart, commits, spot)));
   for (const l of commits) {
     if (l.more) flow(`M${branchAt} ${spot(l) - 7}v14`, "var(--ground)", 3, { "stroke-dasharray": "3 2.5" });
     else water.push(svgNode("circle", { cx: branchAt, cy: spot(l), r: l.labels ? 7 : 4.5, fill: "var(--ground)", stroke: colorOf(l), "stroke-width": l.labels ? 3 : 2 }));
@@ -126,6 +128,24 @@ export function drawFlow(svg, plan, lit, track) {
     mark.style.transform = `translate(${branchAt}px, ${head}px)`;
     setTimeout(() => mark.remove(), 900);
   }
+}
+
+// laneNodes draws the line of a stage that is under way, from where it leaves the branch to a
+// stop beside the commit that it is on its way to. Only what is running now is hatched.
+function laneNodes({ level, from, to, how }, x, commits, spot) {
+  const at = i => spot(commits.find(l => i >= l.from && i <= l.to)), end = at(to), color = how === "failed" ? "var(--bad)" : `var(--level-${level})`;
+  const start = from == null ? end + 24 : at(from), up = Math.sign(end - start);
+  const d = from == null ? `M${x} ${start}V${end}` : `M${branchAt} ${start}C${branchAt} ${start + 13 * up} ${x} ${start + 9 * up} ${x} ${start + 24 * up}V${end}`;
+  const line = (stroke, width, more) => svgNode("path", { d, fill: "none", stroke, "stroke-width": width, ...more });
+  const nodes = [];
+  if (how === "moving") {
+    const hatch = svgNode("pattern", { id: `hatch-${level}`, width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" });
+    hatch.append(svgNode("rect", { width: 6, height: 6, fill: "var(--ground)" }), svgNode("rect", { width: 6, height: 3, fill: color }));
+    nodes.push(hatch, line(color, 2 * trunk + 1), line(`url(#hatch-${level})`, 2 * trunk - 1));
+  } else nodes.push(line(color, 2.5, how === "failed" ? {} : { "stroke-dasharray": "1.5 5", "stroke-linecap": "round" }));
+  nodes.push(svgNode("circle", { cx: x, cy: end, r: 5.5, fill: how === "failed" ? color : "var(--ground)", stroke: color, "stroke-width": 2.5 }));
+  if (how === "failed") nodes.push(svgNode("path", { d: `M${x - 2.5} ${end - 2.5}l5 5m0 -5l-5 5`, stroke: "light-dark(#fff, #191919)", "stroke-width": 1.75, "stroke-linecap": "round" }));
+  return nodes;
 }
 
 export const checksText = p => p.ring ? `${p.ring.passed} of ${p.ring.of} checks passed` : "";

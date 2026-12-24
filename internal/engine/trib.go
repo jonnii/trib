@@ -581,11 +581,21 @@ func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedChe
 			continue
 		}
 		t.giveWay()
-		started := time.Now()
-		note(i, func(s *CheckStatus) { s.State, s.Started, s.Evidence = "running", &started, "" })
+		turn := func(running bool) {
+			state, started := "waiting", (*time.Time)(nil)
+			if running {
+				now := time.Now()
+				state, started = "running", &now
+			}
+			note(i, func(s *CheckStatus) { s.State, s.Started, s.Evidence = state, started, "" })
+		}
+		// One that gives way to others says itself when it runs.
+		_, waits := t.backend.(*behind)
+		turn(!waits)
 		wg.Go(func() {
 			var output bytes.Buffer
 			job, err := t.job(c, commit)
+			job.Turn = turn
 			job.Keep, job.Once, job.Forget = c.keep && !t.clean && !distrusted, c.once, distrusted
 			doubted := false
 			if t.failing != nil {
