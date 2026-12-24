@@ -75,7 +75,7 @@ func TestQueueRecoversActiveAttempt(t *testing.T) {
 	q := a.queued().Requests[0]
 	now := time.Now()
 	for _, tc := range []struct {
-		id    string
+		id    RequestID
 		age   time.Duration
 		state QueueState
 	}{

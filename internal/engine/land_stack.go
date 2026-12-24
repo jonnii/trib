@@ -290,7 +290,7 @@ func (t *Trib) handOverMembers(ctx context.Context, ref, target, title string, m
 		if err := t.repo.readReport(protocol.Queue+target, &rep); err != nil {
 			return err
 		}
-		if verdict(rep.Returned, m.id) == nil {
+		if verdict(rep.Returned, RequestID(m.id)) == nil {
 			return nil
 		}
 	}
@@ -371,7 +371,7 @@ func (t *Trib) handOverCombined(ctx context.Context, ref, target, title string, 
 		if err := t.repo.readReport(protocol.Queue+target, &rep); err != nil {
 			return err
 		}
-		if verdict(rep.Returned, m.id) == nil {
+		if verdict(rep.Returned, RequestID(m.id)) == nil {
 			return nil
 		}
 		old = m.id

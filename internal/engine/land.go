@@ -219,7 +219,7 @@ func (t *Trib) sayLanded(target, head, request string) error {
 		return err
 	}
 	for _, l := range landed {
-		if l.Request == request {
+		if l.Request == git.CommitID(request) {
 			fmt.Fprintf(t.out, "landed on %s as %s, %s after it was handed over\n", target, short(l.Commit), seconds(l.Waited))
 			return nil
 		}

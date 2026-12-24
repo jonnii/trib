@@ -36,7 +36,7 @@ func (r Repo) cameBack(target string) ([]cameBack, error) {
 	if err := r.readReport(protocol.Queue+target, &rep); err != nil {
 		return nil, err
 	}
-	why := map[string]string{}
+	why := map[RequestID]string{}
 	for _, v := range rep.Returned {
 		why[v.Request] = v.Why
 	}
@@ -59,7 +59,7 @@ func (r Repo) cameBack(target string) ([]cameBack, error) {
 	on, _ := r.commands().CurrentBranch(context.Background()) // none if HEAD is detached
 	var found []cameBack
 	for _, m := range markers {
-		reason, ok := why[m.id]
+		reason, ok := why[RequestID(m.id)]
 		if !ok {
 			continue
 		}
@@ -156,9 +156,9 @@ func (r Repo) returned(target, branch, head string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	id := head // of a request that is a commit on the branch
+	id := RequestID(head) // of a request that is a commit on the branch
 	if m, ok := requestFor(markers, branch, head); ok {
-		id = m.id
+		id = RequestID(m.id)
 	}
 	var rep QueueReport
 	if err := r.readReport(protocol.Queue+target, &rep); err != nil {

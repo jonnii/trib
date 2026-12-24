@@ -271,7 +271,7 @@ func (o *observer) changed(before, handed map[string]string, head string, first 
 		delete(gone, tip.branch)
 		was, seen := before[tip.branch]
 		q, asked := asks[tip.branch+" "+tip.sha]
-		if was == tip.sha && (!asked || handed[tip.branch] == q.id()) {
+		if was == tip.sha && (!asked || RequestID(handed[tip.branch]) == q.id()) {
 			continue
 		}
 		e := Event{Kind: WorkPushed, Branch: tip.branch, Commit: tip.sha, Title: tip.title, By: tip.author}
@@ -409,12 +409,12 @@ func checkEvent(was, now CheckStatus) (e Event, ok bool) {
 
 // queueEvents says what happened to the queue between two reports about it. about returns
 // an event with what is known about the work in a request.
-func queueEvents(was, now *QueueReport, about func(kind, request string) Event) (events []Event) {
-	checking := func(r *QueueReport) []string {
+func queueEvents(was, now *QueueReport, about func(kind string, request RequestID) Event) (events []Event) {
+	checking := func(r *QueueReport) []RequestID {
 		if r.Checking == nil {
 			return nil
 		}
-		return append([]string{r.Checking.Request}, r.With...)
+		return append([]RequestID{r.Checking.Request}, r.With...)
 	}
 	trying := checking(now)
 	if !slices.Equal(checking(was), trying) {
@@ -431,7 +431,7 @@ func queueEvents(was, now *QueueReport, about func(kind, request string) Event) 
 			events = append(events, e)
 		}
 	}
-	waits := func(r *QueueReport, request string) *Verdict {
+	waits := func(r *QueueReport, request RequestID) *Verdict {
 		if v := verdict(r.Held, request); v != nil {
 			return v
 		}

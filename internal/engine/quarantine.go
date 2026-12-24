@@ -320,12 +320,12 @@ func (l *lander) notPutBack(v Verdict) {
 
 // waitsForQuarantine says whether work that can't land should wait until the quarantine is over,
 // because it was made on top of commits that are in quarantine for now.
-func (l *lander) waitsForQuarantine(request string) (bool, error) {
+func (l *lander) waitsForQuarantine(request RequestID) (bool, error) {
 	if !l.quarantines || !l.report.Quarantine.open() {
 		return false, nil
 	}
 	for _, s := range l.report.Quarantine.undecided() {
-		if on, err := l.repo.contains(request, s); err != nil || on {
+		if on, err := l.repo.contains(string(request), s); err != nil || on {
 			return on, err
 		}
 	}
@@ -339,7 +339,7 @@ func (l *lander) explainQuarantine(v *Verdict) {
 		return
 	}
 	for _, o := range l.report.Quarantine.Out {
-		if on, err := l.repo.contains(v.Request, o.Commit); err == nil && on {
+		if on, err := l.repo.contains(string(v.Request), o.Commit); err == nil && on {
 			v.Why += fmt.Sprintf(", which goes on without %s: it %s", short(o.Commit), o.Why)
 			return
 		}

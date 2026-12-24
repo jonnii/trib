@@ -348,7 +348,7 @@ func (p *party) look(ref, commit string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, v := range rep.Returned {
-		p.returned[v.Request] = v
+		p.returned[string(v.Request)] = v
 	}
 	if ref != protocol.Queue+"main" {
 		return // the rest is about main
