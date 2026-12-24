@@ -51,13 +51,13 @@ func (c Client) Ask(ctx context.Context, query string, variables map[string]any,
 		Errors []struct{ Message string }
 	}
 	if err := json.Unmarshal(data, &answer); err != nil {
-		return fmt.Errorf("Railway answered %s", res.Status)
+		return fmt.Errorf("unexpected response from Railway: %s", res.Status)
 	}
 	if len(answer.Errors) > 0 {
 		return errors.New("Railway says: " + answer.Errors[0].Message)
 	}
 	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("Railway answered %s", res.Status)
+		return fmt.Errorf("unexpected response from Railway: %s", res.Status)
 	}
 	return json.Unmarshal(answer.Data, into)
 }

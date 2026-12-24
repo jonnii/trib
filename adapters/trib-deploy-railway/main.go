@@ -213,7 +213,7 @@ func only(patch, change object) bool {
 		for id, value := range services {
 			service, _ := value.(object)
 			for key, value := range service {
-				if !(key == "source" && change[id] != nil) && !empty(value) {
+				if (key != "source" || change[id] == nil) && !empty(value) {
 					return false
 				}
 			}

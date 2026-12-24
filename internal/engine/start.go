@@ -129,6 +129,7 @@ func (t *Trib) Start(ctx context.Context, target, title string) error {
 	if err != nil {
 		return err
 	}
+	defer t.tellCameBack(t.out, target, "")
 	work, err := t.repo.work(ref, head)
 	if err != nil {
 		return err
@@ -138,7 +139,7 @@ func (t *Trib) Start(ctx context.Context, target, title string) error {
 			return err
 		} else if pending {
 			return fmt.Errorf("the work on %s is still queued to land, and this would take it back\n"+
-				"wait for it with trib land, or use another branch for what comes next", branch)
+				"use another branch for what comes next, on top of this one if it needs this work", branch)
 		}
 	}
 	if last, _ := announced(work, branch); last != nil && last.title == title && work[0].drops == "" {

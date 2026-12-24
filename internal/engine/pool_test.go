@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -186,15 +187,15 @@ func TestWorkersKeepToTheirLimits(t *testing.T) {
 
 func TestWhatSomebodyWaitsForGoesFirst(t *testing.T) {
 	p := newPool(Repo{}, testPassword, &bytes.Buffer{})
-	w := &poolWorker{Offer: Offer{Name: "w", Take: map[string]int{Other: 1}, Most: 1}, running: map[string]int{}}
+	w := &poolWorker{Name: "w", Take: map[string]int{Other: 1}, Most: 1, running: map[string]int{}}
 	for _, job := range []Job{{Check: "search", Aside: true}, {Check: "soak", Rank: 1}, {Check: "land"}, {Check: "land too"}} {
 		p.put(&task{job: job, ctx: context.Background()})
 	}
 	for _, want := range []string{"land", "land too", "soak", "search"} {
-		asks := make(chan *task, 1)
+		asks := make(chan attemptID, 1)
 		w.asks = asks
 		p.offer(w)
-		got := <-asks
+		got := p.running[<-asks]
 		if got.job.Check != want {
 			t.Errorf("got %s, want %s", got.job.Check, want)
 		}
@@ -338,7 +339,7 @@ func TestAWorkerStopsWhatNobodyWaitsFor(t *testing.T) {
 	}
 	eventually(t, "it runs", func() bool { return there("runs") })
 	cancel()
-	if err := <-ended; err != context.Canceled {
+	if err := <-ended; !errors.Is(err, context.Canceled) {
 		t.Errorf("Run returned %v", err)
 	}
 	eventually(t, "it was stopped", func() bool { return there("stopped") })
@@ -580,13 +581,13 @@ func TestWhatHasToMakeRoom(t *testing.T) {
 		{"it has waited for long enough", []Job{background}, page, maxBehind, "background"},
 	} {
 		p := newPool(Repo{}, testPassword, &bytes.Buffer{})
-		w := &poolWorker{Offer: Offer{Name: "w", Take: map[string]int{"fast": 2, Other: 1}, Most: 2}, running: map[string]int{}}
+		w := &poolWorker{Name: "w", Take: map[string]int{"fast": 2, Other: 1}, Most: 2, running: map[string]int{}}
 		if len(c.running) == 2 {
 			w.Take[Other] = 2
 		}
 		p.workers["w"] = w
 		put := func(job Job, age time.Duration) {
-			w.asks = make(chan *task, 1)
+			w.asks = make(chan attemptID, 1)
 			p.put(&task{job: job, ctx: context.Background(), came: time.Now().Add(-age)})
 		}
 		for _, job := range c.running {
@@ -610,10 +611,10 @@ func TestHalvesOfACheckGoToDifferentWorkers(t *testing.T) {
 	ask := func(name string) {
 		w := p.workers[name]
 		if w == nil {
-			w = &poolWorker{Offer: Offer{Name: name, Take: map[string]int{Other: 2}, Most: 2}, running: map[string]int{}}
+			w = &poolWorker{Name: name, Take: map[string]int{Other: 2}, Most: 2, running: map[string]int{}}
 			p.workers[name] = w
 		}
-		w.asks = make(chan *task, 1)
+		w.asks = make(chan attemptID, 1)
 	}
 	one, two := &task{job: Job{Check: "one"}, ctx: context.Background()}, &task{job: Job{Check: "two"}, ctx: context.Background()}
 	p.warm["one"], p.warm["two"] = "a", "a" // from when there was only that one

@@ -142,6 +142,7 @@ type submission struct {
 	Base           git.Revision
 	Branch, Target git.BranchName
 	Title          string
+	Warn           bool // about conflicts, before handing it over
 }
 
 // submit returns the tip to watch, which includes the request commit
@@ -191,6 +192,9 @@ func (t *Trib) submit(ctx context.Context, s submission, trailers ...string) (st
 		}
 	}
 	title = strings.Join(strings.Fields(title), " ")
+	if s.Warn {
+		t.warnOfConflicts(ctx, target, ref, head, branch)
+	}
 	// The checked client can advance before the machine running watch.
 	// Only use the old protocol for an existing, pre-upgrade queue.
 	refs, branches, err := t.repo.understood(target)

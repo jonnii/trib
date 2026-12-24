@@ -19,14 +19,28 @@ says what to do next, so follow that where it differs from this. `trib help` has
    commits if they pass. Use it instead of `git commit`, or the checks have to run again later.
    It stops at the first failure. If that makes no sense, or to see how the other checks did,
    run the same command again.
-3. `trib land -wait 90s` hands the branch over to be merged into main, and waits.
+3. `trib land` hands the branch over to be merged into main, says where it is in line, and
+   returns. Go on with what comes next, on a branch on top of this one if it needs this work.
+   If the work is handed back, the next `trib` command that you run says so. Where the project
+   defaults to landing, submit ready work without asking for separate confirmation. Honor
+   requests to hold work or leave it for review. Before you report that something landed,
+   check `trib status`, or wait for the answer with `trib land -wait 90s`.
 
 | Exit status | Meaning | Do |
 |---|---|---|
-| 0 | it is committed, or it landed | go on, or nothing more |
+| 0 | it is committed, handed over, or landed | go on with what comes next |
 | 1 | a check failed, or the work was handed back | mend what the output says, then go back to 2 |
 | 2 | trib couldn't get an answer | read why; it may not be about your change |
 | 3 | the checks are still running, or it is still queued | run the same command again |
+
+If trib says "handed back" about earlier work, mend that first, on the branch that it names,
+and run `trib land` there. Then restack what you built on it, or merge that branch into it.
+`trib land -again` hands over the same commits once more, for when the reason wasn't in them.
+
+Both warn if the work conflicts with main, or with someone else's. If it is main, merge that
+before you go on, or restack if the branch is part of a stack, since the work can't land
+otherwise and the checks have to run again after it. If it is other work, go on, and expect to
+merge once that has landed. `trib conflicts` looks again.
 
 If someone should look at the work first, open a pull request before `trib land`. trib then
 holds the work until a person approves it, and lands it after that, so say that it waits
@@ -42,12 +56,19 @@ leave for a person to look at.
 ## Working in a stack
 
 Check `trib status` for overlapping work. Use the project's stacking tool to
-create and restack branches. Keep each change independently shippable. Run
-`trib land -no-wait` on a ready parent and develop its child while it checks.
-Track the parent with `trib status`. A child can include all its ancestors,
-so wait for the parent to land before submitting the child for a separate
-release. If a restack changes submitted commits, check the new tips and
-submit them again. A push that changes a tip withdraws its previous request.
+create and restack branches. Keep each change independently shippable.
+
+When `trib status` lists `progressive-stacks` for the worker, submit each ready
+branch with `trib land`, starting with the parent. Start the next
+branch as soon as submission succeeds. Submit it when ready, even if its
+parent is still checking. The queue lands them in order. Submitting only
+the tip can land unsubmitted ancestors with it. Without `progressive-stacks`,
+keep developing but wait for the parent to land before submitting a child
+for a separate release.
+
+Follow the stack with `trib status`. If a parent is handed back, fix it and
+restack its descendants. Check and resubmit changed tips in order. A push
+that changes a tip withdraws its previous request.
 
 To land a whole stack at once with only GitHub, get every pull request approved,
 then run `trib land --stack` from the top branch. `trib land --stack --dry-run`

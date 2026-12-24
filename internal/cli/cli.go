@@ -80,6 +80,8 @@ var commands = []command{
 	{"commit", `  trib commit [-stage name] -m message   check the staged files, then commit
                                          them with the evidence attached; stops at the
                                          first failure, and run again shows the rest
+      -ref main                          the branch the work is for, to warn about
+                                         conflicts with it and with others' work
       -wait 90s                          stop waiting after this long, with exit
                                          status 3; the checks go on, and the same
                                          command waits for them and commits
@@ -87,18 +89,22 @@ var commands = []command{
                                          wait for them; they run after it has landed
 `, commitCommand},
 	{"land", `  trib land [-ref main] [-m title]       hand over the current branch to be merged
-                                         into main, and wait until it has landed
-                                         or been handed back
-      -wait 90s                          stop waiting after this long, with exit
-                                         status 3; the work stays queued, and trib
-                                         land goes on waiting for it
-      --stack                            land the whole stack below this branch at once
+                                         into main, and say where it is in line; go on
+                                         with other work meanwhile, and the next trib
+                                         command says if it was handed back
+      -wait 90s                          wait this long for it to land; exit status 3
+                                         means that it is still queued
+      -again                             hand over the same commits once more after they
+                                         were handed back
+      --stack                            land the whole stack below this branch at once,
+                                         and wait for that
       --stack --dry-run                  show its members and what is missing
       --stack --resume PR                resume a combined PR from any clone
       --stack --abort                    withdraw it and put the stack back
-      -no-wait                           hand it over and leave, with status 0
       -hotfix production                 put it on top of what that stage runs, instead of
-                                         on main; trib then merges it into main too
+                                         on main, and wait for that; trib then merges it
+                                         into main too
+      -no-wait                           don't wait for a stack or a hotfix either
 `, landCommand},
 	{"hotfix", `  trib hotfix [-ref main] stage [branch] make a branch for a hotfix, off what the stage's
                                          environment runs; without a branch, show the
@@ -165,7 +171,7 @@ var commands = []command{
       -from commit                       do it, in place of the commit that runs there now;
                                          also goes back to an older one
       -json                              show it for programs
-      -wait 90s, -no-wait                as for trib land
+      -wait 90s, -no-wait                wait at most this long, or not at all
 `, promoteCommand},
 	{"times", `  trib times [-ref main]                 show how long recent checks took, how long work
                                          waited to land and what was broken

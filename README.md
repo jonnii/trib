@@ -308,9 +308,25 @@ with finished work:
 ```
 $ trib land
 handed over add-a-thing, to land on main
-checking it merged with main
+next in the queue
+```
+
+Landing goes on by itself, so you don't have to wait. Go on with what comes next, on a branch
+on top of this one if it needs this work. If the work comes back, the next `trib commit`,
+`trib start` or `trib land` in that clone says so, with the reason and where to mend it. To
+wait for the answer, for up to that long, add `-wait`:
+
+```
+$ trib land -wait 90s
+add-a-thing queued, 2 ahead, checking fix-login (3/5 passed), queued for 2s
+checking add-a-thing merged with main, test running, checking for 1s
 landed on main as 3f2a9c1e, 14s after it was handed over
 ```
+
+While you wait, `trib land` names the branch being checked. Once your branch
+is in the batch, it shows the individual checks. The clock updates in place
+on a terminal. In a log, progress appears when the state changes and once a
+minute while the queue or checks stay the same.
 
 trib merges the work into the newest main, runs the checks that the result has no
 evidence for, and pushes the merge. If main hasn't moved since you ran `trib
@@ -332,7 +348,8 @@ last merge carries the evidence.
 
 If the work conflicts or a check fails, it is handed back: `trib land` prints why
 and exits with status 1, and the rest goes ahead. Fix the branch and run
-`trib land` again. A check has to fail twice before trib hands work back for it, so
+`trib land` again. To have another go with the same commits, for example because main was
+broken, run `trib land -again`. A check has to fail twice before trib hands work back for it, so
 that a flaky one rarely does.
 
 If a check already fails on main without your work, it says so.
@@ -343,8 +360,9 @@ parent is the exact tip you submitted. Only that tip becomes the second parent o
 merge. Pushing another commit takes the work out of line. The worker removes the request
 when it lands or sees that the branch has changed or gone away.
 
-You can stop waiting at any time, or skip the wait with `-no-wait`. Running `trib land`
-again picks up where it left off. If the work was handed back, it starts a new attempt.
+You can stop waiting at any time. Running `trib land` again says how the work is doing.
+With `--stack` or `-hotfix` it waits unless you add `-no-wait`, because there is more to do
+once those have landed.
 
 The worker still accepts older clients' `Trib-Land` trailers. If an existing queue
 report comes from an older worker, clients print a notice and use the old empty commit
@@ -355,9 +373,28 @@ branches but no other refs. There the request is a branch, `trib/requests/<targe
 which the worker removes in the same way. If that can't be pushed either, or the worker is
 older, `trib land` says so and uses the empty commit instead.
 
+### Hearing of conflicts early
+
+`trib commit` and `trib land` warn when your work conflicts with the main branch, with work
+in line, or with a branch that someone else is working on:
+
+```
+warning: conflicts with fix/login, which is in line to land, in auth.go. If that lands first, merge origin/main after it has
+```
+
+`trib commit` looks while the checks begin, so that you can stop and merge before you have
+waited for them. `trib land` looks before it hands the work over. Neither stops for a
+conflict: what to do about it is up to you. A conflict that a whole stack has is one warning,
+about the lowest branch that has it. Files that merge cleanly aren't mentioned.
+
+They compare the 50 pieces of work that matter most, those in line first, and go on without
+an answer after 10 seconds or if the remote can't be reached. `trib commit` compares with
+`main` unless you give it `-ref`. It leaves out branches begun with `trib hotfix`, and
+`trib land` doesn't warn about a hotfix or with `--stack`.
+
 ### Previewing conflicts
 
-Run `trib conflicts` after committing and before handing over work. It compares
+To look at any other time, and at all other work, commit and run `trib conflicts`. It compares
 the committed HEAD separately with the target (default `main`), queued work and
 active or quiet branches from status. Use `-ref` for another target or `-local`
 to skip fetching. Staged and unstaged changes stay out of the preview.
@@ -390,11 +427,12 @@ Codex, Gemini CLI and GitHub Copilot look there. Claude Code looks in
 that the commands don't do.
 
 Most agents stop a command that runs for too long, often after a few minutes. So have
-them run `trib land -wait 90s`. The exit status is the answer:
+them run `trib land`, which returns once the work is handed over, or `trib land -wait 90s` to
+get an answer too. The exit status says how it went:
 
 | Status | Meaning | Next |
 |---|---|---|
-| 0 | it landed | nothing |
+| 0 | it was handed over, or with `-wait`, it landed | go on with other work |
 | 1 | it was handed back, or a check failed | fix what the output says, and run it again |
 | 2 | trib couldn't get an answer | the output says why |
 | 3 | it is still queued | run the same command again |
@@ -531,7 +569,7 @@ Check `trib status` if a worker was already finishing the landing.
 
 ### Landing each branch separately
 
-Submit each branch of a stack with `trib land -no-wait`. When the queue can see
+Submit each branch of a stack with `trib land`. When the queue can see
 both requests, the parent lands first and the child waits for the next run. A child
 can't hide a failing parent by fixing it in the same batch. Independent branches
 can still land together. If a parent is handed back, fix it and resubmit it.

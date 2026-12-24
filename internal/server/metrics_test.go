@@ -101,7 +101,7 @@ func TestMetricsGauges(t *testing.T) {
 	now := time.Unix(1000, 0)
 	s := &engine.Snapshot{Taken: now, Queue: &engine.Queue{
 		Requests: []engine.Request{{State: "waiting", Time: now.Add(-20 * time.Second)}, {State: "waiting", Time: now.Add(-10 * time.Second)}, {State: "held", Time: now.Add(time.Second)}},
-		Worker:   &engine.Worker{Updated: now, Pool: &engine.PoolStatus{Workers: []engine.WorkerStatus{{Offer: engine.Offer{Most: 4}, Running: map[string]int{"kind": 2}}}, Waiting: map[string]int{"kind": 3}}},
+		Worker:   &engine.Worker{Updated: now, Pool: &engine.PoolStatus{Workers: []engine.WorkerStatus{{Most: 4, Running: map[string]int{"kind": 2}}}, Waiting: map[string]int{"kind": 3}}},
 	}, Stages: []engine.StageSnapshot{{Name: "fast", State: "passed", Timings: []engine.Timing{
 		{Checks: []engine.CheckTime{{Name: "a\"\\\nb", Seconds: 2.5}}},
 		{Checks: []engine.CheckTime{{Name: "a\"\\\nb", Seconds: 4}}},

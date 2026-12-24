@@ -18,6 +18,7 @@ type work struct {
 	commit    string   // the last one that has all of it, before it was handed over
 	abandoned bool     // nobody comes back for it
 	handed    bool     // whether it was ever handed over or pushed
+	back      bool     // whether it was handed back when it was last looked at
 	history   []change // what it was before it was mended
 	fix       string   // the hotfix that it is on production as, if it is one
 	pending   int      // how often somebody looked whether main has that hotfix, plus one
@@ -181,7 +182,8 @@ func (c *client) land(w *work, wait bool, limit time.Duration) (said string, err
 	w.handed = true
 	c.out.all.Reset()
 	t := newTrib(c.repo, simBackend{party: c.party}, c.out)
-	err = t.Land(c.ctx, "main", "", WaitOptions{NoWait: !wait, Timeout: limit, Interval: 20 * time.Second})
+	err = t.Land(c.ctx, "main", LandOptions{Again: w.back, Wait: WaitOptions{NoWait: !wait, Timeout: limit, Interval: 20 * time.Second}})
+	w.back = errors.Is(err, ErrReturned)
 	if err != nil {
 		c.say(c.name, err.Error())
 		return err.Error(), err
@@ -442,7 +444,7 @@ func (c *client) pushBranch(w *work) bool {
 // handOver hands work over without waiting for what becomes of it.
 func (c *client) handOver(w *work) {
 	for c.ctx.Err() == nil {
-		if _, err := c.land(w, false, 0); err == nil {
+		if _, err := c.land(w, false, 0); err == nil || errors.Is(err, ErrReturned) {
 			return
 		}
 		c.sleep(10*time.Second, c.name)
