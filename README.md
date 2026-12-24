@@ -27,7 +27,12 @@ at**trib**ution: each commit carries the evidence of the test runs behind it.
 [Try your first verified commit](doc/src/quickstart.md) in a local repository.
 
 Install with `go install github.com/jonnii/trib@latest`. It needs git 2.38 or
-newer, and Linux or macOS. Then commit a `trib.yaml`:
+newer, and Linux or macOS. Then run `trib init` in your repository. It drafts a `trib.yaml`
+from the commands that GitHub Actions runs for your changes, or else from `mise.toml`,
+`package.json`, `go.mod`, `Cargo.toml` or a `Makefile`. It says which commands it left out and
+why, for example because they need a database. It also adds the [skill for coding
+agents](#from-an-agent). It never changes a file that is there and commits nothing, so read
+the draft first. A `trib.yaml` can be as short as this:
 
 ```yaml
 checks:
@@ -40,6 +45,7 @@ stages:
 ```
 
 ```
+trib init                      # draft a trib.yaml for this project
 trib start "Add a thing"       # show that work on this branch has begun
 trib commit -m "Add a thing"   # check the staged files, then commit them
 trib land                      # hand over this branch to be merged into main
@@ -344,7 +350,8 @@ and exit successfully. This command never submits work or changes the queue.
 
 Any agent that can run shell commands can use trib, and `trib help` is all it needs to read.
 To have it reach for trib by itself, add the skill, which says when to use which command. It
-is an [Agent Skill](https://agentskills.io), a format that many agents read:
+is an [Agent Skill](https://agentskills.io), a format that many agents read. `trib init` adds
+it for you, or you can do it yourself:
 
 ```
 mkdir -p .agents/skills/trib && trib skill > .agents/skills/trib/SKILL.md
