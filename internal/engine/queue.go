@@ -230,20 +230,7 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 		return nil, err
 	}
 	for i := range requests {
-		q := &requests[i]
-		if v := verdict(rep.Returned, q.id()); v != nil {
-			q.State, q.Since, q.Why, q.Log, q.Checks = QueueStateReturned, v.Time, v.Why, v.Log, v.Checks
-		} else if v := verdict(rep.Held, q.id()); v != nil {
-			q.State, q.Since, q.Why, q.Log = QueueStateHeld, v.Time, v.Why, v.Log
-		} else if v := verdict(rep.Behind, q.id()); v != nil {
-			q.State, q.Since, q.Why = QueueStateHeld, v.Time, v.Why
-			q.BlockedBy, q.Restack = v.BlockedBy, v.Restack
-			if v.Refused {
-				q.State = QueueStateReturned
-			}
-		} else if rep.Checking != nil && (rep.Checking.Request == q.id() || slices.Contains(rep.With, q.id())) {
-			q.State, q.Since = QueueStateChecking, rep.Checking.Time
-		}
+		rep.applyVerdict(&requests[i])
 	}
 	worker := t.repo.workerStatus(branch, rep.Checking, requests...)
 	q := &Queue{Worker: worker, Stopped: rep.Stopped, Requests: requests, Error: rep.Error, Together: maxTogether, unlanded: u}
@@ -312,6 +299,25 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 		q.Quarantine = f
 	}
 	return q, nil
+}
+
+// applyVerdict overlays the watcher's report on a newly scanned request.
+// Returns and holds take precedence over checks still listed in a batch.
+func (rep *QueueReport) applyVerdict(q *Request) {
+	id := q.id()
+	if v := verdict(rep.Returned, id); v != nil {
+		q.State, q.Since, q.Why, q.Log, q.Checks = QueueStateReturned, v.Time, v.Why, v.Log, v.Checks
+	} else if v := verdict(rep.Held, id); v != nil {
+		q.State, q.Since, q.Why, q.Log = QueueStateHeld, v.Time, v.Why, v.Log
+	} else if v := verdict(rep.Behind, id); v != nil {
+		q.State, q.Since, q.Why = QueueStateHeld, v.Time, v.Why
+		q.BlockedBy, q.Restack = v.BlockedBy, v.Restack
+		if v.Refused {
+			q.State = QueueStateReturned
+		}
+	} else if rep.Checking != nil && (rep.Checking.Request == id || slices.Contains(rep.With, id)) {
+		q.State, q.Since = QueueStateChecking, rep.Checking.Time
+	}
 }
 
 // reconcile indexes every current attempt for reporting and returns eligible
