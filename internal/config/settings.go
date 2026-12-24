@@ -30,6 +30,7 @@ var settings = map[string]bool{
 	"adapters.stacks":    true,
 	"adapters.forge":     false, // pull requests wait for an approval
 	"approval":           false,
+	"cleanup":            true, // it doesn't delete any branches
 	"hooks":              true,
 	"optional":           false,
 }

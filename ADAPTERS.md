@@ -95,7 +95,9 @@ still has the old commits, and would land them. With an adapter, trib knows bett
   include a parent that was later rewritten or deleted, the child stays held
   until the original commit lands or the child is restacked and resubmitted.
 
-trib asks when work is handed over, and once a minute.
+trib asks when work is handed over, and once a minute. It also asks before it
+[deletes branches that landed](README.md#branches-that-landed), and then `branches` has those
+too. It keeps the ones that an open pull request comes from or goes into.
 
 ### Landing a whole stack
 
@@ -201,7 +203,9 @@ as `head`, when it `ended`, and `"merged": true` if it was. trib then stops show
 as work in progress until there is a new commit on it, and doesn't land work with that `head`
 unless it was merged.
 
-trib asks when work is handed over, and once a minute. For a Stackit consolidation, return the full current commit in `head` for every PR.
+trib asks when work is handed over, and once a minute. It also asks before it
+[deletes branches that landed](README.md#branches-that-landed), and then `branches` has those
+too. It keeps the ones that an open pull request comes from or goes into. For a Stackit consolidation, return the full current commit in `head` for every PR.
 Only reviews with an exact `commit` count for that request. The pull requests also say what
 builds on what, so on GitHub this makes the adapter for stacks unnecessary. If you name one
 anyway, that one counts. `"stacked": true` on a pull request says that the forge has it in a stack

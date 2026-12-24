@@ -58,6 +58,7 @@ func simulation(seed uint64) simOptions {
 	if seed > 3 && o.crashes > 0 && draw("event crash", 3) == 0 {
 		o.crashEventKind = []string{WorkLanded, CheckPassed, StagePassed, CommitsQuarantined}[draw("trigger", 4)]
 	}
+	o.cleanup = seed > 3 && draw("cleanup", 2) == 0
 	if seed > 3 && draw("workers", 2) == 0 {
 		n := 1 + draw("how many workers", 3)
 		o.workers = Scale{n, n}

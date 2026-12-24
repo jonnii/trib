@@ -8,7 +8,9 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -31,6 +33,8 @@ type Config struct {
 	} `yaml:"adapters"`
 	// Approval has patterns for the files that only change with a person's approval.
 	Approval []string `yaml:"approval"`
+	// Cleanup is how long after work landed trib deletes its branch, or "never".
+	Cleanup string `yaml:"cleanup"`
 	// Hooks are programs that Watch runs when something happens, by event. Like an
 	// adapter's, these are only the names: a hook called x runs trib-hook-x.
 	Hooks map[string]string `yaml:"hooks"`
@@ -144,6 +148,9 @@ func (c *Config) validate() error {
 	if len(c.Approval) > 0 && c.Adapters.Forge == "" {
 		return errors.New("approval needs an adapter for the forge, which knows who approved what")
 	}
+	if _, _, err := parseCleanup(c.Cleanup); err != nil {
+		return err
+	}
 	for event, name := range c.Hooks {
 		if !validName.MatchString(name) {
 			return fmt.Errorf("the hook for %s must be a name of lowercase letters, digits, - or _, not %q", event, name)
@@ -191,6 +198,33 @@ func (c *Config) validate() error {
 		}
 	}
 	return nil
+}
+
+// defaultCleanup is how long branches stay after they landed if trib.yaml doesn't say.
+const defaultCleanup = time.Hour
+
+// CleanupAfter says how long after work landed its branch goes, and whether it does at all.
+func (c *Config) CleanupAfter() (after time.Duration, on bool) {
+	after, on, err := parseCleanup(c.Cleanup)
+	return after, on && err == nil
+}
+
+func parseCleanup(text string) (after time.Duration, on bool, err error) {
+	switch text {
+	case "":
+		return defaultCleanup, true, nil
+	case "never", "off", "false", "no":
+		return 0, false, nil
+	}
+	if days, ok := strings.CutSuffix(text, "d"); ok {
+		n, err := strconv.Atoi(days)
+		if err == nil && n > 0 && n <= 3650 {
+			return time.Duration(n) * 24 * time.Hour, true, nil
+		}
+	} else if after, err := time.ParseDuration(text); err == nil && after > 0 {
+		return after, true, nil
+	}
+	return 0, false, fmt.Errorf("cleanup must be how long branches stay after they landed, such as 1h or 7d, or never, not %q", text)
 }
 
 // Stage finds a stage by name. An empty name means the first one.

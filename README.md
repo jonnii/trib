@@ -355,6 +355,42 @@ branches but no other refs. There the request is a branch, `trib/requests/<targe
 which the worker removes in the same way. If that can't be pushed either, or the worker is
 older, `trib land` says so and uses the empty commit instead.
 
+### Branches that landed
+
+An hour after work landed, `trib watch -land` deletes its branch on the remote. **This is on
+unless you turn it off**, also for work that landed before you updated to a version that does
+this. Your main branch has all of the commits, so nothing is lost. Say in `trib.yaml` how
+long branches should stay:
+
+```yaml
+cleanup: 7d # or 90m, 12h and so on, or never
+```
+
+A branch only goes if all of this is true:
+
+- trib landed its work, by itself or with a branch on top of it. trib leaves branches alone
+  that were merged in another way, and those that have no commits of their own yet.
+- Main has all of it, and nobody has pushed to it since.
+- No open pull request is from it or into it. trib only knows that with an
+  [adapter for the forge](#asking-for-a-persons-approval), and deletes nothing while that
+  can't answer.
+- No branch that hasn't landed builds on it.
+- Its work wasn't taken out of main again. Whoever mends that may need the branch.
+
+It never deletes the main branch, hotfix branches, or another branch that trib lands work on.
+If the remote protects a branch, that stays. If you land long-lived branches with
+`trib land`, such as one for each release, protect them or use `cleanup: never`.
+
+You can go on using a branch after it is gone: pushing to it or running `trib land` makes it
+again. Your own clone keeps its copy. `trib events` says which branches were deleted, and
+`trib events -json` has the commit that each was at, so this brings one back:
+
+```
+git push origin <commit>:refs/heads/<branch>
+```
+
+trib looks every 5 minutes and deletes at most 50 at a time, so the first time can take a while.
+
 ### Previewing conflicts
 
 Run `trib conflicts` after committing and before handing over work. It compares
