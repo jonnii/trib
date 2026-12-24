@@ -299,7 +299,6 @@ func contains(work []Request, request string) bool {
 // attempt is what came of trying to land some work.
 type attempt struct {
 	work      []Request // what was merged, in order
-	trees     []string  // the files after each of them
 	tree      string    // the last of those
 	landed    bool
 	commits   []string  // the merges that landed it, in order
@@ -314,9 +313,45 @@ type attempt struct {
 	stopped *Stop    // set if it isn't about the work at all
 }
 
-// land merges work into the branch, if the result passes the stage's checks.
-func (l *lander) land(ctx context.Context, head string, work []Request) (a *attempt, err error) {
-	a = &attempt{head: head}
+// A landingPlan pins the base and the tree after each merge. The temporary
+// commits used for checking don't yet carry evidence.
+type landingPlan struct {
+	head         string
+	result       *attempt
+	trees        []string
+	verification *plan
+}
+
+// A preparedLanding keeps the checked requests and trees separate from
+// the report of the attempt. Only the last merge gets the batch evidence.
+type preparedLanding struct {
+	owner    *lander
+	head     string
+	work     []Request
+	trees    []string
+	trailers []string
+}
+
+func (l *lander) land(ctx context.Context, head string, work []Request) (*attempt, error) {
+	a := &attempt{head: head}
+	batch, err := l.planLanding(head, work, a)
+	if err != nil || batch == nil {
+		return a, err
+	}
+	defer l.worker.progress("", nil)
+	ready, err := l.prepareLanding(ctx, batch)
+	if err != nil || ready == nil {
+		return a, err
+	}
+	a.commits, err = ready.apply(ctx)
+	a.landed = len(a.commits) > 0
+	return a, err
+}
+
+// planLanding creates Git objects without moving refs. Conflicts and invalid
+// configuration go on the attempt even when there's nothing to check.
+func (l *lander) planLanding(head string, work []Request, a *attempt) (*landingPlan, error) {
+	var trees []string
 	tip := head
 	for _, q := range work {
 		tree, why, err := l.repo.merge(tip, q.SHA, l.branch)
@@ -336,21 +371,21 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 		if tip, err = l.repo.commitLanding(tree, tip, q, 0, nil); err != nil {
 			return nil, err
 		}
-		a.work, a.trees, a.tree = append(a.work, q), append(a.trees, tree), tree
+		a.work, trees, a.tree = append(a.work, q), append(trees, tree), tree
 	}
 	if len(a.work) == 0 {
-		return a, nil
+		return nil, nil
 	}
 	fmt.Fprintf(l.out, "landing %s\n", describe(a.work))
 	config, err := l.repo.config(a.tree)
 	if err != nil {
 		a.why = err.Error()
-		return a, nil
+		return nil, nil
 	}
 	stage, err := l.stageOf(config, work[0].skipped)
 	if err != nil {
 		a.why = err.Error()
-		return a, nil
+		return nil, nil
 	}
 	if stage.Environment != "" {
 		return nil, fmt.Errorf("%s checks what is running, so it can't check work before it lands", stage.Name)
@@ -362,6 +397,14 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 	for i := range p.checks {
 		p.checks[i].once = len(a.work) > 1 // nothing is handed back for that yet
 	}
+	return &landingPlan{head: head, result: a, trees: trees, verification: p}, nil
+}
+
+// prepareLanding records failures and changes of base on the attempt. Neither
+// leaves a batch that can be published.
+func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*preparedLanding, error) {
+	head, p, a := batch.head, batch.verification, batch.result
+	tip := p.target
 	l.recoverChecks(a, p.checks)
 	if slices.ContainsFunc(p.checks, func(c plannedCheck) bool { return c.evidence == "" }) {
 		l.report.Checking, l.report.With = &Verdict{Request: a.work[0].id(), Time: time.Now()}, nil
@@ -373,7 +416,6 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 		}
 	}
 	note := l.noteChecks(a.work, p)
-	defer l.worker.progress("", nil)
 	stop := func() string { return head }
 	if a.work[0].reverts == "" && l.hotfix == "" {
 		stop = l.overtake(ctx, head, tip, p.checks)
@@ -391,7 +433,7 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 			// It may be the branch that is broken. Verifying it comes next, and if it
 			// fails, the work can land without what broke it.
 			fmt.Fprintf(l.out, "%s failed, so %s has to be verified first\n", describe(a.work), short(head))
-			return a, nil
+			return nil, nil
 		}
 		if a.before, err = l.failBefore(ctx, head, f.checks); err != nil {
 			return nil, err
@@ -411,37 +453,48 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (a *atte
 			if l.hotfix == "" && l.report.Stopped == nil && (len(a.work) == 1 || len(a.before) > 0) {
 				a.stopped, err = l.suspectEnvironment(ctx, head, f.checks, a.before)
 			}
-			return a, err
+			return nil, err
 		}
 	} else if err != nil && f == nil {
 		return nil, err
 	}
 	if a.head != head {
 		a.overtaken = true
-		return a, nil
+		return nil, nil
 	}
+	return &preparedLanding{
+		owner: l, head: head, work: slices.Clone(a.work),
+		trees: batch.trees, trailers: trailers,
+	}, nil
+}
+
+// apply rebuilds the checked trees with evidence and lets push revalidate
+// the requests. A changed request or base leaves no landed commits.
+func (ready *preparedLanding) apply(ctx context.Context) ([]string, error) {
+	l, head, work := ready.owner, ready.head, ready.work
+	var commits []string
+	var err error
 	landing := head
-	for i, q := range a.work {
+	for i, q := range work {
 		if l.hotfix == "" && len(q.mends) == 0 {
 			if q.mends, err = l.repo.mends(head, q.SHA); err != nil {
 				return nil, err
 			}
 		}
 		var evidence []string
-		if i == len(a.work)-1 {
-			evidence = trailers // it is only about what came of all of them
+		if i == len(work)-1 {
+			evidence = ready.trailers // it is only about what came of all of them
 		}
-		if landing, err = l.repo.commitLanding(a.trees[i], landing, q, len(a.work), evidence); err != nil {
+		if landing, err = l.repo.commitLanding(ready.trees[i], landing, q, len(work), evidence); err != nil {
 			return nil, err
 		}
-		a.commits = append(a.commits, landing)
+		commits = append(commits, landing)
 	}
-	if moved, err := l.push(ctx, head, landing, a.work...); err != nil || moved {
-		return a, err
+	if moved, err := l.push(ctx, head, landing, work...); err != nil || moved {
+		return nil, err
 	}
-	a.landed = true
-	fmt.Fprintf(l.out, "landed %s on %s as %s\n", describe(a.work), l.branch, short(landing))
-	return a, nil
+	fmt.Fprintf(l.out, "landed %s on %s as %s\n", describe(work), l.branch, short(landing))
+	return commits, nil
 }
 
 // push moves the branch on from head to a commit that follows it, unless someone else
