@@ -119,8 +119,23 @@ func (t *Trib) reached(config *Config, stage Stage, head string) (commit, why st
 	} else if !ok {
 		return "", fmt.Sprintf("it is running %s, which hasn't passed %s", short(commit), before.Name), nil
 	}
-	commit, err = t.sameAs(config, commit, passed)
-	return commit, "", err
+	same, err := t.sameAs(config, commit, passed)
+	if err != nil || same == passed {
+		return same, "", err
+	}
+	// A newer pass alone says nothing about an older deployment. Use an
+	// equivalent ignored-files target only if that target was itself verified.
+	past, err := t.repo.previousPasses(before.Name)
+	if err != nil {
+		return "", "", err
+	}
+	if past[same] {
+		return same, "", nil
+	}
+	if past[commit] {
+		return commit, "", nil
+	}
+	return "", fmt.Sprintf("it is running %s, which has no recorded pass for %s", short(commit), before.Name), nil
 }
 
 // sameAs returns the newest commit, up to another one, that would be the same in an

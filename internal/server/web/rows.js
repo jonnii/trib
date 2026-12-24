@@ -160,7 +160,7 @@ function tagsOf(s, n, data, at) {
     if (!s.tagged) return row(last, "nothing has passed yet", { checks: s.checks }), rows;
     const gate = s.name === gateOf(data).name;
     const rest = !gate && s.state !== "passed" ? { checking: ", checking what came after", failed: ", what came after fails" }[s.state] ?? "" : "";
-    row(s.behind, `${data.branch.replace(/^origin\//, "")} passes up to here${far(s.behind)}${rest}`,
+    row(s.behind, `${data.branch.replace(/^origin\//, "")} newest verified commit${far(s.behind)}${rest}`,
       { bad: troubled(s) && !gate, checks: s.behind && gate ? null : s.checks, clean, notes: [gate ? "" : why(s), ...(s.clean?.failed?.length ? [] : (s.short ?? []).map(lacks))] });
     return rows;
   }
@@ -169,7 +169,7 @@ function tagsOf(s, n, data, at) {
   if (!e.running) return row(last, "isn’t known to be running anything", { notes: [ready] }), rows;
   const how = { passed: "which passed", checking: "checking it now", failed: `where ${list(failing(s))} fails`, stuck: "but can’t be checked", quiet: "but the check has gone quiet" }[s.state] ?? "not checked yet";
   row(baseOf(data, s), `runs ${runsHotfix(s) ? `hotfix ${short(e.running)} on top of this` : "this"}, ${how}${far(e.behind)}`, { bad: troubled(s), checks: s.checks, notes: [going(data, s), same, ready, why(s)], promote: e.deploys || e.ready ? s.name : null });
-  if (s.tagged && s.tagged !== e.running) row(s.behind, `passed up to here${far(s.behind)}`);
+  if (s.tagged && s.tagged !== e.running) row(s.behind, `newest verified commit${far(s.behind)}`);
   return rows;
 }
 

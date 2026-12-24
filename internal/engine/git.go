@@ -166,6 +166,7 @@ func (r Repo) fetch(ctx context.Context, branch string) error {
 	_, err := r.remoteGit(ctx, append(args,
 		"+refs/tags/confidence/*:refs/tags/confidence/*",
 		"+refs/tags/env/*:refs/tags/env/*",
+		"+"+passRefs+"*:"+passRefs+"*",
 		"+"+liveRefs+"*:"+liveRefs+"*",
 		"+"+workerRefs+"*:"+workerRefs+"*",
 		"+"+requestRefs+"*:"+requestRefs+"*",

@@ -246,7 +246,7 @@ func (t *Trib) stageSnapshot(head string, config *Config, stage Stage) (*StageSn
 	}
 	// The report may be about a commit that has since been verified, or that a
 	// force push took off the branch.
-	if ahead, err := t.repo.count(p.tagged, rep.Target); err != nil || ahead == 0 {
+	if ahead, err := t.repo.count(p.tagged, rep.Target); err != nil || ahead == 0 && !p.rollback {
 		return s, nil
 	}
 	if off, err := t.repo.count(head, rep.Target); err != nil || off > 0 {

@@ -127,6 +127,9 @@ func TestWhatCannotBePromoted(t *testing.T) {
 	a.push("x")
 	second := a.git("rev-parse", "main")
 	eventually(t, "fast passes", func() bool { return a.shared("confidence/fast") == second })
+	if err := a.promote("", second); err != nil || !strings.Contains(a.out.String(), "on staging: unverified") {
+		t.Fatalf("preview: %v %s", err, a.out)
+	}
 	if err := a.promote(first, second); err == nil || !strings.Contains(err.Error(), "hasn't passed staging") {
 		t.Errorf("err = %v", err)
 	}
