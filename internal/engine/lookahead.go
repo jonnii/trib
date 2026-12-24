@@ -101,7 +101,7 @@ func (p *Pool) spare() bool {
 		return false
 	}
 	for _, w := range p.workers {
-		if w.asks != nil && w.busy == 0 {
+		if !w.closing && w.asks != nil && w.busy == 0 {
 			return true
 		}
 	}

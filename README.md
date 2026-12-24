@@ -951,6 +951,10 @@ that speaks HTTPS. Use `-check-user` on workers for the reasons [above](#watchin
 Whoever has the password can read the repository and say that a check passed, so checks don't
 get to see it.
 
+**Stopping a worker.** On SIGTERM it takes no more work and stops when it has finished what it runs.
+A second SIGTERM, or Ctrl-C, stops it at once, and then another worker gets its jobs. Whatever runs
+it should wait for that: on Railway, set the service's draining time, such as 600 seconds.
+
 **When a worker goes away,** or says nothing for 30 seconds, another one gets its job. A job
 that did that to two workers counts as failed, since it may be why. If no worker takes a kind of
 work, it waits, and `trib watch` never runs it itself. `trib status` shows the workers, what they
@@ -1201,9 +1205,13 @@ and `trib land`. What happens is random: they make conflicting changes, break th
 stack branches, change work that is in line, push straight to main, or never come back. The
 network fails, checks are flaky, the environment breaks, and the watcher gets killed in the
 middle of a push. In half of the simulations, workers run the checks, and
-those stop, crash, get slow, or can't be reached for a while.
+those stop, crash, get slow, or can't be reached for a while. Some runs let the watcher
+start more workers when checks wait and stop them again after five idle minutes. The
+minimum can be zero, so the next check has to wake the workers up again.
 
 ```
+go test ./internal/engine -run '^TestStackitSimulation$' -v    # six stack landing schedules
+go test ./internal/engine -run '^TestStackitSimulation$' -sim.seed 3 # replay a conflicting push
 go test ./internal/engine -run TestSimulation -v                # a few, as part of the tests
 go test ./internal/engine -run TestSimulation -v -sim.for 10m   # as many as fit in 10 minutes
 go test ./internal/engine -run TestSimulation -sim.seed 7       # one, and all that happened in it
