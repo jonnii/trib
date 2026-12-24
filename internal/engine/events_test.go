@@ -245,3 +245,42 @@ func TestReportsFollowFromEvents(t *testing.T) {
 	log = newEventLog(b.repo, "main")
 	check()
 }
+
+// One reader stays offline through two cuts. Another follows every push.
+// Compare both with a fresh reader and the values supplied by the writer.
+func TestReadersAcrossCompactions(t *testing.T) {
+	a, b := twoMachines(t)
+	ctx := t.Context()
+	writer := newEventLog(a.repo, "main")
+	live, offline := newEventLog(b.repo, "main"), newEventLog(b.repo, "main")
+	for i := range 7 {
+		if i == 2 || i == 4 {
+			// Reach the production threshold without writing thousands of filler events.
+			writer.since = 2 * keepEvents
+		}
+		events := changing([]Event{{Kind: WorkLanded, Commit: fmt.Sprint(i)}}, "queue/main", fmt.Appendf(nil, `{"n":%d}`, i))
+		if err := writer.add(ctx, events, alongside{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := b.repo.fetchEvents(ctx, eventRefs+"main"); err != nil {
+			t.Fatal(err)
+		}
+		readers := []*eventLog{live, newEventLog(b.repo, "main")}
+		if i == 0 || i >= 5 {
+			readers = append(readers, offline)
+		}
+		for _, reader := range readers {
+			got, err := reader.read()
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := state{"queue/main": map[string]any{"n": float64(i)}}
+			if !reflect.DeepEqual(reader.state, want) || reader.last != writer.last || !reflect.DeepEqual(got, writer.events) {
+				t.Fatalf("push %d: reader at %d has %v and %d events, want %d, %v and %d events", i, reader.last, reader.state, len(got), writer.last, want, len(writer.events))
+			}
+		}
+	}
+	if writer.last != 9 {
+		t.Fatalf("want seven updates and two snapshots, got %d", writer.last)
+	}
+}

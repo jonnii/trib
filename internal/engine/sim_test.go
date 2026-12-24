@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -21,9 +22,10 @@ import (
 )
 
 var (
-	simSeed = flag.Uint64("sim.seed", 0, "run only the simulation with this seed, and print what happened")
-	simFor  = flag.Duration("sim.for", 0, "run simulations for this long, instead of a few")
-	simFrom = flag.Uint64("sim.from", 1, "the first seed for -sim.for")
+	simReport = flag.String("sim.report", "", "write one JSON record per completed simulation to this file")
+	simSeed   = flag.Uint64("sim.seed", 0, "run only the simulation with this seed, and print what happened")
+	simFor    = flag.Duration("sim.for", 0, "run simulations for this long, instead of a few")
+	simFrom   = flag.Uint64("sim.from", 1, "the first seed for -sim.for")
 )
 
 // simulation draws what happens from a seed. One in three is about a main that breaks a
@@ -50,6 +52,9 @@ func simulation(seed uint64) simOptions {
 	}
 	if draw("hard", 3) == 0 {
 		o.quarantines, o.clients, o.pushes, o.crashes, o.outages = true, 3+draw("hard clients", 4), 3+draw("hard pushes", 4), 3+draw("hard crashes", 4), draw("hard outages", 3)
+	}
+	if seed > 3 && o.crashes > 0 && draw("event crash", 3) == 0 {
+		o.crashEventKind = []string{WorkLanded, CheckPassed, StagePassed, CommitsQuarantined}[draw("trigger", 4)]
 	}
 	return o
 }
@@ -382,8 +387,35 @@ func worse(before, after code) bool {
 }
 
 func TestSimulation(t *testing.T) {
+	var report *json.Encoder
+	if *simReport != "" {
+		f, err := os.Create(*simReport)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := f.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		report = json.NewEncoder(f)
+	}
+	record := func(w *world) {
+		if report == nil {
+			return
+		}
+		err := report.Encode(struct {
+			Seed     uint64         `json:"seed"`
+			Counts   map[string]int `json:"counts"`
+			Failures []string       `json:"failures,omitempty"`
+		}{w.seed, w.seen, w.wrong})
+		if err != nil {
+			t.Error(err)
+		}
+	}
 	if *simSeed != 0 {
 		w := simulate(t, simulation(*simSeed))
+		record(w)
 		fmt.Printf("%+v\n%v\n", w.simOptions, w.seen)
 		for _, wrong := range w.wrong {
 			t.Error(wrong)
@@ -416,12 +448,15 @@ func TestSimulation(t *testing.T) {
 				began := time.Now()
 				// The clock stands still while something goes on without waiting for anything.
 				hangs := time.AfterFunc(5*time.Minute, func() {
+					// Include blocked goroutines, not just this timer.
+					debug.SetTraceback("all")
 					panic(fmt.Sprintf("seed %d doesn't come to an end, and this shows it:\n\tgo test ./internal/engine -run TestSimulation -sim.seed %d", seed, seed))
 				})
 				w := simulate(t, simulation(seed))
 				hangs.Stop()
 				t.Logf("seed %d took %s: %v", seed, time.Since(began).Round(time.Second/10), w.seen)
 				mu.Lock()
+				record(w)
 				total["simulations"]++
 				for what, n := range w.seen {
 					total[what] += n
@@ -466,6 +501,15 @@ func (w *world) toldAll(line []string, settled bool) {
 		}
 		if e.N != int64(i+1) {
 			w.fail("event %d has number %d", i+1, e.N)
+		}
+		w.count("event " + e.Kind)
+		// Landing checks name the branch tip, not the tested merge. Stage
+		// checks identify the exact tree, so judge those from the code alone.
+		if e.Kind == CheckSkipped && e.Branch == "" {
+			w.count("skipped stage checks verified")
+			if why := w.judge.read(e.Commit).fails(e.Check); why != "" {
+				w.fail("event %d reused %s for %s on %s: %s", e.N, e.Evidence, e.Check, e.Commit, why)
+			}
 		}
 		was := known.head
 		if known.take(e); known.head != was {
@@ -570,5 +614,17 @@ func (w *world) checkPublications() {
 			}
 			w.count("report comparisons")
 		}
+	}
+}
+
+func TestCrashAfterLandingEvent(t *testing.T) {
+	o := simulation(2)
+	o.crashes, o.crashEventKind = 1, WorkLanded
+	w := simulate(t, o)
+	if w.seen["crashes at "+WorkLanded] != 1 {
+		t.Error("watcher did not stop after publishing the landing")
+	}
+	for _, wrong := range w.wrong {
+		t.Error(wrong)
 	}
 }
