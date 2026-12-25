@@ -17,6 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jonnii/trib/adapter"
@@ -365,6 +366,24 @@ func (f *fixture) watch() (stop func()) {
 	return stop
 }
 
+// onFakeClock runs a test on a clock that only moves on while everything in it waits, and
+// not while git or a check runs. So a wait takes no time, and a slow machine can't run out of
+// it. The clock stands still for the network and for a program that has to be stopped, so it
+// can't go with those. The fixtures have to be made before, and are the test's own meanwhile.
+func onFakeClock(t *testing.T, test func(t *testing.T), fixtures ...*fixture) {
+	t.Helper()
+	now := time.Now()
+	synctest.Test(t, func(t *testing.T) {
+		time.Sleep(time.Until(now)) // git and the file system have the real time
+		for _, f := range fixtures {
+			outer := f.t
+			f.t = t
+			defer func() { f.t = outer }()
+		}
+		test(t)
+	})
+}
+
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
 	for range 500 {
@@ -404,26 +423,28 @@ func (f *fixture) sharedTag() string {
 
 func TestWatchVerifiesNewCommitsAndChecksFailuresOnce(t *testing.T) {
 	a, b := twoMachines(t)
-	b.clean = true // or a failure would run a second time, without kept files
-	stop := b.watch()
-	good := a.git("rev-parse", "main")
-	eventually(t, "the first commit is verified", func() bool { return a.sharedTag() == good })
+	onFakeClock(t, func(t *testing.T) {
+		b.clean = true // or a failure would run a second time, without kept files
+		stop := b.watch()
+		good := a.git("rev-parse", "main")
+		eventually(t, "the first commit is verified", func() bool { return a.sharedTag() == good })
 
-	a.push("broken")
-	eventually(t, "the broken commit is checked", func() bool { return a.runs() == 2 })
-	time.Sleep(300 * time.Millisecond) // many polls
-	if a.runs() != 2 {
-		t.Errorf("checked the broken commit %d times, want 1", a.runs()-1)
-	}
-	if a.sharedTag() != good {
-		t.Error("tag moved to a broken commit")
-	}
+		a.push("broken")
+		eventually(t, "the broken commit is checked", func() bool { return a.runs() == 2 })
+		time.Sleep(300 * time.Millisecond) // many polls
+		if a.runs() != 2 {
+			t.Errorf("checked the broken commit %d times, want 1", a.runs()-1)
+		}
+		if a.sharedTag() != good {
+			t.Error("tag moved to a broken commit")
+		}
 
-	a.git("rm", "-q", "broken")
-	a.git("commit", "-q", "-m", "fix")
-	a.git("push", "-q", "origin", "main")
-	eventually(t, "the fix is verified", func() bool { return a.sharedTag() == a.git("rev-parse", "main") })
-	stop()
+		a.git("rm", "-q", "broken")
+		a.git("commit", "-q", "-m", "fix")
+		a.git("push", "-q", "origin", "main")
+		eventually(t, "the fix is verified", func() bool { return a.sharedTag() == a.git("rev-parse", "main") })
+		stop()
+	}, a, b)
 }
 
 func TestWatchRecoversWithoutRepeatingChecks(t *testing.T) {
@@ -434,23 +455,25 @@ func TestWatchRecoversWithoutRepeatingChecks(t *testing.T) {
 	if err := os.WriteFile(hook, []byte("#!/bin/sh\necho x >> tries\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	stop := b.watch()
-	eventually(t, "a refused push is retried", func() bool {
-		tries, _ := os.ReadFile(filepath.Join(remote, "tries"))
-		return len(tries) >= 4
-	})
-	// Then the remote disappears for a while.
-	os.Rename(remote, remote+".gone")
-	time.Sleep(100 * time.Millisecond)
-	os.Remove(filepath.Join(remote+".gone", "hooks", "pre-receive"))
-	if err := os.Rename(remote+".gone", remote); err != nil {
-		t.Fatal(err)
-	}
-	eventually(t, "the tag is pushed", func() bool { return a.sharedTag() == a.git("rev-parse", "main") })
-	stop()
-	if a.runs() != 1 {
-		t.Errorf("ran the check %d times, want 1", a.runs())
-	}
+	onFakeClock(t, func(t *testing.T) {
+		stop := b.watch()
+		eventually(t, "a refused push is retried", func() bool {
+			tries, _ := os.ReadFile(filepath.Join(remote, "tries"))
+			return len(tries) >= 4
+		})
+		// Then the remote disappears for a while.
+		os.Rename(remote, remote+".gone")
+		time.Sleep(100 * time.Millisecond)
+		os.Remove(filepath.Join(remote+".gone", "hooks", "pre-receive"))
+		if err := os.Rename(remote+".gone", remote); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, "the tag is pushed", func() bool { return a.sharedTag() == a.git("rev-parse", "main") })
+		stop()
+		if a.runs() != 1 {
+			t.Errorf("ran the check %d times, want 1", a.runs())
+		}
+	}, a, b)
 }
 
 func TestLocalIgnoresTheRemote(t *testing.T) {
