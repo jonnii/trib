@@ -1299,6 +1299,25 @@ By default it only moves tags. To land work too, start it with `tini -- trib-sta
 watch -land`. The key then writes to main as well. Add `-revert` or `-quarantine` to let it take out
 what breaks main.
 
+### Reading check logs
+
+`trib-start watch` and `trib-start work` write check events as one JSON object per line.
+Other messages, including output from failed checks, can still be plain text.
+Set `TRIB_LOG_FORMAT=text` to keep the text summaries in the images. When you run
+`trib watch` or `trib work` directly, set `TRIB_LOG_FORMAT=json` to get the events.
+
+To count completed checks once, filter for `component=watcher` and `event=check.completed`.
+Look at `stage`, `check`, `commit` and `result` (`passed` or `failed`). A failed check has
+`level=error`. The watcher reports time waiting for a worker in `queue_ms`, preparation in
+`setup_ms` and the check itself in `run_ms`. It reports reused passes as `check.skipped`,
+cancellations as `check.canceled` and trouble running a check as `check.error`.
+
+For a check run on another machine, find the same `job_id` in the worker logs. Each attempt
+gets its own ID. When only some files matter, the worker's `commit` is the watcher's
+`job_commit`. The worker reports its busiest moment during the job in
+`worker.job.resources` as `peak_jobs`. When available, `cgroup_throttled_ms` covers the whole
+worker during that time, so jobs that overlap can report the same throttling.
+
 ### For your own project
 
 `deploy/Dockerfile` is made for trib's own repository. For another one, use the published
