@@ -203,7 +203,11 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 			defer mu.Unlock()
 			if err != nil && cut && whole.Err() == nil {
 				stopped = append(stopped, c.name)
-				fmt.Fprintf(t.out, "  stop  %-12s because %s failed\n", c.name, strings.Join(names(failed), ", "))
+				if logger != nil {
+					logger.Info("Stopped after another check failed", "event", "check.canceled", "failed_checks", names(failed))
+				} else {
+					fmt.Fprintf(t.out, "  stop  %-12s because %s failed\n", c.name, strings.Join(names(failed), ", "))
+				}
 				note(i, func(s *CheckStatus) { s.State, s.Started = CheckStateWaiting, nil })
 				return
 			}
