@@ -5,6 +5,9 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // saying returns what a command printed.
@@ -52,6 +55,50 @@ func TestLandingWithoutWaitingSaysWhereItIs(t *testing.T) {
 	b.mustTick()
 	if out, err = a.saying(a.landNow); err != nil || !strings.Contains(out, "on main") || strings.Contains(out, "handed over two,") {
 		t.Errorf("err = %v\n%s", err, out)
+	}
+}
+
+func TestAnswerFetchMirrorsOnlyQueueAndRequests(t *testing.T) {
+	a, b := gitTransferMachines(t)
+	b.git("fetch", "-q", "origin", "main")
+	before := b.git("rev-parse", "FETCH_HEAD")
+	a.work("topic", "new", "")
+	head := a.git("rev-parse", "HEAD")
+	queue := protocol.Queue + "main"
+	request := protocol.RequestPrefix("main") + "topic"
+	marker := protocol.RequestBranchPrefix("main") + "topic"
+	a.git("push", "-q", "origin", "topic", "HEAD:main", "HEAD:"+queue, "HEAD:"+request,
+		"HEAD:refs/heads/"+marker, "HEAD:"+protocol.Workers+"main")
+	if err := b.repo.fetchAnswers(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range []string{queue, request, protocol.Branches + marker} {
+		if got, err := b.repo.ref(ref); err != nil || got != head {
+			t.Errorf("answer fetch got %s at %s, want %s: %v", ref, got, head, err)
+		}
+	}
+	for _, ref := range []string{protocol.Workers + "main", protocol.Branches + "topic"} {
+		if got, err := b.repo.ref(ref); err != nil || got != "" {
+			t.Errorf("answer fetch refreshed %s at %s: %v", ref, got, err)
+		}
+	}
+	for _, ref := range []string{remoteBranchRef("main"), "FETCH_HEAD"} {
+		if got := b.git("rev-parse", ref); got != before {
+			t.Errorf("answer fetch changed %s from %s to %s", ref, before, got)
+		}
+	}
+	if b.repo.fetchedWithin(time.Minute) {
+		t.Error("answer fetch recorded a full fetch")
+	}
+
+	a.git("push", "-q", "origin", ":"+request, ":refs/heads/"+marker)
+	if err := b.repo.fetchAnswers(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range []string{request, protocol.Branches + marker} {
+		if got, err := b.repo.ref(ref); err != nil || got != "" {
+			t.Errorf("answer fetch kept deleted %s at %s: %v", ref, got, err)
+		}
 	}
 }
 

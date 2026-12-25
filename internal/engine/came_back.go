@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jonnii/trib/internal/git"
 	"github.com/jonnii/trib/internal/protocol"
 )
 
@@ -153,12 +152,7 @@ func (t *Trib) listen(ctx context.Context, target string) (tell func()) {
 
 // fetchAnswers fetches only what says how work that was handed over is doing.
 func (r Repo) fetchAnswers(ctx context.Context) error {
-	defer r.lockRefs()()
-	_, err := r.commands().Remote(ctx, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--prune", remoteName,
-		"+"+protocol.Queue+"*:"+protocol.Queue+"*",
-		"+"+protocol.Requests+"*:"+protocol.Requests+"*",
-		"+"+git.Branch(protocol.RequestBranches).String()+"*:"+protocol.Branches+protocol.RequestBranches+"*")
-	return err
+	return r.fetchRefs(ctx, mirrorFetchArgs(protocol.AnswerRefspecs()))
 }
 
 // sayQueued says where work that was just handed over is in line, for whoever doesn't wait.
