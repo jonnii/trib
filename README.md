@@ -380,6 +380,36 @@ passes that way, the evidence counts again, so an outage doesn't spoil it for go
 - The commit keeps the confidence tags that it has, and can still be promoted. Look at
   `trib status` first.
 
+### Showing the evidence to other tools
+
+`trib evidence` lists each check that a commit had to pass, and what says that it did. It only
+counts passes of that commit, or of the same files in an earlier one.
+
+```sh
+trib evidence env/production
+trib evidence -in-toto env/production > evidence.jsonl
+```
+
+`-in-toto` prints an [in-toto](https://in-toto.io) statement for each pass, one per line, as a
+[test result](https://github.com/in-toto/attestation/blob/main/spec/predicates/test-result.md)
+about the git commit. The stage, the command and the evidence key are in the annotations. There
+is no statement for a check without evidence, so whoever reads them has to know which checks to
+expect.
+
+The statements aren't signed. A signature says who exported them, and not that the checks really
+ran. With [cosign](https://docs.sigstore.dev), a signed one is checked like this:
+
+```sh
+head -n 1 evidence.jsonl > statement.json
+cosign attest-blob --key cosign.key --statement statement.json --bundle statement.bundle
+cosign verify-blob-attestation --key cosign.pub --bundle statement.bundle \
+  --type https://in-toto.io/attestation/test-result/v0.1 \
+  --digestAlg gitCommit --digest "$(git rev-parse env/production^{commit})"
+```
+
+By default cosign also writes each signature to a public log. The statements have the commands
+from trib.yaml in them, so read cosign's own documentation first if those are private.
+
 ## Showing what you work on
 
 A branch shows up in `trib status` and on the page once it has been pushed with a commit
