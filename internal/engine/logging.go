@@ -39,6 +39,9 @@ func jobLogger(logger *slog.Logger, job Job) *slog.Logger {
 }
 
 func logCheckResult(logger *slog.Logger, res Result) {
+	if res.jobID != "" {
+		logger = logger.With("worker", res.worker, "job_id", res.jobID)
+	}
 	logger = logger.With("event", "check.completed", "run_ms", res.Run.Milliseconds(),
 		"setup_ms", res.Setup.Milliseconds(), "queue_ms", res.Queue.Milliseconds())
 	if res.Passed {
