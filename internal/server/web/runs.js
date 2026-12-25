@@ -25,10 +25,12 @@ export function runOf(id, steps, all = steps) {
     if (e.kind.startsWith("check-")) {
       const c = checks.get(e.check) ?? { name: e.check, state: "running", failed: 0 };
       checks.set(e.check, c);
-      if (e.kind === "check-started") Object.assign(c, { state: "running", started: e.time });
+      if (e.kind === "check-started") Object.assign(c, { state: "running", started: e.time, reused: false });
       else if (e.kind === "check-skipped") {
+        // Without evidence it passed on the same files before, maybe in this run.
+        if (!e.evidence) Object.assign(c, c.state === "passed" ? {} : { state: "passed", reused: true, seconds: undefined });
         // The stage says this once more about the commit that lands.
-        if (c.state === "running" && !c.started) Object.assign(c, { state: "passed", evidence: e.evidence, own: e.evidence === e.commit });
+        else if (c.state === "running" && !c.started) Object.assign(c, { state: "passed", evidence: e.evidence, own: e.evidence === e.commit });
       } else {
         Object.assign(c, { state: e.kind.slice(6), seconds: e.seconds });
         if (c.state === "failed") c.failed++;
@@ -84,6 +86,7 @@ export function outcomeOf(w, run) {
 }
 
 export function noteOf(c) {
+  if (c.reused) return c.failed ? "failed, but had passed before" : "had passed already";
   if (c.evidence) return c.own ? "had passed already" : `skipped, evidence in ${c.evidence.slice(0, 8)}`;
   if (c.state === "waiting") return "not finished";
   const took = c.seconds ? `${c.state} in ${length(c.seconds)}` : c.state;

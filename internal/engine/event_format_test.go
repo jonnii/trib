@@ -1,6 +1,9 @@
 package engine
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func TestHotfixEventShowsReasonOnce(t *testing.T) {
 	event := Event{
@@ -10,5 +13,26 @@ func TestHotfixEventShowsReasonOnce(t *testing.T) {
 	want := "production: hotfix 12345678 can go there: restore service, without slow, slower: users are waiting"
 	if got := event.String(); got != want {
 		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestCheckEvents(t *testing.T) {
+	for _, c := range []struct {
+		was, now CheckStatus
+		want     Event
+	}{
+		{CheckStatus{}, CheckStatus{State: "passed", Evidence: "abc"}, Event{Kind: CheckSkipped, Evidence: "abc"}},
+		{CheckStatus{State: "waiting"}, CheckStatus{State: "passed", Reused: true}, Event{Kind: CheckSkipped}},
+		{CheckStatus{State: "running"}, CheckStatus{State: "passed", Seconds: 3}, Event{Kind: CheckPassed, Seconds: 3}},
+		// It is tried again, so the time is about the try before.
+		{CheckStatus{State: "failed", Seconds: 3}, CheckStatus{State: "running", Seconds: 3}, Event{Kind: CheckStarted}},
+	} {
+		got, _ := checkEvent(c.was, c.now)
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%+v is %+v, want %+v", c.now, got, c.want)
+		}
+	}
+	if got := (Event{Kind: CheckSkipped, Stage: "fast", Check: "vet"}).String(); got != "fast: vet skipped, it passed on the same files before" {
+		t.Error(got)
 	}
 }

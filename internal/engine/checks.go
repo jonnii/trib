@@ -146,7 +146,7 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 		// Unless it turned out that this check can pass when it shouldn't.
 		distrusted := t.doubts(c)
 		if seen && !distrusted {
-			note(i, func(s *CheckStatus) { s.State = CheckStatePassed })
+			note(i, func(s *CheckStatus) { s.State, s.Reused = CheckStatePassed, true })
 			if c.evidence == "" {
 				mu.Lock()
 				trailers[i] = afterFailures(trailer(c.name, c.key, took), t.history.failed[c.key].count)
@@ -176,7 +176,7 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 				now := time.Now()
 				state, started = CheckStateRunning, &now
 			}
-			note(i, func(s *CheckStatus) { s.State, s.Started, s.Evidence = state, started, "" })
+			note(i, func(s *CheckStatus) { s.State, s.Started, s.Evidence, s.Reused = state, started, "", false })
 		}
 		turn(!saysTurns(t.backend))
 		// Wait only for submission, never for a result. Launch order alone
@@ -210,7 +210,7 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 					trailers[i] = afterFailures(trailer(c.name, c.key, took), history.failed[c.key].count)
 					fmt.Fprintf(t.out, "  skip  %-12s passed in another local check, in %s\n", c.name, round(took))
 					mu.Unlock()
-					note(i, func(s *CheckStatus) { s.State = CheckStatePassed })
+					note(i, func(s *CheckStatus) { s.State, s.Reused = CheckStatePassed, true })
 					return
 				}
 			}

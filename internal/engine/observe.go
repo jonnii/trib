@@ -390,16 +390,16 @@ func checkEvent(was, now CheckStatus) (e Event, ok bool) {
 	if was.State == now.State && was.Evidence == now.Evidence {
 		return e, false
 	}
-	e = Event{Check: now.Name, Seconds: now.Seconds}
+	e = Event{Check: now.Name}
 	switch {
 	case now.State == "running":
 		e.Kind = CheckStarted
 	case now.State == "failed":
-		e.Kind = CheckFailed
-	case now.State == "passed" && now.Evidence != "":
+		e.Kind, e.Seconds = CheckFailed, now.Seconds
+	case now.State == "passed" && (now.Evidence != "" || now.Reused):
 		e.Kind, e.Evidence = CheckSkipped, now.Evidence
 	case now.State == "passed":
-		e.Kind = CheckPassed
+		e.Kind, e.Seconds = CheckPassed, now.Seconds
 	default:
 		return e, false
 	}
