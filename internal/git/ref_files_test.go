@@ -32,6 +32,9 @@ func TestRefFilesLinkedWorktree(t *testing.T) {
 	if !ok || dirs.Worktree == dirs.Common {
 		t.Fatalf("linked directories = %+v, %v", dirs, ok)
 	}
+	if ref, id := dirs.ResolveRef("HEAD"); ref != "HEAD" || id != first {
+		t.Fatalf("detached HEAD = %q, %q", ref, id)
+	}
 	all, ok := dirs.ReadRefs()
 	if !ok || all["HEAD"] != first {
 		t.Fatalf("linked HEAD = %v, %v", all, ok)
@@ -65,7 +68,15 @@ func TestRefFilesFallback(t *testing.T) {
 			t.Errorf("expected fallback for %q", ref)
 		}
 	}
+	write("HEAD", "ref: refs/target")
+	id := strings.Repeat("b", 40)
+	write("packed-refs", id+" refs/target")
 	write("refs/alias", "invalid")
+	for _, name := range []string{"HEAD", "refs/target"} {
+		if ref, got := dirs.ResolveRef(name); ref != "refs/target" || got != id {
+			t.Errorf("resolve %s = %q, %q", name, ref, got)
+		}
+	}
 	if _, ok := dirs.ReadRefs(); ok {
 		t.Fatal("accepted invalid loose ref")
 	}
