@@ -195,15 +195,16 @@ func (t *Trib) hotfixLines(ref string, config *Config, q *Queue) (map[string]*Ho
 }
 
 // lookAtHotfixes adds what a person should know about them before deciding.
-func (m *Manifest) lookAtHotfixes() {
+func (m *Manifest) lookAtHotfixes(brought, removed []Change) {
 	if m.Hotfix {
 		m.Look = append(m.Look, "This is a hotfix, so it hasn't been through "+m.After+".")
 	}
 	for _, f := range m.Hotfixes {
 		name := fmt.Sprintf("the hotfix %s (%s)", short(f.SHA), f.Title)
-		in := m.Hotfix && slices.ContainsFunc(m.Changes, func(c Change) bool { return c.SHA == f.SHA })
+		isFix := func(c Change) bool { return c.SHA == f.SHA }
+		in := m.Hotfix && slices.ContainsFunc(brought, isFix)
 		switch {
-		case m.Back && in || m.Back && !m.Hotfix && f.Live && f.In == "":
+		case slices.ContainsFunc(removed, isFix):
 			m.Look = append(m.Look, "It takes away "+name+".")
 		case in && len(f.Skipped) > 0:
 			m.Look = append(m.Look, fmt.Sprintf("%s skipped %s: %s%s.", strings.ToUpper(name[:1])+name[1:], strings.Join(f.Skipped, ", "), f.Why, f.SkippedResults()))
@@ -212,7 +213,7 @@ func (m *Manifest) lookAtHotfixes() {
 		case !m.Hotfix && f.How == "matched":
 			m.Look = append(m.Look, fmt.Sprintf("Instead of %s, it has %s, which says that it takes its place.", name, short(f.In)))
 		}
-		if in && !m.Back && f.Attested != nil {
+		if in && f.Attested != nil {
 			for _, said := range f.Attested.Answers {
 				m.Look = append(m.Look, fmt.Sprintf("%s Answer by %s, for %s: %s", said.Question, f.Attested.by(), short(f.SHA), said.Answer))
 			}

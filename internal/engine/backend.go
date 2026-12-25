@@ -21,34 +21,16 @@ import (
 
 	"github.com/jonnii/trib/internal/config"
 	"github.com/jonnii/trib/internal/engine/scheduler"
+	"github.com/jonnii/trib/internal/protocol"
 )
 
-// CheckName identifies a check and its reusable working directory.
-type CheckName string
-
-// StageName selects the workers eligible to run a job.
-type StageName string
+type CheckName = protocol.CheckName
+type StageName = protocol.StageName
 
 // Job is one check to run against one commit.
 type Job struct {
 	scheduler.Priority
-	Check   CheckName
-	Command string
-	Commit  string
-	// Files are the patterns that chose what is in the commit, if it isn't everything.
-	Files []string
-	// Keep lets the job start from what earlier runs of the check left behind, if
-	// the backend has any of it. Otherwise it starts with nothing but the files.
-	Keep bool
-	// Once takes the first answer, even if what earlier runs left could be what makes
-	// the job fail. It is for when a failure only leads to more runs.
-	Once bool
-	// Forget deletes all of that first, because it can't be trusted.
-	Forget bool
-	// Env names the only variables that the command gets, besides the ones that nearly
-	// everything needs. Without it, it gets them all.
-	Env  []string
-	Kind StageName // stage that the check is for
+	protocol.JobSpec
 	// Since changes when what earlier runs left can't be trusted any more, on any machine.
 	Since string
 	// Limit is how long the command can run before that counts as a failure, if it isn't zero.
@@ -58,8 +40,11 @@ type Job struct {
 	Turn func(running bool)
 	// Hurry, if there is one, is closed when somebody starts to wait for a job that was aside.
 	Hurry <-chan struct{}
-	// Doubt, if there is one, hears what the job printed when it failed in a way that
-	// earlier runs could be the reason for, before it runs again from nothing.
+	// Sure has a job that failed run again from nothing, whatever it began with, so that a
+	// fluke doesn't count.
+	Sure bool
+	// Doubt, if there is one, hears what the job printed when it failed, before it runs
+	// again from nothing.
 	Doubt func(output []byte, took time.Duration)
 	// Tape, if there is one, gets what the command prints while it runs.
 	Tape *Tape
@@ -201,21 +186,48 @@ func (l *Local) Run(ctx context.Context, job Job, out io.Writer) (res Result, er
 			return res, err
 		}
 	}
+	if !job.Sure {
+		err = l.runOnce(ctx, job, out, &res)
+		return res, err
+	}
+	var first bytes.Buffer
+	if err := l.runOnce(ctx, job, &first, &res); err != nil || res.Passed || res.Twice {
+		first.WriteTo(out)
+		return res, err
+	}
+	if res.Late > 0 {
+		fmt.Fprintf(&first, "stopped after %s\n", round(res.Late))
+		res.Late = 0
+	}
+	if job.Doubt != nil {
+		job.Doubt(first.Bytes(), res.Run)
+	}
+	if err := l.runClean(ctx, job, out, &res); err != nil {
+		return res, err
+	}
+	if res.Passed {
+		res.Note = "failed, and passed when it ran again on the same files"
+		res.First = cmp.Or(tail(first.String()), "It printed nothing.")
+	}
+	res.Twice = !res.Passed
+	return res, nil
+}
+
+// runOnce runs a job where it left off, if it may, and otherwise from nothing.
+func (l *Local) runOnce(ctx context.Context, job Job, out io.Writer, res *Result) error {
 	if job.Keep {
 		start := time.Now()
 		k, err := l.keep(ctx, job)
 		res.Setup = time.Since(start)
 		if err == nil {
-			err = l.runKept(ctx, job, k, out, &res)
-			return res, err
+			return l.runKept(ctx, job, k, out, res)
 		}
 		if ctx.Err() != nil {
-			return res, ctx.Err()
+			return ctx.Err()
 		}
 		res.Note = fmt.Sprintf("couldn't keep its checkout, so it started from nothing: %v", err)
 	}
-	err = l.runClean(ctx, job, out, &res)
-	return res, err
+	return l.runClean(ctx, job, out, res)
 }
 
 // runKept runs a job in a kept checkout. What earlier runs left there could be what

@@ -55,7 +55,7 @@ type Event struct {
 	Known *knownWork `json:"known,omitempty"`
 
 	about  string // the ref of a report, if that changed
-	now    []byte // and what it says from then on
+	now    []byte // new report, or a disposable first heartbeat alongside claims
 	part   string // the report it belongs to. It isn't written down once a newer writer has that
 	must   bool   // nothing alongside may get there in that case either
 	claims string // what this writer wants to speak for

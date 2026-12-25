@@ -20,6 +20,8 @@ type failure struct {
 	twice  bool // each of them failed two runs in a row
 	// unfinished are the checks that didn't get to an answer, because these had failed.
 	unfinished []string
+	// before are the checks that trib commit found to fail without the change too.
+	before []string
 }
 
 func (f *failure) Error() string { return ErrChecksFailed.Error() }

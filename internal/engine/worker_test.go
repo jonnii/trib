@@ -189,3 +189,60 @@ func TestPlanningUsesPublishedStageTimingsAfterRestart(t *testing.T) {
 		t.Fatalf("another stage inherited %v seconds", got)
 	}
 }
+
+func TestFirstHeartbeatSharesClaimPublication(t *testing.T) {
+	a, b := twoMachines(t)
+	newer, older := asWatch(a, 0), asWatch(b, time.Hour)
+	name := strings.TrimPrefix(protocol.Workers, protocol.Root) + "main"
+	before := gitRuns(a.repo.Dir)
+	if err := newer.claimWorker(t.Context(), name, []byte(`{"version":"new"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitRuns(a.repo.Dir) - before; got > 3 {
+		t.Fatalf("used %d Git commands for claim and heartbeat", got)
+	}
+	if _, ok := newer.log.state[name]; ok || newer.log.heard[name].ID != newer.log.writer.ID {
+		t.Fatal("expected only ownership in event history")
+	}
+	// A stale clone must honor the newer writer when its push retries.
+	if err := older.claimWorker(t.Context(), name, []byte(`{"version":"old"}`)); err != nil {
+		t.Fatal(err)
+	}
+	b.wantReport(protocol.Workers+"main", `{"version":"new"}`)
+}
+
+func TestUnchangedProgressKeepsHeartbeatDeadline(t *testing.T) {
+	a, b := twoMachines(t)
+	onFakeClock(t, func(t *testing.T) {
+		l := lander{Trib: b.Trib, branch: "main"}
+		defer l.reportWorker(context.Background(), true)()
+		l.worker.progress("request", nil)
+		read := func() Worker {
+			w, err := b.repo.readWorker("main")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return w
+		}
+		eventually(t, "first report", func() bool { return read().Request == "request" })
+		first := read().Updated
+		before := gitRuns(b.repo.Dir)
+		for range 10 {
+			l.worker.progress("request", nil)
+			time.Sleep(2 * between)
+		}
+		if got := gitRuns(b.repo.Dir) - before; got != 0 {
+			t.Fatalf("duplicate progress ran %d Git commands", got)
+		}
+		if !read().Updated.Equal(first) {
+			t.Fatal("duplicate progress refreshed the heartbeat")
+		}
+		for time.Since(first) < beat+settle {
+			l.worker.progress("request", nil)
+			time.Sleep(settle / 2)
+		}
+		if !read().Updated.After(first) {
+			t.Fatal("notifications postponed the heartbeat")
+		}
+	}, a, b)
+}

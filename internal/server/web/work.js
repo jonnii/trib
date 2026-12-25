@@ -32,7 +32,8 @@ export function linkOf(p) {
 // tried is what the checks run for now, and broken names those that failed for it already. The
 // others go on for a moment after that.
 const tried = pieces => pieces.filter(p => p.state === "checking");
-const broken = data => (data.queue?.worker?.checks ?? []).filter(c => c.state === "failed").map(c => c.name);
+const beside = p => p.among > 0 || p.ahead > 0;
+const broken = checks => checks.filter(c => c.state === "failed").map(c => c.name);
 
 // piecesOf lists all work that hasn't landed. What is in line is in the order it lands.
 export function piecesOf(data) {
@@ -58,15 +59,19 @@ export function piecesOf(data) {
     pieces.push({ ...b, state: b.pull?.ended ? "closed" : asks(b.pull) ? "review" : "draft", title: asks(b.pull) || b.pull?.ended ? b.pull.title : b.title, at: b.pull?.ended ?? b.time,
       dormant: b.state === "dormant", quiet: b.state === "quiet" });
   }
-  const checks = data.stages.find(s => !s.environment)?.checks.length ?? 0, trying = tried(pieces);
+  const checks = data.stages.find(s => !s.environment)?.checks.length ?? 0, landingCount = tried(pieces).filter(p => !beside(p)).length;
   for (const p of pieces) {
     // What is being checked goes by that, and the rest by what passed on its branch.
-    const now = trying.includes(p) ? q.worker?.checks ?? [] : [];
+    const group = beside(p);
+    const now = p.state !== "checking" ? [] : group ? data.batchChecks?.[p.run] ?? [] : q.worker?.checks ?? [];
     p.running = now;
-    p.ring = now.length ? { passed: now.filter(c => c.state === "passed").length, of: now.length }
+    // A group's events only name checks that have reported. Don't show a
+    // full ring just because the first check passed.
+    p.ring = now.length ? { passed: now.filter(c => c.state === "passed").length, of: group ? Math.max(checks, now.length) : now.length }
       : p.state !== "checking" && p.passed?.length && checks ? { passed: Math.min(p.passed.length, checks), of: checks } : null;
     // If several are checked together, it isn't known which of them failed.
-    const failed = ["aside", "back"].includes(p.state) ? p.checks ?? [] : trying.length === 1 ? now.filter(c => c.state === "failed").map(c => c.name) : [];
+    const alone = group ? p.among === 1 : landingCount === 1;
+    const failed = ["aside", "back"].includes(p.state) ? p.checks ?? [] : alone ? broken(now) : [];
     p.trouble = failed.length ? `${list(failed)} failed` : p.state === "back" && /conflicts with /.test(p.why) ? "conflicts" : "";
   }
   const names = new Map(pieces.map(p => [p.name, p])), over = new Map();
@@ -117,7 +122,20 @@ export function holder(group) {
 // closedOf lists what is only left of closed pull requests, starting with the last one.
 export const closedOf = pieces => pieces.filter(p => p.state === "closed").sort((a, b) => new Date(b.at) - new Date(a.at));
 
-// needs lists what only a person can move on, starting with what holds up the most.
+// A check is worth mending if it was this often flaky in a week. A day after the last time it
+// may be mended.
+const oftenFlaky = 3, week = 7 * 86400, day = 86400;
+
+// unsteady lists the checks that often fail and then pass on the same files. Nothing waits for
+// them, so nobody would notice.
+export const unsteady = data => data.stages.flatMap(s => Object.values(Object.groupBy(s.flaky ?? [], f => f.check)).flatMap(all => {
+  const lately = all.filter(f => since(f.time) < week), last = lately.length ? Math.min(...lately.map(f => since(f.time))) : week;
+  return lately.length < oftenFlaky || last > day ? [] : [{ key: `flaky ${s.name} ${all[0].check}`, title: `${all[0].check} is flaky`, times: lately.length, to: "dial first",
+    note: `failed and then passed ${lately.length} times this week · last ${age(last)} ago`, why: "Every time, it had to run again. Look at what it printed, and mend the test." }];
+})).sort((a, b) => b.times - a.times);
+
+// needs lists what only a person can move on, starting with what holds up the most. Flaky
+// checks hold up nothing, so they come last.
 export function needs(data, pieces) {
   const out = (data.queue?.quarantine?.out ?? []).map(o => ({ key: `out ${o.commit}`, title: o.title, note: `in quarantine: ${o.why}`, to: "main" }));
   // One stack asks for one thing at a time, from its base up.
@@ -128,7 +146,7 @@ export function needs(data, pieces) {
     .map(p => ({ key: `ask ${p.name}`, title: p.title, piece: p, pull: p.state === "review" ? p.pull : null, to: "back",
       note: [p.author, p.forgotten ? `handed back ${age(since(p.at))} ago, not picked up` : p.pull.state === "changed" ? linkOf(p.pull).note : `waiting ${age(since(p.at))}`,
         p.group || p.stack ? `stack of ${sizeOf(p.group ?? [p])}` : p.above.length ? `holds up ${p.above.length}` : "", also(p) ? `${also(p)} more to approve` : ""].filter(Boolean).join(" · "),
-      why: [p.forgotten && p.trouble ? `${p.trouble}.` : "", p.above.length ? `${plural(p.above.length, "more piece")} of work can’t land until this does.` : ""].filter(Boolean).join(" ") }))];
+      why: [p.forgotten && p.trouble ? `${p.trouble}.` : "", p.above.length ? `${plural(p.above.length, "more piece")} of work can’t land until this does.` : ""].filter(Boolean).join(" ") })), ...unsteady(data)];
 }
 
 // Keep each stack together, starting at its base. Visit each branch once
@@ -166,11 +184,17 @@ const about = seconds => seconds < 50 ? `about ${Math.max(5, Math.ceil(seconds /
 // runsOf splits the work that is ready into what lands on each run of the checks, and
 // says when that is, if nothing fails.
 export function runsOf(data, pieces) {
-  const q = data.queue, ready = pieces.filter(p => p.state === "ready"), checking = tried(pieces), broke = checking.length ? broken(data) : [];
+  const q = data.queue, ready = pieces.filter(p => p.state === "ready"), active = tried(pieces);
+  const checking = active.filter(p => !beside(p)), broke = broken(checking[0]?.running ?? []);
+  // The single-run estimate doesn't account for parallel work, a backlog
+  // at the workers or a run that's already taken longer than usual.
+  const waiting = Object.values(q?.worker?.pool?.waiting ?? {}).some(n => n > 0);
+  const elapsed = checking.length ? since(checking[0].at) : 0;
   // If several failed together, they are checked again in parts, and nobody knows how often.
-  const took = broke.length && checking.length > 1 ? 0 : runLength(data), gate = data.stages.find(s => !s.environment);
+  const usual = runLength(data), took = waiting || active.some(beside) || elapsed >= usual || broke.length && checking.length > 1 ? 0 : usual;
+  const gate = data.stages.find(s => !s.environment);
   const blocked = q?.stopped || q?.error || gate?.state === "failed" && !(q?.quarantine && !q.quarantine.ended);
-  const left = checking.length && !broke.length ? Math.max(0, took - since(checking[0].at)) : 0;
+  const left = checking.length && !broke.length ? Math.max(0, took - elapsed) : 0;
   const runs = [], size = q?.together || 32;
   for (let i = 0; i < ready.length; i += size) {
     const wait = left + took * (runs.length + 1);
@@ -182,6 +206,7 @@ export function runsOf(data, pieces) {
 // landing says when all that is in line will have landed.
 export function landing(data) {
   const pieces = piecesOf(data), { runs, left, checking, took } = runsOf(data, pieces);
+  if (tried(pieces).some(beside)) return "";
   const n = checking + runs.reduce((sum, r) => sum + r.pieces.length, 0);
   if (!n || data.queue?.worker?.only_checks) return "";
   const times = runs.length + (checking ? 1 : 0), on = `on ${plural(times, "run")} of the checks`;
@@ -204,6 +229,29 @@ const mends = (p, data) => p.hotfix ? `hotfix for ${p.hotfix}` : p.name.startsWi
 // putFirst says who put a piece of work first. What it builds on goes first with it.
 const putFirst = (p, names) => !p.first ? "" : p.first.for ? `goes first with “${names.get(p.first.for)?.title ?? p.first.for}”` : `put first by ${p.first.by}`;
 
+const elapsed = p => {
+  const seconds = Math.max(1, Math.floor(since(p.at)));
+  return seconds < 60 ? length(seconds) : age(seconds);
+};
+
+// A separate block of dots for every run, even if its requests were
+// interleaved with those of another run in the queue.
+function batchBand(key, name, pieces) {
+  const groups = new Map();
+  for (const p of pieces) {
+    const id = p.run || p.name;
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(p);
+  }
+  const blocks = [...groups.values()].map(ledBy);
+  const batches = blocks.map(([p]) => {
+    const failed = broken(p.running), bad = failed.length > 0;
+    const progress = bad ? plural(failed.length, "failure") : p.ring ? `${p.ring.passed}/${p.ring.of} passed` : "No report";
+    return { bad, text: `${progress} · ${elapsed(p)}` };
+  });
+  return { key, name, pieces: blocks.flat(), blocks, batches };
+}
+
 // stretches are the parts of the river above the branch, from the top. Those at the side
 // are where work has stopped. Blocks are drawn apart from each other.
 export function stretches(data, pieces) {
@@ -214,7 +262,8 @@ export function stretches(data, pieces) {
   const stacks = stacksOf(pieces).map(group => group.filter(p => p.state === "review")).filter(group => group.length > 1);
   const members = new Set(stacks.flat()), singles = of("review").filter(p => !members.has(p));
   const review = [...members, ...singles], over = new Set(review.flatMap(p => p.above)).size;
-  const held = stacksOf(of("held")).flat(), { runs, left, broke } = runsOf(data, pieces), checking = tried(pieces), aside = of("aside"), stuck = q?.stopped || q?.error;
+  const held = stacksOf(of("held")).flat(), aside = of("aside"), stuck = q?.stopped || q?.error;
+  const { runs, left, broke } = runsOf(data, pieces), active = tried(pieces), checking = active.filter(p => !beside(p));
   return [
     { key: "drafts", name: "In progress", pieces: drafts, blocks: [drafts], note: asleep ? `${asleep} quiet for a day` : "not handed over" },
     { key: "back", name: "Handed back", pieces: back, blocks: [back], side: true, bad: back.some(p => p.trouble), note: forgotten ? `${forgotten} not picked up` : "to whoever made it" },
@@ -222,7 +271,9 @@ export function stretches(data, pieces) {
     { key: "line", name: "Queued", pieces: [...runs.flatMap(r => r.pieces), ...held], blocks: [held, ...runs.map(r => ledBy(r.pieces)).reverse()].filter(b => b.length),
       note: stuck ? "nothing can land" : held.length ? `${held.length} held` : runs[0]?.note || "next to be checked" },
     { key: "aside", name: "Set aside", pieces: aside, blocks: [ledBy(aside)], side: true, bad: true, note: "finding the cause" },
-    { key: "checking", name: "Checking", elapsed: checking.length ? (since(checking[0].at) < 60 ? length : age)(Math.max(1, Math.floor(since(checking[0].at)))) : "", pieces: checking, blocks: [ledBy(checking)], bad: broke.length > 0,
-      note: stuck ? "stopped" : broke.length ? `${list(broke)} failed` : left != null ? left < 5 ? "lands any moment" : `lands in ${about(left)}` : checking.length ? "lands if it passes" : "" },
+    batchBand("ahead", "Checking ahead", active.filter(p => p.ahead > 0)),
+    batchBand("parallel", "Checking in parallel", active.filter(p => beside(p) && !p.ahead)),
+    { key: "checking", name: "Landing", elapsed: checking.length ? elapsed(checking[0]) : "", pieces: checking, blocks: [ledBy(checking)], bad: broke.length > 0,
+      note: stuck ? "stopped" : broke.length ? `${list(broke)} failed` : left != null ? `lands in ${about(left)}` : checking[0]?.ring ? `${checking[0].ring.passed}/${checking[0].ring.of} passed` : checking.length ? "lands if it passes" : "" },
   ];
 }

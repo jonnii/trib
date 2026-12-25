@@ -48,6 +48,11 @@ body[data-md-color-scheme="slate"][data-md-color-primary] {
   border-color: var(--md-typeset-a-color);
 }
 .intro .highlight { max-width: 21rem; }
+.intro .highlight pre > code {
+  padding-inline-end: 2.25rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .terminal {
   background: #10233d;
   color: #e6efff;

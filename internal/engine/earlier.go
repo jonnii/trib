@@ -26,40 +26,70 @@ func earlierOf(name string) string {
 	return ""
 }
 
-// tipsFor is tips with what was handed over for a target before its branch went on.
-func (r Repo) tipsFor(target, head string) ([]tip, error) {
-	tips, err := r.tips(head)
-	if err != nil || isHotfixBranch(target) {
-		return tips, err
-	}
-	markers, err := r.markers(target)
-	if err != nil {
-		return nil, err
-	}
-	return r.includeEarlier(head, tips, markers)
-}
-
-func (r Repo) includeEarlier(head string, tips []tip, markers []marker) ([]tip, error) {
+func (scan *queueScan) includeEarlier(r Repo, target, head string, markers []marker) error {
 	now := map[string]tip{}
-	for _, t := range tips {
+	for _, t := range scan.tips {
 		now[t.branch] = t
 	}
 	var earlier []tip
 	for _, m := range markers {
 		on, ok := now[m.branch]
 		// A stack that lands at once is approved as it is, so nothing may come on top.
-		if !ok || on.sha == m.head || m.stack != nil ||
+		if !ok || m.branch == target || on.sha == m.head || m.stack != nil ||
 			slices.ContainsFunc(earlier, func(t tip) bool { return t.of == m.branch && t.sha == m.head }) {
 			continue
 		}
-		if keeps, err := r.wentOn(m.branch, m.head, on.sha, head); err != nil {
-			return nil, err
+		if err := scan.readWork(r, target, head); err != nil {
+			return err
+		}
+		if keeps, err := scan.wentOn(r, m.branch, m.head, on.sha); err != nil {
+			return err
 		} else if keeps {
 			earlier = append(earlier, tip{sha: m.head, branch: earlierName(m.branch, m.head), of: m.branch,
 				time: m.when, author: on.author, email: on.email, title: m.title})
 		}
 	}
-	return append(earlier, tips...), nil
+	scan.tips = append(earlier, scan.tips...)
+	return nil
+}
+
+// Only unlanded commits are in the scan. On a linear path we can also
+// check drops as we go. Across a merge Git must check the exact range,
+// including any drops on a side already reachable from the target.
+func (scan *queueScan) wentOn(r Repo, branch, handed, tip string) (bool, error) {
+	want, ok := scan.commits[handed]
+	if !ok {
+		return false, nil
+	}
+	var seen map[string]bool
+	next := []string{tip}
+	for len(next) > 0 {
+		sha := next[len(next)-1]
+		next = next[:len(next)-1]
+		if sha == handed {
+			if seen != nil {
+				return r.keptSince(branch, handed, tip)
+			}
+			return true, nil
+		}
+		c, ok := scan.commits[sha]
+		if !ok || c.at >= want.at || seen[sha] {
+			continue
+		} // parents come later
+		if seen == nil {
+			if c.drops == branch {
+				return false, nil
+			}
+			if len(c.parents) > 1 {
+				seen = map[string]bool{}
+			}
+		}
+		if seen != nil {
+			seen[sha] = true
+		}
+		next = append(next, c.parents...)
+	}
+	return false, nil
 }
 
 // wentOn says whether a branch only got more commits since it was handed over, and none of
@@ -71,6 +101,10 @@ func (r Repo) wentOn(branch, handed, tip, target string) (bool, error) {
 	if landed, err := r.contains(target, handed); err != nil || landed {
 		return false, err
 	}
+	return r.keptSince(branch, handed, tip)
+}
+
+func (r Repo) keptSince(branch, handed, tip string) (bool, error) {
 	newer, err := r.work(handed, tip)
 	return err == nil && !slices.ContainsFunc(newer, func(c workCommit) bool { return c.drops == branch }), err
 }

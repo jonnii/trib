@@ -147,9 +147,9 @@ func writeManifest(out io.Writer, m *engine.Manifest) {
 		}
 	}
 	for _, c := range m.Changes {
-		how := brief(c.Proof)
-		if c.Gone != "" {
-			how = c.Gone
+		how := changeNote(c)
+		if how == "" {
+			how = brief(c.Proof)
 		}
 		if how != "" {
 			how = "\n           " + how

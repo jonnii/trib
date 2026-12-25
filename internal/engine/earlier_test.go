@@ -360,3 +360,54 @@ func TestQueueScanKeepsItsTipsAcrossFetch(t *testing.T) {
 	check(before, before.requests[0].SHA)
 	check(after, next)
 }
+
+func TestEarlierRequestsShareQueueHistory(t *testing.T) {
+	a := newFixture(t)
+	head := a.git("rev-parse", "HEAD")
+	one, two, three := a.more("one"), a.more("two"), a.more("three")
+	scan := queueScan{tips: []tip{{branch: "topic", sha: three}}}
+	markers := []marker{{branch: "topic", head: one}, {branch: "topic", head: two}, {branch: "topic", head: head}}
+	before := gitRuns(a.repo.Dir)
+	if err := scan.includeEarlier(a.repo, "main", head, markers); err != nil {
+		t.Fatal(err)
+	}
+	u, err := a.repo.indexTips("main", head, scan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(u.tips) != 3 || u.tips[earlierName("topic", one)] != one || u.tips[earlierName("topic", two)] != two {
+		t.Fatal(u.tips)
+	}
+	if got := gitRuns(a.repo.Dir) - before; got != 1 {
+		t.Fatalf("used %d Git commands, want one history read", got)
+	}
+}
+
+func TestEarlierRequestAcrossMergeChecksDropsOnTarget(t *testing.T) {
+	f := newFixture(t)
+	base := f.git("rev-parse", "HEAD")
+	tree := f.git("rev-parse", "HEAD^{tree}")
+	commit := func(message string, parents ...string) string {
+		id, err := f.repo.commitTree(t.Context(), message, tree, parents...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	handed := commit("original", base)
+	other := commit("unrelated", base)
+	target := commit("drop\n\n"+dropTrailer+": topic", base)
+	merged := commit("merge", handed, target)
+	scan := queueScan{tips: []tip{{branch: "topic", sha: merged}, {branch: "other", sha: other}}}
+	before := gitRuns(f.repo.Dir)
+	markers := []marker{{branch: "topic", head: handed}, {branch: "topic", head: other}, {branch: "topic", head: target}}
+	if err := scan.includeEarlier(f.repo, "main", target, markers); err != nil {
+		t.Fatal(err)
+	}
+	if len(scan.tips) != 2 {
+		t.Fatalf("unexpected earlier work: %+v", scan.tips)
+	}
+	if got := gitRuns(f.repo.Dir) - before; got != 2 {
+		t.Fatalf("used %d Git commands, want queue history and one drop check", got)
+	}
+}

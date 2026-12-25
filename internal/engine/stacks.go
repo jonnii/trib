@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"iter"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -104,15 +103,54 @@ type unlanded struct {
 }
 
 func (r Repo) unlanded(target, head string) (*unlanded, error) {
-	tips, err := r.tipsFor(target, head)
+	tips, err := r.tips(head)
 	if err != nil {
 		return nil, err
 	}
-	return r.indexTips(target, head, queueScan{tips: tips})
+	scan := queueScan{tips: tips}
+	if !isHotfixBranch(target) {
+		markers, err := r.markers(target)
+		if err != nil {
+			return nil, err
+		}
+		if err := scan.includeEarlier(r, target, head, markers); err != nil {
+			return nil, err
+		}
+	}
+	return r.indexTips(target, head, scan)
+}
+
+// Earlier requests are ancestors of physical tips and add no history.
+func (scan *queueScan) readWork(r Repo, target, head string) error {
+	if scan.commits != nil {
+		return nil
+	}
+	var tips []string
+	for _, t := range scan.tips {
+		if t.branch != target && t.of == "" {
+			tips = append(tips, t.sha)
+		}
+	}
+	if len(tips) > 0 {
+		slices.Sort(tips)
+		work, err := r.work(head, slices.Compact(tips)...)
+		if err != nil {
+			return err
+		}
+		scan.work = work
+	}
+	scan.commits = make(map[string]workCommit, len(scan.work))
+	for _, c := range scan.work {
+		scan.commits[c.sha] = c
+	}
+	return nil
 }
 
 func (r Repo) indexTips(target, head string, scan queueScan) (*unlanded, error) {
-	u := &unlanded{branchTips: scan.tips, target: target, tips: map[string]string{}, of: map[string]string{}, asks: map[string]RequestID{}, commits: map[string]workCommit{}, parents: map[string][]string{}, below: map[string]map[string]bool{}}
+	if err := scan.readWork(r, target, head); err != nil {
+		return nil, err
+	}
+	u := &unlanded{branchTips: scan.tips, target: target, tips: map[string]string{}, of: map[string]string{}, asks: map[string]RequestID{}, work: scan.work, commits: scan.commits, parents: map[string][]string{}, below: map[string]map[string]bool{}}
 	for _, tip := range scan.tips {
 		if tip.branch != target {
 			u.tips[tip.branch] = tip.sha
@@ -124,15 +162,8 @@ func (r Repo) indexTips(target, head string, scan queueScan) (*unlanded, error) 
 	for _, q := range scan.requests {
 		u.asks[q.SHA] = q.id()
 	}
-	if len(u.tips) == 0 {
-		return u, nil
-	}
-	var err error
-	if u.work, err = r.work(head, slices.Sorted(maps.Values(u.tips))...); err != nil {
-		return nil, err
-	}
 	for _, c := range u.work {
-		u.parents[c.sha], u.commits[c.sha] = c.parents, c
+		u.parents[c.sha] = c.parents
 	}
 	return u, nil
 }
