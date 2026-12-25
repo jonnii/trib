@@ -35,11 +35,39 @@ func writeStatus(w io.Writer, s *engine.Snapshot) error {
 	if warning := s.SkippedWarning(); warning != "" {
 		fmt.Fprintln(out, warning)
 	}
+	if s.Queue != nil && s.Queue.Worker != nil && s.Queue.Worker.State == engine.WorkerStateQuiet {
+		fmt.Fprintf(out, "STUCK: trib watch hasn't been heard for %s, and nothing lands without it\n", engine.DurationText(time.Since(s.Queue.Worker.Updated)))
+	} else {
+		writeStuck(out, s.Dials)
+	}
 	for _, st := range s.Stages {
 		writeStage(out, st)
 	}
 	writeQueue(out, s.Queue)
 	return out.Flush()
+}
+
+// writeStuck says if work doesn't get through, by the same limits as the page.
+func writeStuck(out io.Writer, dials []engine.Dial) {
+	for _, d := range dials {
+		if !d.Off || d.Value == nil {
+			continue
+		}
+		took := engine.DurationText(time.Duration(*d.Value * float64(time.Second)))
+		var said string
+		switch d.Name {
+		case engine.DialLanding:
+			said = "nothing has landed or was handed back for " + took + ", though work is in line"
+		case engine.DialReady:
+			said = "work has landed for " + took + " without a new version ready to promote"
+		default:
+			continue
+		}
+		if d.Why != "" {
+			said += ". " + d.Why
+		}
+		fmt.Fprintf(out, "STUCK: %s\n", said)
+	}
 }
 
 func writeStage(out io.Writer, st engine.StageSnapshot) {

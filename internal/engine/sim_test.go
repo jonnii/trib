@@ -84,6 +84,7 @@ func simulation(seed uint64) simOptions {
 	if seed > 3 && draw("replaced", 2) == 0 {
 		o.handovers = 1 + draw("handovers", 3)
 	}
+	o.odd = seed > 3 && draw("odd", 3) == 0
 	return o
 }
 
@@ -654,6 +655,9 @@ func (w *world) toldAll(line []string, settled bool) {
 			w.fail("event %d has number %d", i+1, e.N)
 		}
 		w.count("event " + string(e.Kind))
+		if e.State == asideState {
+			w.count("set aside without an answer")
+		}
 		// Landing checks name the branch tip, not the tested merge. Stage
 		// checks identify the exact tree, so judge those from the code alone.
 		if e.Kind == CheckSkipped && e.Branch == "" {

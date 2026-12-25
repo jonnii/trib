@@ -43,6 +43,7 @@ type simOptions struct {
 	outages              int   // how often checks fail on everything for a while
 	cleanup              bool  // branches go a minute after they landed, and not an hour
 	workerFaults         bool  // inject adapter and worker execution errors
+	odd                  bool  // for the first 20 minutes, no machine of trib can check some of the work
 	workers              Scale // fixed if Min == Max, local checks if Max == 0
 	production           bool  // there is one, and somebody who promotes
 	staged               bool  // it has a staging in front of it, which gets all of main
@@ -558,6 +559,10 @@ type simBackend struct {
 }
 
 func (b simBackend) Run(ctx context.Context, job Job, out io.Writer) (res Result, err error) {
+	if b.odd && b.name != "judge" && !strings.HasPrefix(b.name, "client") && time.Since(b.world.start) < 20*time.Minute && b.read(job.Commit).odd(b.seed) {
+		b.count("checks without an answer")
+		return res, errors.New("a file of it can't be written here")
+	}
 	for try := 0; ; try++ {
 		b.mu.Lock()
 		key := string(job.Check) + " " + job.Commit

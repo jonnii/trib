@@ -36,9 +36,10 @@ type lander struct {
 	newer         map[RequestID]Request // what was handed over while checks run, which about may lack
 	below         map[string][]Request  // what each piece of work in line builds on, by commit
 
-	batch    batchPolicy
-	examined string        // the newest commit, if it fails and the last verified one doesn't
-	every    time.Duration // how soon to try again whether a stopped line can start
+	batch       batchPolicy
+	batchErrors int           // how often in a row work that was tried together got no answer
+	examined    string        // the newest commit, if it fails and the last verified one doesn't
+	every       time.Duration // how soon to try again whether a stopped line can start
 
 	// watching ends with Watch, which outlives any turn. It is nil without Watch.
 	watching context.Context
@@ -226,7 +227,11 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	if l.report.Stopped != nil {
 		return l.tryNew(ctx, head, waiting)
 	}
-	waiting = l.standing(slices.DeleteFunc(waiting, l.risk.pending))
+	if waiting, err = l.setAside(head, slices.DeleteFunc(waiting, l.risk.pending)); err != nil {
+		return false, err
+	}
+	l.batch.retain(waiting) // the search goes on without what is set aside
+	waiting = l.standing(waiting)
 	held := 0
 	if q := l.report.Quarantine; q.open() && l.back == nil {
 		held = len(q.undecided()) // trib can't tell what to put back on a broken branch
@@ -287,6 +292,10 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 			a.conflicts = append(conflicts, a.conflicts...)
 		}
 	}
+	if l.countAttempt(ctx, a, work, err) && err != nil {
+		fmt.Fprintf(l.out, "can't land %s: %v\n", describe(work), err)
+		return true, nil
+	}
 	if err != nil {
 		return false, err
 	}
@@ -337,6 +346,8 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 			l.holdFor(a.probe, v)
 		} else if err := l.refuse(v); err != nil {
 			return false, err
+		} else {
+			l.noteUnanswered(v.Request, nil)
 		}
 	}
 	l.batch = next
@@ -381,7 +392,9 @@ func (l *lander) refuseConflicts(head string, waiting, work []Request) error {
 		}
 		_, why, err := l.repo.merge(head, q.SHA, l.branch)
 		if err != nil {
-			return err
+			fmt.Fprintf(l.out, "can't tell whether %s conflicts with %s: %v\n", short(q.SHA), l.branch, err)
+			l.noAnswer(q, head, err.Error()) // the others don't have to wait for that
+			continue
 		}
 		if why == "" {
 			l.fits[q.SHA] = true
@@ -448,6 +461,7 @@ type attempt struct {
 	stopped  *Stop  // set if it isn't about the work at all
 	probe    *probe // finds out whether that is so, unless it is clear
 	later    string // why it has to be tried again, if it wasn't about the work either
+	gaveWay  bool   // work that goes first ended this
 }
 
 // A landingPlan pins the base and the tree after each merge. The temporary
@@ -631,7 +645,7 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 	}
 	if way := stopLooking(); way != "" {
 		fmt.Fprintf(l.out, "%s makes way for %s, which goes first\n", describe(a.work), way)
-		a.later = "it makes way for " + way + ", which goes first"
+		a.later, a.gaveWay = "it makes way for "+way+", which goes first", true
 		return nil, nil
 	}
 	var f *failure

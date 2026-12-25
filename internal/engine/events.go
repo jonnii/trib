@@ -76,6 +76,7 @@ const (
 	WorkChecking   = "work-checking"
 	WorkHeld       = "work-held"
 	WorkReleased   = "work-released" // it no longer has to wait
+	asideState     = "aside"         // of held work that trib got no answer about
 	WorkReturned   = "work-returned"
 	RunEnded       = "run-ended" // without landing anything itself; State has how, and Checks what failed
 	// By put it before all other work.
