@@ -82,7 +82,8 @@ function squares(data, pool, { room, waiting, more, stuck }, chosen) {
   // One square for each worker is as close as the places of one.
   const space = size ? between : gap;
   node.style.setProperty("--space", `${space}px`);
-  const lines = rowsOf(groups.map(g => Math.min(g.children.length, per) * (side + gap) - gap), space) + groups.reduce((n, g) => n + Math.ceil(g.children.length / per) - 1, 0);
+  const sized = [...workers.map(w => size ? w.most : 1), ...Array(more).fill(size ? each : 1), ...waiting ? [Math.min(waiting, mostWaiting)] : []];
+  const lines = rowsOf(sized.map(n => Math.min(n, per) * (side + gap) - gap), space) + sized.reduce((sum, n) => sum + Math.ceil(n / per) - 1, 0);
   return { node, tall: lines * (side + 4) + 8 };
 }
 
@@ -107,7 +108,7 @@ export function places(data, chosen = "") {
   drawn?.node.setAttribute("role", "img");
   drawn?.node.setAttribute("aria-label", [`${plural(pool.workers.length, "worker")}, ${busy} of ${room} places busy`, waiting ? `${plural(waiting, "check")} waiting` : "", more ? `${more} starting` : "", slow ? `${slow} very slow` : ""].filter(Boolean).join(", "));
   const words = [drawn ? null : el("span", "detail", `${busy} of ${room} busy`), none ? el("span", "detail trouble", "no workers") : nobody ? el("span", "detail trouble", `none takes ${list(pool.no_taker)}`) : null].filter(Boolean);
-  return { nodes: [...drawn?.node.children.length ? [drawn.node] : [], ...words], tall: (drawn?.tall ?? 0) + row * words.length };
+  return { nodes: [...drawn && (room || more || waiting) ? [drawn.node] : [], ...words], tall: (drawn?.tall ?? 0) + row * words.length };
 }
 
 // workerOf returns the name of the worker that a view is about, or "".
