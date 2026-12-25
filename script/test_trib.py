@@ -25,6 +25,7 @@ class LauncherTest(unittest.TestCase):
             go = root / "go"
             go.write_text("""#!/bin/sh
 set -eu
+if [ "$1" = env ]; then echo "$XDG_CACHE_HOME/go-build"; exit; fi
 echo build >> "$XDG_CACHE_HOME/builds"
 while [ "$1" != -o ]; do shift; done
 printf '#!/bin/sh\nexec test-adapter "$@"\n' > "$2/trib"
@@ -44,6 +45,12 @@ chmod +x "$2"/*
             self.assertFalse(old.exists())
             self.assertTrue((cache / version / "trib").exists())
             self.assertEqual((root / "builds").read_text(), "build\n")
+            git("-C", str(repo), "config", "--local", "trib.goCacheGiB", "15")
+            artifacts = root / "go-build"
+            artifacts.mkdir()
+            (artifacts / "README").write_text("This directory holds cached build artifacts from the Go build system.")
+            subprocess.check_output([launcher, "run"], cwd=other, env=env)
+            self.assertTrue((artifacts / ".trib-trim").exists())
 
 
 class GoCacheTest(unittest.TestCase):
