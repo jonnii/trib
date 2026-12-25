@@ -1,4 +1,6 @@
 // Draws the branch beside its rows. See rows.js for what a row says about that.
+import { isLive } from "./rows.js";
+
 const branchAt = 14, sideAt = 38, wide = 8, thin = 4;
 
 function shape(tag, attributes, text) {
@@ -83,11 +85,8 @@ export function drawRiver(svg, box, rows) {
   if (fresh.length !== svg.childNodes.length || fresh.some((n, i) => !n.isEqualNode(svg.childNodes[i]))) svg.replaceChildren(...fresh);
 }
 
-// colorLevels gives each stage its shade: the further along, the deeper the water.
+// colorLevels gives each stage its color: gray, since its water has passed, and black for what
+// people use, which is where the last stage runs.
 export function colorLevels(root, stages) {
-  stages.forEach((_, i) => {
-    const share = stages.length === 1 ? 50 : 100 * i / (stages.length - 1);
-    root.style.setProperty(`--level-${i}`, share <= 50
-      ? `color-mix(in oklab, var(--water) ${2 * share}%, var(--shallow))` : `color-mix(in oklab, var(--deep) ${2 * share - 100}%, var(--water))`);
-  });
+  stages.forEach((_, i) => root.style.setProperty(`--level-${i}`, isLive(stages, i) ? "var(--ink)" : "var(--done)"));
 }

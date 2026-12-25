@@ -3,7 +3,7 @@
 import { baseOf, hotfixesOf, runsHotfix } from "./hotfixes.js";
 import { lanesOf } from "./lanes.js";
 import { lacking, underWay } from "./promote.js";
-import { failing, gateOf, openQuarantine, outage, quarantineOf, troubled } from "./rows.js";
+import { failing, gateOf, isLive, openQuarantine, outage, quarantineOf, troubled } from "./rows.js";
 import { clock, el, personOf, plural } from "./words.js";
 
 // More commits than this between two stages fold up, except for the newest few.
@@ -24,7 +24,7 @@ export function logOf(data, me) {
     note: !gate ? "" : broken ? failed(gate) : ["stuck", "quiet"].includes(gate.state) ? doing[gate.state] : !gate.tagged ? "nothing has passed yet"
       : gate.behind && !lanes.some(l => l.gate) ? `${plural(gate.behind)} to check` : "" });
   stages.forEach((s, level) => {
-    const e = s.environment, is = { key: `stage ${s.name}`, name: s.name, level, bad: troubled(s) }, lane = lanes.find(l => l.name === s.name);
+    const e = s.environment, is = { key: `stage ${s.name}`, name: s.name, level, live: isLive(stages, level), bad: troubled(s) }, lane = lanes.find(l => l.name === s.name);
     // How it is going is said where it is going.
     const next = lane && { ...is, key: `next ${s.name}`, show: is.key, next: lane.how, bad: lane.how === "failed", note: lane.note };
     if (s.name === gate?.name) {
@@ -72,7 +72,7 @@ export function logOf(data, me) {
     for (const h of fixes.filter(h => h.base === i)) h.fixes.forEach(f => {
       const s = stages[h.level], show = `stage ${h.stage}`, lacks = f.runs && !underWay(data, s) && lacking(data, s);
       lines.push({ key: `hotfix ${f.sha}`, side: true, fix: f, line: h, title: f.title, show, say: f.runs ? "runs this" : f.pending || !s.environment.running ? "" : f.live ? `also on ${h.stage}` : "", labels: [
-        ...f.runs ? [{ key: show, name: h.stage, level: h.level, bad: troubled(s), note: s.state === "failed" ? failed(s) : doing[s.state] ? `${s.name}: ${doing[s.state]}` : lacks?.wait ? `${s.environment.after}’s version doesn’t have this hotfix, so it can’t go to ${s.name} yet` : "" }] : [],
+        ...f.runs ? [{ key: show, name: h.stage, level: h.level, live: isLive(stages, h.level), bad: troubled(s), note: s.state === "failed" ? failed(s) : doing[s.state] ? `${s.name}: ${doing[s.state]}` : lacks?.wait ? `${s.environment.after}’s version doesn’t have this hotfix, so it can’t go to ${s.name} yet` : "" }] : [],
         { key: `fix ${f.sha}`, show, name: "hotfix", hotfix: true, bad: f.bad, note: [f.runs ? `on top of ${data.branch.replace(/^origin\//, "")} from ${clock(commits[h.base]?.time ?? 0)}` : "", f.note].filter(Boolean).join(" · ") }] });
     });
     lines.push({ key: `at ${i}`, brought: fixes.some(h => h.fixes.some(f => f.in && place(f.in) === i)), fixes: commits[i]?.hotfixes, labels: at.get(i).length ? at.get(i) : undefined, sha: commits[i]?.sha, title: commits[i]?.title ?? "", from: i, to: i, say: say(i, at.get(i)), level: level(i), water: water(i) });
@@ -96,11 +96,10 @@ export const shows = (lines, key) => key !== "" && key !== "gate" && lines.some(
 // on its way is at the end of its line, one of lanes, and the others are right of the branch.
 export function logLine(line, chosen, spotted, lanes) {
   const label = l => {
-    const b = el("button", `label${l.hotfix ? " hotfix" : ""}${l.bad ? " bad" : ""}${l.next ? ` next ${l.next}` : ""}`, el("b", "", l.name));
+    const b = el("button", `label${l.live ? " live" : ""}${l.hotfix ? " hotfix" : ""}${l.bad ? " bad" : ""}${l.next ? ` next ${l.next}` : ""}`, el("b", "", l.name));
     b.type = "button";
     b.dataset.key = `label ${l.key}`;
     b.dataset.show = l.show ?? l.key;
-    b.style.setProperty("--level", `var(--level-${l.level})`);
     b.setAttribute("aria-pressed", String((l.next && l.show !== "main" ? l.show : l.key) === chosen));
     if (l.next) {
       const at = lanes.findIndex(o => l.key === `next ${o.name}`);
