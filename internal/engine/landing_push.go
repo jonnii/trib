@@ -39,13 +39,20 @@ func (l *lander) push(ctx context.Context, head, commit string, work ...Request)
 	}
 	tx := git.Transaction{{Ref: git.Branch(l.branch), Old: old, New: commit}}
 	report := string(data)
-	if err := l.share(ctx, report, append(tx, deletes...)); err != nil {
+	if err := l.share(ctx, report, append(tx, deletes...), !landsOnly(work)); err != nil {
 		if moved, err := l.recoverPush(ctx, head, commit, report, err); moved || err != nil {
 			return moved, err
 		}
 	}
 	l.report.First = l.report.firstWithout(work)
 	return false, nil
+}
+
+// landsOnly says whether a push does no more than land what others handed over. An older trib
+// watch may still finish that after a newer one took over. What it does about a broken branch
+// only makes sense along with its report.
+func landsOnly(work []Request) bool {
+	return len(work) > 0 && !slices.ContainsFunc(work, func(q Request) bool { return q.reverts != "" || len(q.restores) > 0 })
 }
 
 // afterLanding builds the report to publish atomically with a landing.

@@ -742,6 +742,12 @@ time checking. The estimate uses the slowest remaining parallel check. It is
 omitted while jobs are waiting, when history is insufficient or when a running
 check is already past its median.
 
+If the new watcher starts before the old one has ended, the newer one speaks for the queue
+report and the others from then on. The old one can still land what it was checking, but
+what it says about the queue, the stages and promotions is no longer written down, and it
+doesn't quarantine or revert anything. If the newer one says nothing for three minutes, the
+older one goes on. This goes by when each of them started, so their clocks have to agree.
+
 ### Landing a stack together
 
 Open a pull request for each branch, each into the one below it, and run these commands from the

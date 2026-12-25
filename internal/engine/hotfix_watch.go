@@ -109,7 +109,7 @@ func (h *hotfixer) round(ctx context.Context) (busy bool, err error) {
 }
 
 // stage restores the last published reports once per environment.
-func (h *hotfixer) stage(ref, name, firstStage string) (*stageHotfixes, error) {
+func (h *hotfixer) stage(ctx context.Context, ref, name, firstStage string) (*stageHotfixes, error) {
 	if s := h.by[name]; s != nil {
 		return s, nil
 	}
@@ -121,11 +121,14 @@ func (h *hotfixer) stage(ref, name, firstStage string) (*stageHotfixes, error) {
 	s.events, s.page = h.events, h.page
 	s.live = &reporter{wake: make(chan struct{}, 1)}
 	s.live.open(h.repo, firstStage, false)
-	h.repo.readReport(protocol.Queue+branch, &s.report)
+	if err := h.events.claim(ctx, strings.TrimPrefix(protocol.Queue, protocol.Root)+branch); err != nil {
+		return nil, err
+	}
+	h.events.takeOver(ctx, h.repo, protocol.Queue+branch, &s.report)
 	data, _ := json.Marshal(s.report)
 	s.published = string(data)
 	s.report.RequestRefs, s.report.RequestBranches = true, true
-	if err := h.repo.readReport(protocol.Hotfixes+name, &s.kept); err != nil {
+	if err := h.events.takeOver(ctx, h.repo, protocol.Hotfixes+name, &s.kept); err != nil {
 		return nil, err
 	}
 	h.by[name] = s
@@ -151,7 +154,7 @@ func (h *hotfixer) tend(ctx context.Context, config *Config, ref string, stage S
 	if running == "" {
 		return false, fmt.Errorf("it isn't known what it runs, so nothing can go on top of that")
 	}
-	s, err := h.stage(ref, stage.Name, config.Stages[0].Name)
+	s, err := h.stage(ctx, ref, stage.Name, config.Stages[0].Name)
 	if err != nil {
 		return false, err
 	}
@@ -247,7 +250,9 @@ func (s *stageHotfixes) keep(ctx context.Context, rep hotfixReport, with git.Tra
 	if err != nil {
 		return err
 	}
-	if err := s.events.flush(ctx, with, changing(nil, strings.TrimPrefix(protocol.Hotfixes, protocol.Root)+s.hotfix, data)...); err != nil {
+	events := changing(nil, strings.TrimPrefix(protocol.Hotfixes, protocol.Root)+s.hotfix, data)
+	events[0].must = len(with) > 0
+	if err := s.events.flush(ctx, with, events...); err != nil {
 		return err
 	}
 	s.kept = rep

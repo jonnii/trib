@@ -91,6 +91,7 @@ func (l *lander) reportWorker(ctx context.Context, lands bool) func() {
 		if pool != nil {
 			jobs = pool.changes()
 		}
+		claimed := !lands
 		for {
 			select {
 			case <-ctx.Done():
@@ -102,6 +103,14 @@ func (l *lander) reportWorker(ctx context.Context, lands bool) func() {
 				timer.Reset(max(settle, between-time.Since(sent)))
 				continue
 			case <-timer.C:
+			}
+			name := strings.TrimPrefix(protocol.Workers, protocol.Root) + l.branch
+			if !claimed {
+				claimed = l.events.claim(ctx, name) == nil
+			}
+			if l.events.takenOver(name) {
+				timer.Reset(beat)
+				continue
 			}
 			w.mu.Lock()
 			report := Worker{Version: Version(), Updated: time.Now(), Capabilities: []string{"request-refs", "request-branches", "progressive-stacks", goesOn, hotfixCapability, combinedStacks, firstCapability}, Request: w.request, Checks: w.checks}

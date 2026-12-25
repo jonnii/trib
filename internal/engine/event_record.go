@@ -67,6 +67,9 @@ func changing(events []Event, about string, now []byte) []Event {
 	if len(events) == 0 {
 		events = []Event{{Kind: Noted}}
 	}
+	for i := range events {
+		events[i].part = about
+	}
 	last := &events[len(events)-1]
 	last.about, last.now = about, now
 	return events
@@ -93,7 +96,13 @@ func (r *recorder) flush(ctx context.Context, with git.Transaction, events ...Ev
 // startRecording makes t write down what it does, until the returned function is called.
 // Trouble with that is worth a mention, but never stops the work.
 func (t *Trib) startRecording(ctx context.Context, branch string) (stop func()) {
+	return t.startRecordingAs(ctx, branch, nil)
+}
+
+// startRecordingAs is that for a trib watch, which speaks for the reports.
+func (t *Trib) startRecordingAs(ctx context.Context, branch string, w *Writer) (stop func()) {
 	r := newRecorder(t.repo, branch)
+	r.log.writer = w
 	t.events = r
 	quit, done := make(chan struct{}), make(chan struct{})
 	complained := false
@@ -110,9 +119,15 @@ func (t *Trib) startRecording(ctx context.Context, branch string) (stop func()) 
 		defer close(done)
 		var sent time.Time
 		wait := between
+		look := time.NewTicker(5 * time.Second)
+		defer look.Stop()
 		for {
 			select {
 			case <-r.wake:
+			case <-look.C:
+				if !r.disturbed() {
+					continue
+				}
 			case <-quit:
 				return
 			}

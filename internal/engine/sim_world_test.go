@@ -36,6 +36,7 @@ type simOptions struct {
 	flaky, net           int  // percentage of checks, and of fetches and pushes, that fail for no reason
 	bugs                 int  // percentage of the work that has one
 	crashes              int  // how often the watcher stops halfway
+	handovers            int  // how often a new watcher starts before the old one has ended
 	pushes               int  // how often someone pushes to main without asking
 	stacks, amends       bool
 	vanish               bool  // some clients never come back
@@ -72,6 +73,8 @@ type world struct {
 	moves         []move
 	publications  [][]pushed
 	extra         []*work              // what nobody looks after yet, as after a push right before the watcher's
+	watcher       string               // the clone of the newest watcher
+	spoke         map[string]int       // the newest watcher that wrote each report, by ref
 	workplace     *workplace           // where the watcher waits for workers now, if it does
 	machines      []context.CancelFunc // requested workers, including any restarting
 	nextMachine   int
@@ -128,6 +131,7 @@ type party struct {
 	dieAt      string
 	crashEvent EventKind
 	before     bool        // the push doesn't get out any more
+	number     int         // later watchers have higher ones
 	connected  func() bool // for workers, whether they can reach the watcher
 }
 
@@ -159,7 +163,9 @@ func (p *party) run(cmd *exec.Cmd) error {
 		if !p.connected() {
 			return errNet
 		}
-		cmd.Args[at] = filepath.Join(p.dir, "watcher")
+		p.mu.Lock()
+		cmd.Args[at] = p.watcher
+		p.mu.Unlock()
 	}
 	push := cmd.Args[1] == "push"
 	if !push && cmd.Args[1] != "fetch" {
@@ -271,7 +277,20 @@ func (p *party) arrived(kind string, refs []pushed) {
 	// Preserve the atomic boundary even when the acknowledgement was lost.
 	p.mu.Lock()
 	p.publications = append(p.publications, refs)
+	late := ""
+	for _, r := range refs {
+		if p.name != "watcher" || !r.isReport() {
+			continue
+		}
+		if p.number < p.spoke[r.ref] {
+			late = r.ref
+		}
+		p.spoke[r.ref] = max(p.spoke[r.ref], p.number)
+	}
 	p.mu.Unlock()
+	if late != "" {
+		p.fail("an older watcher wrote over %s", late)
+	}
 	for _, r := range refs {
 		if strings.HasPrefix(r.ref, protocol.Queue) {
 			p.moved("queue", r.ref, r.commit)
@@ -686,16 +705,24 @@ func (w *world) watch() {
 		kinds = append(kinds, "refs/heads/"+hotfixBranch("production"), protocol.Queue+hotfixBranch("production"), protocol.Hotfixes+"production", protocol.Done+"production")
 	}
 	var p *party
+	var older sync.WaitGroup // that still have to end
+	defer older.Wait()
+	replaced := false
 	for n := 0; w.ctx.Err() == nil; n++ {
-		if p == nil || w.chance(50, "new clone", n) { // as after a deploy
-			if p != nil {
+		if p == nil || replaced || w.chance(50, "new clone", n) { // as after a deploy
+			if p != nil && !replaced {
 				os.RemoveAll(p.repo.Dir)
 			}
-			p = w.join("watcher")
+			p = w.join(fmt.Sprint("watcher", n))
+			p.name = "watcher"
 		} else {
 			p = &party{world: w, name: "watcher", repo: p.repo}
 			parties.Store(p.repo.Dir, p)
 		}
+		p.number, replaced = n, false
+		w.mu.Lock()
+		w.watcher = p.repo.Dir
+		w.mu.Unlock()
 		ctx, cancel := context.WithCancel(w.ctx)
 		p.die = cancel
 		t := newTrib(p.repo, simBackend{party: p}, &voice{world: w, who: "watcher"})
@@ -743,11 +770,40 @@ func (w *world) watch() {
 			w.seen["restarts while a quarantine was open"]++
 		}
 		w.mu.Unlock()
-		if err := t.Watch(ctx, "main", "", 15*time.Second, true); err != nil {
-			w.fail("trib watch stopped by itself: %v", err)
+		if n < w.handovers {
+			t.drain = 20 * time.Second // as in production
 		}
-		cancel()
-		closed()
+		ended := make(chan struct{})
+		older.Go(func() {
+			defer close(ended)
+			if err := t.Watch(ctx, "main", "", 15*time.Second, true); err != nil {
+				w.fail("trib watch stopped by itself: %v", err)
+			}
+			cancel()
+			closed()
+		})
+		var next <-chan time.Time
+		if n < w.handovers {
+			next = time.After(time.Minute + time.Duration(pick(w.seed, "handover", n)%uint64(8*time.Minute)))
+		}
+		select {
+		case <-ended:
+		case <-next:
+			// As when a deploy replaces it: the new one starts, and the old one hears of it later.
+			w.count("watchers replaced by a new one beside them")
+			w.say("watcher", "gets a successor")
+			after, stop := time.Duration(pick(w.seed, "beside", n)%uint64(40*time.Second)), cancel
+			older.Go(func() {
+				select {
+				case <-ctx.Done():
+				case <-time.After(after):
+					w.say("watcher", "is told to stop, as there is a newer one")
+					stop()
+				}
+			})
+			replaced = true
+			continue
+		}
 		if !w.sleep(time.Duration(pick(w.seed, "down", n)%uint64(3*time.Minute)), "watcher") {
 			return
 		}
@@ -782,7 +838,7 @@ func (p *party) queue() (rep QueueReport) {
 }
 
 func TestQuarantineOnlyMovesMainOutOfLine(t *testing.T) {
-	p := party{world: &world{seen: map[string]int{}}, name: "watcher"}
+	p := party{world: &world{seen: map[string]int{}, spoke: map[string]int{}}, name: "watcher"}
 	p.arrived("quarantine", []pushed{{"rollback", "refs/heads/main"}, {"event", protocol.Events + "main"}, {"report", protocol.Live + "fast"}})
 	var quarantined []string
 	for _, m := range p.moves {
