@@ -144,7 +144,7 @@ func TestWorkIsHandedBackIfSomeoneAsksForChanges(t *testing.T) {
 	a.wantState("returned", "bo asked for changes in pull request #1")
 	a.wantReviewStep("request another review of pull request #1")
 	a.out.Reset()
-	a.tellCameBack(a.out, "main", "")
+	a.listen(t.Context(), "main")()
 	if out := a.out.String(); !strings.Contains(out, "bo asked for changes") || strings.Contains(out, "run trib land") {
 		t.Errorf("review notice: %q", out)
 	}
