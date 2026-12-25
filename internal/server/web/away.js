@@ -1,7 +1,6 @@
-// Says what happened while somebody was away: what landed, what went wrong and was fixed, and what
-// needs a person now. The browser remembers when they last looked, and away.json has the rest.
+// Says what happened while somebody was away: what landed, and what went wrong and was fixed. The
+// browser remembers when they last looked, and away.json has the rest.
 import { took } from "./dials.js";
-import { offers } from "./promote.js";
 import { more } from "./lists.js";
 import { dot, line } from "./parts/line.js";
 import { clock, day, el, list, personOf, plural, short } from "./words.js";
@@ -82,41 +81,27 @@ function landed(a) {
   return { about: "Landed", first: plural(a.landed.length, "change"), text: `from ${list([agents ? plural(agents, "agent") : "", people ? people === 1 ? "1 person" : `${people} people` : ""].filter(Boolean))}.` };
 }
 
-// fixed has a sentence for each kind of trouble. The worst comes first, and stands out.
+// fixed names each kind of trouble in a few words, the worst first. The list has the rest.
 function fixed(a, outages) {
   const said = [], n = a.fixed.length, all = some => took(some.reduce((sum, o) => sum + length(o), 0));
-  if (a.paused.length === 1) said.push([`Nothing landed for ${all(a.paused)}`, `from ${clock(a.paused[0].from)}.`]);
-  else if (a.paused.length) said.push([`Nothing landed for ${all(a.paused)}`, `in ${a.paused.length} stretches.`]);
-  for (const stage of new Set(outages.map(o => o.stage))) {
-    const some = outages.filter(o => o.stage === stage);
-    said.push([`${stage} was broken for ${all(some)}`, some.length === 1 ? `from ${clock(some[0].began)}.` : `in ${some.length} stretches.`]);
-  }
+  if (a.paused.length) said.push(a.paused.length === 1 ? `${all(a.paused)} without a landing` : `${a.paused.length} times without a landing, ${all(a.paused)} in all`);
+  for (const stage of new Set(outages.map(o => o.stage))) said.push(`${stage} broken for ${all(outages.filter(o => o.stage === stage))}`);
   for (const stage of new Set(a.hotfixes.map(h => h.stage))) {
-    const some = a.hotfixes.filter(h => h.stage === stage);
-    said.push(some.length === 1 ? [`A hotfix went to ${stage}`, `at ${clock(some[0].time)}.`] : [`${some.length} hotfixes went to ${stage}.`]);
+    const some = a.hotfixes.filter(h => h.stage === stage).length;
+    said.push(`${some === 1 ? "a hotfix" : `${some} hotfixes`} to ${stage}`);
   }
-  const conflicts = a.fixed.filter(f => f.conflict).length, some = n > conflicts && conflicts;
-  if (n) said.push([`${plural(n, "change")} ${n === conflicts ? "conflicted with other work" : n === 1 ? "was handed back" : "were handed back"}`, `and ${n === 1 ? "has" : "have"} landed since${some ? `, ${some} after a conflict` : ""}.`]);
+  if (n) said.push(a.fixed.every(f => f.conflict) ? plural(n, "conflict") : `${plural(n, "change")} handed back`);
   if (!said.length) return null;
-  const [[first, text], ...rest] = said.slice(0, 3);
-  return { about: "Fixed", first, text: [text, ...rest.flat()].filter(Boolean).join(" ") };
+  const text = list(said);
+  return { about: "Fixed", text: `${text[0].toUpperCase()}${text.slice(1)}.` };
 }
 
-// yours is what needs a person now, whenever that began.
-function yours(data, wanted) {
-  const count = (n, one, many) => n ? [n === 1 ? `1 ${one}.` : `${n} ${many}.`] : [], from = offers(data).flatMap(o => o.from);
-  const review = wanted.filter(n => n.pull).length, back = wanted.filter(n => n.piece && !n.pull).length, out = wanted.filter(n => n.key.startsWith("out ")).length, hotfixes = from.filter(f => f.hotfix).length;
-  const said = [...count(back, "change was handed back and nobody picked it up", "changes were handed back and nobody picked them up"), ...count(wanted.length - review - back - out, "hotfix can’t get into the branch", "hotfixes can’t get into the branch"),
-    ...count(out, "commit is still in quarantine", "commits are still in quarantine"), ...count(review, "pull request to look at", "pull requests to look at"),
-    ...count(hotfixes, "hotfix to promote", "hotfixes to promote"), ...count(from.length - hotfixes, "version to promote", "versions to promote")];
-  return said.length ? { about: "You", first: said[0], text: said.slice(1).join(" ") } : { about: "You", text: "Nothing needs you." };
-}
-
-// factsOf says it all in a few words, or nothing if nothing happened.
-export function factsOf(a, data, wanted) {
+// factsOf says it all in a few words, or nothing if nothing happened. What needs people is right
+// below it, so that isn't said here.
+export function factsOf(a, data) {
   const outages = outagesOf(data, a);
   if (![a.landed, a.fixed, a.paused, a.hotfixes, outages].some(some => some.length)) return null;
-  return [landed(a), fixed(a, outages), yours(data, wanted)].filter(Boolean);
+  return [landed(a), fixed(a, outages)].filter(Boolean);
 }
 
 const button = (label, act) => {
@@ -130,8 +115,8 @@ export const draw = (from, facts) => [el("div", "top", el("h2", "", "While you w
   el("dl", "facts", ...facts.flatMap(f => [el("dt", "", f.about), el("dd", "", f.first ? el("b", "", f.first) : null, f.first && f.text ? " " : null, f.text)]))];
 
 // summary is what the page has under its headline, for as long as it is news.
-export function summary(data, wanted, now = Date.now()) {
-  const facts = known && showing(visited, now) && factsOf(known, data, wanted);
+export function summary(data, now = Date.now()) {
+  const facts = known && showing(visited, now) && factsOf(known, data);
   return facts ? draw(known.from, facts) : [];
 }
 

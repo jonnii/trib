@@ -88,5 +88,5 @@ export function drawRiver(svg, box, rows) {
 // colorLevels gives each stage its color: gray, since its water has passed, and black for what
 // people use, which is where the last stage runs.
 export function colorLevels(root, stages) {
-  stages.forEach((_, i) => root.style.setProperty(`--level-${i}`, isLive(stages, i) ? "var(--ink)" : "var(--done)"));
+  stages.forEach((_, i) => root.style.setProperty(`--level-${i}`, isLive(stages, i) ? "var(--used)" : "var(--done)"));
 }

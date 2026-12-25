@@ -1291,7 +1291,8 @@ people who change how it looks.
 
 The top of the page says how the branch is, with a dial for each thing that shows whether work
 goes through as it should. The thick part of a dial is its normal range. If all are in it, there is
-nothing to look at. One that isn't is red, and says since when and, if the events show it, why:
+nothing to look at. One that isn't is red, and below them it says why, if the events show it. A phone
+has short names for them:
 
 - **Waiting for a landing:** nothing landed or was handed back for this long while work is in line.
   Normal is up to 15 minutes, or three times what the checks usually take if that is longer.
@@ -1320,8 +1321,8 @@ Pick a dial to see what is behind it: every landing of the last three days and w
 every run of each check and what evidence saved, which runs landed nothing, and when a stage was
 broken.
 
-If you didn't look at the page for half an hour, it says above the dials what happened while you were
-away: how much landed and from how many agents, what went wrong and was fixed, and what needs you now.
+If you didn't look at the page for half an hour, it says below the dials what happened while you were
+away: how much landed and from how many agents, and what went wrong and was fixed.
 "See all" lists it, by agent session. It goes once you have closed that list or hidden it, or after ten
 minutes. The browser remembers when you last looked, so a phone and a laptop each have their own
 absence. It goes back three days at most, or 600 landings.

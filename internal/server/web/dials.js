@@ -14,11 +14,11 @@ export function took(seconds) {
 // What each dial is called, what it says, and what is wrong if it is out of its range. The
 // first of these that is says it for all.
 const known = {
-  landing: { name: "Waiting for a landing", about: "How long nothing has landed or was handed back while work is in line.", says: v => v ? took(v) : "nothing waits", wrong: "Nothing is landing" },
-  ready: { name: "Newest version", about: "How long work has landed since a commit passed all that it needs before people can promote it.", says: v => v ? `${took(v)} behind` : "up to date", wrong: "No new version is ready", last: true },
-  wait: { name: "Time to land", about: "From handing work over until it has landed, for half of the work of the last hour. If work still in line waits longer, it is that.", says: took, wrong: "Work takes too long to land", because: "That is three times what the checks usually take." },
-  first: { name: "Landed on the first try", about: "How many of the last ten runs in the last hour landed their work.", says: (v, of) => `${v} of ${of}`, wrong: "Many tries to land fail" },
-  checks: { name: "Checks take", about: "The slowest check of a run that landed work, for half of the runs of the last hour.", says: took, wrong: "Checks take longer than usual" },
+  landing: { name: "Waiting for a landing", short: "Waiting", about: "How long nothing has landed or was handed back while work is in line.", says: v => v ? took(v) : "nothing waits", brief: v => v ? took(v) : "none", wrong: "Nothing is landing" },
+  ready: { name: "Newest version", short: "Version", about: "How long work has landed since a commit passed all that it needs before people can promote it.", says: v => v ? `${took(v)} behind` : "on time", brief: v => v ? took(v) : "on time", wrong: "No new version is ready", last: true },
+  wait: { name: "Time to land", short: "To land", about: "From handing work over until it has landed, for half of the work of the last hour. If work still in line waits longer, it is that.", says: took, wrong: "Work takes too long to land", because: "That is three times what the checks usually take." },
+  first: { name: "Landed on the first try", short: "First try", about: "How many of the last ten runs in the last hour landed their work.", says: (v, of) => `${v} of ${of}`, wrong: "Many tries to land fail" },
+  checks: { name: "Checks take", short: "Checks", about: "The slowest check of a run that landed work, for half of the runs of the last hour.", says: took, wrong: "Checks take longer than usual" },
 };
 const order = Object.keys(known);
 
@@ -29,7 +29,7 @@ export function dialsOf(data) {
     const k = known[d.name], v = d.value, most = d.of ?? (d.limit ? 2.5 * d.limit : 0);
     const normal = !d.limit ? "" : d.of ? `${d.limit} of ${d.of} or more` : `up to ${took(d.limit)}`;
     return {
-      key: d.name, name: k.name, about: k.about, value: v == null ? "nothing lately" : k.says(v, d.of), none: v == null, off: Boolean(d.off), normal, because: !normal ? "" : d.set ? "That is set in trib.yaml." : k.because ?? "",
+      key: d.name, name: k.name, short: k.short, about: k.about, value: v == null ? "nothing lately" : k.says(v, d.of), brief: v == null ? "–" : (k.brief ?? k.says)(v, d.of), none: v == null, off: Boolean(d.off), normal, because: !normal ? "" : d.set ? "That is set in trib.yaml." : k.because ?? "",
       at: v == null || !most ? null : Math.min(1, v / most), from: d.of ? d.limit / d.of : 0, to: !d.limit ? 0 : d.of ? 1 : 1 / 2.5,
       why: d.off ? [`Normal is ${normal}.`, d.why ? `Likely why: ${d.why}` : ""].filter(Boolean).join(" ") : "",
       last: Boolean(k.last),

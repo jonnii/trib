@@ -29,7 +29,7 @@ test("a glance doesn’t end an absence", () => {
 
 const missed = more => ({ from: time(0), to: time(100), landed: [], fixed: [], paused: [], hotfixes: [], ...more });
 const agent = (session, more) => ({ title: "Change", author: "ann", agents: [{ name: "codex", session }], ...more });
-const said = (a, data = states.nothingReady(), wanted = []) => factsOf(missed(a), data, wanted)?.map(f => [f.about, f.first ?? "", f.text]);
+const said = (a, data = states.nothingReady()) => factsOf(missed(a), data)?.map(f => [f.about, f.first ?? "", f.text]);
 
 test("it says nothing if nothing happened", () => {
   assert.equal(said({}), undefined);
@@ -37,28 +37,21 @@ test("it says nothing if nothing happened", () => {
 
 test("it counts who landed something by agent session, or else by person", () => {
   const landed = [agent("a"), agent("a"), agent("b"), { title: "Change", author: "ann" }, { title: "Change", author: "ann" }];
-  assert.deepEqual(said({ landed }), [["Landed", "5 changes", "from 2 agents and 1 person."], ["You", "", "Nothing needs you."]]);
+  assert.deepEqual(said({ landed }), [["Landed", "5 changes", "from 2 agents and 1 person."]]);
   assert.deepEqual(said({ landed: landed.slice(0, 1) })[0], ["Landed", "1 change", "from 1 agent."]);
 });
 
 test("the worst that was fixed comes first, and conflicts are called that only if it was nothing else", () => {
-  const fixed = [{ title: "One", times: 1, conflict: true }, { title: "Two", times: 2, conflict: true }];
-  assert.deepEqual(said({ fixed })[1], ["Fixed", "2 changes conflicted with other work", "and have landed since."]);
-  assert.deepEqual(said({ fixed: [{ ...fixed[0], conflict: false }] })[1], ["Fixed", "1 change was handed back", "and has landed since."]);
-  assert.equal(said({ fixed: [...fixed, { ...fixed[0], conflict: false }] })[1][2], "and have landed since, 2 after a conflict.");
-  const [, [, first, rest]] = said({ fixed, paused: [{ from: time(5), to: time(33) }] });
-  assert.equal(first, "Nothing landed for 28m");
-  assert.match(rest, /^from .*\. 2 changes conflicted with other work and have landed since\.$/);
+  const fixed = [{ title: "One", times: 1, conflict: true }, { title: "Two", times: 2, conflict: true }], back = { ...fixed[0], conflict: false };
+  const text = more => said(more)[1][2], pause = (from, to) => ({ from: time(from), to: time(to) });
+  assert.equal(text({ fixed }), "2 conflicts.");
+  assert.equal(text({ fixed: [back] }), "1 change handed back.");
+  assert.equal(text({ fixed: [...fixed, back], paused: [pause(5, 33)], hotfixes: [{ stage: "production" }] }), "28m without a landing, a hotfix to production and 3 changes handed back.");
+  assert.equal(text({ paused: [pause(5, 25), pause(40, 60)] }), "2 times without a landing, 40m in all.");
 });
 
 test("a stage counts if it works again since, and not if it still doesn’t", () => {
   const data = states.nothingReady(), stage = data.stages[0];
   stage.outages = [{ began: time(90) }, { began: time(10), ended: time(30) }, { began: time(-30), ended: time(-10) }];
-  assert.match(said({}, data)[1].join(" "), new RegExp(`^Fixed ${stage.name} was broken for 20m from [^.]*\\.$`));
-});
-
-test("it says what needs a person", () => {
-  const wanted = [{ key: "ask a", piece: {} }, { key: "ask b", piece: {}, pull: {} }, { key: "out c" }];
-  assert.deepEqual(said({ landed: [agent("a")] }, states.healthy(), wanted)[1],
-    ["You", "1 change was handed back and nobody picked it up.", "1 commit is still in quarantine. 1 pull request to look at. 1 version to promote."]);
+  assert.equal(said({}, data)[1][2], `${stage.name[0].toUpperCase()}${stage.name.slice(1)} broken for 20m.`);
 });

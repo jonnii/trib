@@ -99,6 +99,12 @@ function alignment(root) {
       Math.min(a.right, b.right) - Math.max(a.left, b.left) > near && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > near);
     if (pair) found.push(`Alignment: ${called(pair[1][0])} covers a part of ${called(pair[0][0])}`);
   }
+  // Numbers in a chart can't be read below its dots.
+  for (const plot of [...root.querySelectorAll(".plot")].filter(shown)) {
+    const words = [...plot.querySelectorAll(".rule")].map(n => { const r = document.createRange(); r.selectNodeContents(n); return [n, r.getBoundingClientRect()]; });
+    const hidden = [...plot.querySelectorAll(".spot")].map(n => n.getBoundingClientRect()).flatMap(b => words.filter(([, w]) => b.left < w.right && b.right > w.left && b.top < w.bottom && b.bottom > w.top))[0];
+    if (hidden) found.push(`Alignment: a dot covers ${called(hidden[0])} in a chart`);
+  }
   if (root.scrollWidth > root.clientWidth + near) found.push(`Alignment: it is ${px(root.scrollWidth - root.clientWidth)} wider than the room for it`);
   return found;
 }
@@ -131,6 +137,9 @@ export function pageFaults() {
     const is = box(node).top + parseFloat(getComputedStyle(node).paddingTop) - box(sections[i]).bottom, should = gap(node.id === "pane" ? "--apart" : "--far");
     if (Math.abs(is - should) > near) found.push(`Positioning: #${node.id} is ${px(is)} below #${sections[i].id}, and that is ${px(should)}`);
   });
+  // The river is the main view, so a phone shows its start at once, whatever is above it. The font of this check is wide.
+  const river = $("flow"), lowest = .8;
+  if (!wide && shown(river) && box(river).top + scrollY > lowest * innerHeight) found.push(`Positioning: the river starts ${px(box(river).top + scrollY)} down, and has to within ${px(lowest * innerHeight)}`);
   const first = document.querySelector(".band b"), beside = sections[0]?.querySelector("h2");
   if (wide && first && beside) {
     const off = Math.abs((box(first).top + box(first).bottom) / 2 - (box(beside).top + box(beside).bottom) / 2);
