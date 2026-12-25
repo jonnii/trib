@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"slices"
 	"sync"
 	"time"
@@ -33,6 +34,7 @@ type Trib struct {
 	repo      Repo
 	backend   Backend
 	out       io.Writer
+	logger    *slog.Logger
 	by        Makers // who runs this, for what it commits and hands over
 	// local keeps to this repository. Otherwise, a repository with an origin
 	// verifies origin's branch, and its tags are the ones that count.
@@ -69,13 +71,19 @@ type inputCache struct {
 }
 
 func newTrib(repo Repo, backend Backend, out io.Writer) *Trib {
-	return &Trib{grace: failGrace, repo: repo, inputs: &inputCache{}, backend: backend, out: &lockedWriter{w: out}}
+	// Background checks share the watcher's output and its logging format.
+	w, ok := out.(*lockedWriter)
+	if !ok {
+		w = &lockedWriter{w: out}
+	}
+	return &Trib{grace: failGrace, repo: repo, inputs: &inputCache{}, backend: backend, out: w, logger: w.logger}
 }
 
 // lockedWriter lets checks and searches print at the same time.
 type lockedWriter struct {
-	mu sync.Mutex
-	w  io.Writer
+	mu     sync.Mutex
+	w      io.Writer
+	logger *slog.Logger
 }
 
 func (l *lockedWriter) Write(p []byte) (int, error) {
@@ -284,7 +292,11 @@ const maxRetry = 5 * time.Minute
 // one batch at a time, and verifies the branch in between. Without a stage, it
 // verifies the first one that way and follows the others at the same time.
 func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.Duration, land bool) error {
-	fmt.Fprintf(t.out, "watching %s every %s\n", branch, every)
+	if t.logger != nil {
+		t.logger.Info("Watcher started", "event", "watcher.started", "branch", branch, "interval_ms", every.Milliseconds(), "land", land)
+	} else {
+		fmt.Fprintf(t.out, "watching %s every %s\n", branch, every)
+	}
 	remote, err := t.repo.hasRemote()
 	remote = remote && err == nil && !t.local
 	if land {

@@ -86,6 +86,10 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 	}
 	for _, i := range order {
 		c := checks[i]
+		logger := t.logger
+		if logger != nil {
+			logger = jobLogger(logger, c.jobFor(commit))
+		}
 		// A pass is remembered so that retrying a refused push doesn't repeat it.
 		mu.Lock()
 		took, seen := t.history.passed[c.key]
@@ -99,7 +103,9 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 				trailers[i] = afterFailures(trailer(c.name, c.key, took), t.history.failed[c.key].count)
 				mu.Unlock()
 			}
-			if t.persist {
+			if logger != nil {
+				logger.Info("Check skipped", "event", "check.skipped", "reason", "history", "previous_run_ms", took.Milliseconds())
+			} else if t.persist {
 				mu.Lock()
 				fmt.Fprintf(t.out, "  skip  %-12s already passed here, in %s\n", c.name, round(took))
 				mu.Unlock()
@@ -107,6 +113,10 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 			continue
 		}
 		if c.evidence != "" && !distrusted {
+			if logger != nil {
+				logger.Info("Check skipped", "event", "check.skipped", "reason", "evidence", "evidence_commit", c.evidence)
+				continue
+			}
 			mu.Lock()
 			fmt.Fprintf(t.out, "  skip  %-12s already passed, evidence in %s\n", c.name, short(c.evidence))
 			mu.Unlock()
@@ -131,6 +141,9 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 		wg.Go(func() {
 			var output bytes.Buffer
 			job, err := t.job(c, commit)
+			if logger != nil && job.Commit != "" && job.Commit != commit {
+				logger = logger.With("job_commit", job.Commit)
+			}
 			job.Turn = turn
 			job.Keep, job.Once, job.Forget = c.keep && !t.clean && !distrusted, c.once, distrusted
 			doubted := false
@@ -164,6 +177,13 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 				return
 			}
 			if err != nil {
+				if logger != nil {
+					if errors.Is(err, context.Canceled) {
+						logger.Info("Check canceled", "event", "check.canceled")
+					} else {
+						logger.Error("Could not run check", "event", "check.error", "error", err)
+					}
+				}
 				errs = append(errs, fmt.Errorf("%s: %w", c.name, err))
 				note(i, func(s *CheckStatus) { s.State, s.Started = CheckStateWaiting, nil })
 				return
@@ -178,8 +198,12 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 			if res.Passed {
 				output.Reset() // only failures are worth reading
 			}
-			fmt.Fprintf(t.out, "  %s  %-12s run %s, setup %s, queue %s\n",
-				word, c.name, round(res.Run), round(res.Setup), round(res.Queue))
+			if logger != nil {
+				logCheckResult(logger, res)
+			} else {
+				fmt.Fprintf(t.out, "  %s  %-12s run %s, setup %s, queue %s\n",
+					word, c.name, round(res.Run), round(res.Setup), round(res.Queue))
+			}
 			for _, note := range []string{c.note, res.Note} {
 				if note != "" {
 					fmt.Fprintf(t.out, "        %s\n", note)
