@@ -260,7 +260,7 @@ func (r Repo) config(tree string) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w", config.File, err)
 	}
-	return config.Parse([]byte(data))
+	return parsedConfigs.parse(data)
 }
 
 // cleanEnv is the environment without the variables git sets for hooks and

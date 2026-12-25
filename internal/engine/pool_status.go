@@ -23,7 +23,11 @@ type PoolStatus struct {
 	Wanted  *int           `json:"wanted,omitempty"`   // how many there should be, if that changes
 	Waiting map[string]int `json:"waiting,omitempty"`  // jobs, by kind
 	NoTaker []string       `json:"no_taker,omitempty"` // kinds that wait and that no worker takes
-	Next    []PoolJob      `json:"next,omitempty"`     // the jobs that wait, in the order they came, but not all of many
+	// Crowded is how many batches of work are tried at once, if that is more than there can be
+	// workers. They then slow each other down, and all of it lands later.
+	Crowded int       `json:"crowded,omitempty"`
+	Room    int       `json:"room,omitempty"` // the workers that there can be, if it is crowded
+	Next    []PoolJob `json:"next,omitempty"` // the jobs that wait, in the order they came, but not all of many
 }
 
 // PoolJob is a job that runs on a worker or waits for one.
@@ -57,6 +61,20 @@ type WorkerStatus struct {
 	Jobs    []PoolJob      `json:"jobs,omitempty"` // the same ones, longest first
 }
 
+// tries hears how many batches of work are tried at once. If the most workers that there can be
+// are known already, it says right away if those are too few.
+func (p *Pool) tries(batches int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.batches = batches; p.most > 0 && batches > p.most {
+		fmt.Fprintln(p.out, crowded(batches, p.most))
+	}
+}
+
+func crowded(batches, room int) string {
+	return fmt.Sprintf("tries up to %d batches of work at once, with at most %s, so they slow each other down; -groups %d fits, or more workers", batches, plural(room, "worker"), room)
+}
+
 func (p *Pool) changes() <-chan struct{} { return p.news }
 
 func (p *Pool) status() *PoolStatus {
@@ -79,6 +97,9 @@ func (p *Pool) status() *PoolStatus {
 			offer.Take = maps.Clone(offer.Take)
 			s.Workers = append(s.Workers, WorkerStatus{offer, running, jobs[w]})
 		}
+	}
+	if room := max(p.most, len(s.Workers)); room > 0 && p.batches > room {
+		s.Crowded, s.Room = p.batches, room
 	}
 	slices.SortFunc(s.Workers, func(a, b WorkerStatus) int { return cmp.Compare(a.Name, b.Name) })
 	for _, t := range p.waiting {
@@ -116,6 +137,9 @@ func (s *PoolStatus) String() string {
 	}
 	if len(s.NoTaker) > 0 {
 		fmt.Fprintf(&b, "no worker takes %s\n", strings.Join(s.NoTaker, ", "))
+	}
+	if s.Crowded > 0 {
+		b.WriteString(crowded(s.Crowded, s.Room) + "\n")
 	}
 	return b.String()
 }

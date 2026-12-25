@@ -893,10 +893,13 @@ first, and `person`, which is the author unless `TRIB_PERSON` said otherwise. Co
 handed it over. The merge that lands work repeats them. Like all of a commit, they are there
 for anyone who can read the repository. Nothing checks that they are true.
 
-On the dashboard, choose **By person** or **By agent session** in the work list or
-search results. Search for a person and group by session to see their threads.
-Work appears under each session that contributed to it. If the tool supplied no
-session ID, its work appears together under the tool’s name with “session unknown”.
+On the dashboard, choose **By person**, **By session** or **By folder** above the river. The river
+then has a lane for each of them with work on its way, and the lists are grouped the same way. The
+number above a lane is the one in the list, and the lane with a **+** has work that belongs to
+several. Beside work on its way, the list has what each person or session landed. A session goes by
+the title of its latest work. Pick a lane or open a group to see its work, and to make it stand out
+in the river. If a tool supplied no session ID, its work appears together under the tool’s name with
+“session unknown”.
 
 ### In the queue
 
@@ -928,7 +931,8 @@ at once, the one that is landing included:
   While the branch itself is broken, trib goes one step at a time, as it does without this.
 
 This needs machines: every group runs its own checks, so without more workers (or a
-higher `-jobs`) they only wait for each other. The batch that is landing goes first. In
+higher `-jobs`) they only wait for each other. `trib status`, the page and the watcher's log
+say so if `-groups` is more than the workers that there can be. The batch that is landing goes first. In
 a test with 400 branches in line, 5% of them broken, and one check of 5 seconds, 11 landed
 in a minute with one batch at a time and 108 with eight groups, on four checks at once.
 
@@ -1499,7 +1503,8 @@ With more than a few of those, point at a dot or pick it to see the rest of its 
 lists show a stack as one, from its base up, and say what holds it up. Each stretch lists
 only the work that it counts, and says where the rest of the stack is; pick that to see it.
 
-Point at a dot to see what it is, whose and how old, and pick it for the rest. Pick a
+Point at a dot to see its title, author and age. Its row lights up in the work list.
+Point at a row or focus it with the keyboard to find its dot in the river. Pick a
 stretch to list what is in it, or search for a title, an author or a folder to see where it
 is. The time until work lands is an estimate from recent runs, and assumes that nothing
 fails.
@@ -1528,7 +1533,8 @@ begun with `trib hotfix` is orange from the start, and so is its way through the
 
 On wide screens the work is listed beside the river until you select something. With room for a
 third column, from about 1340 pixels, the events are in that.
-On a phone, details open full screen with matching events below them.
+On a phone, search and its results sit above the river. When the queue is idle, the empty
+stretches share a row. Details open full screen with matching events below them.
 
 The river ends in the branch, drawn like `git log` with its tags: each stage is a label on
 the commit it is at, so stages at the same commit share a line, and the commits between them

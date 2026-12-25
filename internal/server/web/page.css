@@ -152,6 +152,13 @@ h2 { font-size: var(--head); line-height: 1.35; }
 .band.batches > .detail { position: absolute; transform: translateY(-50%); }
 .band.bad b { color: var(--bad); }
 .band .places { margin-block: var(--near); }
+/* What the river is grouped by, and the names of its lanes. */
+#lanes { position: relative; min-height: var(--press-height); margin-bottom: var(--near); }
+#by { max-width: 7.875rem; height: var(--press-height); margin-left: -.25rem; padding: 0; border: 0; border-radius: var(--round); background: var(--ground); color: var(--link); font: inherit; font-size: var(--small); cursor: pointer; }
+.lane { position: absolute; bottom: 0; display: flex; align-items: center; justify-content: center; gap: var(--near); min-height: var(--press-height); padding: 0 var(--near); border: 0; border-radius: var(--round); background: none; color: inherit; font: inherit; cursor: pointer; }
+.lane .step { flex: none; }
+.lane .detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lane[aria-pressed=true] { background: var(--picked); }
 /* The branch and its stages, like git log with its tags. */
 #bands:not(:empty) + #log { margin-top: var(--far); }
 #log { position: relative; }
@@ -193,8 +200,7 @@ h2 { font-size: var(--head); line-height: 1.35; }
 #tools { float: right; position: relative; z-index: 1; display: flex; gap: var(--around); margin: -.625rem 0 var(--near) var(--around); }
 #close { min-height: 44px; }
 #find { display: block; width: 100%; margin-top: var(--far); }
-#find, #by { height: var(--press-height); padding: 0 .75rem; border: 1px solid var(--edge); border-radius: var(--round); background: var(--ground); color: inherit; font: inherit; }
-#by { padding: 0 .5rem; font-size: var(--small); }
+#find { height: var(--press-height); padding: 0 .75rem; border: 1px solid var(--edge); border-radius: var(--round); background: var(--ground); color: inherit; font: inherit; }
 #find::placeholder { color: var(--quiet); opacity: 1; }
 .part { padding: var(--apart) 0 var(--near); font-size: var(--text); font-weight: 600; }
 h4.part { margin: 0; padding-top: var(--beside); }
@@ -208,6 +214,7 @@ h2 + .part, #happened > .part:first-child { padding-top: var(--beside); }
 .piece.bad .by { color: var(--bad); }
 .piece > :not(summary) { margin-left: var(--indent); }
 .piece > :last-child:not(summary) { margin-bottom: var(--between); }
+.group-of > :is(.piece, .line) { margin-left: 0; }
 .dot.draft, .dot.held, .dot.closed { background: none; }
 .dot.draft, .dot.closed { --c: var(--hollow); }
 .dot.hotfix { --c: var(--hotfix); }
@@ -462,6 +469,10 @@ body { font-variant-numeric: tabular-nums; }
   .offer + .offer { margin-top: 0; }
   #find { margin-top: var(--beside); }
   #flow { margin-top: var(--beside); }
+  #bands.compact { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: var(--beside); }
+  #bands.compact .band { width: auto; min-height: var(--press-height); justify-content: center; margin: 0; padding: 0; }
+  #bands.compact b { font-size: var(--small); }
+  #bands.compact:not(:empty) + #log { margin-top: var(--beside); }
 }
 @media (pointer: coarse) { :root { --press-height: 44px; } #list summary, .fold, .event > * > .line, .event > .line { min-height: 44px; } }
 #person { display: flex; align-items: center; gap: var(--beside); }

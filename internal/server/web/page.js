@@ -9,6 +9,7 @@ import * as output from "./output.js";
 import * as away from "./away.js";
 import * as behind from "./behind.js";
 import * as releases from "./releases.js";
+import * as groups from "./groups.js";
 import { dialsOf } from "./dials.js";
 import { dials as drawDials, explain } from "./parts/dials.js";
 import { headline as drawHeadline } from "./parts/headline.js";
@@ -114,17 +115,21 @@ const stackOf = piece => p => p === piece || piece.group != null && p.group === 
 // drawWork draws the river of all work and the list beside it.
 function drawWork(bad, measured) {
   const pieces = piecesOf(data);
-  const upper = upperOf(data, pieces, view.show), checking = upper.find(s => s.key === "checking"), log = logOf(data, view.me);
-  if (view.show === "workers" && checking) view.show = "checking"; // older links
+  const upper = upperOf(data, pieces, view.show), checking = upper.find(s => s.key === "checking");
   // What people look at stays, whatever happens in it.
   // On a phone that would cover the headline.
   if (!view.show) start(bad && !mobile.matches ? "main" : "events");
+  // What it is grouped by is a list of its own on a phone. Elsewhere it is there unless something is picked.
+  if (view.show === "groups" && (!view.by || !mobile.matches)) view.show = "events";
+  const by = view.by ? groups.groupsFor(data, pieces, view.by) : [], sorted = Boolean(view.by) && !view.find.trim() && view.show === (mobile.matches ? "groups" : "events");
+  const group = sorted ? groups.openedOf(by) : null, log = logOf(data, view.me, group?.commits);
+  if (view.show === "workers" && checking) view.show = "checking"; // older links
   follow(upper);
   away.follow(view.show, draw);
   if (view.show === "away" && !away.since()) view.show = "events"; // somebody else's link
   const running = view.show.startsWith("run "); // a landing run is one of the events
   if (view.show === "needs" && !mobile.matches) view.show = "events"; // all of it is there already
-  if (!["promote", "events", "needs", "away"].includes(view.show) && !running && !output.tapeOf(view.show) && !releases.stageOf(data, view.show) && !measured.some(d => d.key === behind.dialOf(view.show)) && !upper.some(b => b.key === view.show) && !shows(log, view.show) && !data.commits.some(c => view.show === `commit ${c.sha}`) && !data.stages.some(s => view.show === `stage ${s.name}`)) view.show = "main";
+  if (!["promote", "events", "needs", "away", "groups"].includes(view.show) && !running && !output.tapeOf(view.show) && !releases.stageOf(data, view.show) && !measured.some(d => d.key === behind.dialOf(view.show)) && !upper.some(b => b.key === view.show) && !shows(log, view.show) && !data.commits.some(c => view.show === `commit ${c.sha}`) && !data.stages.some(s => view.show === `stage ${s.name}`)) view.show = "main";
   put($("tracking"), tracking(upper));
   $("work").hidden = false;
   const stranded = strandedFixes(data);
@@ -145,18 +150,17 @@ function drawWork(bad, measured) {
     : about.commit ? `about ${short(about.commit)}` : about.run ? "about one landing run" : about.stage ? `of ${about.stage}` : view.find.trim() ? `with “${view.find.trim()}”` : "";
   const spot = spotOf(log, pieces);
   const selected = pieces.find(p => p.name === about.work);
-  plan = drawStream({ flow: $("flow"), dots: $("dots"), bands: $("bands"), log: $("log") }, data, upper, log, { chosen: matches ? null : view.show, spotted: spot?.line,
-    lit: spot?.piece ? p => p === spot.piece : selected ? stackOf(selected) : matches });
+  plan = drawStream({ flow: $("flow"), dots: $("dots"), bands: $("bands"), log: $("log"), heads: $("heads") }, data, upper, log, { chosen: matches ? null : view.show, spotted: spot?.line,
+    lit: spot?.piece ? p => p === spot.piece : selected ? stackOf(selected) : group ? p => group.pieces.includes(p) : matches, lanes: groups.lanesOf(by, view.by) });
   drawNames(pieces);
 
   const promoting = !matches && view.show === "promote", needing = !matches && view.show === "needs", missed = !matches && view.show === "away";
   const nothing = !matches && (view.show === "events" || running);
   $("work").classList.toggle("picked", !nothing);
-  const all = nothing && !running && !mobile.matches ? overview(upper, pieces, new Set(wanted.map(n => n.piece))) : [];
+  const all = sorted ? groups.listOf(by, view.by, data) : nothing && !running && !mobile.matches ? overview(upper, pieces, new Set(wanted.map(n => n.piece))) : [];
   $("pane").hidden = nothing && !all.length;
   $("close").hidden = nothing;
   sheet(mobile.matches && !nothing && !matches);
-  $("by").hidden = !nothing && !matches && !stretch;
   put($("happened"), events.draw(spot));
   $("raise").textContent = view.open.has("events") ? "Show less" : "All events";
   document.documentElement.classList.toggle("raised", view.open.has("events"));
@@ -172,7 +176,7 @@ function drawWork(bad, measured) {
   else pointFromList();
   output.follow(matches ? "" : output.tapeOf(view.show), draw);
   output.draw($("output"), data);
-  const history = !matches && !stretch && !promoting && !needing && !missed && !nothing && !dial && !released && !output.tapeOf(view.show);
+  const history = !matches && !stretch && !promoting && !needing && !missed && !sorted && !nothing && !dial && !released && !output.tapeOf(view.show);
   $("river").hidden = !history;
   drawn = history ? rows(data, view.unfold) : [];
   if (!history) return;
@@ -418,6 +422,18 @@ function tip(dot) {
 }
 $("flow").addEventListener("pointermove", e => { cursor = ""; tip(under(e)); });
 $("flow").addEventListener("pointerleave", () => { if (!cursor) tip(); });
+// A lane leads to its group in the list. Picking the same again lets go of it.
+$("heads").addEventListener("click", e => {
+  const head = e.target.closest("[data-lane]"), key = head?.dataset.lane;
+  if (!head) return;
+  const was = key && view.open.has(key);
+  show(mobile.matches ? "groups" : "events");
+  for (const open of [...view.open]) if (open.startsWith(`${view.by} `)) view.open.delete(open);
+  if (key && !was) view.open.add(key);
+  save();
+  draw();
+  [...$("list").querySelectorAll("details")].find(d => d.dataset.key === key)?.scrollIntoView({ block: "nearest" });
+});
 $("bands").addEventListener("focusout", () => tip());
 $("bands").addEventListener("keydown", e => {
   const key = e.target.dataset.show;
@@ -473,6 +489,8 @@ $("me").addEventListener("change", () => {
 });
 $("by").addEventListener("change", () => {
   view.by = $("by").value;
+  // The list beside the river is grouped too, unless people look at something else than work.
+  if (view.by && !view.find && !plan?.bands.some(b => b.key === view.show)) return show("events");
   save(true);
   draw();
 });
@@ -484,7 +502,7 @@ document.addEventListener("toggle", e => {
   if (e.target.open) view.open.add(key);
   else view.open.delete(key);
   save();
-  if (key.startsWith("piece ")) draw(); // the events are about that one
+  if (/^(piece|author|session|folder) /.test(key)) draw(); // the events are about that one, and the river shows it
 }, true);
 $("list").addEventListener("change", e => {
   if (e.target.id !== "choice") return;

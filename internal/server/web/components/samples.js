@@ -91,6 +91,8 @@ export const toReview = () => [branch("pay/errors", "Explain declined cards", "l
   branch("docs/api", "Describe the stock API", "kim", { time: minutes(20), pull: pull(35, "Describe the stock API", "review") })];
 const first = { by: "Jonathan", why: "customers can’t pay", time: minutes(2) };
 
+const session = (person, n) => ({ name: n ? "claude-code" : "codex", session: `01a2b3c4-${person}-00${n}f7e` });
+
 // busy is an ordinary moment with work in every stretch of the river.
 export const busy = change => snapshot((d, o) => {
   const { soak, production, queue: q, at } = o;
@@ -103,6 +105,9 @@ export const busy = change => snapshot((d, o) => {
     ...stack(), request("mail/queue", "Send mail from a queue", "kim", "waiting", { lines: 900, passed: ["format"] }), failed(), conflict()];
   q.worker.checks = [...all(["format", "vet"]), running("test", 40)];
   q.worker.pool = pool();
+  // Most of it is by agents, and some of them did several things.
+  [...q.requests, ...q.branches, ...d.commits].forEach((w, i) => { if (i % 5 !== 3) w.agents = [session(w.author, i % 3)]; });
+  [...q.requests, ...q.branches].forEach((w, i) => { w.folders = [["checkout"], ["search"], ["checkout", "mail"], ["stock"]][i % 4]; });
   change?.(d, o);
 });
 
