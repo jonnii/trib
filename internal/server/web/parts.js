@@ -1,6 +1,7 @@
 // Draws the parts of the page that are lines of text, labels and buttons. Each takes what it
 // is about and returns nodes, so that components/ can show them on their own.
 import { isWeb, more, runLink } from "./lists.js";
+import { dot, line } from "./parts/line.js";
 import { view } from "./view.js";
 import { age, clock, el, length, personOf, plural, short, since } from "./words.js";
 
@@ -194,9 +195,7 @@ function ask(n) {
     if (n.piece) go.dataset.piece = n.piece.name;
   }
   go.dataset.key = n.key;
-  const dot = el("i", `dot ${n.pull ? "review" : "trouble"}`);
-  dot.setAttribute("aria-hidden", "true");
-  return el("li", "", dot, el("div", "", el("h3", "", n.title), el("p", "detail", n.note)), go);
+  return line("li", { sign: dot(n.pull ? "review" : "trouble"), title: n.title, heading: true, by: n.note, end: go, loud: true });
 }
 
 export function asks(all) {

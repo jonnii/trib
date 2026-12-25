@@ -1,3 +1,4 @@
+@import "parts/line.css";
 :root {
   color-scheme: light dark;
   --ground: light-dark(#fff, #191919);
@@ -82,14 +83,12 @@ a { color: var(--link); }
 h2 { font-size: var(--head); line-height: 1.35; }
 .number { color: var(--quiet); font-weight: 400; }
 .bad > b .number { color: inherit; }
-#asks li { display: grid; grid-template-columns: var(--indent) minmax(0, 1fr) auto; align-items: center; padding: var(--beside) 0; overflow-wrap: anywhere; }
 .go { flex: none; display: inline-flex; align-items: center; min-height: var(--press-height); padding: 0 .75rem; border: 1px solid transparent; border-radius: var(--round); background: var(--press); color: #fff; font: inherit; font-size: var(--text); font-weight: 600; text-decoration: none; cursor: pointer; }
 
 /* Only a promotion is a filled button, so that it stands out. */
 #asks .go, #outdated .go, #signed-out .go { border-color: var(--edge); background: var(--ground); color: var(--link); }
-#asks li .go { margin-left: .75rem; }
 #asks .go:hover, #outdated .go:hover, #signed-out .go:hover { background: var(--picked); }
-#asks .dot { align-self: start; margin-top: .375rem; }
+#asks { --pad: var(--beside); }
 #asks > .fold { margin-left: var(--indent); }
 
 /* All work: a dot for each piece, over buttons for each stretch of the river. */
@@ -164,16 +163,12 @@ h2 + .part, #happened > .part:first-child { padding-top: var(--beside); }
 #work.picked #list > h2:first-child { min-height: 2.5rem; }
 #list > * + h2 { margin-top: 1.5rem; }
 .none { padding: .75rem 0; color: var(--quiet); font-size: var(--text); }
-#list summary { min-height: 32px; overflow-wrap: anywhere; }
+#list summary:not(.line) { min-height: 32px; overflow-wrap: anywhere; }
 #list > details:not(.piece) > summary { margin-left: var(--indent); }
 .piece { overflow-wrap: anywhere; }
-#list .piece > summary { display: grid; grid-template-columns: 1.375rem minmax(0, 1fr) auto; column-gap: .375rem; align-items: baseline; align-content: center; padding: var(--beside) 0; border-radius: var(--round); color: inherit; font-size: var(--text); }
-.piece .time { grid-area: 1 / 3; }
-.piece .by { grid-column: 2 / -1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .piece.bad .by { color: var(--bad); }
 .piece > :not(summary) { margin-left: var(--indent); }
 .piece > :last-child:not(summary) { margin-bottom: .75rem; }
-.dot { margin-left: 4.5px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--c); background: var(--c); --c: var(--water); }
 .dot.draft, .dot.held, .dot.closed { background: none; }
 .dot.draft, .dot.closed { --c: var(--hollow); }
 .dot.dormant { border-style: dotted; }
@@ -204,33 +199,22 @@ html:not(.raised) #happened .part { display: none; }
 /* A dot for each on one line, like the commits of the branch. */
 .events { position: relative; }
 .event { position: relative; font-size: var(--text); overflow-wrap: anywhere; }
-.event > :is(button, div), .event summary { display: flex; align-items: baseline; gap: .75rem; width: 100%; min-height: 0; padding: var(--beside) 0 var(--beside) var(--indent); border: 0; border-radius: var(--round); background: none; color: inherit; font: inherit; text-align: left; }
 .events > .event::before { content: ""; position: absolute; left: 8.5px; top: 0; bottom: 0; width: 2px; background: var(--bed); }
-.events > .event:first-child::before { top: 1.125rem; }
-.events > .event:last-child::before { bottom: auto; height: 1.125rem; }
+.events > .event:first-child::before { top: calc(var(--pad) + .68rem); }
+.events > .event:last-child::before { bottom: auto; height: calc(var(--pad) + .68rem); }
 .events > .event:only-child::before { display: none; }
-.knot { position: absolute; left: 4.5px; top: calc(var(--beside) + .725em - 5px); width: 10px; height: 10px; border: 2px solid var(--hollow); border-radius: 50%; background: var(--ground); }
-.good > * .knot { border-color: var(--water); background: var(--water); }
-.bad > * .knot { border-color: var(--bad); background: var(--bad); }
-.event button, .event summary { cursor: pointer; }
-.event button:hover, .event summary:hover { background: var(--picked); }
-.event button[aria-pressed=true] { background: var(--picked); box-shadow: 0 0 0 4px var(--picked), 0 0 0 6px var(--water); }
-.event > p { margin-top: -.25rem; padding: 0 0 var(--beside) var(--indent); }
-.event .text > * { display: block; }
-.event > :is(details:not([open]), button:not([aria-pressed=true])) .text:has(.said) { display: block; }
-.event > :is(details:not([open]), button:not([aria-pressed=true])) .text > .title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.event .said { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.event [aria-pressed=true] .said, .event [open] .said { white-space: normal; }
-.event.routine .text { color: var(--quiet); }
+.event .dot { --c: var(--hollow); background: var(--ground); }
+.event.good .dot { --c: var(--water); background: var(--c); }
+.event.bad .dot { --c: var(--bad); background: var(--c); }
+.event button[aria-pressed=true] { background: var(--picked); box-shadow: 0 0 0 2px var(--water); }
+.event > p { padding: 0 0 var(--pad) var(--indent); }
+.event.routine .line > .title { color: var(--quiet); }
 #happened > .fold { margin-left: var(--indent); }
-.event .time { width: 4.25rem; text-align: right; line-height: inherit; }
+.event ol .time { width: 4.25rem; text-align: right; line-height: inherit; }
 .event .text { flex: 1; }
-/* What happened is said in full when people open or pick it. */
-.event > details:not([open]) .text, .event > :is(button, div):not([aria-pressed=true]) .text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.event .count { flex: none; }
-.event.bad .said, .event.bad .text:not(:has(.said)), .event > .failure { color: var(--bad); }
+.event.bad .line.plain > .title, .event.bad .line:not(.plain) > .by, .event > .failure { color: var(--bad); }
 .event ol { margin: 0 0 .5rem; padding: 0; list-style: none; }
-.event ol .event > div { padding-block: .1875rem; font-size: var(--small); }
+.event ol .event > div { display: flex; align-items: baseline; gap: .75rem; padding: .1875rem 0 .1875rem var(--indent); font-size: var(--small); }
 /* A landing run, and what it did. */
 .event .names { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; padding-bottom: 0; border-bottom: .4375rem solid transparent; }
 .run[open] + .names { display: none; }
@@ -243,15 +227,10 @@ html:not(.raised) #happened .part { display: none; }
 .run .why { font-size: var(--small); margin: .125rem 0 .5rem; }
 .run .steps > summary { min-height: 32px; padding: 0; color: var(--link); }
 .run .steps ol { margin-left: -1.75rem; }
-@media (max-width: 899px) { html:not(.raised) .event .said { display: none; }
-  html:not(.raised) .event .text, html:not(.raised) .event .text.text > .title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
+@media (max-width: 899px) { html:not(.raised) .event .line > .by { display: none; }
+  html:not(.raised) .event .line > .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
 
-#pane { container-type: inline-size; }
-@container (min-width: 40rem) {
-  #list .piece > summary { grid-template-columns: 1.375rem minmax(0, 1fr) minmax(0, 17rem) 3.5rem; }
-  .piece .by { grid-area: 1 / 3; }
-  .piece .time { grid-area: 1 / 4; text-align: right; }
-}
+#pane, #happened { container-type: inline-size; }
 
 @media (min-width: 900px) {
   html, .raised { scroll-padding: 1rem 0; }
@@ -323,7 +302,7 @@ pre { margin: .25rem 0; font: var(--small)/1.5 ui-monospace, monospace; white-sp
 #output pre { max-height: 40dvh; margin-top: var(--beside); padding: var(--beside); border-radius: var(--round); background: var(--picked); overflow-wrap: anywhere; }
 .fold.printed { min-height: 24px; font-weight: inherit; }
 
-summary, .fold { display: inline-flex; align-items: center; min-height: 32px; padding: 0; border: 0; background: none; color: var(--link); font: inherit; font-size: var(--text); cursor: pointer; }
+summary:not(.line), .fold { display: inline-flex; align-items: center; min-height: 32px; padding: 0; border: 0; background: none; color: var(--link); font: inherit; font-size: var(--text); cursor: pointer; }
 summary { list-style: none; }
 summary::-webkit-details-marker { display: none; }
 
@@ -335,10 +314,7 @@ summary::-webkit-details-marker { display: none; }
 .decide { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-top: 1rem; }
 .decide .fold { min-height: 44px; }
 .decide > p, .decide > pre { flex-basis: 100%; }
-#list .change > summary { grid-template-columns: minmax(0, 1fr) auto; }
-#list .change > summary .title { grid-area: 1 / 1; }
-#list .change > summary .time { grid-area: 1 / 2; text-align: right; }
-#list .change > summary .by { grid-area: 2 / 1 / 2 / -1; }
+.change { --sign: 0px; }
 .change > :not(summary) { margin-left: 0; }
 .files li { font: var(--small)/1.5 ui-monospace, monospace; }
 .diff span { display: block; min-height: 1.5em; }
@@ -362,7 +338,7 @@ summary::-webkit-details-marker { display: none; }
 
 body { font-variant-numeric: tabular-nums; }
 #asks:empty { display: none; }
-.commit:hover, .band:hover, .piece > summary:hover { background: var(--picked); }
+.commit:hover, .band:hover { background: var(--picked); }
 .release { margin-top: .75rem; font-weight: 600; }
 #tracking:not(:empty) { display: flex; flex-wrap: wrap; gap: 0 1rem; align-items: center; padding: .375rem .75rem; background: var(--shoal); border-radius: var(--round); margin-top: .75rem; }
 #tracking .fold:first-child { margin-right: auto; text-align: left; overflow-wrap: anywhere; }
@@ -379,11 +355,11 @@ body { font-variant-numeric: tabular-nums; }
   #pane.sheet #events { position: static; height: auto; padding: .75rem 0; box-shadow: none; margin-top: 1rem; }
   .sheet #raise { display: none; }
   html:not(.raised) .sheet #happened .part { display: block; }
-  html:not(.raised) .sheet .event .text { white-space: normal; }
+  html:not(.raised) .sheet .event .line > .title { white-space: normal; }
   .sheet #close { margin-left: auto; }
   html:not(.raised) #work > #events { flex-direction: row; align-items: center; height: calc(3.5rem + env(safe-area-inset-bottom)); }
   html:not(.raised) #work > #events .top { order: 1; }
-  html:not(.raised) #work > #events h2, html:not(.raised) #work > #events .count, html:not(.raised) #work > #events .event::before, html:not(.raised) #work > #events .fold[data-events] { display: none; }
+  html:not(.raised) #work > #events h2, html:not(.raised) #work > #events .event::before, html:not(.raised) #work > #events .fold[data-events] { display: none; }
   html:not(.raised) #work > #events #happened > :not(:first-of-type), html:not(.raised) #work > #events .events > li ~ li { display: none; }
   html:not(.raised) #happened .none { padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
@@ -391,30 +367,28 @@ body { font-variant-numeric: tabular-nums; }
 /* A place for each check that a worker can run at once, hatched like the lines of the branch. */
 .places { display: flex; flex-wrap: wrap; gap: .25rem .5rem; }
 .worker { display: flex; gap: 3px; }
+.line > .place { margin-left: 2.5px; align-self: center; }
 .place { flex: none; width: 14px; height: 14px; border: 1.5px solid var(--bed); border-radius: 4px; }
 .place.busy { --c: var(--level, var(--water)); border-color: var(--c); background: repeating-linear-gradient(135deg, var(--c) 0 2px, var(--ground) 2px 4.25px); }
 .trouble.detail, .why.trouble { color: var(--bad); }
-.job { display: grid; grid-template-columns: auto 1fr auto; align-items: center; column-gap: .625rem; padding: .375rem 0; font-size: var(--text); overflow-wrap: anywhere; }
-.job .by { grid-column: 2 / -1; }
 
 /* Work that builds on each other is joined, like the dots of the river. */
 .stack { position: relative; margin: .375rem 0 .75rem; }
 .stack h4 { margin: 0; padding: .25rem 0 0 1.75rem; font-size: var(--small); }
 .stack .piece { position: relative; }
 .stack .piece::before { content: ""; position: absolute; left: 8.5px; top: 0; bottom: 0; width: 2px; background: var(--hollow); }
-.stack h4 + .piece::before { top: 1.125rem; }
-.stack .piece:last-child::before { bottom: auto; height: 1.125rem; }
-.stack .dot { position: relative; background-color: var(--ground); }
+.stack h4 + .piece::before { top: calc(var(--pad) + .68rem); }
+.stack .piece:last-child::before { bottom: auto; height: calc(var(--pad) + .68rem); }
+.stack .dot { background-color: var(--ground); }
 .stack .dot:not(.draft, .held, .closed) { background-color: var(--c); }
-.member { display: grid; grid-template-columns: 1.375rem minmax(0, 1fr); column-gap: .375rem; align-items: baseline; padding: .375rem 0; font-size: var(--text); }
+.piece.member > * { margin-left: 0; }
 .piece.member > .dot { margin-left: 4.5px; }
-.piece.member > .title, .piece.member > .detail { grid-column: 2; margin: 0; }
 .stack > details:not(.piece) > summary { margin-left: var(--indent); }
 .fold:is(:disabled, [aria-disabled=true]) { color: var(--quiet); cursor: default; }
 @media (max-width: 899px) { :root { --far: 1.75rem; } }
-@media (pointer: coarse) { :root { --press-height: 44px; } #list summary, .fold { min-height: 44px; } }
+@media (pointer: coarse) { :root { --press-height: 44px; } #list summary, .fold, .event > * > .line, .event > .line { min-height: 44px; } }
 #person { display: flex; align-items: center; gap: var(--beside); }
 #sign-in { display: grid; justify-items: center; gap: var(--apart); max-width: 24rem; margin: 0 auto; padding-top: 18vh; text-align: center; }
-#sign-in h1 { font-size: 1.625rem; line-height: 1.2; letter-spacing: -.015em; }
+#sign-in h1 { font-size: var(--title); line-height: 1.2; letter-spacing: -.015em; }
 #sign-in .why { color: var(--bad); }
 @media (max-width: 480px) { header:has(#person:not([hidden])) { flex-wrap: wrap; row-gap: 0; } #person { flex-basis: 100%; justify-content: flex-end; } }
