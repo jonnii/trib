@@ -26,40 +26,49 @@ func earlierOf(name string) string {
 	return ""
 }
 
-// tipsFor is tips with what was handed over for a target before its branch went on.
-func (r Repo) tipsFor(target, head string) ([]tip, error) {
-	tips, err := r.tips(head)
-	if err != nil || isHotfixBranch(target) {
-		return tips, err
-	}
-	markers, err := r.markers(target)
-	if err != nil {
-		return nil, err
-	}
-	return r.includeEarlier(head, tips, markers)
-}
-
-func (r Repo) includeEarlier(head string, tips []tip, markers []marker) ([]tip, error) {
+func (scan *queueScan) includeEarlier(r Repo, target, head string, markers []marker) error {
 	now := map[string]tip{}
-	for _, t := range tips {
+	for _, t := range scan.tips {
 		now[t.branch] = t
 	}
 	var earlier []tip
 	for _, m := range markers {
 		on, ok := now[m.branch]
 		// A stack that lands at once is approved as it is, so nothing may come on top.
-		if !ok || on.sha == m.head || m.stack != nil ||
+		if !ok || m.branch == target || on.sha == m.head || m.stack != nil ||
 			slices.ContainsFunc(earlier, func(t tip) bool { return t.of == m.branch && t.sha == m.head }) {
 			continue
 		}
-		if keeps, err := r.wentOn(m.branch, m.head, on.sha, head); err != nil {
-			return nil, err
+		if err := scan.readWork(r, target, head); err != nil {
+			return err
+		}
+		if keeps, err := scan.wentOn(r, m.branch, m.head, on.sha, head); err != nil {
+			return err
 		} else if keeps {
 			earlier = append(earlier, tip{sha: m.head, branch: earlierName(m.branch, m.head), of: m.branch,
 				time: m.when, author: on.author, email: on.email, title: m.title})
 		}
 	}
-	return append(earlier, tips...), nil
+	scan.tips = append(earlier, scan.tips...)
+	return nil
+}
+
+// A linear walk stops at the target boundary. At a merge Git must check
+// both sides, including drops on a side already reachable from the target.
+func (scan *queueScan) wentOn(r Repo, branch, handed, tip, target string) (bool, error) {
+	for sha := tip; ; {
+		c, ok := scan.commits[sha]
+		if !ok || sha == handed {
+			return ok, nil
+		}
+		if c.drops == branch || len(c.parents) == 0 {
+			return false, nil
+		}
+		if len(c.parents) > 1 {
+			return r.wentOn(branch, handed, tip, target)
+		}
+		sha = c.parents[0]
+	}
 }
 
 // wentOn says whether a branch only got more commits since it was handed over, and none of
