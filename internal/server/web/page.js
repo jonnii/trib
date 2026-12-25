@@ -115,6 +115,7 @@ const stackOf = piece => p => p === piece || piece.group != null && p.group === 
 
 // drawWork draws the river of all work and the list beside it.
 function drawWork(bad, measured) {
+  const at = cursor; // drawing the stretches again takes the focus from them for a moment
   const pieces = piecesOf(data);
   const upper = upperOf(data, pieces, view.show), checking = upper.find(s => s.key === "checking");
   // What people look at stays, whatever happens in it.
@@ -178,6 +179,7 @@ function drawWork(bad, measured) {
   const content = showingEnvironments ? environments.view(data) : released ? releases.view(released) : worker ? viewOne(data, worker) : dial ? behind.view(data, dial) : missed ? away.view(data) : promoting ? viewPromotion(data) : needing ? wanted.length ? asks(wanted, true) : [el("p", "none", "Nothing needs anybody right now.")] : matches ? listMatches([...upper, { key: "closed", name: "Closed pull requests", pieces: closedOf(pieces) }], matches, view.by)
     : stretch ? [...listStretch(data, stretch, pieces, view.by), ...stretch.places ? viewWorkers(data) : []] : all;
   put($("list"), content);
+  cursor = at;
   if (cursor) tip(plan.dots.find(d => d.piece.name === cursor && d.band === document.activeElement.dataset.show));
   else if (hovered) tip(plan.dots.find(d => d.name === hovered));
   else pointFromList();
