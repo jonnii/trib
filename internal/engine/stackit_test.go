@@ -47,13 +47,28 @@ func TestStackitProgressiveLanding(t *testing.T) {
 	b.mustTick()
 	a.wantLanded("")
 	a.handOverBranch("base")
+	// The watcher first tries the whole stack, then splits the failed
+	// batch. Keep its suspects across rounds, as Watch does.
+	l := &lander{Trib: b.Trib, branch: "main"}
+	step := func() {
+		t.Helper()
+		ref, _, err := l.sync(t.Context(), "main")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := l.nextSettled(t.Context(), ref); err != nil {
+			t.Fatal(err)
+		}
+	}
+	step()
+	a.wantLanded("")
 	runs := a.runs()
-	b.mustTick()
+	step()
 	a.wantLanded("base")
 	if a.runs() != runs {
 		t.Fatal("landing reran the verified base check")
 	}
-	b.mustTick()
+	step()
 	a.wantLanded("base")
 	if r := a.queued().Requests; len(r) != 2 || r[0].State != "returned" || r[1].BlockedBy != "middle" {
 		t.Fatalf("failed middle = %+v", r)
