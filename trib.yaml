@@ -63,6 +63,8 @@ stages:
   - name: production
     environment: https://page-production-f70a1413.up.railway.app/version
     checks: [production-page]
+    # Production is the trib that lands work here, which its page can't vouch for.
+    lands: true
     # Whoever promotes hears of changes to how it is deployed.
     deploy: railway
     notice: [deploy]
