@@ -135,7 +135,7 @@ func (t *Trib) LandStack(ctx context.Context, target, title string, action Stack
 	if preview {
 		return nil
 	}
-	if err := t.checkLanding(tip, ref, target); err != nil {
+	if err := t.checkLanding(tip, ref, t.repo.submissionState(target)); err != nil {
 		return err
 	}
 	if !s.Prepared {
@@ -280,8 +280,9 @@ func (t *Trib) stackMayLand(ref, target string, plan adapter.StackPlan) error {
 
 // handOverMembers hands over the top of a stack, unless it is in line already.
 func (t *Trib) handOverMembers(ctx context.Context, ref, target, title string, members []adapter.StackMember) error {
+	state := t.repo.submissionState(target)
 	top := members[len(members)-1]
-	m, returned, err := t.repo.requestStatus(target, top.Branch, top.Commit)
+	m, returned, err := state.requestStatus(top.Branch, top.Commit)
 	if err != nil || m.id != "" && !returned {
 		return err
 	}
@@ -292,9 +293,9 @@ func (t *Trib) handOverMembers(ctx context.Context, ref, target, title string, m
 	if err != nil {
 		return err
 	}
-	if _, err := t.submit(ctx, submission{
+	if _, err := t.submit(ctx, state, submission{
 		Head: git.CommitID(top.Commit), Base: git.Revision(ref),
-		Branch: git.BranchName(top.Branch), Target: git.BranchName(target), Title: title,
+		Branch: git.BranchName(top.Branch), Title: title,
 	}, trailer); err != nil {
 		return err
 	}
@@ -338,12 +339,13 @@ func (r Repo) stackOf(u *unlanded, pulls *Pulls, q Request) (*StackSummary, erro
 // handOverCombined hands over the pull request that a tool made of a stack, after checking
 // that it is nothing else. It only pushes a request, and never changes that pull request.
 func (t *Trib) handOverCombined(ctx context.Context, ref, target, title string, plan adapter.StackPlan) error {
+	state := t.repo.submissionState(target)
 	c := plan.Combined
 	fmt.Fprintf(t.out, "combined pull request #%d at %s: %s\n", c.Number, short(c.Commit), c.URL)
 	if err := t.repo.checkCombined(&plan, target, ref); err != nil {
 		return err
 	}
-	if err := t.checkLanding(c.Commit, ref, target); err != nil {
+	if err := t.checkLanding(c.Commit, ref, state); err != nil {
 		return err
 	}
 	if remote, err := t.repo.ref(protocol.Branches + c.Branch); err != nil {
@@ -351,7 +353,7 @@ func (t *Trib) handOverCombined(ctx context.Context, ref, target, title string, 
 	} else if remote != c.Commit {
 		return errors.New("the branch of the combined pull request has changed or disappeared")
 	}
-	m, returned, err := t.repo.requestStatus(target, c.Branch, c.Commit)
+	m, returned, err := state.requestStatus(c.Branch, c.Commit)
 	if err != nil || m.id != "" && !returned {
 		return err
 	}

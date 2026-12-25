@@ -410,8 +410,9 @@ func (t *Trib) Prioritize(ctx context.Context, target, branch string, p Priority
 	if !shared {
 		return fmt.Errorf("landing needs a remote named %s", remoteName)
 	}
-	var w Worker
-	if err := t.repo.readReport(protocol.Workers+target, &w); err != nil {
+	state := t.repo.submissionState(target)
+	w, err := state.worker()
+	if err != nil {
 		return err
 	}
 	if !w.Updated.IsZero() && !slices.Contains(w.Capabilities, firstCapability) {
@@ -435,18 +436,18 @@ func (t *Trib) Prioritize(ctx context.Context, target, branch string, p Priority
 		fmt.Fprintf(t.out, "%s is already on %s\n", branch, target)
 		return nil
 	}
-	m, _, err := t.repo.requestStatus(target, branch, head)
+	m, _, err := state.requestStatus(branch, head)
 	if err != nil {
 		return err
 	}
 	if m.head != head && (branch != current || p.Undo) {
 		return fmt.Errorf("%s isn't handed over as it is now; run trib land there first", branch)
 	}
-	if err := t.checkLanding(head, ref, target); err != nil {
+	if err := t.checkLanding(head, ref, state); err != nil {
 		return err
 	}
-	var rep QueueReport
-	if err := t.repo.readReport(protocol.Queue+target, &rep); err != nil {
+	rep, err := state.report()
+	if err != nil {
 		return err
 	}
 	q := Request{SHA: m.head, marker: m.id}
@@ -478,9 +479,9 @@ func (t *Trib) Prioritize(ctx context.Context, target, branch string, p Priority
 		}
 		trailers = append(trailers, trailer)
 	}
-	if _, err := t.submit(ctx, submission{
+	if _, err := t.submit(ctx, state, submission{
 		Head: git.CommitID(head), Base: git.Revision(ref),
-		Branch: git.BranchName(branch), Target: git.BranchName(target), Title: m.title,
+		Branch: git.BranchName(branch), Title: m.title,
 	}, trailers...); err != nil {
 		return err
 	}

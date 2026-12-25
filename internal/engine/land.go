@@ -48,21 +48,22 @@ func (t *Trib) Land(ctx context.Context, target string, opts LandOptions) error 
 	if err != nil {
 		return err
 	}
-	if err := t.checkLanding(head, ref, target); err != nil {
+	state := t.repo.submissionState(target)
+	if err := t.checkLanding(head, ref, state); err != nil {
 		return err
 	}
-	t.tellCameBack(t.out, target, branch)
+	t.tellCameBack(t.out, state, branch)
 	if !opts.Again && opts.Title == "" {
-		if _, back, err := t.repo.requestStatus(target, branch, head); err != nil {
+		if _, back, err := state.requestStatus(branch, head); err != nil {
 			return err
 		} else if back {
 			_, err := t.answer(ctx, target, branch, head, newLandProgress(io.Discard), true)
 			return err
 		}
 	}
-	head, err = t.submit(ctx, submission{
+	head, err = t.submit(ctx, state, submission{
 		Head: git.CommitID(head), Base: git.Revision(ref),
-		Branch: git.BranchName(branch), Target: git.BranchName(target), Title: opts.Title, Warn: true,
+		Branch: git.BranchName(branch), Title: opts.Title, Warn: true,
 	})
 	if err != nil {
 		return err
@@ -75,7 +76,8 @@ func (t *Trib) Land(ctx context.Context, target string, opts LandOptions) error 
 	return t.await(ctx, target, branch, head, wait.Interval)
 }
 
-func (t *Trib) checkLanding(head, ref, target string) error {
+func (t *Trib) checkLanding(head, ref string, state *submissionState) error {
+	target := string(state.target)
 	if merge, err := t.repo.lost(head, ref); err != nil {
 		return err
 	} else if merge != "" {
@@ -85,8 +87,8 @@ func (t *Trib) checkLanding(head, ref, target string) error {
 	if s, err := t.repo.quarantined(head, ref); err != nil {
 		return err
 	} else if s != "" {
-		var rep QueueReport
-		if err := t.repo.readReport(protocol.Queue+target, &rep); err != nil {
+		rep, err := state.report()
+		if err != nil {
 			return err
 		}
 		if rep.Quarantine.open() && !rep.Quarantine.keeps(s) {
