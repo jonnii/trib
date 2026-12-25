@@ -7,7 +7,6 @@ import (
 	"sync"
 
 	"github.com/jonnii/trib/internal/git"
-	"github.com/jonnii/trib/internal/protocol"
 )
 
 // Starting git is most of what trib costs, and mostly to hear again what it already
@@ -143,7 +142,6 @@ func (r Repo) about(args []string) (about string, ok bool) {
 	default:
 		return "", false
 	}
-	var refs git.RefSnapshot
 	var said strings.Builder
 	said.WriteString(command)
 	found := false
@@ -177,12 +175,7 @@ func (r Repo) about(args []string) (about string, ok bool) {
 				said.WriteString(name + rest)
 				continue
 			}
-			if refs == nil {
-				if refs, ok = r.refs(); !ok {
-					return "", false
-				}
-			}
-			_, id := refs.Resolve(name)
+			_, id := r.resolve(name)
 			if id == "" {
 				return "", false
 			}
@@ -209,11 +202,7 @@ func (r Repo) read(args []string) (string, bool) {
 	}
 	name, rest := rev[:i], rev[i:]
 	if !isID(name) {
-		refs, ok := r.refs()
-		if !ok {
-			return "", false
-		}
-		_, name = refs.Resolve(name)
+		_, name = r.resolve(name)
 	}
 	kind, content, ok := r.object(name)
 	if !ok {
@@ -292,14 +281,21 @@ func (r Repo) refs() (git.RefSnapshot, bool) {
 	return dirs.ReadRefs()
 }
 
-// branchAt says whether a branch holds an id, here or in the copies of the remote's.
-func branchAt(r git.RefSnapshot, id string) bool {
-	for name, held := range r {
-		if held == id && (git.Ref(name).IsBranch() || strings.HasPrefix(name, protocol.Branches)) {
-			return true
+// resolve prefers the caller's snapshot. For live reads, most revisions
+// name just one file, even in a repository with thousands of branches.
+func (r Repo) resolve(name string) (git.Ref, string) {
+	if r.view != nil {
+		return r.view.Resolve(name)
+	}
+	if name == "HEAD" || strings.HasPrefix(name, "refs/") {
+		if dirs, ok := r.gitDirs(); ok {
+			if ref, id := dirs.ResolveRef(name); id != "" {
+				return ref, id
+			}
 		}
 	}
-	return false
+	refs, _ := r.refs()
+	return refs.Resolve(name)
 }
 
 func (r Repo) refList(under ...string) (string, bool) {
