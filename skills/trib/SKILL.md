@@ -73,8 +73,10 @@ for a separate release.
 
 Check the stack with `trib reconcile` when reporting results or when the next step
 depends on a landing. It lists the current committed tip and requests below it.
-Name local branches together to include landed parents. While developing, skip queue polling and leave the stack
-alone when main advances. If a parent is handed back, fix it and
+Name local branches together to include landed parents. While developing, skip
+queue polling and leave the stack alone when main advances. If trib says a
+branch needs restacking, restack it, check it and submit its new tip.
+If a parent is handed back, fix it and
 restack its descendants. Check and resubmit changed tips in order. Commits
 on top leave a request in line. Changing or removing its commits withdraws it.
 
