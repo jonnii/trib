@@ -11,13 +11,9 @@ import (
 )
 
 func TestTake(t *testing.T) {
-	// A test's own directory can be too long for the name of a socket.
-	dir, err := os.MkdirTemp("", "trib")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	socket := filepath.Join(dir, "trib", "watch.sock")
+	// The check's temporary directory alone can exceed the Unix socket path limit.
+	t.Chdir(t.TempDir())
+	socket := filepath.Join("trib", "watch.sock")
 	take := func(kind string) (string, error) {
 		var out bytes.Buffer
 		err := Take(t.Context(), socket, kind, time.Second, &out)
