@@ -3,6 +3,7 @@
 # help one that is busy or slow. The last piece is all that the others leave out, so
 # that every test is in exactly one, including those added later. Vet runs separately.
 set -eu
+output=${2:-}
 case "${1:-}" in
     1) set -- -run '^Test[A-B]' ;;
     2) set -- -run '^Test[C-H]' ;;
@@ -13,6 +14,7 @@ esac
 # TRIB already reuses passes. Go's test cache would save a large access
 # log for every throwaway checkout. Share compiled packages across paths.
 set -- -count=1 -trimpath "$@"
+if [ "$output" = -json ]; then set -- -json "$@"; fi
 # A worker with two CPUs runs two pieces at once, and trib commit as many as there are CPUs.
 # So with a few CPUs all four run together, and each gets fewer slots.
 parallel=4

@@ -49,16 +49,17 @@ func grouping(t *testing.T, settings string, files ...string) (a, b *fixture, g 
 	// The watcher starts with the whole queue already waiting. Publish
 	// its branches and request commits together so setup doesn't have
 	// to fetch and compare every new branch with all the earlier ones.
+	var history fixtureHistory
 	push := []string{"push", "-q", "--atomic", "origin"}
 	for i, file := range files {
 		branch := fmt.Sprintf("work-%d", i)
-		a.work(branch, file, fmt.Sprint(i))
-		id, err := a.repo.emptyCommit(t.Context(), branch, "add "+file+"\n")
-		if err != nil {
-			t.Fatal(err)
-		}
-		push = append(push, branch, id+":"+protocol.RequestPrefix("main")+branch)
+		work, request := "refs/heads/"+branch, protocol.RequestPrefix("main")+branch
+		history.commit(work, "refs/heads/main", "add "+file)
+		history.write(file, fmt.Sprint(i))
+		history.commit(request, work, "add "+file)
+		push = append(push, work, request)
 	}
+	history.store(a)
 	a.git(push...)
 	b.git("fetch", "-q", "origin")
 	if err := b.repo.fetch(t.Context(), "main"); err != nil {

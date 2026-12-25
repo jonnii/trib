@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Run the engine shards together and show where the last one spends time."""
+
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+import json
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+
+def profile(shard):
+    run = subprocess.run(["script/test-engine", str(shard), "-json"],
+                         cwd=Path(__file__).resolve().parents[1],
+                         stdout=subprocess.PIPE, text=True)
+    finished = time.monotonic()
+    events = [json.loads(line) for line in run.stdout.splitlines()]
+    if run.returncode:
+        print(f"Shard {shard} failed", file=sys.stderr)
+        for event in events:
+            if "Output" in event:
+                print(event["Output"], end="", file=sys.stderr)
+        return None
+
+    # Go pauses parallel tests until the serial tests finish. Only count
+    # top-level resumes here since nested groups can resume much earlier.
+    started = next(e for e in events if e["Action"] == "start")
+    resumed = next((e for e in events if e["Action"] == "cont" and "/" not in e["Test"]), None)
+    serial = "none"
+    if resumed:
+        span = datetime.fromisoformat(resumed["Time"]) - datetime.fromisoformat(started["Time"])
+        serial = f"{span.total_seconds():.2f}s"
+    # Go rounds short tests and parents waiting on parallel children to
+    # zero. Keep them from hiding the tests that occupied the last slots.
+    passed = [e for e in events if e["Action"] == "pass" and "Test" in e and e["Elapsed"] > 0]
+    longest = sorted(passed, key=lambda e: e["Elapsed"], reverse=True)[:3]
+    return finished, serial, longest, passed[-3:]
+
+
+def main():
+    start = time.monotonic()
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(profile, range(1, 5)))
+    if any(row is None for row in results):
+        return 1
+    end = max(row[0] for row in results)
+    for shard, (finish, serial, longest, last) in enumerate(results, 1):
+        print(f"Shard {shard}   wall {finish-start:.2f}s   before parallel tests {serial}   "
+              f"finished {end-finish:.2f}s before suite end")
+        for label, tests in [("Longest", longest), ("Last", last)]:
+            print(f"  {label:<8}" + ", ".join(f"{e['Test']} ({e['Elapsed']:.2f}s)" for e in tests))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

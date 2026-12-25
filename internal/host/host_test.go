@@ -3,6 +3,7 @@ package host_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -255,6 +256,49 @@ func TestOneProjectsPasswordDoesntOpenAnother(t *testing.T) {
 	res.Body.Close()
 	if res.StatusCode != http.StatusForbidden || len(h.Projects()) != 2 {
 		t.Error("another site can remove projects:", res.Status)
+	}
+}
+
+// Whatever answers without a password has to say the same about a project that runs, one that
+// can't and one that isn't there.
+func TestStrangersDontLearnAboutProjects(t *testing.T) {
+	h, srv := started(t)
+	url, _ := project(t, "'true'")
+	for name, url := range map[string]string{"running": url, "broken": filepath.Join(t.TempDir(), "hidden.git")} {
+		if err := h.Put(host.Project{Name: name, URL: url}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	eventually(t, "one runs and the other says why it can't", func() bool {
+		_, running := h.At("running")
+		_, broken := h.At("broken")
+		return running == "" && strings.Contains(broken, "hidden.git")
+	})
+	eventually(t, "the page of the first answers", func() bool {
+		code, _ := ask(t, "GET", srv.URL+"/p/running/health", password, "")
+		return code == http.StatusOK
+	})
+	for _, method := range []string{"GET", "POST", "PUT", "DELETE"} {
+		for _, path := range []string{
+			"", "/", "/health", "/version", "/status.json", "/live", "/metrics", "/hooks/forge", "/hooks/other", "/news",
+			"/work/", "/work/ask", "/work/git/info/refs?service=git-upload-pack", "/x/../hooks/forge",
+		} {
+			for _, given := range []string{"", "guess"} {
+				asked := func(name string) string {
+					code, said := ask(t, method, srv.URL+"/p/"+name+path, given, "{}")
+					return strings.ReplaceAll(fmt.Sprint(code, " ", said), name, "NAME")
+				}
+				absent := asked("nowhere")
+				for _, name := range []string{"running", "broken"} {
+					if got := asked(name); got != absent {
+						t.Errorf("%s /p/%s%s with %q: %q, but %q for one that isn't there", method, name, path, given, got, absent)
+					}
+				}
+				if strings.HasPrefix(absent, "2") {
+					t.Errorf("%s /p/nowhere%s with %q: %s", method, path, given, absent)
+				}
+			}
+		}
 	}
 }
 
