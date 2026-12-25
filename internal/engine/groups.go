@@ -437,6 +437,7 @@ func (g *groups) cameFrom(run string, work []Request) {
 
 // end writes down what came of a group.
 func (g *groups) end(r *group, state, why string) {
+	g.failedFor(r.attempt, r.began)
 	e := r.ending()
 	e.State, e.Why = state, why
 	g.events.record(e)
@@ -643,6 +644,7 @@ func (g *groups) take(r *group) error {
 			return nil
 		}
 	}
+	g.failedFor(r.attempt, r.began) // the run goes on, with checks of its own
 	return g.begin(m, f, r.run)
 }
 

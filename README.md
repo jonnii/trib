@@ -1538,7 +1538,8 @@ only a total stay out of all four phase histograms.
 | `verification` | Wall time in verification on that attempt, including worker waits and retries |
 | `merge` | Preparing the batch and building the final merges, up to the timestamp on this merge |
 
-The four times add up to the recorded wait. The remote push happens afterwards.
+The four times add up to the recorded wait. `Trib-Landed` also has `retries`, the part of
+`queue` in which checks of the work ran and failed, alone or among other work. The remote push happens afterwards.
 Requests that overtake a batch using existing evidence have zero verification
 time. A batch shares elapsed time across its requests, so these observations
 measure user latency and should not be summed to estimate worker usage.
