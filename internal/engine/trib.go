@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-var ErrChecksFailed = errors.New("checks failed")
+const ErrChecksFailed RejectionError = "checks failed"
 
 // failure is an ErrChecksFailed that says which checks, and what they printed.
 type failure struct {
@@ -22,8 +22,8 @@ type failure struct {
 	unfinished []string
 }
 
-func (f *failure) Error() string        { return ErrChecksFailed.Error() }
-func (f *failure) Is(target error) bool { return target == ErrChecksFailed }
+func (f *failure) Error() string { return ErrChecksFailed.Error() }
+func (f *failure) Unwrap() error { return ErrChecksFailed }
 
 // Trib ties a repository to a backend and somewhere to print.
 type Trib struct {

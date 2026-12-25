@@ -29,7 +29,7 @@ import (
 // abandoned is how long checks go on when nobody waits for them.
 const abandoned = 30 * time.Minute
 
-var ErrChecking = errors.New("the checks are still running, so nothing was committed yet")
+const ErrChecking PendingError = "the checks are still running, so nothing was committed yet"
 
 // progress is a line of the log.
 type progress struct {

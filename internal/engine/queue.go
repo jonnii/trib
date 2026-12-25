@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -20,9 +19,9 @@ const requestTrailer = "Trib-Land"
 // was and how long it waited.
 const landedTrailer = "Trib-Landed"
 
-var (
-	ErrReturned = errors.New("the work was handed back")
-	ErrWaiting  = errors.New("the work hasn't landed yet")
+const (
+	ErrReturned RejectionError = "the work was handed back"
+	ErrWaiting  PendingError   = "the work hasn't landed yet"
 )
 
 // Request is work that was handed over and hasn't landed.
