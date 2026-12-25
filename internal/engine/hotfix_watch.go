@@ -258,11 +258,12 @@ func (s *stageHotfixes) keep(ctx context.Context, rep hotfixReport, with git.Tra
 // landNext lands the oldest hotfix that was handed over, or hands it back. They go one at a
 // time, because each can skip other checks.
 func (s *stageHotfixes) landNext(ctx context.Context, config *Config, ref, head string) (busy bool, err error) {
-	requests, stale, err := s.repo.scan(s.branch, head)
+	scan, err := s.repo.scan(s.branch, head)
 	if err != nil {
 		return false, err
 	}
-	s.cleanRequests(ctx, stale)
+	s.cleanRequests(ctx, scan.stale)
+	requests := scan.requests
 	s.about = map[RequestID]Request{}
 	for _, q := range requests {
 		s.about[q.id()] = q
@@ -273,7 +274,7 @@ func (s *stageHotfixes) landNext(ctx context.Context, config *Config, ref, head 
 	if len(requests) == 0 {
 		return false, nil
 	}
-	u, err := s.repo.unlanded(s.branch, head, requests)
+	u, err := s.repo.indexTips(s.branch, head, scan)
 	if err != nil {
 		return false, err
 	}

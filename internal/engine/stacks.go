@@ -106,8 +106,12 @@ func (r Repo) unlanded(target, head string, requests []Request) (*unlanded, erro
 	if err != nil {
 		return nil, err
 	}
+	return r.indexTips(target, head, queueScan{tips: tips, requests: requests})
+}
+
+func (r Repo) indexTips(target, head string, scan queueScan) (*unlanded, error) {
 	u := &unlanded{target: target, tips: map[string]string{}, of: map[string]string{}, asks: map[string]RequestID{}, commits: map[string]workCommit{}, parents: map[string][]string{}, below: map[string]map[string]bool{}}
-	for _, tip := range tips {
+	for _, tip := range scan.tips {
 		if tip.branch != target {
 			u.tips[tip.branch] = tip.sha
 			if tip.of != "" {
@@ -115,12 +119,13 @@ func (r Repo) unlanded(target, head string, requests []Request) (*unlanded, erro
 			}
 		}
 	}
-	for _, q := range requests {
+	for _, q := range scan.requests {
 		u.asks[q.SHA] = q.id()
 	}
 	if len(u.tips) == 0 {
 		return u, nil
 	}
+	var err error
 	if u.work, err = r.work(head, slices.Sorted(maps.Values(u.tips))...); err != nil {
 		return nil, err
 	}

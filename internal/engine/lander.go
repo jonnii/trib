@@ -155,12 +155,13 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 			return busy, err
 		}
 	}
-	requests, stale, err := l.repo.scan(l.branch, head)
+	scan, err := l.repo.scan(l.branch, head)
 	if err != nil {
 		return false, err
 	}
-	l.cleanRequests(ctx, stale)
-	u, err := l.repo.unlanded(l.branch, head, requests)
+	l.cleanRequests(ctx, scan.stale)
+	requests := scan.requests
+	u, err := l.repo.indexTips(l.branch, head, scan)
 	if err != nil {
 		return false, err
 	}
