@@ -75,6 +75,11 @@ export function headline(data) {
   const unharmed = fine.length ? `${list(fine)} still ${fine.length > 1 ? "run" : "runs"} what passed.` : "";
   const say = (title, bad, ...text) => ({ title, bad, text: text.filter(Boolean).join(" ") });
 
+  // Without it, all the rest is about some time ago.
+  const silent = q?.worker?.state === "quiet" ? q.worker.updated : "";
+  if (silent) return { title: "Trib watch has gone quiet", bad: true, text: "", facts: [
+    { about: "Broken", text: `Nothing has been heard for ${age(since(silent))}. The rest of this page is from before that` },
+    { about: "You", first: "Look at the machine that runs trib watch.", text: ["Nothing lands until it is back.", unharmed].filter(Boolean).join(" ") }] };
   const stop = q?.stopped;
   if (stop) return { title: "The line is stopped", bad: true, text: "", facts: [
     { about: "Broken", text: `for ${age(since(stop.since))}: ${list(stop.checks)} ${stop.checks.length > 1 ? "fail" : "fails"} on ${short(stop.commit)}, which passed before` },

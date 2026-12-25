@@ -44,6 +44,18 @@ func (c code) fails(check string) string {
 	return ""
 }
 
+// odd says whether this has work that no machine of trib can check for a while.
+func (c code) odd(seed uint64) bool {
+	for _, lines := range c {
+		for _, line := range lines {
+			if id, ok := strings.CutPrefix(line, "def "); ok && !strings.HasSuffix(line, " #base") && pick(seed, "odd", id)%5 == 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // problems lists all that is wrong. The checks a and b look at one part of the code each,
 // all looks at both, and deep finds what those miss.
 func (c code) problems(check string) (found []string) {

@@ -88,6 +88,9 @@ func inspectCommand(ctx context.Context, flags *flag.FlagSet, args []string) err
 		if local := engine.LocalChecks(); local != "" {
 			fmt.Println(local)
 		}
+		if err := t.MeasureDials(ref, snapshot); err != nil {
+			return err
+		}
 		return writeStatus(os.Stdout, snapshot)
 	}
 }
