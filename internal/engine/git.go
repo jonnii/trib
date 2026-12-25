@@ -20,7 +20,7 @@ import (
 // Repo runs the real git program in a repository.
 type Repo struct {
 	Dir  string
-	view *refs // only while building a read-only status snapshot
+	view *git.RefSnapshot // only while building a read-only status snapshot
 	// settler asks a merge tool about conflicts. Only what lands work has one.
 	settler *settler
 }
@@ -49,10 +49,10 @@ func openRepo(dir string) (Repo, error) {
 func (r Repo) commit(ref string) (string, error) {
 	if all, ok := r.refs(); ok {
 		// Git doesn't let a branch hold anything but a commit.
-		if name, id := all.find(ref); strings.HasPrefix(name, "refs/heads/") || strings.HasPrefix(name, "refs/remotes/") {
+		if name, id := all.Resolve(ref); name.IsBranch() {
 			return id, nil
 		}
-		if isID(ref) && all.branchAt(ref) {
+		if isID(ref) && branchAt(all, ref) {
 			return ref, nil
 		}
 	}

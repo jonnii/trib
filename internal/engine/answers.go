@@ -3,8 +3,6 @@ package engine
 import (
 	"bytes"
 	"context"
-	"maps"
-	"slices"
 	"strings"
 	"sync"
 
@@ -128,7 +126,7 @@ func (r Repo) about(args []string) (about string, ok bool) {
 			return "", false
 		}
 		shallow, ok := r.shared("shallow")
-		return asked + refs.list(under...) + shallow, ok
+		return asked + refs.List(under...) + shallow, ok
 	case "cat-file":
 		if len(args) != 2 || args[0] != "blob" {
 			return "", false
@@ -142,7 +140,7 @@ func (r Repo) about(args []string) (about string, ok bool) {
 	default:
 		return "", false
 	}
-	var refs refs
+	var refs git.RefSnapshot
 	var said strings.Builder
 	said.WriteString(command)
 	found := false
@@ -181,7 +179,7 @@ func (r Repo) about(args []string) (about string, ok bool) {
 					return "", false
 				}
 			}
-			_, id := refs.find(name)
+			_, id := refs.Resolve(name)
 			if id == "" {
 				return "", false
 			}
@@ -212,7 +210,7 @@ func (r Repo) read(args []string) (string, bool) {
 		if !ok {
 			return "", false
 		}
-		_, name = refs.find(name)
+		_, name = refs.Resolve(name)
 	}
 	kind, content, ok := r.object(name)
 	if !ok {
@@ -279,13 +277,8 @@ func (r Repo) gitDirs() (git.Directories, bool) {
 	return dirs, true
 }
 
-// refs are the refs of a repository, HEAD included, with the id each holds or "ref: "
-// and the name of another one.
-type refs map[string]string
-
-// refs reads the refs. The files that they are in have a fixed format: see git help
-// gitrepository-layout and git help pack-refs. It reports false if they aren't in those.
-func (r Repo) refs() (refs, bool) {
+// refs returns the current view or reads a fresh snapshot.
+func (r Repo) refs() (git.RefSnapshot, bool) {
 	if r.view != nil {
 		return *r.view, true
 	}
@@ -296,65 +289,20 @@ func (r Repo) refs() (refs, bool) {
 	return dirs.ReadRefs()
 }
 
-// id is what a ref holds in the end, or empty.
-func (r refs) id(name string) string {
-	for range 5 {
-		value := r[name]
-		next, ok := strings.CutPrefix(value, "ref: ")
-		if !ok {
-			return value
-		}
-		name = next
-	}
-	return ""
-}
-
-// find returns the ref that git takes a name for, and the id that it holds. A name that
-// leads to another ref, as HEAD does, gives that one. Both are empty if there is none.
-func (r refs) find(name string) (ref, id string) {
-	for _, before := range []string{"", "refs/", "refs/tags/", "refs/heads/", "refs/remotes/"} {
-		if id := r.id(before + name); id != "" {
-			ref = before + name
-			if to, ok := strings.CutPrefix(r[ref], "ref: "); ok {
-				ref = to
-			}
-			return ref, id
-		}
-	}
-	return "", ""
-}
-
 // branchAt says whether a branch holds an id, here or in the copies of the remote's.
-func (r refs) branchAt(id string) bool {
+func branchAt(r git.RefSnapshot, id string) bool {
 	for name, held := range r {
-		if held == id && (strings.HasPrefix(name, "refs/heads/") || strings.HasPrefix(name, "refs/remotes/") || strings.HasPrefix(name, protocol.Branches)) {
+		if held == id && (git.Ref(name).IsBranch() || strings.HasPrefix(name, protocol.Branches)) {
 			return true
 		}
 	}
 	return false
 }
 
-// list has a line with the id and the name of each ref that is, or is under, one of
-// the given names, in order.
-func (r refs) list(under ...string) string {
-	var lines strings.Builder
-	for _, name := range slices.Sorted(maps.Keys(r)) {
-		if slices.ContainsFunc(under, func(u string) bool {
-			u = strings.TrimSuffix(u, "/")
-			return name == u || strings.HasPrefix(name, u+"/")
-		}) {
-			if id := r.id(name); id != "" {
-				lines.WriteString(id + " " + name + "\n")
-			}
-		}
-	}
-	return lines.String()
-}
-
-// listRefs is refs.list for a repository, whatever way it keeps its refs.
+// listRefs also supports repositories with other storage formats.
 func (r Repo) listRefs(under ...string) (string, error) {
 	if all, ok := r.refs(); ok {
-		return all.list(under...), nil
+		return all.List(under...), nil
 	}
 	out, err := r.run(append([]string{"for-each-ref", "--format=%(objectname) %(refname)"}, under...)...)
 	if out != "" {
@@ -366,7 +314,7 @@ func (r Repo) listRefs(under ...string) (string, error) {
 // ref returns what a ref holds, by its full name. It is empty if there is no such ref.
 func (r Repo) ref(name string) (string, error) {
 	if r.view != nil {
-		return (*r.view).id(name), nil
+		return r.view.ID(name), nil
 	}
 	// A loose ref wins over a packed one. Read packed-refs second, since
 	// Git packs a ref before removing its loose file. Leave symbolic refs
