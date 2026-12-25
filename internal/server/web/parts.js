@@ -35,7 +35,7 @@ function button(label, key) {
 }
 
 // promotes makes a button lead to the promotion of a commit to a stage.
-function promotes(b, o, commit, key) {
+export function promotes(b, o, commit, key) {
   b.type = "button";
   b.dataset.promote = o.stage;
   if (commit) b.dataset.commit = commit;
