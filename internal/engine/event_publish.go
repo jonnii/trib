@@ -134,6 +134,14 @@ func (l *eventLog) preparePublication(ctx context.Context, events []Event, with 
 		}
 	}
 	for _, e := range events {
+		// Check ownership again after every competing push.
+		if e.claims != "" && e.now != nil && !l.takenOver(e.claims) {
+			ref := protocol.Root + e.claims
+			if reports[ref] == "" {
+				reports[ref] = pack.commit(progressSubject, string(e.now))
+			}
+			tx = append(tx, git.RefUpdate{Mode: git.Force, Ref: git.Ref(ref), New: reports[ref]})
+		}
 		if e.about == "" || l.writer != nil && !changed[e.about] {
 			continue // or the ref says that already, and a newer one may have changed it since
 		}

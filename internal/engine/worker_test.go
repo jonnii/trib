@@ -189,3 +189,24 @@ func TestPlanningUsesPublishedStageTimingsAfterRestart(t *testing.T) {
 		t.Fatalf("another stage inherited %v seconds", got)
 	}
 }
+
+func TestFirstHeartbeatSharesClaimPublication(t *testing.T) {
+	a, b := twoMachines(t)
+	newer, older := asWatch(a, 0), asWatch(b, time.Hour)
+	name := strings.TrimPrefix(protocol.Workers, protocol.Root) + "main"
+	before := gitRuns(a.repo.Dir)
+	if err := newer.claimWorker(t.Context(), name, []byte(`{"version":"new"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitRuns(a.repo.Dir) - before; got > 3 {
+		t.Fatalf("used %d Git commands for claim and heartbeat", got)
+	}
+	if _, ok := newer.log.state[name]; ok || newer.log.heard[name].ID != newer.log.writer.ID {
+		t.Fatal("expected only ownership in event history")
+	}
+	// A stale clone must honor the newer writer when its push retries.
+	if err := older.claimWorker(t.Context(), name, []byte(`{"version":"old"}`)); err != nil {
+		t.Fatal(err)
+	}
+	b.wantReport(protocol.Workers+"main", `{"version":"new"}`)
+}
