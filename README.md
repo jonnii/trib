@@ -893,10 +893,13 @@ first, and `person`, which is the author unless `TRIB_PERSON` said otherwise. Co
 handed it over. The merge that lands work repeats them. Like all of a commit, they are there
 for anyone who can read the repository. Nothing checks that they are true.
 
-On the dashboard, choose **By person** or **By agent session** in the work list or
-search results. Search for a person and group by session to see their threads.
-Work appears under each session that contributed to it. If the tool supplied no
-session ID, its work appears together under the tool’s name with “session unknown”.
+On the dashboard, choose **By person**, **By session** or **By folder** above the river. The river
+then has a lane for each of them with work on its way, and the lists are grouped the same way. The
+number above a lane is the one in the list, and the lane with a **+** has work that belongs to
+several. Beside work on its way, the list has what each person or session landed. A session goes by
+the title of its latest work. Pick a lane or open a group to see its work, and to make it stand out
+in the river. If a tool supplied no session ID, its work appears together under the tool’s name with
+“session unknown”.
 
 ### In the queue
 

@@ -31,12 +31,6 @@
     <input id="find" type="search" placeholder="Find work and events  /" aria-keyshortcuts="/" aria-label="Find work, events, a name, an agent session or a folder" autocomplete="off">
     <section id="pane" aria-label="Details" hidden>
       <div id="tools">
-        <select id="by" aria-label="Group by" autocomplete="off">
-          <option value="">In order</option>
-          <option value="author">By person</option>
-          <option value="session">By agent session</option>
-          <option value="folder">By folder</option>
-        </select>
         <button id="close" class="fold" type="button">Close</button>
       </div>
       <div id="list"></div>
@@ -51,6 +45,15 @@
       </div>
     </section>
     <div id="flow">
+      <div id="lanes">
+        <select id="by" aria-label="Group work by" autocomplete="off">
+          <option value="">Not grouped</option>
+          <option value="author">By person</option>
+          <option value="session">By session</option>
+          <option value="folder">By folder</option>
+        </select>
+        <div id="heads" role="group" aria-label="Lanes"></div>
+      </div>
       <svg id="dots" aria-hidden="true"></svg>
       <div id="bands" role="group" aria-label="Show the work in"></div>
       <div id="log" role="group" aria-label="Show what happened on"></div>
@@ -64,6 +67,7 @@
           <li>Blue is what is queued or running now. What is done is gray, and what people use stands out.</li>
           <li>A striped line is a stage on its way to a newer commit.</li>
           <li>Purple is work that somebody put first in the queue.</li>
+          <li>Grouped by person, session or folder, each has a lane. Its number is the one in the list, and + is work that belongs to several.</li>
           <li>Orange is a hotfix. It goes straight to an environment, and then through the queue to the branch.</li>
         </ul>
       </details>

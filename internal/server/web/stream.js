@@ -25,6 +25,20 @@ export function upperOf(data, pieces, shown) {
 
 const title = b => el("b", "", b.name, el("span", "number", ` ${b.pieces.length}${b.elapsed ? ` · ${b.elapsed}` : ""}`));
 
+// head says whose lane is below it. Its number is the one in the list.
+function head(c) {
+  const name = c.rest ? `${c.rest[0].number ?? ""}…` : c.number ? `${c.number}` : "+";
+  const node = el("button", "lane", el("span", "step", name), c.width > 60 ? el("span", "detail", c.name) : null);
+  node.type = "button";
+  node.title = c.name;
+  node.setAttribute("aria-label", `${c.name}, ${plural(c.of.length, "piece")} of work`);
+  node.dataset.lane = c.key;
+  node.dataset.key = `lane ${c.key || c.name}`;
+  node.setAttribute("aria-pressed", String(c.key !== "" && view.open.has(c.key)));
+  Object.assign(node.style, { left: `${c.left}px`, width: `${c.width}px` });
+  return node;
+}
+
 function band(b) {
   const node = el("button", b.bad ? "band bad" : "band", title(b), b.note && !b.folded ? el("span", "detail", b.note) : null, ...b.places ?? []);
   if (b.batches) {
@@ -45,8 +59,8 @@ function band(b) {
 
 // drawStream draws it all in the nodes that it is given, and returns where everything is.
 // Chosen is what people look at, spotted the line that an event points to, and lit says which
-// dots stand out, if not all do.
-export function drawStream({ flow, dots, bands, log: lines }, data, upper, log, { chosen, spotted, lit } = {}) {
+// dots stand out, if not all do. Lanes split the river, and their names go in heads.
+export function drawStream({ flow, dots, bands, log: lines, heads }, data, upper, log, { chosen, spotted, lit, lanes } = {}) {
   // The heading can wrap. Measure it in the same column before aligning
   // each batch label with the center of its own block of dots.
   const groups = upper.filter(b => b.batches);
@@ -57,7 +71,9 @@ export function drawStream({ flow, dots, bands, log: lines }, data, upper, log, 
     groups.forEach((b, i) => { b.heading = probe.children[i].offsetHeight; });
     probe.remove();
   }
-  const plan = layout(flow.clientWidth, upper);
+  const plan = layout(flow.clientWidth, upper, { top: bands.offsetTop, lanes });
+  if (heads) put(heads, plan.columns.map(head));
+  bands.style.paddingBottom = `${plan.mouth}px`;
   // With no work, notices or worker slots, all three controls fit on one line on a phone.
   plan.compact = matchMedia("(max-width: 899px)").matches && upper.length > 0 && upper.every(b => b.folded);
   bands.classList.toggle("compact", plan.compact);

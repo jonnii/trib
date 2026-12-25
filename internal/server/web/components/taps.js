@@ -5,6 +5,11 @@ const settled = () => new Promise(done => setTimeout(done, 100));
 const text = node => node?.textContent ?? "";
 const sheet = () => $("pane").classList.contains("sheet");
 
+function sessions() {
+  $("by").value = "session";
+  $("by").dispatchEvent(new Event("change"));
+}
+
 function search(value) {
   $("find").value = value;
   $("find").dispatchEvent(new Event("input"));
@@ -25,6 +30,9 @@ const phone = [
   ["a dial", ".dials li:nth-child(2) .dial", () => sheet() && Boolean($("list").querySelector(".chart .spot"))],
   ["Close", "#close", () => !sheet() && document.activeElement.dataset.key === "dial wait"],
   ["a stretch of the river", ".band", () => sheet() && Boolean($("list").querySelector(".piece"))],
+  ["Close", "#close", () => !sheet()],
+  ["Group by session", sessions, () => !sheet() && $("heads").children.length > 2],
+  ["a lane", "#heads .lane", () => sheet() && Boolean($("list").querySelector(".group-of[open]"))],
   ["Close", "#close", () => !sheet()],
   ["All events", "#raise", () => document.documentElement.classList.contains("raised")],
   ["Show less", "#raise", () => !document.documentElement.classList.contains("raised")],
@@ -52,6 +60,10 @@ const wide = [
   }, () => document.querySelector("#list .pointed .title")?.textContent === $("tip").firstElementChild?.textContent && !$("tip").hidden],
   ["work in that list", "#list .piece > summary", () => Boolean($("list").querySelector(".piece[open]"))],
   ["back", () => history.back(), () => !$("list").querySelector(".piece[open]")],
+  ["Group by session", sessions, () => $("list").querySelectorAll(".part").length > 1 && $("heads").children.length > 2],
+  ["one session", "#list .piece > summary", () => Boolean($("list").querySelector(".piece[open] .piece")) && Boolean($("dots").querySelector(".dim"))],
+  ["another one’s lane", "#heads .lane:nth-child(2)", () => $("list").querySelectorAll(".group-of[open]").length === 1 && $("heads").children[1].getAttribute("aria-pressed") === "true"],
+  ["the same lane again", "#heads .lane:nth-child(2)", () => !$("list").querySelector(".group-of[open]") && !$("dots").querySelector(".dim")],
   ["a stage", "#log .label", () => !$("river").hidden],
   ["Close", "#close", () => $("river").hidden],
 ];

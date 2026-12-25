@@ -21,6 +21,7 @@ import { askedShort, asks, checksOf, offered, offeredShort, put, row, times } fr
 import { act, offers, open as openPromotion, view as promotion } from "../promote.js";
 import { colorLevels, drawRiver } from "../river.js";
 import { headline, rows } from "../rows.js";
+import { groupsFor, lanesOf, listOf } from "../groups.js";
 import { drawStream, tipOf, upperOf } from "../stream.js";
 import { view } from "../view.js";
 import { needs, piecesOf } from "../work.js";
@@ -90,17 +91,21 @@ const attention = (data, change, draw = asks) => () => looking(change, () => {
   return place("section", "asks", ...draw([...stranded, ...needs(d, piecesOf(d))]).filter(Boolean));
 });
 const stream = (data, options = {}) => box => looking(options.view, () => {
-  const d = data(), flow = place("div", "flow", svg("dots"), place("div", "bands"), place("div", "log"), Object.assign(place("p", "tip"), { hidden: true }));
+  const d = data(), lanes = place("div", "lanes", place("div", "heads")), flow = place("div", "flow", ...options.by ? [lanes] : [], svg("dots"), place("div", "bands"), place("div", "log"), Object.assign(place("p", "tip"), { hidden: true }));
   flow.style.maxWidth = "27rem";
   box.append(flow);
-  const [dots, bands, log, tip] = flow.children, pieces = piecesOf(d), upper = options.upper === false ? [] : upperOf(d, pieces, view.show);
-  const plan = drawStream({ flow, dots, bands, log }, d, upper, logOf(d, view.me), { chosen: view.show || null, lit: options.lit });
+  const [dots, bands, log, tip] = [...flow.children].slice(options.by ? 1 : 0), pieces = piecesOf(d), upper = options.upper === false ? [] : upperOf(d, pieces, view.show);
+  const plan = drawStream({ flow, dots, bands, log, heads: lanes.firstChild }, d, upper, logOf(d, view.me), { chosen: view.show || null, lit: options.lit, lanes: options.by && lanesOf(groupsFor(d, pieces, options.by), options.by) });
   const under = plan.dots.find(o => o.name === options.tip);
   if (!under) return;
   under.node.classList.add("pointed");
   tip.hidden = false;
   tip.replaceChildren(...tipOf(under, plan));
   Object.assign(tip.style, { left: `${Math.min(under.x + 10, flow.clientWidth - tip.offsetWidth)}px`, top: `${under.y + 12}px` });
+});
+const by = (what, open, data = states.busy) => () => looking({}, () => {
+  const d = data(), nodes = listOf(groupsFor(d, piecesOf(d), what), what, d);
+  return listed(open ? opened(open, nodes) : nodes);
 });
 const stretch = (key, open, change, data = states.busy) => () => looking({ show: key, ...change }, () => {
   const d = data(), pieces = piecesOf(d);
@@ -219,6 +224,7 @@ const components = [
     { name: "River", about: "All work on its way, over the branch and its stages.", code: "stream.js drawStream", narrow: true, examples: [
       ["Busy", stream(states.busy)], ["Parallel batches and a batch ahead", stream(states.batches)], ["A hotfix goes first, and a check failed", stream(states.urgent)], ["Nothing is on its way", stream(states.healthy)], ["One piece is queued", stream(states.one)], ["Nothing can land", stream(states.stopped)], ["One stretch is picked", stream(states.busy, { view: { show: "line" } })],
       ["What a search finds stands out", stream(states.busy, { lit: matcher("search") })], ["One person’s work stands out", stream(states.busy, { view: { me: "ann" } })],
+      ["A lane for each session", stream(states.busy, { by: "session" })], ["A lane for each person", stream(states.batches, { by: "author" })], ["A lane for each folder", stream(states.urgent, { by: "folder" })],
       ["Pointing at a dot", stream(states.busy, { tip: "search/box" })]] },
     { name: "Branch and stages", about: "Like git log with its tags. A label shows what a stage has got to, and a dashed one where it is going.", code: "log.js logLine", narrow: true, examples: [
       ["Checking", stream(states.waiting, { upper: false })], ["Deploying", stream(states.deploying, { upper: false })], ["Broken", stream(states.broken, { upper: false })], ["A stage failed", stream(states.stageFailed, { upper: false })],
@@ -235,6 +241,8 @@ const components = [
       ["By author", stretch("drafts", "", { by: "author" })], ["What a search finds", () => looking({ find: "search" }, () => { const d = busy(); return listed(listMatches(upperOf(d, piecesOf(d)), matcher("search"), "")); })],
       ["A search without matches", () => looking({ find: "x" }, () => listed(listMatches([], () => false, "")))],
       ["All work at a glance", () => looking({}, () => { const d = busy(), pieces = piecesOf(d); return listed(overview(upperOf(d, pieces), pieces, new Set())); })]] },
+    { name: "Groups", about: "All work by person, agent session or folder. The number is that of its lane in the river, and the one that is open stands out there.", code: "groups.js listOf", examples: [
+      ["By session", by("session")], ["A session opened", by("session", "[data-key^='session ']")], ["Nobody used an agent", by("session", "", states.stageFailed)], ["By person", by("author")], ["By folder", by("folder")], ["Nothing is on its way", by("folder", "", states.healthy)]] },
     { name: "History", about: "What happened on the branch, a line for each commit.", code: "parts.js row, river.js", examples: [
       ["Healthy", past(quiet)], ["A commit is picked", past(quiet, `commit ${quiet().commits[1].sha}`)], ["A stage is picked", past(quiet, "stage production")], ["Being checked", past(states.waiting)], ["Broken", past(states.broken)], ["The cause is known", past(states.found)],
       ["Repaired", past(states.repaired)], ["In quarantine", past(states.quarantine)], ["Production runs a hotfix", past(states.hotfix)]] },
