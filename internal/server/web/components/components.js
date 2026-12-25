@@ -220,7 +220,7 @@ const components = [
   ["River", [
     { name: "Dots", about: "A dot is a piece of work. It is hollow until it is handed over, and larger if it changes more. The ring fills up with the checks that passed.", code: "flow.js dot", examples: [["", dots]] },
     { name: "River", about: "All work on its way, over the branch and its stages.", code: "stream.js drawStream", narrow: true, examples: [
-      ["Busy", stream(states.busy)], ["A hotfix goes first, and a check failed", stream(states.urgent)], ["Nothing is on its way", stream(states.healthy)], ["One piece is queued", stream(states.one)], ["Nothing can land", stream(states.stopped)], ["One stretch is picked", stream(states.busy, { view: { show: "line" } })],
+      ["Busy", stream(states.busy)], ["Parallel batches and a batch ahead", stream(states.batches)], ["A hotfix goes first, and a check failed", stream(states.urgent)], ["Nothing is on its way", stream(states.healthy)], ["One piece is queued", stream(states.one)], ["Nothing can land", stream(states.stopped)], ["One stretch is picked", stream(states.busy, { view: { show: "line" } })],
       ["What a search finds stands out", stream(states.busy, { lit: matcher("search") })], ["One person’s work stands out", stream(states.busy, { view: { me: "ann" } })],
       ["Pointing at a dot", stream(states.busy, { tip: "search/box" })]] },
     { name: "Branch and stages", about: "Like git log with its tags. A label shows what a stage has got to, and a dashed one where it is going.", code: "log.js logLine", narrow: true, examples: [
@@ -233,7 +233,8 @@ const components = [
   ]],
   ["Lists", [
     { name: "Work", about: "A line for each piece of work. A stack is one thing, with a bar for how far it has got and all its steps.", code: "lists.js listStretch", examples: [
-      ["In progress", stretch("drafts")], ["Queued, with a stack and work that was put first", stretch("line")], ["Handed back, one opened", stretch("back", "stock/api")], ["To approve", stretch("review")], ["A hotfix goes first", stretch("line", "", {}, states.urgent)], ["A check failed", stretch("aside", "stock/api", {}, states.urgent)], ["Being checked, opened", stretch("checking", "cart/total")],
+      ["In progress", stretch("drafts")], ["Queued, with a stack and work that was put first", stretch("line")], ["Handed back, one opened", stretch("back", "stock/api")], ["To approve", stretch("review")], ["A hotfix goes first", stretch("line", "", {}, states.urgent)], ["A check failed", stretch("aside", "stock/api", {}, states.urgent)], ["Landing, opened", stretch("checking", "cart/total")],
+      ["Checking in parallel", stretch("parallel", "stock/api", {}, states.batches)], ["Checking ahead", stretch("ahead", "mail/queue", {}, states.batches)],
       ["By author", stretch("drafts", "", { by: "author" })], ["What a search finds", () => looking({ find: "search" }, () => { const d = busy(); return listed(listMatches(upperOf(d, piecesOf(d)), matcher("search"), "")); })],
       ["A search without matches", () => looking({ find: "x" }, () => listed(listMatches([], () => false, "")))],
       ["All work at a glance", () => looking({}, () => { const d = busy(), pieces = piecesOf(d); return listed(overview(upperOf(d, pieces), pieces, new Set())); })]] },

@@ -126,3 +126,27 @@ func TestStepsOfLandingRuns(t *testing.T) {
 		t.Errorf("got %v", again)
 	}
 }
+
+func TestBatchChecks(t *testing.T) {
+	landing := engine.Request{State: engine.QueueStateChecking, Run: "landing"}
+	queue := &engine.Queue{Requests: []engine.Request{landing}}
+	if got := batchChecks(queue, nil); got != nil {
+		t.Fatalf("landing alone has extra checks %v", got)
+	}
+	group := engine.Request{State: engine.QueueStateChecking, Run: "parallel", Among: 2}
+	ahead := engine.Request{State: engine.QueueStateChecking, Run: "ahead", Among: 1, Ahead: 2}
+	queue.Requests = append(queue.Requests, group, ahead, group)
+	events := []engine.Event{
+		{Kind: engine.CheckPassed, Run: "landing", Check: "test"},
+		{Kind: engine.CheckPassed, Run: "old", Check: "test"},
+		{Kind: engine.CheckFailed, Run: "parallel", Check: "test"},
+		{Kind: engine.CheckStarted, Run: "parallel", Check: "test"},
+		{Kind: engine.CheckFailed, Run: "ahead", Check: "test"},
+		{Kind: engine.CheckSkipped, Run: "ahead", Check: "vet", Evidence: "abc"},
+	}
+	got := batchChecks(queue, func() []engine.Event { return events })
+	if len(got) != 2 || len(got["parallel"]) != 1 || got["parallel"][0].State != engine.CheckStateRunning ||
+		len(got["ahead"]) != 2 || got["ahead"][0].Evidence != "abc" || got["ahead"][1].State != engine.CheckStateFailed {
+		t.Fatalf("checks by run = %+v", got)
+	}
+}

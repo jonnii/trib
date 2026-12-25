@@ -360,3 +360,25 @@ func TestQueueScanKeepsItsTipsAcrossFetch(t *testing.T) {
 	check(before, before.requests[0].SHA)
 	check(after, next)
 }
+
+func TestEarlierRequestsShareQueueHistory(t *testing.T) {
+	a := newFixture(t)
+	head := a.git("rev-parse", "HEAD")
+	one, two, three := a.more("one"), a.more("two"), a.more("three")
+	scan := queueScan{tips: []tip{{branch: "topic", sha: three}}}
+	markers := []marker{{branch: "topic", head: one}, {branch: "topic", head: two}, {branch: "topic", head: head}}
+	before := gitRuns(a.repo.Dir)
+	if err := scan.includeEarlier(a.repo, "main", head, markers); err != nil {
+		t.Fatal(err)
+	}
+	u, err := a.repo.indexTips("main", head, scan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(u.tips) != 3 || u.tips[earlierName("topic", one)] != one || u.tips[earlierName("topic", two)] != two {
+		t.Fatal(u.tips)
+	}
+	if got := gitRuns(a.repo.Dir) - before; got != 1 {
+		t.Fatalf("used %d Git commands, want one history read", got)
+	}
+}

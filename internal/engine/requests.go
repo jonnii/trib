@@ -272,6 +272,8 @@ func (r Repo) emptyCommit(ctx context.Context, head, message string) (string, er
 // Keep a scan together so the queue and its dependency graph use the
 // same tips, even if another fetch completes between the two reads.
 type queueScan struct {
+	work     []workCommit
+	commits  map[string]workCommit
 	tips     []tip
 	requests []Request
 	stale    []marker
@@ -289,16 +291,16 @@ func (r Repo) scan(target, head string) (queueScan, error) {
 	if err != nil {
 		return queueScan{}, err
 	}
+	scan := queueScan{tips: tips}
 	if !isHotfixBranch(target) {
-		tips, err = r.includeEarlier(head, tips, markers)
-		if err != nil {
+		if err := scan.includeEarlier(r, target, head, markers); err != nil {
 			return queueScan{}, err
 		}
 	}
 	var found []Request
 	used := map[string]bool{}
 	var hotfixes []Request
-	for _, tip := range tips {
+	for _, tip := range scan.tips {
 		if isHotfixBranch(tip.branch) {
 			// Every hotfix has to get to the main branch too, before anything else does.
 			if isHotfixBranch(target) {
@@ -327,11 +329,9 @@ func (r Repo) scan(target, head string) (queueScan, error) {
 		}
 	}
 	slices.SortStableFunc(found, func(a, b Request) int { return a.Time.Compare(b.Time) })
-	return queueScan{
-		tips:     tips,
-		requests: append(hotfixes, found...),
-		stale:    slices.DeleteFunc(markers, func(m marker) bool { return used[m.ref] }),
-	}, nil
+	scan.requests = append(hotfixes, found...)
+	scan.stale = slices.DeleteFunc(markers, func(m marker) bool { return used[m.ref] })
+	return scan, nil
 }
 
 func (r Repo) requests(target, head string) ([]Request, error) {

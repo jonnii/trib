@@ -1,8 +1,6 @@
 package engine
 
-import (
-	"github.com/jonnii/trib/internal/protocol"
-)
+import "github.com/jonnii/trib/internal/protocol"
 
 // SentJob is a job on its way to a worker.
 type SentJob struct {
@@ -17,36 +15,15 @@ type SentJob struct {
 }
 
 func (j Job) wire() protocol.WorkerJob {
-	return protocol.WorkerJob{
-		Check:   string(j.Check),
-		Command: j.Command,
-		Commit:  j.Commit,
-		Files:   j.Files,
-		Keep:    j.Keep,
-		Once:    j.Once,
-		Forget:  j.Forget,
-		Env:     j.Env,
-		Kind:    string(j.Kind),
-		Rank:    j.Rank,
-		Aside:   j.Aside,
-		Limit:   j.Limit,
-	}
+	return protocol.WorkerJob{JobSpec: j.JobSpec, Rank: j.Rank, Aside: j.Aside, Limit: j.Limit}
 }
 
 func (sent SentJob) execution() Job {
-	j := sent.Job
 	return Job{
-		Check:   CheckName(j.Check),
-		Command: j.Command,
-		Commit:  j.Commit,
-		Files:   j.Files,
-		Keep:    j.Keep,
-		Once:    j.Once,
-		Forget:  j.Forget,
-		Env:     j.Env,
-		Kind:    StageName(j.Kind),
-		Rank:    j.Rank, Aside: j.Aside,
-		Limit: j.Limit,
-		Since: sent.Since,
+		JobSpec: sent.Job.JobSpec,
+		Rank:    sent.Job.Rank,
+		Aside:   sent.Job.Aside,
+		Limit:   sent.Job.Limit,
+		Since:   sent.Since,
 	}
 }

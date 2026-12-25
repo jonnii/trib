@@ -5,34 +5,61 @@
   </picture>
 </h1>
 
-**[Read the docs](https://jonnii.github.io/trib/)**
+**Self-hosted CI and a Git merge queue for teams working with coding agents.**
 
-trib verifies commits and marks how far verification has got. It is meant to
-grow into a self-hosted alternative to GitHub Actions for repositories where
-agents write most of the commits. This first version does just enough to check
-itself.
+[Why TRIB?](https://jonnii.github.io/trib/why/) · [Quickstart](https://jonnii.github.io/trib/quickstart/) · [Documentation](https://jonnii.github.io/trib/) · [CLI reference](https://jonnii.github.io/trib/cli/)
 
-The name is short for Tributary. It is also in the middle of con**trib**ute, and of
-at**trib**ution: each commit carries the evidence of the test runs behind it.
+Several agents finish at once. Each branch passes its tests. Will the
+changes work together on the latest `main`?
 
-- **Evidence.** `trib commit` runs your checks on the staged files and records
-  each pass in the commit message. Checks with evidence aren't run again.
-- **Confidence tags.** `trib run` checks the newest commit on main and, if it
-  passes, moves a tag such as `confidence/fast` to it.
-- **A merge queue.** `trib land` hands over a branch, and trib merges it into
-  main if the result passes.
+TRIB tests the proposed merge. When the [inputs match](#checking-only-what-a-change-affects),
+it can reuse a passing web check from one commit and an API check from
+another, then run the integration test once on the combined files.
+Each branch gets its own merge. If the batch fails, TRIB tries smaller
+groups to isolate the problem so other work can land.
+
+- **Keep working while CI runs.** [Hand over a branch](#landing-work) with
+  `trib land` and start the next one. TRIB tracks dependencies between
+  [stacked branches](#landing-each-branch-separately) and tells you if work comes back.
+- **See what needs a person.** The [dashboard](#seeing-whats-happening) shows
+  which approvals block other changes, what failed and which workers are busy.
+  Agents can read the same state with `trib status -json`.
+- **Decide what to release.** Git tags record which commits passed each
+  [stage](#stages-and-environments) and which ones are running. Preview the
+  changes and their evidence with `trib promote production` before deploying.
+
+TRIB uses its own [queue and checks](trib.yaml) to land changes to this repository.
 
 ## Use
 
-[Try your first verified commit](doc/src/quickstart.md) in a local repository.
+[Try your first verified commit](doc/src/quickstart.md) without a remote or a server.
 
-Install with `go install github.com/jonnii/trib@latest`. It needs git 2.38 or
-newer, and Linux or macOS. Then run `trib init` in your repository. It drafts a `trib.yaml`
-from the commands that GitHub Actions runs for your changes, or else from `mise.toml`,
-`package.json`, `go.mod`, `Cargo.toml` or a `Makefile`. It says which commands it left out and
-why, for example because they need a database. It also adds the [skill for coding
-agents](#from-an-agent). It never changes a file that is there and commits nothing, so read
-the draft first. A `trib.yaml` can be as short as this:
+### Install the CLI
+
+Use Go on Linux or macOS with Git 2.38 or newer.
+
+```sh
+go install github.com/jonnii/trib@latest
+trib help
+```
+
+These docs follow `main`. The latest tagged release can have fewer commands.
+To use the version documented here, run `go install github.com/jonnii/trib@main`.
+Check `trib help` on the machines running the CLI and the watcher before
+enabling new features.
+
+### Configure your project
+
+Run `trib init` in your repository. It drafts a `trib.yaml` from the commands
+that GitHub Actions runs for changes. If it finds no usable checks, it looks
+at mise tasks, package scripts, Go, Cargo and Make. It reports commands it
+skipped and adds the [skill for coding agents](#from-an-agent) under
+`.agents/skills/trib` and `.claude/skills/trib`. It leaves existing files
+alone and commits nothing.
+
+Review the draft. If TRIB found no checks, write `trib.yaml` yourself
+and run `trib init` again to add the skill.
+For example, a Go project can start with two checks in a stage called `fast`.
 
 ```yaml
 checks:
@@ -44,23 +71,50 @@ stages:
     checks: [vet, test]
 ```
 
-```
-trib init                      # draft a trib.yaml for this project
-trib start "Add a thing"       # show that work on this branch has begun
-trib commit -m "Add a thing"   # check the staged files, then commit them
-trib land                      # hand over this branch to be merged into main
-trib run                       # check origin's main and move confidence/fast
-trib watch                     # keep doing that as new commits arrive
-trib reconcile                 # show this tip and outstanding requests below it
-trib status                    # show the tag, what is missing and what is running
-trib explain                   # show what is broken, and how to reproduce it
-trib events                    # show what happened, one line for each thing
-trib times                     # show how long checks, landing and fixes took
-trib serve                     # show the same on a web page
+Each check gets its own checkout of the staged files. It can't see unstaged
+edits or your local `node_modules`. Have it install what it needs. TRIB can
+[keep build output](#what-stays-between-runs) from that check's own earlier runs.
+
+```sh
+git add trib.yaml
+# To share the agent skill, also stage both SKILL.md files before committing.
+trib commit -m "Check changes with TRIB"
+git log -1 --format=%B
 ```
 
-Each check runs in its own checkout, so files that you haven't committed aren't
-there, including ignored ones such as your `node_modules`.
+Look for a `Trib-Evidence` line for each passing check. Get the configuration
+onto `main` through your existing workflow before starting the watcher.
+
+### Turn on the merge queue
+
+Use a Git remote named `origin` that supports atomic pushes. In a dedicated
+clone with permission to push to `main`, run `trib watch -land`. Leave it
+running. Plain `trib watch` follows the stages without merging branches.
+
+**Trust matters.** Anyone who can push can claim a check passed. Checks
+execute repository code, including changes submitted to the queue. Read
+[who TRIB trusts](SECURITY.md) and [how to isolate checks](#watching-from-a-server)
+before connecting a shared repository. By default the watcher also
+[deletes eligible remote branches](#branches-that-landed) an hour after landing.
+
+From your own clone, start a branch and submit a change.
+
+```sh
+git switch -c update-catalog
+trib start "Update the catalog"
+# Edit the catalog and stage the change with git add.
+trib commit -m "Update the catalog"
+trib land
+```
+
+A successful `trib land` normally means **queued**. Keep working and run
+`trib reconcile` when you need the result. Use `trib land -wait 90s` to
+wait up to 90 seconds for a landing. If TRIB hands the branch back, run
+`trib explain -only update-catalog` for the reason and steps to reproduce it.
+
+Run `trib serve` in a clone and open [the dashboard](http://127.0.0.1:7337/),
+or use `trib status` in the terminal. See [landing work](#landing-work) for
+batching, approvals and retries.
 
 ### Projects using mise
 
@@ -148,6 +202,7 @@ checks:
   soak:
     run: ./soak --for "$budget"
     with: {budget: 5m}
+  test: ./run-tests
 stages:
   - name: fast
     checks: [test, { soak: { budget: 30s } }]
@@ -249,8 +304,8 @@ and are safe to delete while no check is running.
 
 ## Checking only what a change affects
 
-By default every check runs again after any change. A check that needs only some of the
-files can say which:
+By default, a change to any tracked file outside `ignore` changes the evidence key for
+every file-based check. Use `files` to tell TRIB which inputs a check needs.
 
 ```yaml
 checks:
@@ -263,9 +318,9 @@ checks:
   links: ./check-links
 ```
 
-Then it runs again only if one of those files or its command changes. So work on `web`
-lands without the `api` check running, even if someone else changed `api` in the
-meantime, and both can land together on the evidence they came with.
+Suppose two branches change `web` and `api` separately. If each has trusted evidence
+for its own check and neither changed `shared`, TRIB can reuse both passes on the
+merge. The `links` check sees the whole tree, so it needs a pass on the combined files.
 
 Patterns are paths from the top of the repository. A directory stands for all that is in
 it, `*` stays within one directory, and `**` goes through any number of them. `!` leaves
@@ -392,10 +447,10 @@ ignore: ["*.md"]
 Trib-Evidence: test passed key=5f0c… run=3.2s
 ```
 
-The key is a hash of the commit's files, or those that the check declares, and the
-check's command. It survives rewording, squashing and rebasing as long as the files end
-up the same. If any of them or the command changes, the check runs again. The key doesn't cover the
-machine or its tool versions.
+The key is a hash of the check's input files and command, including its
+[parameters](#checks-with-parameters). Rewording, squashing and rebasing can
+preserve that key. If the inputs or command change, TRIB needs a pass for
+the new key. The key doesn't cover the machine or its tool versions.
 
 Evidence is trusted, not signed: whoever can push to the repository can claim a pass. For
 everyone else, trib only believes it in work that it landed itself, with `trib land`. Commits that
@@ -564,8 +619,9 @@ target's history. An `unsubmitted` tip has no matching request on that branch.
 The command prints reasons and next steps for blocked work. It leaves local branches
 and files alone. Use `-json` for the same results as data.
 
-If the work conflicts or a check fails, it is handed back: `trib land` prints why
-and exits with status 1, and the rest goes ahead. Fix the branch and run
+If TRIB hands work back for a conflict or a failed check, a waiting
+`trib land` prints why and exits with status 1. If you already moved on,
+`trib reconcile` shows the result and `trib explain` gives the details. Fix the branch and run
 `trib land` again: the branch keeps the place in line that it had, unless main was already broken
 without it, because then what mends main has to go first. To have another go with the
 same commits, for example because main was broken, run `trib land -again`. A check has to fail
@@ -978,6 +1034,11 @@ see below.
 
 ### Asking for a person's approval
 
+In this sample dashboard, two changes depend on pull request #32. The
+index can land while the search box waits for approval.
+
+[![TRIB shows the four search branches and the two changes waiting on review #32](doc/src/assets/demos/review.png)](doc/src/assets/demos/review.png)
+
 trib can hold work until a person has approved its pull request. That takes an adapter for
 your forge, and the first one is for GitHub:
 
@@ -1096,6 +1157,12 @@ passed the stage before: each piece of work, who made it, and which checks passe
 starts with what is worth a look, such as work that was reverted on the way or has no
 evidence. It changes nothing. Name a commit to see that one instead, and add `-json` for a
 tool.
+
+In this sample preview, the candidate passed staging. **Worth a look** flags a
+Dockerfile change and a change with missing evidence. Select **View diff** to
+inspect the files before deciding whether to promote.
+
+[![Production preview with the current and proposed commits, check results and changes](doc/src/assets/demos/promotion.png)](doc/src/assets/demos/promotion.png)
 
 The preview and the page show what the previous stage knows about each
 candidate. In JSON, look at `verification` and `choices[].verification`.
@@ -1413,7 +1480,8 @@ commit that the environment had. The line joins the branch at the commit that br
 hotfix there, and is dotted while that is on its way. It is red if a person has to help. Work
 begun with `trib hotfix` is orange from the start, and so is its way through the queue to the branch.
 
-On wide screens the work is listed beside the river until you select something.
+On wide screens the work is listed beside the river until you select something. With room for a
+third column, from about 1340 pixels, the events are in that.
 On a phone, details open full screen with matching events below them.
 
 The river ends in the branch, drawn like `git log` with its tags: each stage is a label on
@@ -1943,6 +2011,18 @@ doesn't stop any, because a check could be running there. All of them are alike,
 setup that takes every kind of work, or keep one that does running yourself.
 
 ## Finding what broke
+
+### A branch came back
+
+In `trib serve`, select **Handed back**, open the branch and expand **Output**.
+In this example, `stock/api` failed a test and the basket change conflicts with
+`main`. Run `trib explain -only stock/api` to get commands to reproduce the failure.
+After fixing it, stage the fix, run `trib commit -m "Fix the stock count"` and
+submit the branch again with `trib land`.
+
+[![TestStock got 3 instead of 4 on stock/api. A separate branch conflicts in checkout/basket.go.](doc/src/assets/demos/failure.png)](doc/src/assets/demos/failure.png)
+
+### A check broke on main
 
 When a check fails and several commits have landed since the tag, trib searches
 them for the one that broke it and prints its name. A merged branch counts as one

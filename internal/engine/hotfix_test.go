@@ -120,7 +120,7 @@ func TestHotfixGoesFromProductionToMain(t *testing.T) {
 	if e := a.stage("production").Environment; e.Ready != second || !strings.Contains(e.Refused, "it lacks the hotfix "+short(fix)) {
 		t.Errorf("status has %+v", e)
 	}
-	if draft := a.preview(second); !strings.Contains(draft.Refused, "it lacks the hotfix") || len(draft.Changes) == 0 {
+	if draft := a.preview(second); !strings.Contains(draft.Refused, "it lacks the hotfix") || len(draft.Changes) == 0 || !strings.Contains(strings.Join(draft.Look, "\n"), "It takes away the hotfix "+short(fix)) {
 		t.Errorf("unexpected refused preview: %+v", draft.Manifest)
 	}
 	staging.running.Store(merged)
@@ -133,6 +133,7 @@ func TestHotfixGoesFromProductionToMain(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 	a.refuse("nothing")
+	preview := a.preview(merged)
 	a.ship(production, fix, merged)
 	eventually(t, "the hotfix branch is gone", func() bool { return a.hotfixTip() == "" })
 	r := a.releases()
@@ -141,6 +142,9 @@ func TestHotfixGoesFromProductionToMain(t *testing.T) {
 	}
 	if got := r[1]; got.Title != "mend mended" || got.Commit != fix || !slices.Equal(shas(got.Changes), []string{fix}) || len(got.Removed) != 0 {
 		t.Errorf("the hotfix release: %+v", got)
+	}
+	if preview.Back || !slices.Equal(shas(preview.Changes), shas(r[0].Changes)) || len(preview.Changes) != 2 || !preview.Changes[0].Had || preview.Changes[1].Had {
+		t.Errorf("preview after hotfix: %+v", preview.Changes)
 	}
 	// Production had the hotfix, so only the other change is new.
 	if got := r[0]; !slices.Equal(shas(got.Changes), []string{merged, second}) || !got.Changes[0].Had || got.Changes[1].Had || len(got.Removed) != 0 {
@@ -219,7 +223,7 @@ func TestHotfixMergedByHand(t *testing.T) {
 		t.Fatalf("%v\n%s", err, a.out)
 	}
 	eventually(t, "main has it", func() bool { return a.lineOf().Fixes[0].How == "merged" })
-	if said := b.out.String(); strings.Contains(said, "could not clean up") {
+	if said := b.said(); strings.Contains(said, "could not clean up") {
 		t.Errorf("the watcher says:\n%s", said)
 	}
 }
@@ -436,13 +440,14 @@ func TestGoingBackDropsAHotfix(t *testing.T) {
 	fix := a.hotfixTip()
 	a.ship(production, first, fix)
 	eventually(t, "production passes with it", func() bool { return a.shared("confidence/production") == fix })
-	if m := a.preview(first); !m.Back || m.From != fix || m.To.SHA != first || !strings.Contains(strings.Join(m.Look, "\n"), "It takes away the hotfix "+short(fix)) {
+	m := a.preview(first)
+	if !m.Back || m.From != fix || m.To.SHA != first || !strings.Contains(strings.Join(m.Look, "\n"), "It takes away the hotfix "+short(fix)) {
 		t.Errorf("hotfix rollback: %+v", m.Manifest)
 	}
 	a.ship(production, fix, first)
 	eventually(t, "the hotfix branch is gone", func() bool { return a.hotfixTip() == "" })
-	if r := a.releases(); len(r) != 2 || len(r[0].Changes) != 0 || !slices.Equal(shas(r[0].Removed), []string{fix}) {
-		t.Errorf("releases: %+v", r)
+	if r := a.releases(); len(r) != 2 || len(r[0].Changes) != 0 || !slices.Equal(shas(r[0].Removed), []string{fix}) || !slices.Equal(shas(m.Changes), shas(r[0].Removed)) {
+		t.Errorf("releases: %+v, preview: %+v", r, m.Changes)
 	}
 	// The hotfix is nowhere any more, and what the release changed can still be seen.
 	if diff, err := a.Diff(t.Context(), a.Here("main"), first, fix); err != nil || !strings.Contains(diff, "b/mended") {

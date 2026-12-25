@@ -45,7 +45,7 @@ func TestPageDesign(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	type size struct{ width, height int }
-	wide, phone := size{1280, 900}, size{390, 844}
+	wide, phone, full := size{1280, 900}, size{390, 844}, size{1440, 900}
 	for _, look := range []struct {
 		name, path string
 		size       size
@@ -58,6 +58,12 @@ func TestPageDesign(t *testing.T) {
 		{"one piece is queued, phone", "components/whole.html?check&state=one", phone},
 		{"busy", "components/whole.html?check&state=busy", wide},
 		{"busy, dark", "components/whole.html?check&state=busy&theme=dark", wide},
+		{"three columns", "components/whole.html?check&state=busy", full},
+		{"three columns at their narrowest, broken", "components/whole.html?check&state=broken", size{1344, 900}},
+		{"three columns, hotfix is ready", "components/whole.html?check&state=hotfixReady", full},
+		{"three columns, behind a dial", "components/whole.html?check&state=busy&show=dial+wait", full},
+		{"three columns, pressing", "components/whole.html?check&press&state=busy", full},
+		{"a very wide screen, dark", "components/whole.html?check&state=busy&away&theme=dark", size{2560, 1300}},
 		{"work waits long, phone", "components/whole.html?check&state=slow", phone},
 		{"nothing lands", "components/whole.html?check&state=outage", wide},
 		{"nothing lands, phone", "components/whole.html?check&state=outage", phone},
