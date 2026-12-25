@@ -6,6 +6,7 @@ import { act, offers, open as openPromotion, shownCommit, view as viewPromotion 
 import { strandedFixes } from "./hotfixes.js";
 import { logOf, shows } from "./log.js";
 import * as output from "./output.js";
+import { headline as drawHeadline } from "./parts/headline.js";
 import { asks, offered, put, row, times } from "./parts.js";
 import { drawStream, tipOf, upperOf } from "./stream.js";
 import { view as viewWorkers } from "./workers.js";
@@ -109,7 +110,8 @@ function drawWork(bad) {
   const upper = upperOf(data, pieces, view.show), checking = upper.find(s => s.key === "checking"), log = logOf(data, view.me);
   if (view.show === "workers" && checking) view.show = "checking"; // older links
   // What people look at stays, whatever happens in it.
-  if (!view.show) start(bad ? "main" : "events");
+  // On a phone that would cover the headline.
+  if (!view.show) start(bad && !mobile.matches ? "main" : "events");
   follow(upper);
   const running = view.show.startsWith("run "); // a landing run is one of the events
   if (!["promote", "events"].includes(view.show) && !running && !output.tapeOf(view.show) && !upper.some(b => b.key === view.show) && !shows(log, view.show) && !data.commits.some(c => view.show === `commit ${c.sha}`) && !data.stages.some(s => view.show === `stage ${s.name}`)) view.show = "main";
@@ -197,7 +199,7 @@ function draw() {
   $("repo").textContent = data.repo;
   const h = headline(data);
   $("state").className = h.bad ? "bad" : "";
-  put($("state"), [el("h2", "", h.title), h.text ? el("p", "", h.text) : null]);
+  put($("state"), drawHeadline(h));
   colorLevels($("work"), data.stages);
   drawWork(h.bad);
   put($("times"), times(data));

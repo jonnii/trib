@@ -1,3 +1,4 @@
+@import "parts/headline.css";
 @import "parts/line.css";
 :root {
   color-scheme: light dark;
@@ -62,6 +63,7 @@ h1 { flex: 1; font-size: var(--body); }
 #state h2 { font-size: var(--title); line-height: 1.2; letter-spacing: -.015em; text-wrap: balance; overflow-wrap: anywhere; }
 #state p { margin-top: .25rem; max-width: 60ch; }
 #state:not(.bad) p { color: var(--quiet); }
+#state.bad h2 { color: var(--bad); }
 a { color: var(--link); }
 :focus-visible { outline: 2px solid var(--water); outline-offset: 2px; }
 
@@ -88,7 +90,13 @@ h2 { font-size: var(--head); line-height: 1.35; }
 /* Only a promotion is a filled button, so that it stands out. */
 #asks .go, #outdated .go, #signed-out .go { border-color: var(--edge); background: var(--ground); color: var(--link); }
 #asks .go:hover, #outdated .go:hover, #signed-out .go:hover { background: var(--picked); }
-#asks { --pad: var(--beside); }
+/* What is next, with its button below it, or beside it where there is room. */
+#asks { container-type: inline-size; }
+.next { display: grid; gap: .75rem; margin: var(--beside) 0; padding: .875rem 1rem 1rem; border: 1px solid var(--edge); border-radius: var(--round); overflow-wrap: anywhere; }
+.next h3 { font-size: var(--body); font-weight: 600; }
+.next .why { margin-top: var(--near); }
+.next .go { justify-content: center; }
+@container (min-width: 34rem) { .next { grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: .75rem 1rem; } }
 #asks > .fold { margin-left: var(--indent); }
 
 /* All work: a dot for each piece, over buttons for each stretch of the river. */
@@ -116,32 +124,30 @@ h2 { font-size: var(--head); line-height: 1.35; }
 /* The branch and its stages, like git log with its tags. */
 #bands:not(:empty) + #log { margin-top: 2.25rem; }
 #log { position: relative; }
-.commit { position: relative; display: flex; flex-wrap: wrap; align-items: center; column-gap: .5rem; min-height: 26px; padding: 0 .5rem 0 calc(2.625rem + 14px * var(--more, 0) + var(--gutter, 0px)); border-radius: var(--round); font-size: var(--text); cursor: pointer; }
-.commit.at { align-content: flex-start; min-height: 44px; }
+.commit { position: relative; display: flex; flex-wrap: wrap; align-items: center; column-gap: .5rem; min-height: 26px; padding: 0 .5rem 0 calc(3rem + 14px * var(--more, 0) + var(--gutter, 0px)); border-radius: var(--round); font-size: var(--text); cursor: pointer; }
+.commit.at { display: block; min-height: calc(16px + 28px * var(--rows)); padding-block: .6875rem .5rem; }
 .commit.chosen { background: var(--picked); }
 .commit.spotted { box-shadow: 0 0 0 2px var(--water); }
 .commit .title { flex: 1 1 3.5rem; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* What a stage has got to is in words beside its label, and the commit is below that. */
-.commit.at .title { flex-basis: 100%; margin-top: -.5rem; padding-bottom: .375rem; }
-.commit .say { flex: 1 1 5rem; line-height: 1.3; }
-.commit.at:not(:has(.say)) .title { flex-basis: 3.5rem; margin-top: 0; padding-block: .375rem; }
+/* What a stage has got to is in words below the commit. */
+.commit.at .title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-width: 100%; white-space: normal; }
+.commit.at > .detail { display: block; }
 .commit.mine .title.title, .piece.mine > summary .title, .row.mine > .head .title { color: var(--ink); font-weight: 600; }
 .commit .detail.hotfix { flex: none; }
 #key { margin-top: var(--apart); }
 #key li { padding: .1875rem 0; color: var(--quiet); font-size: var(--small); }
 #me { max-width: 11rem; min-height: var(--press-height); padding: 0 .5rem; border: 1px solid var(--edge); border-radius: var(--round); background: var(--ground); color: inherit; font: inherit; font-size: var(--small); }
 .commit:not(.at) .title { color: var(--quiet); }
-.commit .note { flex-basis: 100%; margin-top: -.375rem; padding-bottom: .5rem; }
-.commit .note + .note { margin-top: -.5rem; }
 .commit .note.bad { color: var(--bad); }
 .labels { display: flex; flex-wrap: wrap; max-width: 100%; }
 .label { min-height: 44px; padding: 0 .25rem 0 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .label b { display: block; padding: .0625rem .4375rem; border-radius: var(--round); color: #fff; background: color-mix(in oklab, var(--level) 54%, #04234a); overflow-wrap: anywhere; }
-/* A stage isn't there yet, so its label is only an outline, left of the line that leads there. */
-/* Its label takes no room in the line. */
-.coming { display: contents; }
-.coming .label { position: absolute; z-index: 2; top: calc(28px * var(--down)); left: calc(var(--gutter, 0px) + 6px + 14px * var(--out)); padding: 0; transform: translateX(-100%); white-space: nowrap; }
-.coming .label:not(:only-child) { top: calc(8px + 28px * var(--down)); min-height: 28px; }
+/* The labels are in a column left of the branch, below each other. */
+.tags { display: contents; }
+.tags .label { position: absolute; z-index: 2; top: calc(8px + 28px * var(--down)); left: calc(var(--gutter, 0px) + 6px + 14px * var(--out)); min-height: 28px; max-width: 8rem; padding: 0; transform: translateX(-100%); white-space: nowrap; }
+.tags .label b { overflow: hidden; text-overflow: ellipsis; }
+/* A stage that isn't there yet is only an outline. */
+.label.next { align-items: center; }
 .label.next b { padding: 0 .375rem; border: 1.5px dashed color-mix(in oklab, var(--level) 70%, var(--ink)); color: inherit; background: var(--ground); }
 .label.next.bad b { border: 1.5px solid var(--bad); color: var(--bad); }
 .label.hotfix b { background: light-dark(#b45309, #9a5410); }

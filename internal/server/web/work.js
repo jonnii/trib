@@ -127,7 +127,8 @@ export function needs(data, pieces) {
     .sort((a, b) => b.above.length - a.above.length || new Date(a.at) - new Date(b.at))
     .map(p => ({ key: `ask ${p.name}`, title: p.title, piece: p, pull: p.state === "review" ? p.pull : null, to: "back",
       note: [p.author, p.forgotten ? `handed back ${age(since(p.at))} ago, not picked up` : p.pull.state === "changed" ? linkOf(p.pull).note : `waiting ${age(since(p.at))}`,
-        p.group || p.stack ? `stack of ${sizeOf(p.group ?? [p])}` : p.above.length ? `holds up ${p.above.length}` : "", also(p) ? `${also(p)} more to approve` : ""].filter(Boolean).join(" · ") }))];
+        p.group || p.stack ? `stack of ${sizeOf(p.group ?? [p])}` : p.above.length ? `holds up ${p.above.length}` : "", also(p) ? `${also(p)} more to approve` : ""].filter(Boolean).join(" · "),
+      why: [p.forgotten && p.trouble ? `${p.trouble}.` : "", p.above.length ? `${plural(p.above.length, "more piece")} of work can’t land until this does.` : ""].filter(Boolean).join(" ") }))];
 }
 
 // Keep each stack together, starting at its base. Visit each branch once

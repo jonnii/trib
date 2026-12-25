@@ -10,6 +10,13 @@ export function dot(look) {
   return n;
 }
 
+// chevron is at the end of a line that leads somewhere else.
+export function chevron() {
+  const n = el("span", "chevron", "›");
+  n.setAttribute("aria-hidden", "true");
+  return n;
+}
+
 // line has a sign, a title, what there is to say about that, and a time or something to press at
 // its end. A loud one gives what it says a row of its own, because somebody should read it.
 export const line = (tag, { sign, title, heading, by, time, end, loud }, className = "") =>

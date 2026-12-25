@@ -49,7 +49,24 @@ export function gateOf(data) {
   return justQuarantined(data) ? { ...gate, state: "waiting", target: "", searches: [], outages: gate.outages?.filter(o => o.ended), checks: gate.checks.map(c => ({ name: c.name, state: "waiting" })) } : gate;
 }
 
-// headline says in a few words how things are, and whether they need someone.
+// blame says what is known about a stage that failed: since when it is broken, what trib does
+// about that and what is left for people. Goes is what goes on or doesn't meanwhile.
+function blame(s, title, goes, unharmed) {
+  const o = outage(s), all = s.searches ?? [], open = all.filter(q => !q.answer), found = all.filter(q => q.answer);
+  const lasts = o ? `for ${age(since(o.began))}` : "", among = Math.max(0, ...open.map(q => q.among));
+  const sure = found.filter(q => q.culprit), left = sure.filter(q => !q.fix || q.fix.startsWith("not ")), names = [...new Set(left.map(q => short(q.culprit)))];
+  const retried = o && !all.length && s.state !== "failed";
+  const you = open.length || !all.length ? { first: "Nothing to do yet." } : left.length ? { first: `Fix or revert ${list(names)}.`, text: goes }
+    : sure.length ? { first: "Nothing to do yet." } : { first: "Somebody has to look at it.", text: goes };
+  return { title, bad: true, text: "", facts: [
+    { about: "Broken", text: [lasts, among > 1 ? `since one of ${plural(among)}` : ""].filter(Boolean).join(", ") || "since the last check" },
+    { about: "Trib", text: open.length ? among > 1 ? "is testing them to find which one" : "is finding out what broke it" : found.length ? `says ${found.map(q => `${found.length > 1 ? `${q.check}: ` : ""}${q.answer}${q.fix ? `, ${q.fix}` : ""}`).join("\n")}`
+      : retried ? o.commit === s.target ? "is trying again, in case it was a fluke" : "is checking what came after it" : "doesn’t know yet what broke it" },
+    { about: "You", first: you.first, text: [you.text, unharmed].filter(Boolean).join(" ") }] };
+}
+
+// headline says in a few words how things are, and whether they need someone. It has facts
+// instead of a text if something failed.
 export function headline(data) {
   const name = data.branch.replace(/^origin\//, "");
   const gate = gateOf(data), q = data.queue, quarantine = openQuarantine(data);
@@ -58,23 +75,19 @@ export function headline(data) {
   const say = (title, bad, ...text) => ({ title, bad, text: text.filter(Boolean).join(" ") });
 
   const stop = q?.stopped;
-  if (stop) return say("The line is stopped", true,
-    `${list(stop.checks)} now ${stop.checks.length > 1 ? "fail" : "fails"} on ${short(stop.commit)}, which passed before, so the cause is probably outside the repository.`,
-    `Nothing lands until that passes. trib tries again by itself, and has been waiting for ${length(since(stop.since))}.`, unharmed);
+  if (stop) return { title: "The line is stopped", bad: true, text: "", facts: [
+    { about: "Broken", text: `for ${age(since(stop.since))}: ${list(stop.checks)} ${stop.checks.length > 1 ? "fail" : "fails"} on ${short(stop.commit)}, which passed before` },
+    { about: "Trib", text: "tries again by itself, and lands nothing until that passes" },
+    { about: "You", first: "Look outside the repository.", text: ["The cause is probably there.", unharmed].filter(Boolean).join(" ") }] };
   const stuck = data.stages.find(s => s.state === "stuck");
   if (stuck) return say(`${stuck.name} can’t be checked`, true, stuck.error);
   if (q?.error) return say("Nothing can land", true, q.error);
   const quiet = data.stages.find(s => s.state === "quiet");
   if (quiet) return say(`${quiet.name} has gone quiet partway through a check`, true, why(quiet));
-  if (gate?.state === "failed") return say(`${list(failing(gate)) || gate.name} failed on ${name}`, true,
-    why(gate) || "It isn’t known yet what broke it.", unharmed);
-  if (gate && outage(gate) && gate.behind) {
-    const o = outage(gate);
-    return say(`${list(o.checks)} failed on ${name}`, true, o.commit === gate.target
-      ? "trib is trying again, in case it was a fluke." : "trib is checking what came after it.", unharmed);
-  }
+  if (gate?.state === "failed") return blame(gate, `${list(failing(gate)) || gate.name} failed on ${name}`, "Nothing lands until then.", unharmed);
+  if (gate && outage(gate) && gate.behind) return blame(gate, `${list(outage(gate).checks)} failed on ${name}`, "", unharmed);
   const later = data.stages.find(s => s.state === "failed" && s.name !== gate?.name);
-  if (later) return say(later.environment ? `${later.name} is failing ${list(failing(later))}` : `${list(failing(later))} failed on ${name}`, true, why(later));
+  if (later) return blame(later, later.environment ? `${later.name} is failing ${list(failing(later))}` : `${list(failing(later))} failed on ${name}`, "Work still lands.", unharmed);
   const unclean = data.stages.find(s => s.clean?.failed?.length);
   if (unclean) return say(`${list(unclean.clean.failed)} passed on ${name}, but not when checked again from nothing`, true, why(unclean));
   if (quarantine) return say("Work can land again", false,

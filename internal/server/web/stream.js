@@ -38,10 +38,12 @@ export function drawStream({ flow, dots, bands, log: lines }, data, upper, log, 
   const plan = layout(flow.clientWidth, upper);
   put(bands, plan.bands.map(band));
   plan.lanes = inOrder(lanesOf(data).filter(l => log.some(line => line.labels?.some(o => o.key === `next ${l.name}`))));
+  // What is at a commit already is above what is on its way there.
+  for (const lane of plan.lanes) lane.down += log.find(line => line.labels?.some(o => o.key === `next ${lane.name}`)).labels.filter(o => !o.next).length;
   lines.style.setProperty("--more", Math.max(0, plan.lanes.length - 1) + (log.some(l => l.side) ? 1 : 0));
   put(lines, log.map(line => logLine(line, chosen, line === spotted, plan.lanes)));
-  // The labels of what is under way are left of the lines, so the longest says where those run.
-  plan.gutter = Math.max(0, ...[...lines.querySelectorAll(".coming .label")].map(b => b.offsetWidth - reach(plan.lanes[b.dataset.lane])));
+  // The labels are left of the lines, so the longest says where those run.
+  plan.gutter = Math.max(0, ...[...lines.querySelectorAll(".tags .label")].map(b => b.offsetWidth - reach(plan.lanes[b.dataset.lane] ?? { out: 0 })));
   lines.style.setProperty("--gutter", `${plan.gutter}px`);
   // How high a line is depends on its text.
   plan.log = log.map((line, i) => ({ ...line, y: lines.offsetTop + lines.children[i].offsetTop, height: lines.children[i].offsetHeight }));

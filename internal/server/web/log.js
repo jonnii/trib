@@ -111,17 +111,17 @@ export function logLine(line, chosen, spotted, lanes) {
     }
     return b;
   };
-  const labels = (line.labels ?? []).map(l => [l, label(l)]);
-  const coming = labels.filter(([l]) => l.next), there = labels.filter(([l]) => !l.next);
-  const notes = labels.map(([l]) => l.note).filter(Boolean);
+  const labels = (line.labels ?? []).map(l => [l, label(l)]), beside = labels.filter(([l]) => l.key !== "quarantine");
+  const notes = labels.map(([l]) => l.note).filter(Boolean), bad = labels.some(([l]) => l.bad);
+  beside.filter(([l]) => !l.next).forEach(([, b], i) => { b.style.setProperty("--out", 0); b.style.setProperty("--down", i); });
   const node = el("div", `commit${labels.length ? " at" : ""}${keysOf(line).includes(chosen) ? " chosen" : ""}${spotted ? " spotted" : ""}${line.mine ? " mine" : ""}`,
-    coming.length ? el("span", "coming", ...coming.map(([, b]) => b)) : null,
-    there.length ? el("span", "labels", ...there.map(([, b]) => b)) : null,
-    there.length && line.say ? el("span", "detail say", line.say) : null,
+    beside.length ? el("span", "tags", ...beside.map(([, b]) => b)) : null,
+    ...labels.filter(l => !beside.includes(l)).map(([, b]) => b),
     line.title ? title(line) : null,
     line.brought ? el("span", "detail hotfix", "has the hotfix") : null,
-    notes.length ? el("span", `detail note${labels.some(([l]) => l.bad) ? " bad" : ""}`, notes.join(" · ")) : null);
-  if (coming.length > 1) node.style.minHeight = `${16 + 28 * coming.length}px`;
+    labels.length && (line.say || notes.length && !bad) ? el("span", "detail", [line.say, ...bad ? [] : notes].filter(Boolean).join(" · ")) : null,
+    bad && notes.length ? el("span", "detail note bad", notes.join(" · ")) : null);
+  if (labels.length) node.style.setProperty("--rows", Math.max(1, beside.length));
   node.dataset.show = line.show ? line.show : line.sha ? `commit ${line.sha}` : labels.length ? labels[0][0].show ?? labels[0][0].key : "main";
   return node;
 }
