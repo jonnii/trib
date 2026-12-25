@@ -22,6 +22,8 @@ type Offer struct {
 	Name string         `json:"name"`
 	Take map[string]int `json:"take"` // how many jobs at once, by kind
 	Most int            `json:"most"` // and in all
+	// Merge names the merge tools that it has.
+	Merge []string `json:"merge,omitempty"`
 }
 
 // lane returns what a kind of job counts as on a worker, and whether it takes them at all.
@@ -101,6 +103,9 @@ func (p *Pool) collect(worker *poolWorker, asks chan attemptID, id attemptID) (S
 		case id = <-asks:
 		default:
 		}
+	}
+	if q := p.questions[id]; q != nil {
+		return SentJob{ID: string(id), Question: &q.SentQuestion}, true
 	}
 	t := p.running[id]
 	if t == nil {

@@ -349,12 +349,18 @@ work still has to pass its checks with the merged files, and the commit that lan
 - hotfixes, which go on top of what an environment runs
 
 If the tool fails, the work is handed back with the reason, and trib doesn't ask again for a minute.
+
+The tool runs on a [worker](README.md#running-checks-on-other-machines) if there are any, like the
+rest of what a project needs, and otherwise where `trib watch -land` runs. Workers look for it on their
+`PATH` when they start. It takes no room from checks there, so a busy worker answers too. If no worker
+has it, or none is connected within 30 seconds, the work is handed back. trib doesn't start a worker for this.
 `trib conflicts` doesn't know about the tool, so it also shows conflicts that this would settle.
 
 **With [Mergiraf](https://mergiraf.org):** put `mergiraf` and `trib-merge-mergiraf` on the `PATH` of
-the machine that runs `trib watch -land`. trib's image has only the second. To get the other one,
-build your own image from it, or run `cargo install --locked mergiraf`. Then `trib adapter check merge mergiraf`
-says whether it works there. `go install github.com/jonnii/trib/adapters/trib-merge-mergiraf@latest`
+your workers, or of the machine that runs `trib watch -land` if you have none. The `trib-worker` image
+has only the second. To get the other one, build
+[your own image](README.md#for-your-own-project) from it, or run `cargo install --locked mergiraf`. Then
+`trib adapter check merge mergiraf` says whether it works there. `go install github.com/jonnii/trib/adapters/trib-merge-mergiraf@latest`
 gets the adapter if you don't use the image.
 
 ## Deployment
