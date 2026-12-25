@@ -45,6 +45,13 @@ to see every line:
 		t.Errorf("got %q, want %q", got, want)
 	}
 	out.Reset()
+	m.Changes[0].Had = true
+	writeManifest(&out, m)
+	if !strings.Contains(out.String(), "ran there already as a hotfix") {
+		t.Errorf("missing hotfix note: %s", out.String())
+	}
+	m.Changes[0].Had = false
+	out.Reset()
 	m.Refused = "it lacks the hotfix"
 	if err := writePromotionPreview(&out, p, nil); err != nil {
 		t.Fatal(err)

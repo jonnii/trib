@@ -70,7 +70,7 @@ func (t *Trib) Releases(ref, stageName string, most int) (*ReleaseReport, error)
 	for _, p := range past {
 		steps = append(steps, t.repo.step(p.From, p.Commit, line))
 	}
-	on, err := t.repo.stretch(line, steps)
+	on, err := t.repo.stretch(line, steps, len(line))
 	if err != nil {
 		return nil, err
 	}
@@ -117,6 +117,14 @@ type spot struct {
 	own []string // hotfixes on top of that, newest first
 }
 
+// history follows the first parents of a deployment, including its hotfixes.
+func (s spot) history(line []string) []string {
+	if len(s.own) == 0 {
+		return line
+	}
+	return slices.Concat(s.own, line[s.at:])
+}
+
 // step is the way from what an environment ran to what it got.
 type step struct {
 	from, to spot
@@ -149,21 +157,23 @@ func (r Repo) step(from, to string, line []string) step {
 // stretch is a part of the branch.
 type stretch struct {
 	first   int      // place of its newest commit in the line
+	omitted int      // older changes outside the preview limit
 	changes []Change // newest first
 }
 
 // between returns what the branch got after one place, up to another. There is none if the
 // first one is newer.
 func (s stretch) between(after, upTo int) []Change {
-	if after <= upTo {
+	if after <= upTo || upTo-s.first >= len(s.changes) {
 		return []Change{}
 	}
-	return slices.Clone(s.changes[upTo-s.first : after-s.first])
+	end := min(after-s.first, len(s.changes))
+	return slices.Clone(s.changes[upTo-s.first : end])
 }
 
 // stretch describes the part of the branch that the steps go over. Asking git once for all
-// of it is much faster than once for each step.
-func (r Repo) stretch(line []string, steps []step) (stretch, error) {
+// of it is much faster than once for each step. Only previews limit the range.
+func (r Repo) stretch(line []string, steps []step, limit int) (stretch, error) {
 	oldest, newest := -1, len(line)
 	for _, s := range steps {
 		if s.unknown == "" && s.from.at != s.to.at {
@@ -173,8 +183,9 @@ func (r Repo) stretch(line []string, steps []step) (stretch, error) {
 	if oldest < 0 {
 		return stretch{}, nil
 	}
-	changes, err := r.changesOf(line[oldest], line[newest], oldest-newest)
-	return stretch{newest, changes}, err
+	n := min(oldest-newest, limit)
+	changes, err := r.changesOf(line[newest+n], line[newest], n)
+	return stretch{first: newest, changes: changes, omitted: oldest - newest - n}, err
 }
 
 // changed says what a step brought to an environment and what it took away, newest first.
@@ -207,6 +218,8 @@ func (r Repo) changed(s step, line []string, on stretch) (brought, removed []Cha
 			brought[i].Had = true
 		}
 	}
+	removed = append(lost, removed...)
 	takenOut(brought)
-	return brought, append(lost, removed...), nil
+	takenOut(removed)
+	return brought, removed, nil
 }

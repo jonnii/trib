@@ -110,3 +110,32 @@ func TestReleases(t *testing.T) {
 		t.Errorf("got %+v, %v", none, err)
 	}
 }
+
+func TestLimitedReleaseComparison(t *testing.T) {
+	a := newFixture(t)
+	base := a.git("rev-parse", "HEAD")
+	for _, file := range []string{"first", "second", "third"} {
+		a.write(file, file)
+		a.git("commit", "-qm", file)
+	}
+	line, err := a.repo.mainline("HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, move := range []step{a.repo.step(base, line[0], line), a.repo.step(line[0], base, line)} {
+		on, err := a.repo.stretch(line, []step{move}, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		added, removed, err := a.repo.changed(move, line, on)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if move.commit == base {
+			added, removed = removed, added
+		}
+		if on.omitted != 1 || !slices.Equal(shas(added), line[:2]) || len(removed) != 0 {
+			t.Errorf("move to %s: got %v, opposite %v, omitted %d", move.commit, shas(added), shas(removed), on.omitted)
+		}
+	}
+}

@@ -60,7 +60,7 @@ type Change struct {
 	Proof []Proof  `json:"proof"`
 	// Gone says that something later in the same range took it out again.
 	Gone string `json:"gone,omitempty"`
-	// Had says that a release brought something that ran there already, as a hotfix.
+	// Had says that the change ran in this environment already as a hotfix.
 	Had bool `json:"had,omitempty"`
 }
 
@@ -153,16 +153,10 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 		return nil, err
 	}
 	line, fix := decision.line, decision.verification == VerificationHotfix
-	on := line // what the branch has been at, for finding the way from one commit to another
-	if fix {
-		if on, err = t.repo.mainline(to); err != nil {
-			return nil, err
-		}
-	}
-	at := slices.Index(on, to)
-	if at < 0 {
+	if !fix && !slices.Contains(line, to) {
 		return nil, fmt.Errorf("%s, so it can't be promoted", decision.refused)
 	}
+	move := t.repo.step(from, to, line)
 	m := &Manifest{Version: 1, Stage: stage.Name, After: before.Name, From: from, Changes: []Change{}, Look: []string{}}
 	m.Hotfix, m.Verification, m.Refused = fix, decision.verification, decision.refused
 	if from != to {
@@ -209,7 +203,7 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 		return nil, err
 	}
 	history.ref, history.passes[before.Name] = ref, passes
-	history.line = on
+	history.line = move.to.history(line)
 	if history.found, _, err = t.evidence(to); err != nil {
 		return nil, err
 	}
@@ -224,41 +218,35 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 		return nil, err
 	}
 
-	was := slices.Index(on, from)
-	low, high := from, to
-	if was < 0 && from != "" {
-		// Hotfixes run there. Either they are on the way back, or the branch parts before them.
-		theirs, err := t.repo.mainline(from)
-		if err != nil {
-			return nil, err
-		}
-		if back := slices.Index(theirs, to); back > 0 {
-			on, was, at = theirs, 0, back
-		} else if base, own, err := t.repo.offMainline(from, line); err != nil {
-			return nil, err
-		} else if len(own) > 0 && base != "" {
-			was, low = slices.Index(on, base), base
-		}
-	}
-	if was >= 0 && was < at {
-		m.Back, low, high = true, to, from
-	}
-	if was < 0 {
+	if move.unknown != "" {
 		m.Look = append(m.Look, fmt.Sprintf("It isn't known what %s runs now, so this can't say what would change.", stage.Name))
 		return m, nil
 	}
 	if from == to {
 		return m, nil
 	}
-	// The changes in a rollback are on the line being taken away.
-	// Use evidence up to its newest commit for every change in the range.
-	if m.Back {
-		history.line = on
-		if history.found, _, err = t.evidence(high); err != nil {
+	on, err := t.repo.stretch(line, []step{move}, mostChanges)
+	if err != nil {
+		return nil, err
+	}
+	brought, removed, err := t.repo.changed(move, line, on)
+	if err != nil {
+		return nil, err
+	}
+	m.Changes = brought
+	if len(brought) == 0 && len(removed) > 0 {
+		// Rollbacks show the changes taken away, with evidence from the old deployment.
+		m.Back, m.Changes = true, removed
+		history.line = move.from.history(line)
+		if history.found, _, err = t.evidence(from); err != nil {
 			return nil, err
 		}
 	}
-	if err := t.changes(m, config, low, high, history); err != nil {
+	if n := len(m.Changes) + on.omitted; n > mostChanges {
+		m.Look = append(m.Look, fmt.Sprintf("There are %d changes, and only the newest %d are listed.", n, mostChanges))
+		m.Changes = m.Changes[:mostChanges]
+	}
+	if err := t.changeProofs(m.Changes, config, history); err != nil {
 		return nil, err
 	}
 	out, err := t.repo.git("diff", "--no-ext-diff", "--no-renames", "--numstat", from, to)
@@ -273,7 +261,7 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 	if err := t.lookFor(m, config, stage, history.reports); err != nil {
 		return nil, err
 	}
-	m.lookAtHotfixes()
+	m.lookAtHotfixes(brought, removed)
 	return m, nil
 }
 
@@ -331,17 +319,9 @@ func (v stagePasses) refusal(line []string, commit, ref string) string {
 	return ""
 }
 
-// changes lists what is on the branch after one commit, up to another.
-func (t *Trib) changes(m *Manifest, config *Config, low, high string, history *manifestHistory) error {
-	n := slices.Index(history.line, low) - slices.Index(history.line, high)
-	list, err := t.repo.changesOf(low, high, min(n, mostChanges))
-	if err != nil {
-		return err
-	}
-	if n > mostChanges {
-		m.Look = append(m.Look, fmt.Sprintf("There are %d changes, and only the newest %d are listed.", n, mostChanges))
-	}
-	for _, change := range list {
+func (t *Trib) changeProofs(changes []Change, config *Config, history *manifestHistory) error {
+	for i := range changes {
+		change := &changes[i]
 		// What it had to pass is what the project asked for then.
 		then, err := t.repo.config(change.SHA)
 		if err != nil {
@@ -354,9 +334,7 @@ func (t *Trib) changes(m *Manifest, config *Config, low, high string, history *m
 		if change.Proof, err = t.proofs(then, first, change.SHA, history); err != nil {
 			return err
 		}
-		m.Changes = append(m.Changes, change)
 	}
-	takenOut(m.Changes)
 	return nil
 }
 
