@@ -9,7 +9,7 @@ import * as away from "../away.js";
 import * as releases from "../releases.js";
 import * as behind from "../behind.js";
 import { dialsOf } from "../dials.js";
-import { dials as drawDials } from "../parts/dials.js";
+import { dials as drawDials, explain } from "../parts/dials.js";
 import { headline as drawHeadline } from "../parts/headline.js";
 import { dot as sign, line } from "../parts/line.js";
 import { listMatches, listStretch, matcher, overview } from "../lists.js";
@@ -76,6 +76,11 @@ const state = data => () => {
   return node;
 };
 const measured = data => () => place("section", "dials", ...drawDials(dialsOf(data())));
+const pointed = (dial, data) => () => {
+  const node = place("div", "explain", ...explain(dialsOf(data()).find(d => d.key === dial)));
+  Object.assign(node.style, { position: "static", maxWidth: "min(22rem, 100%)" });
+  return node;
+};
 const deep = (dial, data = states.times, was = landedBefore) => () => {
   const box = place("div", "list"), d = data();
   behind.show(was());
@@ -201,8 +206,10 @@ const components = [
       ["They were away for longer than trib knows", () => listed(away.listOf({ ...missed(true), landed: [] }, states.busy(), ago(9e5)))]] },
     { name: "Dials", about: "Whether work goes through as it should. The bar is the normal range, and the dot is how it is now.", code: "dials.js, parts/dials.js", examples: [
       ["All in range", measured(states.healthy)], ["Work waits long", measured(states.slow)], ["Nothing lands", measured(states.outage)], ["Nothing happened lately", measured(states.idle)], ["A new project, where nothing is usual yet", measured(states.young)]] },
-    { name: "Behind a dial", about: "What somebody gets who picks one: how it was before, and what it comes from.", code: "behind.js, history.js, parts/chart.js", examples: [
-      ["Waiting for a landing", deep("landing", states.broken)], ["Time to land", deep("wait")], ["Checks take", deep("checks")], ["Landed on the first try", deep("first")], ["Newest version", deep("ready", states.stageFailed)],
+    { name: "A dial explained", about: "What a dial says to somebody who points at it: what it measures, how that is now, and what matters most about it.", code: "parts/dials.js explain", examples: [
+      ["In range", pointed("landing", states.healthy)], ["Off", pointed("wait", states.slow)], ["Near its limit", pointed("checks", states.slow)], ["Nothing to measure", pointed("wait", states.idle)], ["Nothing is usual yet", pointed("wait", states.young)]] },
+    { name: "Behind a dial", about: "What somebody gets who picks one: what it comes from now and what to do, and how it was before.", code: "behind.js, parts/causes.js, history.js, parts/chart.js", examples: [
+      ["Waiting for a landing", deep("landing", states.broken)], ["Time to land", deep("wait")], ["Time to land is off", deep("wait", states.slow)], ["Nothing lands", deep("landing", states.outage)], ["Checks take", deep("checks")], ["Landed on the first try", deep("first")], ["Newest version", deep("ready", states.stageFailed)],
       ["A new project", deep("wait", states.young, () => ({ landings: landedBefore().landings.slice(-1), checks: ["test"], failed: [] }))], ["Nothing landed yet", deep("checks", states.idle, () => ({ landings: [], checks: ["test"], failed: [] }))], ["It can’t be had", deep("wait", states.healthy, () => null)]] },
     { name: "Promote", about: "What can go to an environment now, or why nothing can. It is always there.", code: "parts.js offered, offeredShort", examples: [
       ["Ready", offer(states.healthy)], ["A hotfix and main are ready", offer(states.hotfixReady)], ["A promotion would send back a hotfix", offer(states.hotfixChecked)], ["Nothing is ready", offer(states.nothingReady)], ["It lacks a hotfix", offer(states.lacks)],

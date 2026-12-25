@@ -1412,7 +1412,12 @@ dials:
   time-to-land: 10m
 ```
 
-Pick a dial to see what is behind it: every landing of the last three days and what its time went on,
+Point at a dial, or go to it with the keyboard, and it says what it measures, what is normal, and if
+it is off or near its limit, the likely cause and what to do. Pick it to see all likely causes, such
+as checks that wait for a worker, runs that fail, or work that passed and waits for its turn. Each
+has the next step, or says that there is none. `trib status -json` has these as the `causes` of a dial.
+
+Below that is what is behind the dial: every landing of the last three days and what its time went on,
 every run of each check and what evidence saved, which runs landed nothing, and when a stage was
 broken.
 

@@ -1,0 +1,6 @@
+/* What causes.js draws. */
+.causes { max-width: 65ch; }
+.causes > li { display: grid; grid-template-columns: var(--indent) minmax(0, 1fr); align-items: baseline; row-gap: var(--near); padding: var(--beside) 0; font-size: var(--text); overflow-wrap: anywhere; }
+.causes > li > :not(.dot) { grid-column: 2; justify-self: start; }
+.causes code { white-space: nowrap; }
+.causes > li:first-child > .dot + p { font-weight: 600; }

@@ -3,6 +3,8 @@
 import { dialsOf, took } from "./dials.js";
 import { dayStart, hours, kinds, landings, runs, saved, ticks } from "./history.js";
 import { flakes, outages, timings } from "./parts.js";
+import { rangeOf } from "./parts/dials.js";
+import { causes } from "./parts/causes.js";
 import { dot, line } from "./parts/line.js";
 import { columns, key, measure, scatter, small, strip } from "./parts/chart.js";
 import { clock, el, list, plural } from "./words.js";
@@ -103,14 +105,21 @@ function whatFailed(past) {
   })));
 }
 
+// guidance says what to do before anything else, because that is what somebody opens a dial for.
+function guidance(d) {
+  if (d.causes.length) return part(d.off ? "Why, and what to do" : "What it comes from", "", causes(d.causes, d.off));
+  if (d.off) return part("Why, and what to do", "trib found nothing that explains it. See below when it began, and what else changed then.");
+  return d.none || !d.normal ? null : el("p", "none", "Nothing to do: this is as it should be.");
+}
+
 // view draws all that is behind a dial.
 export function view(data, dial, now = Date.now()) {
   const d = dialsOf(data).find(o => o.key === dial), past = known, later = data.stages.slice(1);
   if (!d) return [el("p", "none", "trib doesn’t measure this here.")];
-  const top = part(d.name, d.normal ? `${d.about} Normal is ${d.normal}. ${d.because ? `${d.because} ` : ""}Now: ${d.value}.` : `${d.about} trib doesn’t know yet what is usual here.`);
+  const top = part(d.name, `Now: ${d.value}. ${rangeOf(d)}`), about = part("What this measures", d.about);
   const waits = past ? null : el("p", "none", problem || "Loading");
   const all = { landing: () => [past && eachHour(past, now), ...outages(data.stages.slice(0, 1))], wait: () => past ? [everyLanding(past, now), whereItGoes(past)] : [], checks: () => past ? [everyRun(past), whatEvidenceSaved(past)] : [],
     first: () => [past && whatFailed(past), ...data.stages.map(flakes)], ready: () => [...outages(later), ...timings(later.slice(0, later.findLastIndex(s => s.environment)), 5)] };
-  return [top, dial === "ready" ? null : waits, ...all[dial]()].filter(Boolean);
+  return [top, guidance(d), dial === "ready" ? null : waits, ...all[dial](), about].filter(Boolean);
 }
 

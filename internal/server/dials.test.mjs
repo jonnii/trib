@@ -17,13 +17,13 @@ test("a dial has its normal range, and says more only if it is off", () => {
   assert.ok(d.at < d.to);
   const slow = named(states.slow(), "Time to land");
   assert.ok(slow.off && slow.at > slow.to);
-  assert.match(slow.why, /^Normal is up to 11m\. Likely why: The last 6 runs/);
+  assert.match(slow.why, /^Normal is up to 11m\. Likely why: 5 runs/);
 });
 
 test("it says where the end of the range comes from", () => {
   const says = set => dialsOf({ dials: [{ name: "wait", value: 60, limit: 600, set }] })[0].because;
-  assert.match(says(false), /^That is three times/);
-  assert.equal(says(true), "That is set in trib.yaml.");
+  assert.match(says(false), /^three times/);
+  assert.equal(says(true), "as trib.yaml says");
   assert.equal(named(states.young(), "Time to land").because, "");
 });
 
