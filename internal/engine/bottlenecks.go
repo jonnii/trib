@@ -47,7 +47,11 @@ type LandingShare struct {
 	Failed  float64 `json:"failed"`  // in runs with it that failed
 	Stopped float64 `json:"stopped"` // in runs with it that were given up for another reason
 	Held    float64 `json:"held"`    // it waited for a person, or for other work
-	Line    float64 `json:"line"`    // the rest
+	// Again is checks after they had passed beside the queue, because the branch had moved on.
+	Again float64 `json:"again"`
+	// Idle is time in which it had passed there, and trib was busy with something else.
+	Idle float64 `json:"idle"`
+	Line float64 `json:"line"` // the rest
 }
 
 // CheckingRuns is how long runs take, on average.
@@ -129,9 +133,10 @@ type checkJob struct {
 // landingRun is what the events say about a Run.
 type landingRun struct {
 	from, to time.Time
-	state    string   // see Bottlenecks.Ended, or empty if it goes on
-	work     []string // branches
-	commits  []string // of those
+	checked  time.Time // when the last check ended
+	state    string    // see Bottlenecks.Ended, or empty if it goes on
+	work     []string  // branches
+	commits  []string  // of those
 	jobs     []checkJob
 	skipped  []string
 	proven   bool // a run beside the queue passed for it, so it had nothing left to check
@@ -237,6 +242,7 @@ func landingRuns(events []Event, options BottleneckOptions) (runs []*landingRun,
 		case CheckPassed, CheckFailed:
 			if took := inSeconds(e.Seconds); took > 0 {
 				r.jobs = append(r.jobs, checkJob{e.Check, max(0, e.Time.Sub(r.from)-took), took})
+				r.checked = e.Time
 			}
 		case CheckSkipped:
 			r.skipped = append(r.skipped, e.Check)
@@ -303,6 +309,8 @@ func landingShare(events []Event, runs []*landingRun, from, to time.Time) *Landi
 			s.Failed += parts[partFailed]
 			s.Stopped += parts[partStopped]
 			s.Held += parts[partHeld]
+			s.Again += parts[partAgain]
+			s.Idle += parts[partIdle]
 			s.Line += parts[partLine]
 			waits = append(waits, e.Seconds)
 		}
@@ -311,7 +319,7 @@ func landingShare(events []Event, runs []*landingRun, from, to time.Time) *Landi
 		return nil
 	}
 	n := float64(len(waits))
-	for _, part := range []*float64{&s.Checks, &s.Failed, &s.Stopped, &s.Held, &s.Line} {
+	for _, part := range []*float64{&s.Checks, &s.Failed, &s.Stopped, &s.Held, &s.Again, &s.Idle, &s.Line} {
 		*part /= n
 		s.Mean += *part
 	}
@@ -323,9 +331,11 @@ func landingShare(events []Event, runs []*landingRun, from, to time.Time) *Landi
 // during the one that lands the work, the first one counts.
 const (
 	partChecks = iota
+	partAgain
 	partFailed
 	partStopped
 	partHeld
+	partIdle
 	partLine
 	partCount
 )
@@ -349,14 +359,20 @@ func split(from, to time.Time, runs []*landingRun, held []span) (sum [partCount]
 		}
 	}
 	for _, r := range runs {
-		part := partStopped
+		part, end := partStopped, r.to
 		switch {
+		case r.passed() && r.proven && len(r.jobs) > 0:
+			part = partAgain
 		case r.passed():
 			part = partChecks
 		case r.state == RunFailed || r.state == RunSplit:
 			part = partFailed
 		}
-		add(span{r.from, r.to}, part)
+		if r.state == RunPassed && !r.checked.IsZero() {
+			end = r.checked
+			add(span{end, r.to}, partIdle)
+		}
+		add(span{r.from, end}, part)
 	}
 	for _, h := range held {
 		add(h, partHeld)
