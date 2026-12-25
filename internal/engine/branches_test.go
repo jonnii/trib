@@ -114,6 +114,45 @@ func TestExtentOfWork(t *testing.T) {
 	}
 }
 
+func TestExtentUsesNearestInheritedEvidence(t *testing.T) {
+	a := newFixture(t)
+	a.withParts(parts)
+	a, _ = shareFixture(t, a)
+	a.work("bottom", "web/page", "web")
+	config, err := a.repo.config("HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := plannedCheck{name: "web", Check: config.Checks["web"]}
+	in, err := a.input(check, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	proof := trailer("web", in.key(check), time.Second)
+	a.git("commit", "-q", "--amend", "-m", "first proof\n\n"+proof)
+	first := a.git("rev-parse", "HEAD")
+
+	a.git("switch", "-qc", "middle")
+	a.write("api/page", "api")
+	a.git("commit", "-qm", "change API")
+	a.git("switch", "-qc", "top")
+	a.write("api/other", "api")
+	a.git("commit", "-qm", "record proof again\n\n"+proof)
+	latest := a.git("rev-parse", "HEAD")
+	a.git("push", "-q", "origin", "bottom", "middle", "top")
+
+	want := map[string]string{"bottom": first, "middle": first, "top": latest}
+	for _, branch := range a.queued().Branches {
+		if got := branch.Evidence["web"]; got != want[branch.Name] {
+			t.Errorf("%s: web evidence = %q, want %q", branch.Name, got, want[branch.Name])
+		}
+		delete(want, branch.Name)
+	}
+	if len(want) != 0 {
+		t.Errorf("missing branches: %v", want)
+	}
+}
+
 func TestManyBranchesAllShow(t *testing.T) {
 	a, _ := twoMachines(t)
 	a.work("work-0", "file", "")

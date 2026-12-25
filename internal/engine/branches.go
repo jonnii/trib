@@ -134,18 +134,14 @@ func (u *unlanded) unfinishedBranches(keep func(branch string) bool) []Branch {
 	}
 	for i := range found {
 		b := &found[i]
-		below := u.reach(b.SHA)
-		var own []workCommit
-		for _, c := range u.work {
-			if below[c.sha] {
-				own = append(own, c)
-				if !c.says() {
-					b.Commits++
-				}
-				// Others may build on a hotfix that has landed, or merge it.
-				if b.Hotfix == "" && c.mends != "" && !u.reach(u.tips[hotfixBranch(c.mends)])[c.sha] {
-					b.Hotfix = c.mends
-				}
+		own := u.own(b.SHA, "")
+		for _, c := range own {
+			if !c.says() {
+				b.Commits++
+			}
+			// Others may build on a hotfix that has landed, or merge it.
+			if b.Hotfix == "" && c.mends != "" && !u.reach(u.tips[hotfixBranch(c.mends)])[c.sha] {
+				b.Hotfix = c.mends
 			}
 		}
 		if last, began := announced(own, b.Name); last != nil {
@@ -206,26 +202,22 @@ func (t *Trib) extents(head string, config *Config, q *Queue) error {
 	if err != nil {
 		return err
 	}
-	// A cherry-pick can repeat evidence. Prefer the nearest recording in
-	// topological order regardless of the order of the reachability map.
-	rank := make(map[string]int, len(u.work))
-	for i, c := range u.work {
-		rank[c.sha] = i
-	}
 	of := func(tip, on string) (e Extent, err error) {
 		var below map[string]bool
 		if on != "" {
 			below = u.reach(u.tips[on])
 		}
 		found := map[EvidenceKey]string{}
-		for commit := range u.reach(tip) {
-			c := changes[commit]
+		for commit := range u.orderedWork(tip, nil) {
+			c := changes[commit.sha]
+			// A branch inherits evidence from below. Prefer the first recording
+			// in topological order when the same evidence appears more than once.
 			for _, p := range c.proves {
-				if old := found[p.key]; old == "" || rank[commit] < rank[old] {
-					found[p.key] = commit
+				if found[p.key] == "" {
+					found[p.key] = commit.sha
 				}
 			}
-			if !below[commit] {
+			if !below[commit.sha] {
 				e.Folders = append(e.Folders, c.folders...)
 				e.Lines += c.lines
 			}
