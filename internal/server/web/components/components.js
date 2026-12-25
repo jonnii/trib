@@ -96,6 +96,7 @@ const stream = (data, options = {}) => box => looking(options.view, () => {
   const plan = drawStream({ flow, dots, bands, log }, d, upper, logOf(d, view.me), { chosen: view.show || null, lit: options.lit });
   const under = plan.dots.find(o => o.name === options.tip);
   if (!under) return;
+  under.node.classList.add("pointed");
   tip.hidden = false;
   tip.replaceChildren(...tipOf(under, plan));
   Object.assign(tip.style, { left: `${Math.min(under.x + 10, flow.clientWidth - tip.offsetWidth)}px`, top: `${under.y + 12}px` });
