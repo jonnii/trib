@@ -1935,9 +1935,10 @@ flaky: trib-hook-tell-us is done
   from checks.
 - Nothing waits for a hook. If it fails or isn't installed, the log says so and work goes on
   landing. It can run for an hour, and four can run at once, in any order.
-- Each event runs its hook once at most. What happens while `trib watch` is down or
-  restarting is missed, but `trib explain` still shows what is broken, and `trib times` which
-  checks are flaky.
+- Each event runs its hook once at most. After a restart, `trib watch` also tells of what
+  happened while it was down, if nobody had checked that yet. What was known by then isn't told
+  again, so what others had found out meanwhile is missed. `trib explain` still shows what is broken, and
+  `trib times` which checks are flaky.
 - It starts in trib's own clone. To change files, make a checkout elsewhere.
 - If a hook hands over work, that can come back and run the hook again. Keep count.
 - A `trib watch` from before `flaky` and `disproved` refuses a file that names them, unless you
