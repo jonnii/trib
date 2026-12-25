@@ -5,6 +5,7 @@
 // draws it: it returns nodes, or puts them in the box that it is given if it has to measure them.
 import * as events from "../events.js";
 import { dot } from "../flow.js";
+import { headline as drawHeadline } from "../parts/headline.js";
 import { dot as sign, line } from "../parts/line.js";
 import { listMatches, listStretch, matcher, overview } from "../lists.js";
 import { logOf } from "../log.js";
@@ -63,7 +64,7 @@ const output = (check, text, state = "") => () => own("#output", n => fill(n, ch
 const listed = nodes => place("section", "pane", place("div", "list", ...nodes.filter(Boolean)));
 
 const state = data => () => {
-  const h = headline(data()), node = place("section", "state", el("h2", "", h.title), h.text ? el("p", "", h.text) : null);
+  const h = headline(data()), node = place("section", "state", ...drawHeadline(h).filter(Boolean));
   if (h.bad) node.className = "bad";
   return node;
 };
@@ -169,7 +170,7 @@ const components = [
       ["The sign-in ended", () => own("#signed-out")],
       ["Something went wrong", () => own("#problem", n => { n.textContent = "git fetch: could not read from the remote repository"; })],
       ["Following a branch", () => place("div", "tracking", button("fold", "Following pay/wallet · In progress"), button("fold", "Stop following"))]] },
-    { name: "Headline", about: "How things are, in a few words. It is red if work can’t go on by itself.", code: "rows.js headline", examples: [
+    { name: "Headline", about: "How things are, in a few words. It is red if work can’t go on by itself.", code: "parts/headline.js, rows.js headline", examples: [
       ["Healthy", state(states.healthy)], ["Work on its way", state(states.busy)], ["Broken", state(states.broken)], ["Broken, and the cause is known", state(states.found)], ["A later stage failed", state(states.stageFailed)],
       ["In quarantine", state(states.quarantine)], ["The line is stopped", state(states.stopped)], ["Nothing verified yet", state(states.unverified)]] },
     { name: "Promote", about: "What can go to an environment now, or why nothing can. It is always there.", code: "parts.js offered", examples: [

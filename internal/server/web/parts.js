@@ -1,7 +1,7 @@
 // Draws the parts of the page that are lines of text, labels and buttons. Each takes what it
 // is about and returns nodes, so that components/ can show them on their own.
 import { isWeb, more, runLink } from "./lists.js";
-import { dot, line } from "./parts/line.js";
+import { chevron, dot, line } from "./parts/line.js";
 import { view } from "./view.js";
 import { age, clock, el, length, personOf, plural, short, since } from "./words.js";
 
@@ -183,26 +183,30 @@ export function put(place, nodes) {
 // narrow screen the river is below that.
 const asksAtFirst = () => innerWidth < 900 ? 2 : 3;
 
-function ask(n) {
-  let go;
-  if (n.pull && isWeb(n.pull.url)) {
-    go = el("a", "go", `Review #${n.pull.number}`);
-    go.href = n.pull.url;
-  } else {
-    go = el("button", "go", "See why");
-    go.type = "button";
-    go.dataset.show = n.pull ? "review" : n.to;
-    if (n.piece) go.dataset.piece = n.piece.name;
+const away = n => n.pull && isWeb(n.pull.url);
+
+// leads makes a link or a button lead to what a person has to look at.
+function leads(n, node) {
+  node.dataset.key = n.key;
+  if (away(n)) node.href = n.pull.url;
+  else {
+    node.type = "button";
+    node.dataset.show = n.pull ? "review" : n.to;
+    if (n.piece) node.dataset.piece = n.piece.name;
   }
-  go.dataset.key = n.key;
-  return line("li", { sign: dot(n.pull ? "review" : "trouble"), title: n.title, heading: true, by: n.note, end: go, loud: true });
+  return node;
 }
+
+// next draws what should be looked at first, with all that there is to say.
+const next = n => el("li", "next", el("div", "", el("h3", "", n.title), el("p", "detail", n.note), n.why ? el("p", "why", n.why) : null),
+  leads(n, el(away(n) ? "a" : "button", "go", n.pull ? `Review #${n.pull.number}` : "See why")));
+
+const ask = n => el("li", "", leads(n, line(away(n) ? "a" : "button", { sign: dot(n.pull ? "review" : "trouble"), title: n.title, by: n.note, end: chevron(), loud: true })));
 
 export function asks(all) {
   if (!all.length) return [];
   const rest = all.length - asksAtFirst(), open = view.open.has("asks");
   const fold = rest > 0 ? button(open ? "Show fewer" : `Show ${rest} more`, "asks") : null;
-  return [el("h2", "", "Needs attention", el("span", "number", ` ${all.length}`),
-    all.length > 1 && all.some(n => n.piece?.above.length) ? el("span", "detail", " biggest blocker first") : null),
-  el("ul", "", ...(open ? all : all.slice(0, asksAtFirst())).map(ask)), fold];
+  const [first, ...others] = open ? all : all.slice(0, asksAtFirst());
+  return [el("h2", "", "Needs attention", el("span", "number", ` ${all.length}`)), el("ul", "", next(first), ...others.map(ask)), fold];
 }

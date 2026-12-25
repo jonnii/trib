@@ -5,8 +5,11 @@
 .line > .time { grid-area: end; margin-left: .75rem; text-align: right; }
 .line > .go { grid-area: 1 / 3 / 3 / 4; align-self: center; margin-left: .75rem; }
 .line:has(> .go) > .by { grid-column: 2; }
-:is(button, summary).line { cursor: pointer; }
-:is(button, summary).line:hover { background: var(--picked); }
+.line > .chevron { grid-area: 1 / 3 / 3 / 4; align-self: center; margin-left: .75rem; color: var(--quiet); font-size: var(--head); line-height: 1; }
+.line:has(> .chevron) > .by { grid-column: 2; }
+a.line { text-decoration: none; }
+:is(a, button, summary).line { cursor: pointer; }
+:is(a, button, summary).line:hover { background: var(--picked); }
 .line.loud > .by, [open] > .line > .by, .line[aria-pressed=true] > .by { white-space: normal; }
 
 /* 10px wide, with its middle at 9.5px, where the lines that join them are. */

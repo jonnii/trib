@@ -51,14 +51,17 @@ function setup(p) {
       el("pre", "", command), copy),
     el("section", "", el("h3", "", "Landing"),
       el("p", "detail", p.landing ? "trib land merges finished work into main once it passes." : "trib only checks main. If you turn landing on, trib land merges finished work into main once it passes."),
-      el("div", "line", button(p.landing ? "Turn landing off" : "Turn landing on", "", () => send("PUT", p.name, { url: p.url, landing: !p.landing, connection: p.connection })))),
+      el("div", "presses", button(p.landing ? "Turn landing off" : "Turn landing on", "", () => send("PUT", p.name, { url: p.url, landing: !p.landing, connection: p.connection })))),
     el("section", "", el("h3", "", "Remove"),
       el("p", "detail", "trib stops looking after it. The repository stays as it is."),
-      el("div", "line", ...(asked.has(p.name)
+      el("div", "presses", ...(asked.has(p.name)
         ? [button(`Remove ${p.name}`, "drop", async () => { asked.delete(p.name); await send("DELETE", p.name); }),
           button("Keep it", "", () => { asked.delete(p.name); draw(); })]
         : [button("Remove …", "drop", () => { asked.add(p.name); draw(); })]))));
 }
+
+// told is what people have to know about a project here. Its own page says the rest.
+const told = h => h.text || [h.facts?.at(-1).first, h.facts?.at(-1).text].filter(Boolean).join(" ");
 
 function about(p) {
   if (p.problem) return { title: p.problem === "starting" ? "Starting" : "Not running", text: p.problem === "starting" ? "" : p.problem, bad: p.problem !== "starting" };
@@ -81,7 +84,7 @@ function draw() {
     summary.dataset.focus = `setup ${p.name}`;
     more.dataset.name = p.name;
     more.open = open.has(p.name);
-    return el("li", "", el("h2", "", link), el("p", h.bad ? "bad" : "", h.title), h.text ? el("p", "detail", h.text) : null,
+    return el("li", "", el("h2", "", link), el("p", h.bad ? "bad" : "", h.title), told(h) ? el("p", "detail", told(h)) : null,
       el("p", "detail", [p.url, p.landing ? "lands work" : "only checks main", workers ? workers.length ? plural(workers.length, "worker") : "no workers yet" : ""].filter(Boolean).join(" · ")), more);
   }));
   if (at) document.querySelector(`[data-focus="${CSS.escape(at)}"]`)?.focus();
@@ -147,7 +150,7 @@ async function connections() {
         say(`trib didn't answer: ${err.message}`);
       }
     });
-    return el("div", "", el("div", "line", label, c.repositories.length ? pick : null, c.repositories.length ? add : null, forget),
+    return el("div", "", el("div", "presses", label, c.repositories.length ? pick : null, c.repositories.length ? add : null, forget),
       el("p", "detail", c.problem || (c.repositories.length ? "" : "It can't see any repositories yet. "), manage));
   }));
 }

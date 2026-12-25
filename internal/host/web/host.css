@@ -13,12 +13,12 @@ main { padding-top: 1rem; }
 .setup button, .plain { min-height: 44px; padding: 0 .875rem; border: 1px solid var(--line); border-radius: var(--round); background: none; color: var(--link); font: inherit; font-size: var(--small); cursor: pointer; }
 .setup button:hover { background: var(--picked); }
 .setup .drop { color: var(--bad); }
-.setup .line { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
+.setup .presses { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
 #add, #connect { padding-top: 1.5rem; }
-#add .line, #connect .line { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
+#add .presses, #connect .presses { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
 #add label, #connect label { flex-basis: 100%; font-size: var(--small); }
 #connections { display: grid; gap: .75rem; margin-top: .75rem; }
-#connections .line { margin: 0; }
+#connections .presses { margin: 0; }
 #connections p a { margin-right: .75rem; }
 .connect { display: grid; gap: 1rem; padding-top: 1rem; max-width: 40rem; }
 #add input, #connect input, #add select { flex: 1 1 16rem; min-height: 44px; padding: 0 .75rem; border: 1px solid var(--line); border-radius: var(--round); background: none; color: inherit; font: inherit; }

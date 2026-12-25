@@ -3,7 +3,7 @@ import test from "node:test";
 
 // rows.js imports modules that ask this about the screen.
 globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {} });
-const { rows } = await import("./web/rows.js");
+const page = await import("./web/rows.js"), { rows } = page;
 
 const stage = (name, behind, environment) => ({ name, behind, environment, state: "passed", tagged: `c${behind}`, target: `c${behind}`, checks: [{ name, state: "passed" }] });
 const history = (n, more = {}) => Array.from({ length: n }, (_, i) => ({ sha: `c${i}`, title: `Change ${i}`, author: "ann", time: new Date().toISOString(), ...more[i] }));
@@ -39,4 +39,22 @@ test("a hotfix has a line of its own above what it is on top of, with the stage 
   assert.deepEqual(all[3].stages.map(s => s.name), ["live"]);
   assert.deepEqual(at(all, "c1").meta, ["has the hotfix"]);
   assert.equal(at(all, "c2").stages, undefined);
+});
+
+test("a broken main says since when, what trib does and what is left for people", () => {
+  const { headline } = page, now = new Date().toISOString();
+  const broken = searches => headline({ branch: "origin/main", commits: history(3), stages: [{ ...stage("fast", 1), state: "failed", target: "c0", checks: [{ name: "test", state: "failed" }], searches }, stage("live", 2, { running: "c2" })] });
+  const facts = h => Object.fromEntries(h.facts.map(f => [f.about, `${f.first ?? ""} ${f.text ?? ""}`.trim()]));
+
+  const looking = broken([{ check: "test", among: 3 }]);
+  assert.ok(looking.bad);
+  assert.equal(looking.title, "test failed on main");
+  assert.match(facts(looking).Broken, /one of 3 commits/);
+  assert.match(facts(looking).Trib, /testing them/);
+  assert.match(facts(looking).You, /^Nothing to do yet\./);
+
+  const known = facts(broken([{ check: "test", culprit: "c0", answer: "c0 broke it", began: now }]));
+  assert.match(known.Trib, /says c0 broke it/);
+  assert.match(known.You, /^Fix or revert c0\. Nothing lands until then\./);
+  assert.match(facts(broken([{ check: "test", answer: "nothing broke it" }])).You, /^Somebody has to look at it\./);
 });
