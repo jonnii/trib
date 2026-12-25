@@ -470,6 +470,15 @@ func queueEvents(was, now *QueueReport, about func(kind EventKind, request Reque
 			}
 		}
 	}
+	for _, branch := range slices.Sorted(maps.Keys(now.First)) {
+		f, known := now.First[branch], false
+		for before, w := range was.First { // the name changes when the branch goes on
+			known = known || w.Time.Equal(f.Time) && (before == branch || earlierOf(before) == branch || earlierOf(branch) == before)
+		}
+		if !known {
+			events = append(events, Event{Kind: WorkPrioritized, Branch: branch, Title: f.Title, By: f.By, Why: f.Why})
+		}
+	}
 	switch {
 	case was.Stopped == nil && now.Stopped != nil:
 		events = append(events, Event{Kind: LineStopped, Commit: now.Stopped.Commit, Checks: now.Stopped.Checks, Why: now.Stopped.String()})

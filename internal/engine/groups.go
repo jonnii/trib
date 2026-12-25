@@ -67,12 +67,10 @@ func (g *groups) useful(head string, waiting []Request) bool {
 	l := g.lander
 	return (g.most > 1 || g.ahead) && l.hotfix == "" && l.back == nil && l.report.Stopped == nil && !l.report.Quarantine.open() &&
 		head != l.retry.commit && head != l.batch.brokenHead && head != g.broken &&
-		!slices.ContainsFunc(waiting, special)
-}
-
-// special is work that has a reason to go first, and by the rules for that.
-func special(q Request) bool {
-	return q.reverts != "" || len(q.restores) > 0 || len(q.mends) > 0
+		!slices.ContainsFunc(waiting, func(q Request) bool {
+			_, first := l.first[q.Branch]
+			return first || q.special() // it goes by itself
+		})
 }
 
 // drop gives up on all of them.
@@ -522,7 +520,7 @@ func (g *groups) beginOn(on *aheadOf, m merging, why *failure, run Run) error {
 			r.checks[i].turn = on.turn
 		}
 	}
-	g.giveWay()
+	g.Trib.giveWay()
 	ctx, cancel := context.WithCancel(g.ctx)
 	r.stop = cancel
 	go func() {

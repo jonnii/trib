@@ -104,7 +104,7 @@ func (l *lander) reportWorker(ctx context.Context, lands bool) func() {
 			case <-timer.C:
 			}
 			w.mu.Lock()
-			report := Worker{Version: Version(), Updated: time.Now(), Capabilities: []string{"request-refs", "request-branches", "progressive-stacks", goesOn, hotfixCapability, combinedStacks}, Request: w.request, Checks: w.checks}
+			report := Worker{Version: Version(), Updated: time.Now(), Capabilities: []string{"request-refs", "request-branches", "progressive-stacks", goesOn, hotfixCapability, combinedStacks, firstCapability}, Request: w.request, Checks: w.checks}
 			w.mu.Unlock()
 			if !lands {
 				// Requests wait until somebody turns landing on, but nobody does the rest.

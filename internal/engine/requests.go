@@ -37,6 +37,7 @@ type marker struct {
 	when            time.Time
 	by              Makers
 	stack           *adapter.StackPlan // what it says about a stack, if it lands a whole one
+	first           *First             // what it says about its priority
 }
 
 // stackTrailer has the stack that a request lands at once, for whoever checks or shows it.
@@ -64,7 +65,7 @@ func (r Repo) markers(target string) ([]marker, error) {
 		if err != nil {
 			return nil, err
 		}
-		m := marker{id: f[1], head: f[2], title: f[4], ref: f[0], when: when,
+		m := marker{id: f[1], head: f[2], title: f[4], ref: f[0], when: readPlace(f[5], when), first: readFirst(f[5], when),
 			by: readMakers(said(f[5], agentTrailer), said(f[5], personTrailer))}
 		if branch, ok := strings.CutPrefix(f[0], branches); ok {
 			m.name, m.ref = branch, "refs/heads/"+strings.TrimPrefix(f[0], protocol.Branches)
@@ -351,7 +352,7 @@ func (r Repo) scan(target, head string) (found []Request, stale []marker, err er
 		q := Request{SHA: tip.sha, Branch: tip.branch, Of: tip.of, Author: tip.author, email: tip.email, Time: tip.time, Title: tip.title, State: QueueStateWaiting}
 		if ok {
 			q.marker, q.markerRef, q.Time, q.Title = m.id, m.ref, m.when, m.title
-			q.handedBy = m.by
+			q.handedBy, q.asksFirst = m.by, m.first
 			q.plan, q.Combines = m.stack, m.stack != nil && m.stack.Combines
 			used[m.ref] = true
 		} else if tip.lands != target {

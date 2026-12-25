@@ -100,7 +100,7 @@ func (l *lander) askRisk(ctx context.Context, head string, requests []Request) {
 	var ask []Request
 	for _, q := range requests {
 		_, ok := known[q.SHA]
-		if _, mute := r.mute[q.SHA]; !ok && !mute && !special(q) && l.report.wants(q) && len(ask) < risksAtOnce {
+		if _, mute := r.mute[q.SHA]; !ok && !mute && !q.special() && l.report.wants(q) && len(ask) < risksAtOnce {
 			ask = append(ask, q)
 		}
 	}

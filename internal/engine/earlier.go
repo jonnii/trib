@@ -2,6 +2,7 @@ package engine
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/jonnii/trib/internal/protocol"
 )
@@ -18,6 +19,14 @@ const goesOn = "branches-go-on"
 
 // earlierName names what was handed over before a branch went on.
 func earlierName(branch, commit string) string { return branch + "@" + short(commit) }
+
+// earlierOf returns the branch in such a name, or nothing if it isn't one.
+func earlierOf(name string) string {
+	if i := strings.LastIndex(name, "@"); i > 0 {
+		return name[:i]
+	}
+	return ""
+}
 
 // tipsFor is tips with what was handed over for a target before its branch went on.
 func (r Repo) tipsFor(target, head string) ([]tip, error) {

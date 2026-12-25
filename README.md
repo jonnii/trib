@@ -510,6 +510,31 @@ an answer after 10 seconds or if the remote can't be reached. `trib commit` comp
 `main` unless you give it `-ref`. It leaves out branches begun with `trib hotfix`, and
 `trib land` doesn't warn about a hotfix or with `--stack`.
 
+### Putting a change first
+
+A change that keeps running into others, or that others wait for, can go before all of them:
+
+```
+$ trib prioritize -by "Ann" -why "a refactor keeps getting in its way" feat/batching
+```
+
+Without a branch it is about the current one, and hands that over if it wasn't yet. For any
+other, the work has to be handed over already. This only changes the order: the change still
+needs its checks and approvals.
+
+- It is tried next, with what it builds on and without the rest. If several were put first, they
+  go in the order in which that was asked.
+- Work that conflicts with it is held until it has landed, and handed back then if it still
+  conflicts. If such work is being checked at the time, trib stops that. Other work that is
+  being checked goes on and can land before it.
+- It stays first until it lands, also if it is handed back or changes. Conflicting work waits
+  an hour at most for a change that can't be tried, such as one that needs a fix or an approval.
+  What you add to the branch afterwards doesn't go first, unless it fixes what was handed back.
+- `trib prioritize -undo feat/batching` gives it its old place back, and `trib drop` ends it too.
+
+`trib status` says what was put first, by whom, and what made way for it. `trib events` has it
+as well. Leave it to people to ask for this, since it costs everybody else.
+
 ### Previewing conflicts
 
 To look at any other time, and at all other work, commit and run `trib conflicts`. It compares

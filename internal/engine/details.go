@@ -19,6 +19,10 @@ requests:
 		if r.State != "held" && r.State != "returned" {
 			continue
 		}
+		if r.Way != nil && r.State == "held" {
+			r.Next = fmt.Sprintf("It goes on once %s has landed. If it conflicts then, it is handed back.", r.Way.Branch)
+			continue
+		}
 		seen := map[string]bool{}
 		root := r
 		for root.BlockedBy != "" && !root.Restack {

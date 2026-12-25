@@ -139,6 +139,7 @@ func (o *overtaking) look(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	requests = o.line(u, requests)
 	// These may have to wait for a branch below them, or for an approval.
 	if err := o.learn(o.ask, o.head, u, requests); err != nil {
 		return err
@@ -146,7 +147,6 @@ func (o *overtaking) look(ctx context.Context) error {
 	if o.ask.Err() != nil {
 		return nil
 	}
-	requests = u.inOrder(requests, o.report.Places)
 	if err := o.holdBack(u, o.head, requests); err != nil {
 		return err
 	}

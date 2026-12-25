@@ -24,7 +24,7 @@ func (f *fixture) more(file string) (commit string) {
 // letsGoOn says that the worker leaves work in line while its branch goes on.
 func (f *fixture) letsGoOn() {
 	f.t.Helper()
-	data, err := json.Marshal(Worker{Updated: time.Now(), Capabilities: []string{"request-refs", "request-branches", goesOn}})
+	data, err := json.Marshal(Worker{Updated: time.Now(), Capabilities: []string{"request-refs", "request-branches", goesOn, firstCapability}})
 	if err == nil {
 		err = f.repo.publish(context.Background(), protocol.Workers+"main", string(data), true)
 	}
@@ -266,5 +266,77 @@ func TestPlaceIsNotKeptWhereTheBranchIsBroken(t *testing.T) {
 	l.handBack(Verdict{Request: q.id(), Why: "test failed once merged with main, where test " + brokenAnyway})
 	if len(l.report.Places) != 0 {
 		t.Errorf("work that a broken branch failed has places %v", l.report.Places)
+	}
+}
+
+func TestOnlyWhatWasPutFirstGoesFirst(t *testing.T) {
+	a, b := twoMachines(t)
+	b.letsGoOn()
+	a.work("other", "other", "")
+	a.handOver()
+	a.work("work", "one", "")
+	one := earlierName("work", a.git("rev-parse", "HEAD"))
+	a.prioritize("work", Priority{By: "Ann"})
+	a.more("two")
+	a.handOver()
+	q := a.queued().Requests
+	if len(q) != 3 || q[0].Branch != one || q[0].First == nil || q[1].Branch != "other" || q[2].First != nil {
+		t.Fatalf("queue = %+v", q)
+	}
+	b.mustTick()
+	q = a.queued().Requests
+	if len(q) != 2 || q[0].Branch != "other" || q[1].First != nil {
+		t.Errorf("after it landed, the queue is %+v", q)
+	}
+}
+
+func TestAFixGoesFirstInsteadOfWhatItFixes(t *testing.T) {
+	a, b := twoMachines(t)
+	b.letsGoOn()
+	a.work("work", "broken", "")
+	a.prioritize("work", Priority{By: "Ann"})
+	b.mustTick()
+	if q := a.request("work"); q.State != "returned" {
+		t.Fatalf("work = %+v", q)
+	}
+	a.work("other", "other", "")
+	a.handOver()
+	a.git("switch", "-q", "work")
+	a.git("rm", "-q", "broken")
+	a.git("commit", "-q", "-m", "fix")
+	a.handOver()
+	if q := a.request("work"); q.First == nil || q.First.By != "Ann" {
+		t.Errorf("the fix = %+v", q)
+	}
+	b.mustTick()
+	a.wantLanded("work")
+	events, err := a.Events("main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	told := 0
+	for _, e := range events {
+		if e.Kind == WorkPrioritized {
+			told++
+		}
+	}
+	if told != 1 {
+		t.Errorf("told %d times that it was put first", told)
+	}
+}
+
+func TestTakingBackPriorityIsForAllOfABranch(t *testing.T) {
+	a, b := twoMachines(t)
+	b.letsGoOn()
+	a.work("work", "one", "")
+	a.prioritize("work", Priority{By: "Ann"})
+	a.more("two")
+	a.handOver()
+	time.Sleep(time.Second) // requests have whole seconds
+	a.prioritize("work", Priority{Undo: true})
+	for _, q := range a.queued().Requests {
+		if q.First != nil {
+			t.Errorf("%s still goes first", q.Branch)
+		}
 	}
 }
