@@ -21,34 +21,16 @@ import (
 
 	"github.com/jonnii/trib/internal/config"
 	"github.com/jonnii/trib/internal/engine/scheduler"
+	"github.com/jonnii/trib/internal/protocol"
 )
 
-// CheckName identifies a check and its reusable working directory.
-type CheckName string
-
-// StageName selects the workers eligible to run a job.
-type StageName string
+type CheckName = protocol.CheckName
+type StageName = protocol.StageName
 
 // Job is one check to run against one commit.
 type Job struct {
 	scheduler.Priority
-	Check   CheckName
-	Command string
-	Commit  string
-	// Files are the patterns that chose what is in the commit, if it isn't everything.
-	Files []string
-	// Keep lets the job start from what earlier runs of the check left behind, if
-	// the backend has any of it. Otherwise it starts with nothing but the files.
-	Keep bool
-	// Once takes the first answer, even if what earlier runs left could be what makes
-	// the job fail. It is for when a failure only leads to more runs.
-	Once bool
-	// Forget deletes all of that first, because it can't be trusted.
-	Forget bool
-	// Env names the only variables that the command gets, besides the ones that nearly
-	// everything needs. Without it, it gets them all.
-	Env  []string
-	Kind StageName // stage that the check is for
+	protocol.JobSpec
 	// Since changes when what earlier runs left can't be trusted any more, on any machine.
 	Since string
 	// Limit is how long the command can run before that counts as a failure, if it isn't zero.
