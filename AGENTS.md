@@ -113,6 +113,10 @@ measures the same on every machine.
 What the page works out has small tests in `internal/server/*.test.mjs`. `node --test
 internal/server/*.test.mjs` is the quickest way to run them. `test:page` runs them in the browser.
 
+What people can look at, such as what is behind a dial, is a view with a file of its own in
+`internal/server/web/views/` and a line in `views.js`, which says what a view has. Its steps for
+`?press` have a file in `components/taps/`. `page.js` needs no change for a new one.
+
 What several views draw goes in `internal/server/web/parts/`, a file for each part with its
 styles beside it. A part draws what it is given and knows nothing about queues or promotions.
 
