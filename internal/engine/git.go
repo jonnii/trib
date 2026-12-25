@@ -61,8 +61,9 @@ func (r Repo) commit(ref string) (string, error) {
 
 func (r Repo) tree(commit string) (string, error) {
 	if out, ok := r.recall(recent(commit)); ok {
-		if past := parsePast(out); len(past) > 0 {
-			return past[0].tree, nil
+		first, _, _ := strings.Cut(out, "\x00")
+		if c := parsedHistory.lookup(strings.TrimPrefix(first, "\n")); c != nil {
+			return c.tree, nil
 		}
 	}
 	return r.git(git.Revision(commit).VerifyTree()...)
