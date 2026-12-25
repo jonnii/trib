@@ -22,7 +22,7 @@ import (
 	"github.com/jonnii/trib/internal/host"
 )
 
-var connectorPasswords = []string{engine.PasswordVariable, engine.WorkPasswordVariable, engine.MetricsTokenVariable}
+var connectorPasswords = []string{engine.PasswordVariable, engine.WorkPasswordVariable, engine.MetricsTokenVariable, engine.NewsTokenVariable}
 
 const connectorSetting = adapter.PrivatePrefix + "TEST_CONNECTOR"
 

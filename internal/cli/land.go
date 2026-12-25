@@ -57,6 +57,7 @@ func landCommand(ctx context.Context, flags *flag.FlagSet, args []string) error 
 	if err != nil {
 		return err
 	}
+	t.NewsFrom(os.Getenv(engine.PageVariable), os.Getenv(engine.NewsTokenVariable))
 	if resumeSet {
 		return t.ResumeStack(ctx, ref, resume, *wait)
 	}

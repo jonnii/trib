@@ -1327,6 +1327,24 @@ Two addresses answer without the password, so that a stage can check the page it
 the repository. If it was built without git's information, put the commit in
 `TRIB_VERSION`.
 
+### Listening instead of asking
+
+`trib land -wait` and `trib events -follow` ask the remote every 3 seconds whether there is
+something new. With many agents that adds up. Give them the page's address, and they ask only
+when the page says that something happened, or every 30 seconds in case they missed it:
+
+```sh
+export TRIB_PAGE=https://trib.example.org
+export TRIB_NEWS_TOKEN=...   # the same as on the page
+```
+
+`trib land -wait` only hears about its own branch. Set `TRIB_NEWS_TOKEN` to a separate random
+secret of at least 20 characters where `trib serve` runs too. It opens only `/changes.jsonl`,
+which says that something happened and not what, so agents don't need the page's password, with
+which they could promote. What happened still comes from the repository. If the page can't be
+reached or refuses, the commands go on asking the remote as before. A page of `trib host` has no
+such token, and the queue of a hotfix isn't on the page, so for those they ask the remote too.
+
 ### Scraping metrics
 
 `GET /metrics` on `trib serve` returns Prometheus text format 0.0.4. Try

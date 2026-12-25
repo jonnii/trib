@@ -25,15 +25,25 @@ type pageAsks struct {
 	base, password string // the page's address has no slash at the end
 }
 
-func newPageAsks(page, password string) (*pageAsks, error) {
+// pageAddress leaves out the slash at the end. What goes to another machine has to be secret
+// on the way.
+func pageAddress(page string) (string, error) {
 	u, err := url.Parse(page)
 	if err != nil || u.Host == "" || u.Scheme != "https" && (u.Scheme != "http" || !httpx.Loopback(u.Hostname())) {
-		return nil, fmt.Errorf("-page needs an https address, not %q", page)
+		return "", fmt.Errorf("needs an https address, not %q", page)
+	}
+	return strings.TrimSuffix(page, "/"), nil
+}
+
+func newPageAsks(page, password string) (*pageAsks, error) {
+	address, err := pageAddress(page)
+	if err != nil {
+		return nil, fmt.Errorf("-page %w", err)
 	}
 	if password == "" {
 		return nil, fmt.Errorf("-page needs the page's password, in %s", PasswordVariable)
 	}
-	return &pageAsks{strings.TrimSuffix(page, "/"), password}, nil
+	return &pageAsks{address, password}, nil
 }
 
 // pageClient doesn't follow redirects, since it brings the password along.

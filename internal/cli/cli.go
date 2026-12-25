@@ -187,7 +187,8 @@ var commands = []command{
 	{"events", `  trib events [-ref main] [-json]        show what happened, oldest first: work, checks,
                                          landings, tags and promotions
       -n 50                              how many of the last ones
-      -follow                            keep showing them as they happen
+      -follow                            keep showing them as they happen; with the page's
+                                         address in TRIB_PAGE, it listens there
 `, inspectCommand},
 	{"explain", `  trib explain [-ref main] [-json]       show all there is to know about what is
                                          broken or was handed back: the output, the

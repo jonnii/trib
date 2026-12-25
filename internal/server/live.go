@@ -29,6 +29,8 @@ const (
 	beatEvery = 15 * time.Second
 	// maxStreams is how many people, or tabs, get news as it comes. More have to ask for it.
 	maxStreams = 100
+	// maxWaiters is the same for commands that wait. They get far less.
+	maxWaiters = 2000
 	// maxWatchers is how many trib watch can listen at once. There should be one, or two
 	// while one replaces the other.
 	maxWatchers = 4
@@ -50,6 +52,7 @@ type live struct {
 	drawn    []byte        // the same without what always differs, and the number of the last event
 	changed  chan struct{} // closed when there is something newer
 	viewers  int
+	waiters  int                // commands that only want to know when something happened
 	stop     context.CancelFunc // ends the look for news, which only goes on while somebody is there
 	watchers map[chan engine.PageNews]bool
 }
@@ -123,14 +126,14 @@ func (l *live) follow(ctx context.Context, look func(time.Duration) ([]byte, err
 	}
 }
 
-// join adds someone who wants news. It reports false if there are too many.
-func (l *live) join(ctx context.Context, look func(time.Duration) ([]byte, error), happened func() []engine.Event) bool {
+// join adds someone who wants news to a number of them. It reports false if there are too many.
+func (l *live) join(ctx context.Context, number *int, most int, look func(time.Duration) ([]byte, error), happened func() []engine.Event) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.viewers == maxStreams {
+	if *number == most {
 		return false
 	}
-	if l.viewers++; l.viewers == 1 {
+	if *number++; l.viewers+l.waiters == 1 {
 		l.status, l.drawn = nil, nil // from when somebody last looked
 		ctx, l.stop = context.WithCancel(ctx)
 		go l.follow(ctx, look, happened)
@@ -138,10 +141,10 @@ func (l *live) join(ctx context.Context, look func(time.Duration) ([]byte, error
 	return true
 }
 
-func (l *live) leave() {
+func (l *live) leave(number *int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.viewers--; l.viewers == 0 {
+	if *number--; l.viewers+l.waiters == 0 {
 		l.stop()
 	}
 }
@@ -165,11 +168,11 @@ func stream(w http.ResponseWriter, kind string) (send func(string) error) {
 // https://html.spec.whatwg.org/multipage/server-sent-events.html for the format.
 func (l *live) handler(ctx context.Context, look func(time.Duration) ([]byte, error), happened func() []engine.Event) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !l.join(ctx, look, happened) {
+		if !l.join(ctx, &l.viewers, maxStreams, look, happened) {
 			http.Error(w, "too many people are looking", http.StatusServiceUnavailable)
 			return
 		}
-		defer l.leave()
+		defer l.leave(&l.viewers)
 		send := stream(w, "text/event-stream")
 		if send("retry: 2000\n\n") != nil {
 			return
@@ -217,6 +220,58 @@ func (l *live) handler(ctx context.Context, look func(time.Duration) ([]byte, er
 			case <-changed:
 			case <-beat.C:
 				if send("event: ping\ndata:\n\n") != nil {
+					return
+				}
+			}
+		}
+	})
+}
+
+// changes tells a command that waits when something happened, to one branch's work or at all.
+// What that was is in the repository.
+func (l *live) changes(ctx context.Context, branch string, look func(time.Duration) ([]byte, error), happened func() []engine.Event) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.FormValue("on") != branch {
+			http.Error(w, "this page is about "+branch, http.StatusNotFound)
+			return
+		}
+		if !l.join(ctx, &l.waiters, maxWaiters, look, happened) {
+			http.Error(w, "too many are waiting", http.StatusServiceUnavailable)
+			return
+		}
+		defer l.leave(&l.waiters)
+		work, send := r.FormValue("work"), stream(w, "application/jsonl")
+		beat := time.NewTicker(beatEvery)
+		defer beat.Stop()
+		var seen, matters int64
+		for first := true; ; first = false {
+			l.mu.Lock()
+			known, changed := l.status != nil, l.changed
+			l.mu.Unlock()
+			was := matters
+			if known {
+				events := happened()
+				for _, e := range after(events, seen) {
+					if work == "" || e.Branch == work {
+						matters = e.N
+					}
+					seen = e.N
+				}
+			}
+			if first || matters != was {
+				data, err := json.Marshal(engine.Latest{N: matters})
+				if err != nil || send(string(data)+"\n") != nil {
+					return
+				}
+			}
+			select {
+			case <-r.Context().Done():
+				return
+			case <-ctx.Done():
+				return
+			case <-changed:
+			case <-beat.C:
+				if data, err := json.Marshal(engine.Latest{N: matters}); err != nil || send(string(data)+"\n") != nil {
 					return
 				}
 			}
