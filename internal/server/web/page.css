@@ -94,6 +94,7 @@ a { color: var(--link); }
 .offer .top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--between); }
 .offer li { display: flex; align-items: center; justify-content: space-between; gap: var(--between); padding: .375rem 0; overflow-wrap: anywhere; }
 .offer .fold { flex: none; }
+.acts { display: flex; flex: none; flex-wrap: wrap; gap: 0 var(--around); }
 .caution { margin-block: var(--near) var(--beside); color: var(--hotfix); font-size: var(--small); }
 .offer .from { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--beside); }
 .offer .from .label { min-height: 0; padding: 0; cursor: default; font-size: var(--text); }
@@ -186,6 +187,7 @@ h2 { font-size: var(--head); line-height: 1.35; }
 #by { padding: 0 .5rem; font-size: var(--small); }
 #find::placeholder { color: var(--quiet); opacity: 1; }
 .part { padding: var(--apart) 0 var(--near); font-size: var(--text); font-weight: 600; }
+h4.part { margin: 0; padding-top: var(--beside); }
 h2 + .part, #happened > .part:first-child { padding-top: var(--beside); }
 #work.picked #list > h2:first-child { min-height: 2.5rem; }
 #list > * + h2 { margin-top: var(--apart); }
@@ -201,7 +203,7 @@ h2 + .part, #happened > .part:first-child { padding-top: var(--beside); }
 .dot.hotfix { --c: var(--hotfix); }
 .dot.dormant { border-style: dotted; }
 .dot.review { --c: var(--ink); }
-.dot.back, .dot.aside { --c: var(--ink); }
+.dot.back, .dot.aside, .dot.runs { --c: var(--ink); }
 .dot.landed { --c: var(--done); }
 .piece.first .dot { --c: var(--first); }
 .piece.first .by { color: var(--first); }

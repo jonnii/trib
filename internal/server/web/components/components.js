@@ -6,6 +6,7 @@
 import * as events from "../events.js";
 import { dot } from "../flow.js";
 import * as away from "../away.js";
+import * as releases from "../releases.js";
 import * as behind from "../behind.js";
 import { dialsOf } from "../dials.js";
 import { dials as drawDials } from "../parts/dials.js";
@@ -25,7 +26,7 @@ import { needs, piecesOf } from "../work.js";
 import { el } from "../words.js";
 import { places, view as workers } from "../workers.js";
 import { faultsOf, report, styleFaults } from "./design.js";
-import { answered, ago, busy, diff, events as happened, manifest, marks, landedBefore, missed, pool, pooled, snapshot, states, toReview } from "./samples.js";
+import { answered, ago, busy, diff, events as happened, manifest, marks, landedBefore, missed, pool, pooled, released, snapshot, states, toReview } from "./samples.js";
 
 const text = async path => (await fetch(path)).text();
 const [css, html] = await Promise.all([text("../page.css"), text("../index.html")]);
@@ -134,6 +135,13 @@ const review = (data, more, ...acts) => async () => {
   }
   return listed(opened("[data-key^='diff ']", promotion(d)));
 };
+const went = (more, open = ".none", diffed) => () => looking({}, async () => {
+  const d = quiet(), all = released(d, more);
+  Object.assign(answers, { "releases.json": all, "diff.txt": diff });
+  await releases.follow("production", d, () => {});
+  if (diffed) await releases.act(diffed, () => {});
+  return listed(opened(open, releases.listOf(all)));
+});
 const button = (className, label, change) => Object.assign(el("button", className, label), { type: "button", ...change });
 
 const lined = what => () => listed([line("div", what)]);
@@ -242,6 +250,9 @@ const components = [
       ["To decide", review(quiet)], ["Asking once more", review(quiet, {}, "sure")], ["With the diff", review(quiet, {}, "diff")], ["It can’t be promoted", review(quiet, { refused: "0001 didn’t pass soak", changes: [] })],
       ["A hotfix, with what its maker answered", async () => { const d = states.hotfixReady(), [f] = d.stages.at(-1).environment.hotfix.fixes; return review(() => d, { verification: "hotfix", ...answered(f) })(); }],
       ["Going back", review(quiet, { back: true, look: [] })], ["Loading failed", async () => { answers["manifest.json"] = null; await new Promise(done => openPromotion("production", null, done)); return listed(promotion(quiet())); }]] },
+    { name: "Releases", about: "What went to an environment, newest first, and what each promotion changed there. The black dot is what people use now.", code: "releases.js listOf", examples: [
+      ["All", went()], ["One opened, with its diff", went({}, "[data-key='release p7'], [data-key^='release p7 diff ']", "p7")], ["Went back, and a hotfix", went({ older: 0 }, "[data-key='release p4'], [data-key='release p5']")],
+      ["It failed, or can’t be told", went({ older: 0 }, "[data-key='release p6'], [data-key='release p1']")], ["None yet", went({ older: 0, releases: [] })]] },
     { name: "How long things took", about: "Bars, with the longest at full width.", code: "parts.js times", examples: [["", () => place("div", "times", ...times(states.times()).filter(Boolean))]] },
   ]],
 ];

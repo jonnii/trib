@@ -60,6 +60,8 @@ type Change struct {
 	Proof []Proof  `json:"proof"`
 	// Gone says that something later in the same range took it out again.
 	Gone string `json:"gone,omitempty"`
+	// Had says that a release brought something that ran there already, as a hotfix.
+	Had bool `json:"had,omitempty"`
 }
 
 // Proof is what is known about one check, or about one stage if it has an environment.
@@ -332,30 +334,16 @@ func (v stagePasses) refusal(line []string, commit, ref string) string {
 // changes lists what is on the branch after one commit, up to another.
 func (t *Trib) changes(m *Manifest, config *Config, low, high string, history *manifestHistory) error {
 	n := slices.Index(history.line, low) - slices.Index(history.line, high)
-	list, err := t.repo.history(high, 0, min(n, mostChanges))
+	list, err := t.repo.changesOf(low, high, min(n, mostChanges))
 	if err != nil {
 		return err
 	}
 	if n > mostChanges {
 		m.Look = append(m.Look, fmt.Sprintf("There are %d changes, and only the newest %d are listed.", n, mostChanges))
 	}
-	made, err := t.repo.makers(low, high)
-	if err != nil {
-		return err
-	}
-	files, err := t.repo.touched(low, high)
-	if err != nil {
-		return err
-	}
-	at := map[string]int{}
-	for _, c := range list {
-		at[c.SHA] = len(m.Changes)
-		change := Change{Commit: c, Made: made[c.SHA], Files: []string{}, Proof: []Proof{}}
-		for _, f := range files[c.SHA] {
-			change.Files, change.Added, change.Cut = append(change.Files, f.name), change.Added+f.added, change.Cut+f.cut
-		}
+	for _, change := range list {
 		// What it had to pass is what the project asked for then.
-		then, err := t.repo.config(c.SHA)
+		then, err := t.repo.config(change.SHA)
 		if err != nil {
 			then = config
 		}
@@ -363,27 +351,61 @@ func (t *Trib) changes(m *Manifest, config *Config, low, high string, history *m
 		if len(then.Stages) > 1 {
 			first = then.Stages[1]
 		}
-		if change.Proof, err = t.proofs(then, first, c.SHA, history); err != nil {
+		if change.Proof, err = t.proofs(then, first, change.SHA, history); err != nil {
 			return err
 		}
 		m.Changes = append(m.Changes, change)
 	}
-	// The oldest first, because something can be put back and taken out again.
-	for _, c := range slices.Backward(list) {
-		gone := func(why string, commits ...string) {
-			for _, sha := range commits {
-				if i, ok := at[sha]; ok {
-					m.Changes[i].Gone = why
-				}
+	takenOut(m.Changes)
+	return nil
+}
+
+// changesOf describes the newest n commits up to high, which come after low.
+func (r Repo) changesOf(low, high string, n int) ([]Change, error) {
+	list, err := r.history(high, 0, n)
+	if err != nil {
+		return nil, err
+	}
+	made, err := r.makers(low, high)
+	if err != nil {
+		return nil, err
+	}
+	files, err := r.touched(low, high)
+	if err != nil {
+		return nil, err
+	}
+	changes := make([]Change, 0, len(list))
+	for _, c := range list {
+		change := Change{Commit: c, Made: made[c.SHA], Files: []string{}, Proof: []Proof{}}
+		for _, f := range files[c.SHA] {
+			change.Files, change.Added, change.Cut = append(change.Files, f.name), change.Added+f.added, change.Cut+f.cut
+		}
+		changes = append(changes, change)
+	}
+	return changes, nil
+}
+
+// takenOut marks the changes that a newer one among them took out again.
+func takenOut(changes []Change) {
+	at := make(map[string]int, len(changes))
+	for i, c := range changes {
+		at[c.SHA] = i
+	}
+	gone := func(why string, commits ...string) {
+		for _, sha := range commits {
+			if i, ok := at[sha]; ok {
+				changes[i].Gone = why
 			}
 		}
+	}
+	// The oldest first, because something can be put back and taken out again.
+	for _, c := range slices.Backward(changes) {
 		gone("quarantined in "+short(c.SHA), c.Quarantined...)
 		gone("", c.Back...)
 		if c.Reverts != "" {
 			gone("reverted in "+short(c.SHA), c.Reverts)
 		}
 	}
-	return nil
 }
 
 // makers says who wrote each piece of work between two commits, by the commit that landed
@@ -567,7 +589,7 @@ func aint(n int) string {
 // mostDiff is how much of a diff the page shows.
 const mostDiff = 1 << 20
 
-// Diff returns the difference between two commits that the branch has been at.
+// Diff returns the difference between two commits that the branch or an environment has been at.
 func (t *Trib) Diff(ctx context.Context, ref, from, to string) (string, error) {
 	if !isID(from) || !isID(to) {
 		return "", errors.New("a diff needs two full commit hashes")
@@ -580,10 +602,15 @@ func (t *Trib) Diff(ctx context.Context, ref, from, to string) (string, error) {
 		if slices.Contains(line, commit) {
 			continue
 		}
-		// It can be a hotfix.
+		// It can be a hotfix, also one whose branch is gone.
 		if fix, err := t.repo.isHotfix(commit); err != nil {
 			return "", err
-		} else if !fix {
+		} else if fix {
+			continue
+		}
+		if was, err := t.released(ref, commit); err != nil {
+			return "", err
+		} else if !was {
 			return "", errors.New("those commits aren't on the branch")
 		}
 	}

@@ -11,7 +11,10 @@ const phone = [
   ["back", () => history.back(), () => sheet() && text($("list")).includes("Needs attention")],
   ["Close", "#close", () => !sheet() && document.activeElement.dataset.key === "needs"],
   ["the line about promoting", "#offers .line", () => sheet() && text($("list")).includes("to production")],
+  ["All releases", "#list [data-show^=releases]", () => sheet() && text($("list")).includes("Releases to production")],
   ["Close", "#close", () => !sheet()],
+  ["Releases", "#released [data-show]", () => sheet() && text($("list")).includes("Releases to production")],
+  ["Close", "#close", () => !sheet() && document.activeElement.dataset.key === "releases production"],
   ["a dial", ".dials li:nth-child(2) .dial", () => sheet() && Boolean($("list").querySelector(".chart .spot"))],
   ["Close", "#close", () => !sheet() && document.activeElement.dataset.key === "dial wait"],
   ["a stretch of the river", ".band", () => sheet() && Boolean($("list").querySelector(".piece"))],
@@ -25,7 +28,11 @@ const back = [
   ["Close", "#close", () => !sheet() && !$("away").children.length && !text($("list")).includes("Went wrong")],
 ];
 const wide = [
-  ["Other versions", "#offers .fold", () => text($("list")).includes("to production")],
+  ["Releases", "#offers [data-show^=releases]", () => text($("list")).includes("Releases to production")],
+  ["one release", "#list .piece > summary", () => Boolean($("list").querySelector(".piece[open] .change"))],
+  ["its diff", "#list .piece[open] > [data-release]", () => Boolean($("list").querySelector(".diff"))],
+  ["Close", "#close", () => !text($("list")).includes("Releases to production")],
+  ["Other versions", "#offers [data-promote]", () => text($("list")).includes("to production")],
   ["Close", "#close", () => !text($("list")).includes("to production")],
   ["a dial", ".dials li:nth-child(3) .dial", () => Boolean($("list").querySelector(".strip"))],
   ["the same dial again", ".dials li:nth-child(3) .dial", () => !$("list").querySelector(".strip")],

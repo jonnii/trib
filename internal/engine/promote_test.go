@@ -328,6 +328,9 @@ func CheckPromoteOnThePage(t *testing.T, handler func(context.Context, *Trib, st
 		t.Errorf("one press made %d promotions", n)
 	}
 
+	if code, m := ask("GET", "/releases.json?stage=production&most=5", ""); code != 200 || !strings.Contains(m, `"stage":"production"`) {
+		t.Errorf("releases: %d %s", code, m)
+	}
 	if code, m := ask("GET", "/manifest.json?stage=production", ""); code != 200 || !strings.Contains(m, `"to":{"sha":"`+first) {
 		t.Errorf("%d %s", code, m)
 	}

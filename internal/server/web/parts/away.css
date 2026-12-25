@@ -4,6 +4,5 @@
 #away .top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--beside); }
 #away h2 { font-size: var(--text); }
 #away h2 .detail { white-space: nowrap; }
-#away .acts { display: flex; flex: none; gap: var(--between); }
 #away .facts { margin-top: var(--near); }
 #away dd { white-space: normal; }
