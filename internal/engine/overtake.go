@@ -126,15 +126,15 @@ func (l *lander) settleBeside(ctx context.Context) error {
 }
 
 func (l *lander) lookAtPulls(ctx context.Context, head string) error {
-	requests, err := l.repo.requests(l.branch, head)
+	scan, err := l.repo.scan(l.branch, head)
 	if err != nil {
 		return err
 	}
-	u, err := l.repo.unlanded(l.branch, head, requests)
+	u, err := l.repo.indexTips(l.branch, head, scan)
 	if err != nil {
 		return err
 	}
-	if err := l.learn(ctx, head, u, requests); err != nil || ctx.Err() != nil {
+	if err := l.learn(ctx, head, u, scan.requests); err != nil || ctx.Err() != nil {
 		return err
 	}
 	return l.publish(ctx)
@@ -154,15 +154,15 @@ func (o *overtaking) look(ctx context.Context) error {
 	if now, err := o.repo.commit(remoteBranchRef(o.branch)); err != nil || now != o.head {
 		return err // someone pushed to the branch, so the batch may have to start over
 	}
-	requests, err := o.repo.requests(o.branch, o.head)
+	scan, err := o.repo.scan(o.branch, o.head)
 	if err != nil {
 		return err
 	}
-	u, err := o.repo.unlanded(o.branch, o.head, requests)
+	u, err := o.repo.indexTips(o.branch, o.head, scan)
 	if err != nil {
 		return err
 	}
-	requests = o.line(u, requests)
+	requests := o.line(u, scan.requests)
 	// These may have to wait for a branch below them, or for an approval.
 	if err := o.learn(o.ask, o.head, u, requests); err != nil {
 		return err

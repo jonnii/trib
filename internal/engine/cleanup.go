@@ -255,7 +255,7 @@ var errPulls = errors.New("can't tell which branches have open pull requests")
 
 // keepNeeded marks the branches that something still depends on.
 func (l *lander) keepNeeded(ctx context.Context, config *Config, head string, all []LandedBranch) error {
-	u, err := l.repo.unlanded(l.branch, head, nil)
+	u, err := l.repo.unlanded(l.branch, head)
 	if err != nil {
 		return err
 	}

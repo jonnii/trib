@@ -102,12 +102,12 @@ type unlanded struct {
 	below      map[string]map[string]bool // every commit that one leads to, itself included
 }
 
-func (r Repo) unlanded(target, head string, requests []Request) (*unlanded, error) {
+func (r Repo) unlanded(target, head string) (*unlanded, error) {
 	tips, err := r.tipsFor(target, head)
 	if err != nil {
 		return nil, err
 	}
-	return r.indexTips(target, head, queueScan{tips: tips, requests: requests})
+	return r.indexTips(target, head, queueScan{tips: tips})
 }
 
 func (r Repo) indexTips(target, head string, scan queueScan) (*unlanded, error) {
