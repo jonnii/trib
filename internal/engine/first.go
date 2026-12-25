@@ -312,12 +312,12 @@ func (l *lander) choose(head string, waiting []Request) []Request {
 		}
 	}
 	if len(lead) == 0 {
-		return l.batch.choose(head, waiting)
+		return l.batch.choose(head, waiting, l.below)
 	}
-	if work := l.batch.choose(head, lead); len(work) > 0 {
+	if work := l.batch.choose(head, lead, l.below); len(work) > 0 {
 		return work
 	}
-	return batchPolicy{limit: l.batch.limit}.choose(head, lead) // the search for a culprit is among others
+	return batchPolicy{limit: l.batch.limit}.choose(head, lead, l.below) // the search for a culprit is among others
 }
 
 // firstWithout is what was put first and isn't among work that landed.

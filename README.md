@@ -452,8 +452,10 @@ Work that is queued at the same time lands together, up to 32 branches on one ru
 the checks. Each still gets a merge of its own. If the checks fail, trib tries half of
 them, and so on until it has found the one to hand back. If the check that failed declares
 its files, only work that changes some of those can be to blame, or work that changes
-trib.yaml. The rest lands first, and doesn't wait for the search. When work fails often,
-trib tries fewer at once. The commits in between weren't checked by themselves: only the
+trib.yaml. The rest lands first, and doesn't wait for the search. After handing something back,
+trib tries half as many at once as had failed together. If one of those is bad too, it halves
+again, and each batch that lands doubles it. A stack isn't cut there if the rest of it comes
+next in line. The commits in between weren't checked by themselves: only the
 last merge carries the evidence.
 
 Keep building after submitting. When you finish, run `trib reconcile` to refresh the
