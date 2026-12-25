@@ -163,6 +163,60 @@ The parameters are part of the command that evidence is about. So a pass with `3
 counts for `5m`, and neither does it the other way round, because trib can't know which of
 them says more.
 
+### Checks in containers
+
+A check that needs its own software, such as a database or a compiler that the machine lacks, can
+be a target in a Dockerfile. trib needs no setting for that, only a command:
+
+```yaml
+checks:
+  test: docker build --target test .
+```
+
+```dockerfile
+FROM golang:1.27.5@sha256:... AS tools
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql
+WORKDIR /src
+
+FROM tools AS test
+COPY . .
+RUN --mount=type=cache,target=/root/.cache/go-build go test ./...
+```
+
+- **The tools are part of the evidence.** The Dockerfile is one of the commit's files, so a change
+  to it runs the check again, and is tried before it lands like any other change. Name the image
+  by its digest, since trib can't see that a tag has moved. A check that declares its `files` has
+  to include the Dockerfile and `.dockerignore`.
+- **It stays fast.** BuildKit keeps the layers with the tools, and the cache mount keeps what your
+  build tool knows. trib can't do that for it, as nothing in the container ends up in the checkout.
+- **A pass can be an earlier one.** For the same files BuildKit repeats a pass without running
+  anything, also when trib wants to check them [again from nothing](#what-stays-between-runs). It
+  never repeats a failure. With `--no-cache-filter test` the check always runs, but then it doesn't
+  get what the cache mount has either, so it is slower each time.
+- Put `.git` in `.dockerignore`, or each new commit looks like a change.
+
+Whoever may use Docker on a machine is as good as root there, and so are the checks. A
+[worker](#running-checks-on-other-machines) that is a container itself usually can't start others,
+for example on Railway. It can use a BuildKit on another machine, for which it needs no rights at
+all. Put the client in the worker's image, and let checks see the address:
+
+```dockerfile
+FROM ghcr.io/jonnii/trib-worker:latest
+COPY --from=moby/buildkit:v0.35.2 /usr/bin/buildctl /usr/local/bin/
+ENV BUILDKIT_HOST=tcp://buildkit.example.org:1234 TRIB_ENV=BUILDKIT_HOST
+```
+
+```yaml
+checks:
+  test: >
+    buildctl build --frontend dockerfile.v0 --local context=. --local dockerfile=.
+    --opt target=test
+```
+
+Anyone who reaches that address can run what they like there, so give it
+[TLS certificates](https://github.com/moby/buildkit#expose-buildkit-as-a-tcp-service) or keep it
+on a private network.
+
 ## What stays between runs
 
 A check's checkout stays on the machine for its next run. trib changes only the
