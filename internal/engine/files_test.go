@@ -207,8 +207,8 @@ func TestOnlyWorkThatAFailedCheckCanSeeIsToBlame(t *testing.T) {
 	if q := a.queued().Requests; len(q) != 1 || q[0].State != "returned" || q[0].Branch != "work-web-broken" {
 		t.Errorf("left: %+v", q)
 	}
-	// It fails, fails from nothing, and the check still passes without it.
-	if got := strings.Fields(a.ran()); len(got) != 3 {
+	// It fails from nothing too, and the check still passes without it.
+	if got := strings.Fields(a.ran()); len(got) != 2 {
 		t.Errorf("then ran %q", got)
 	}
 }

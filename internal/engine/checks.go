@@ -172,7 +172,14 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 				logger = logger.With("job_commit", job.Commit)
 			}
 			job.Turn = turn
-			job.Keep, job.Once, job.Forget = c.keep && !t.clean && !distrusted, c.once, distrusted
+			// To make sure of a failure, it has to happen without what earlier runs left.
+			job.Keep, job.Once, job.Forget = c.keep && !t.clean && !distrusted && !c.second, c.once, distrusted
+			mu.Lock()
+			if t.stale[c.name] && !c.second {
+				delete(t.stale, c.name)
+				job.Forget = true
+			}
+			mu.Unlock()
 			doubted := false
 			if t.onFailure != nil {
 				job.Doubt = func(output []byte, took time.Duration) {
@@ -218,6 +225,10 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 				errs = append(errs, fmt.Errorf("%s: %w", c.name, err))
 				note(i, func(s *CheckStatus) { s.State, s.Started = CheckStateWaiting, nil })
 				return
+			}
+			if res.Late > 0 {
+				c.late = res.Late
+				fmt.Fprintf(&output, "%s\n", c.cutOff())
 			}
 			word, state := "pass", CheckStatePassed
 			if !res.Passed {
@@ -267,6 +278,12 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 			before := t.history.failed[c.key]
 			if before.count > 0 {
 				t.live.flaked(t.flake(c, commit, before))
+			}
+			if c.second && c.keep && !t.clean {
+				if t.stale == nil {
+					t.stale = map[string]bool{}
+				}
+				t.stale[c.name] = true
 			}
 			t.history.recordPass(c.key, res.Run)
 			trailers[i] = afterFailures(trailer(c.name, c.key, res.Run), before.count)

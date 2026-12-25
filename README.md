@@ -264,6 +264,27 @@ helped by any of this, with or without `files`.
 The search for what broke skips commits that changed nothing the check gets to see. A
 stage with an `environment` ignores `files`.
 
+## Checks that hang
+
+A check that never ends would keep everything behind it from landing. So `trib watch` stops
+one in the first stage that takes three times as long as it usually does, but not before it
+had 5 minutes. That counts as a failure. It gets a second try, like all of them, for twice the
+usual time. The usual time is the middle one of the times it passed, so there is no limit until
+it has passed three times.
+
+You can set the limit, which then also counts in later stages and when you run checks yourself:
+
+```yaml
+checks:
+  test:
+    run: go test ./...
+    limit: 20m
+```
+
+What stops the check is the signal `QUIT` at first. Go and Java programs answer that with what
+each of their threads was doing, so the output usually shows where it hung. After 5 seconds
+the rest is killed.
+
 ## What a check gets from your shell
 
 Checks run with the environment of whoever starts them, so one can pass for you and fail
@@ -446,6 +467,11 @@ Once a check has failed, nothing can land with it, so trib doesn't wait for the 
 The others get 10 more seconds, or as long as it took until then if that is more, so that
 you hear about whatever else fails as quickly. trib says which checks it stopped, since
 those may fail too.
+
+The second try of work that failed by itself doesn't hold up the others. If the first one took
+more than half a minute, the work waits beside the line, even if somebody put it first, and
+what is behind it goes on. If the second try passes, the work is back in its place. It needs
+its checks once more if something else landed meanwhile.
 
 A [merge tool](ADAPTERS.md#merging) can settle some of the conflicts that git can't, before
 work is handed back for them. There is none unless `trib.yaml` names one.

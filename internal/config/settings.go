@@ -20,6 +20,7 @@ var settings = map[string]bool{
 	"checks.run":           false,
 	"checks.files":         true, // it sees all of them
 	"checks.env":           false,
+	"checks.limit":         true,
 	"checks.with":          false, // the command would run without them
 	"stages":               false,
 	"stages.name":          false,

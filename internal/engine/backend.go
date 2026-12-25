@@ -51,6 +51,8 @@ type Job struct {
 	Kind StageName // stage that the check is for
 	// Since changes when what earlier runs left can't be trusted any more, on any machine.
 	Since string
+	// Limit is how long the command can run before that counts as a failure, if it isn't zero.
+	Limit time.Duration
 	// Turn, if there is one, hears when a job that gives way to others or needs a worker gets
 	// its turn, and when it has to wait again.
 	Turn func(running bool)
@@ -72,6 +74,7 @@ type Result struct {
 
 	Passed bool
 	Twice  bool          // it failed, and then failed again from nothing
+	Late   time.Duration // when it was stopped, if it failed by going on for too long
 	First  string        // the end of what it printed when it failed, if it then passed from nothing
 	Note   string        // anything odd about how the answer came about
 	Queue  time.Duration // waiting for somewhere to run
@@ -222,8 +225,8 @@ func (l *Local) runKept(ctx context.Context, job Job, k *kept, out io.Writer, re
 	if err := l.check(ctx, job, k.dir, k.temp(), &output, res); err != nil {
 		return err
 	}
-	if res.Passed || k.fresh || job.Once {
-		reusable = true
+	if res.Passed || k.fresh || job.Once || res.Late > 0 {
+		reusable = res.Late == 0 // trying again takes long, so whoever waits decides about that
 		_, err := out.Write(output.Bytes())
 		return err
 	}
@@ -288,7 +291,23 @@ func (l *Local) check(ctx context.Context, job Job, dir, temp string, out io.Wri
 		with = nil
 	}
 	shell := append(slices.Clone(with), "sh", "-c", job.Command)
-	cmd := l.command(ctx, dir, out, shell[0], shell[1:]...)
+	limited, late := ctx, false
+	if job.Limit > 0 {
+		var done context.CancelFunc
+		limited, done = context.WithTimeout(ctx, job.Limit)
+		defer done()
+	}
+	cmd := l.command(limited, dir, out, shell[0], shell[1:]...)
+	stop := cmd.Cancel
+	cmd.Cancel = func() error {
+		if ctx.Err() != nil {
+			return stop()
+		}
+		// Go and Java programs say what they were at when they get this.
+		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGQUIT)
+		late = err == nil
+		return err
+	}
 	if job.Env != nil {
 		cmd.Env = onlyEnv(cmd.Env, job.Env)
 	}
@@ -306,6 +325,10 @@ func (l *Local) check(ctx context.Context, job Job, dir, temp string, out io.Wri
 	}
 	took, err := finish(ctx, cmd)
 	res.Run += took
+	if late && ctx.Err() == nil {
+		res.Late = max(took, job.Limit) // whatever it says after that
+		return nil
+	}
 	var exit *exec.ExitError
 	if err != nil && !errors.As(err, &exit) {
 		return err

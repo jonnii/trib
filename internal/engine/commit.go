@@ -93,6 +93,7 @@ func (engine *Trib) checkStaged(ctx context.Context, s *staged, out io.Writer, o
 	// The index snapshot shares the repository and backend with its caller.
 	// Its reporter, output and remembered passes live only for this attempt.
 	t := newTrib(engine.repo, engine.backend, out)
+	t.limits = limits{} // this machine may be slower than the one that the usual times are from
 	t.clean = engine.clean
 	// Backends run commits, so wrap the staged files in one no branch points to.
 	candidate, err := t.repo.git("-c", "commit.gpgSign=false", "commit-tree", s.tree, "-p", s.head, "-m", "trib: staged files")

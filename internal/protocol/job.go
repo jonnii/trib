@@ -1,5 +1,7 @@
 package protocol
 
+import "time"
+
 // WorkerJob is the job object exchanged by the pool and workers. Keep the
 // original capitalized JSON names. An empty Env and a null Env differ.
 type WorkerJob struct {
@@ -14,4 +16,5 @@ type WorkerJob struct {
 	Kind    string
 	Rank    int
 	Aside   bool
+	Limit   time.Duration `json:",omitempty"`
 }

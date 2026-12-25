@@ -28,14 +28,19 @@ func (f *failure) Is(target error) bool { return target == ErrChecksFailed }
 // Trib ties a repository to a backend and somewhere to print.
 type Trib struct {
 	lookahead bool
-	grace     time.Duration // how long other checks of work go on after one failed, at least
-	together  int           // how many batches of work Watch tries at once
-	ahead     bool          // whether it tries the next one on top of those
-	repo      Repo
-	backend   Backend
-	out       io.Writer
-	logger    *slog.Logger
-	by        Makers // who runs this, for what it commits and hands over
+	limits    limits
+	patience  time.Duration // how long a run can take whose failure is made sure of right away
+	// stale are checks that failed and then passed from nothing, so that what earlier runs
+	// left may be why.
+	stale    map[string]bool
+	grace    time.Duration // how long other checks of work go on after one failed, at least
+	together int           // how many batches of work Watch tries at once
+	ahead    bool          // whether it tries the next one on top of those
+	repo     Repo
+	backend  Backend
+	out      io.Writer
+	logger   *slog.Logger
+	by       Makers // who runs this, for what it commits and hands over
 	// local keeps to this repository. Otherwise, a repository with an origin
 	// verifies origin's branch, and its tags are the ones that count.
 	local bool
@@ -77,7 +82,7 @@ func newTrib(repo Repo, backend Backend, out io.Writer) *Trib {
 	if !ok {
 		w = &lockedWriter{w: out}
 	}
-	return &Trib{grace: failGrace, repo: repo, inputs: &inputCache{}, backend: backend, out: w, logger: w.logger}
+	return &Trib{grace: failGrace, patience: waitsForSecond, limits: watchLimits, repo: repo, inputs: &inputCache{}, backend: backend, out: w, logger: w.logger}
 }
 
 // lockedWriter lets checks and searches print at the same time.
@@ -150,6 +155,8 @@ type plannedCheck struct {
 	evidence string          // commit holding passing evidence, or empty
 	keep     bool            // whether it may start from what earlier runs left
 	once     bool            // whether to believe it if that fails
+	second   bool            // whether it runs to make sure that it fails
+	late     time.Duration   // when it was stopped, if it failed by going on for too long
 	kind     string          // the stage it is for
 	beside   bool            // whether it runs next to the landing, which goes first
 	turn     <-chan struct{} // if it isn't nil, nobody waits for it until that is closed
@@ -262,6 +269,7 @@ func (t *Trib) planChecks(config *Config, stage Stage, commit string, found map[
 // Run verifies the newest commit that has reached a stage, running only the checks with no
 // evidence, and moves the stage's tag to it if they all pass.
 func (t *Trib) Run(ctx context.Context, branch, stageName string) error {
+	t.limits = limits{} // somebody is watching, and this machine may be slower
 	if remote, err := t.repo.hasRemote(); err == nil && remote && !t.local {
 		defer t.startRecording(ctx, branch)()
 	}

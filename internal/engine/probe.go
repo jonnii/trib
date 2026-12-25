@@ -19,6 +19,9 @@ type probe struct {
 	work   []Verdict // is handed back with these unless the line has to stop
 	cancel context.CancelFunc
 
+	why    string     // what is added to why the work failed, while it waits
+	second *secondTry // if it starts with trying the work once more
+
 	done chan struct{} // closed once the rest is known
 	stop *Stop
 	// recovered says that the check failed there once and then passed. The work may only
@@ -28,6 +31,21 @@ type probe struct {
 }
 
 const makingSure = "; making sure that it isn't because of the environment"
+
+const tryingAgain = "; trying that once more, while other work goes on"
+
+// waitsForSecond is how long a run can take for a failure in it to be made sure of right
+// away. That is less trouble than checking the work anew because other work landed meanwhile.
+const waitsForSecond = 30 * time.Second
+
+// A secondTry finds out whether work fails again, since nobody should have to look into a
+// fluke.
+type secondTry struct {
+	trib *Trib    // has what it found out
+	f    *failure // nil if it passed
+	// others says that not only what failed the first time did.
+	others bool
+}
 
 // quickest returns the check that usually takes the least time.
 func quickest(checks []plannedCheck) plannedCheck {
@@ -75,8 +93,69 @@ func (l *lander) suspectEnvironment(ctx context.Context, head string, failed []p
 }
 
 func (l *lander) startProbe(ctx context.Context, p *probe) *probe {
+	p.why = makingSure
+	return l.beside(ctx, p, func(ctx context.Context, side *Trib) { p.look(ctx, side, l.stage) })
+}
+
+// look runs the check where it passed before.
+func (p *probe) look(ctx context.Context, side *Trib, stage string) {
+	p.stop, p.recovered, p.err = side.environment(ctx, p.commit, stage, func(c plannedCheck) bool {
+		return c.name == p.check.name && c.Equal(p.check.Check)
+	})
+}
+
+// canWait says whether some work can be tried once more beside the line. trib's own work
+// can't, since everything else depends on that.
+func (l *lander) canWait(a *attempt) bool {
+	return l.hotfix == "" && l.report.Stopped == nil && len(a.work) == 1 && !a.work[0].special()
+}
+
+// tryAgain does that for work that failed by itself.
+func (l *lander) tryAgain(ctx context.Context, a *attempt, tip string, checks []plannedCheck, f *failure) *probe {
+	fmt.Fprintf(l.out, "%s failed, making sure while other work goes on\n", short(a.work[0].SHA))
+	checks = slices.Clone(checks)
+	for i := range checks {
+		checks[i].beside = true
+	}
+	first := names(f.checks)
+	p := &probe{commit: a.head, why: tryingAgain, second: &secondTry{}}
+	history := l.history.forGroup()
+	return l.beside(ctx, p, func(ctx context.Context, side *Trib) {
+		side.history, side.clean, side.inputs, side.grace = history, l.clean, l.inputs, l.grace
+		p.second.trib = side
+		_, again, err := side.confirm(ctx, tip, checks, f, nil)
+		if err != nil || again == nil {
+			p.err = err
+			return
+		}
+		p.second.f = again
+		if slices.ContainsFunc(again.checks, func(c plannedCheck) bool { return !slices.Contains(first, c.name) }) {
+			// It isn't known whether the branch passes that, so the next try has to tell.
+			p.second.others = true
+			return
+		}
+		p.check = quickest(again.checks)
+		p.look(ctx, side, l.stage)
+	})
+}
+
+// takeIn uses what second tries found out, once no checks run that use the history.
+func (l *lander) takeIn() {
+	for _, side := range l.learned {
+		l.history.learn(side.history)
+		for name := range side.stale {
+			if l.stale == nil {
+				l.stale = map[string]bool{}
+			}
+			l.stale[name] = true
+		}
+	}
+	l.learned = nil
+}
+
+func (l *lander) beside(ctx context.Context, p *probe, find func(context.Context, *Trib)) *probe {
 	side := newTrib(l.repo, apart(l.backend), l.out) // so that landing doesn't wait for it
-	side.live = l.live
+	side.live, side.limits = l.live, l.limits
 	ctx, p.cancel = context.WithCancel(ctx)
 	p.done = make(chan struct{})
 	l.probes = append(l.probes, p)
@@ -84,9 +163,7 @@ func (l *lander) startProbe(ctx context.Context, p *probe) *probe {
 		defer l.probed.ring()
 		defer close(p.done)
 		defer p.cancel()
-		p.stop, p.recovered, p.err = side.environment(ctx, p.commit, l.stage, func(c plannedCheck) bool {
-			return c.name == p.check.name && c.Equal(p.check.Check)
-		})
+		find(ctx, side)
 	})
 	return p
 }
@@ -94,7 +171,7 @@ func (l *lander) startProbe(ctx context.Context, p *probe) *probe {
 // holdFor keeps work out of line until a probe has an answer.
 func (l *lander) holdFor(p *probe, v Verdict) {
 	p.work = append(p.work, v)
-	v.Why += makingSure
+	v.Why += p.why
 	l.report.Probing = append(l.report.Probing, v)
 }
 
@@ -125,6 +202,24 @@ func (l *lander) settle() (*Stop, error) {
 				l.examined = "" // ask again
 			}
 			return nil, p.err // the work is in line again
+		}
+		if p.second != nil && answered {
+			l.learned = append(l.learned, p.second.trib)
+			if p.second.f == nil {
+				for _, v := range p.work {
+					fmt.Fprintf(l.out, "%s passed when it was tried again, so it is back in line\n", short(string(v.Request)))
+				}
+				continue
+			}
+			f := p.second.f
+			if p.second.others {
+				fmt.Fprintf(l.out, "%s failed the second time, so that work is tried again\n", strings.Join(names(f.checks), ", "))
+				continue
+			}
+			for i := range p.work {
+				v := &p.work[i]
+				v.Why, v.Log, v.Checks = explain(l.branch, p.commit, f.checks, nil)+unfinished(f.unfinished), tail(f.output), names(f.checks)
+			}
 		}
 		if p.recovered {
 			fmt.Fprintf(l.out, "%s failed on %s and then passed, so what failed for that is tried again\n", p.check.name, short(p.commit))

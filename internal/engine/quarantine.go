@@ -263,7 +263,7 @@ func (l *lander) tend(ctx context.Context, head string) error {
 			return nil
 		}
 		side := newTrib(l.repo, apart(l.backend), l.out) // so that landing doesn't wait for it
-		side.live = l.live                               // it knows which checks can't be trusted
+		side.live, side.limits = l.live, l.limits        // it knows which checks can't be trusted
 		tr, items := &triage{done: make(chan struct{})}, f.undecided()
 		ctx, cancel := context.WithCancel(ctx)
 		l.triage, l.stopTriage = tr, cancel
@@ -428,6 +428,15 @@ func (t *Trib) tryAll(ctx context.Context, commit, stageName string, want func(p
 	if err != nil {
 		return nil, "", nil, err
 	}
+	if t.limits.times > 0 {
+		_, timings, err := t.repo.evidence(commit)
+		if err != nil {
+			return nil, "", nil, err
+		}
+		for i := range checks {
+			checks[i].typical = typicalDuration(checks[i].name, timings)
+		}
+	}
 	if want != nil {
 		checks = slices.DeleteFunc(checks, func(c plannedCheck) bool { return !want(c) })
 	}
@@ -445,6 +454,7 @@ func (t *Trib) tryAll(ctx context.Context, commit, stageName string, want func(p
 	wg.Wait()
 	for i, c := range checks {
 		if !results[i].Passed {
+			c.late = results[i].Late
 			failed = append(failed, c)
 			output += fmt.Sprintf("%s:\n%s\n", c.name, outputs[i].Bytes())
 		}
