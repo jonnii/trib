@@ -59,6 +59,13 @@ test("what a handed over branch builds on lands with it", () => {
   assert.equal(standing(top.below), "lands with “Top”");
 });
 
+test("a hotfix says so before it is handed over and on its way to the branch", () => {
+  const now = new Date().toISOString(), data = { branch: "origin/main", stages: [], queue: {
+    requests: [{ branch: "trib/hotfix/production", title: "Mend it", state: "waiting", time: now, since: now }, { branch: "hotfix/other", title: "Other", state: "waiting", time: now, since: now }],
+    branches: [{ name: "fix/login", title: "Log in again", hotfix: "production", state: "active", commits: 1, time: now }] } };
+  assert.deepEqual(piecesOf(data).map(p => p.mends), ["hotfix of production, going to main", "", "hotfix for production"]);
+});
+
 test("what people put first is at the left end, and what stands back for it says so", () => {
   const request = (branch, state, more) => ({ branch, title: `The ${branch}`, state, time: new Date().toISOString(), since: new Date().toISOString(), ...more });
   const data = { stages: [], queue: { requests: [
@@ -70,4 +77,17 @@ test("what people put first is at the left end, and what stands back for it says
   assert.equal(named("base").putFirst, "goes first with “The top”");
   assert.equal(named("refactor").madeWay, "makes way for “The top”");
   assert.equal(named("old").madeWay, "made way for “gone”");
+});
+
+test("work that failed says so instead of when it lands", () => {
+  const now = new Date().toISOString(), data = (requests, checks) => ({ branch: "origin/main", stages: [{ name: "fast", checks: [], timings: [{ by: "land", checks: [{ name: "test", seconds: 180 }] }] }],
+    queue: { requests: requests.map(r => ({ title: r.branch, time: now, since: now, ...r })), worker: { checks } } });
+  const seen = d => { const pieces = piecesOf(d), s = stretches(d, pieces).find(s => s.key === "checking"); return [s.note, s.bad, ...s.pieces.map(p => p.trouble)]; };
+  const run = [{ name: "vet", state: "failed" }, { name: "test", state: "running" }];
+  assert.deepEqual(seen(data([{ branch: "a", state: "checking" }], [{ name: "test", state: "running" }])), ["lands in about 3m", false, ""]);
+  assert.deepEqual(seen(data([{ branch: "a", state: "checking" }], run)), ["vet failed", true, "vet failed"]);
+  assert.deepEqual(seen(data([{ branch: "a", state: "checking" }, { branch: "b", state: "checking" }], run)), ["vet failed", true, "", ""]);
+  const aside = { branch: "a", state: "held", checks: ["vet"], why: "vet failed; making sure" };
+  assert.deepEqual(seen(data([aside], [])), ["vet failed", true, "vet failed"]);
+  assert.deepEqual(seen(data([aside, { branch: "b", state: "checking" }], [{ name: "vet", state: "running" }])), ["lands in about 3m", false, "", "vet failed"]);
 });

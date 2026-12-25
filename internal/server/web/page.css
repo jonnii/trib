@@ -78,6 +78,7 @@ h2 { font-size: 1rem; line-height: 1.4; }
 #dots { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 1; }
 .pip { transition: transform .9s cubic-bezier(.4, 0, .2, 1), opacity .3s; }
 .pip .core { stroke-width: 1.5; }
+.pip.both .core { stroke: var(--first); stroke-width: 2.5; }
 .pip .track { fill: var(--pool); stroke: light-dark(#a9bfd6, #4d6076); }
 .pip .ring { fill: none; stroke: currentColor; transform: rotate(-90deg); transition: stroke-dasharray .6s; }
 .pip .cross { stroke: light-dark(#fff, #191919); stroke-width: 1.75; stroke-linecap: round; }
@@ -159,6 +160,9 @@ h2 { font-size: 1rem; line-height: 1.4; }
 .dot.checking { --c: var(--deep); }
 .piece.first .dot { --c: var(--first); }
 .piece.first .by { color: var(--first); }
+.piece.hotfix .dot { --c: var(--hotfix); }
+.piece.hotfix.first .dot { border-color: var(--first); }
+.piece.hotfix .by { color: var(--hotfix); }
 .dot.trouble { --c: var(--bad); }
 
 /* What happened. On a narrow screen it stays at the bottom, below the river. */

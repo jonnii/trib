@@ -154,6 +154,11 @@ func (t *Trib) commitStaged(s *staged, trailers, gitArgs []string) error {
 	if len(s.skip) > 0 {
 		args = append(args, "--trailer", skipTrailer+": "+strings.Join(s.skip, ", "), "--trailer", reasonTrailer+": "+s.why)
 	}
+	if branch, err := t.repo.commands().CurrentBranch(context.Background()); err == nil {
+		if stage := t.repo.hotfixFor(context.Background(), branch); stage != "" {
+			args = append(args, "--trailer", hotfixForTrailer+": "+stage)
+		}
+	}
 	for _, tr := range append(slices.Clone(trailers), t.by.trailers()...) {
 		if tr != "" {
 			args = append(args, "--trailer", tr)

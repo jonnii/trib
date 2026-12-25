@@ -5,7 +5,8 @@ import { personOf } from "./words.js";
 //
 // A dot is hollow until its work is handed over, and larger if it changes more. The ring
 // around it fills up with the checks that passed. Red with a cross is work that failed or
-// that conflicts, and nothing else is red. What people put first has a color of its own.
+// that conflicts, and nothing else is red. What people put first and
+// hotfixes have colors of their own, and a hotfix that was put first has both.
 // Dots are as close as rings allow.
 const step = 18, sizes = [3, 4.25, 5.5], ring = 2.25, thick = 1.5, gap = 8, trunk = 4, laneAt = 15, apart = 14, stacked = 28;
 // Changes of up to this many lines are small, and up to that many middling.
@@ -228,11 +229,12 @@ function markNode() {
 }
 
 function drawMark(mark, piece) {
-  const [track, core, done, cross] = mark.children, [ink, full] = piece.trouble ? ["--bad", true] : piece.first ? ["--first", inks[piece.state][1]] : inks[piece.state];
+  const [track, core, done, cross] = mark.children, [ink, full] = piece.trouble ? ["--bad", true] : piece.mends ? ["--hotfix", inks[piece.state][1]] : piece.first ? ["--first", inks[piece.state][1]] : inks[piece.state];
   const lines = piece.lines ?? 0, size = sizes[lines <= small ? 0 : lines <= middling ? 1 : 2], r = piece.trouble ? Math.max(size, sizes[1]) : size;
   const set = (node, attributes) => {
     for (const [name, value] of Object.entries(attributes)) if (node.getAttribute(name) !== String(value)) node.setAttribute(name, value);
   };
+  mark.classList.toggle("both", Boolean(piece.mends && piece.first && !piece.trouble));
   mark.style.color = `var(${ink})`;
   set(core, { r: full ? r : r - .75, fill: full ? "currentColor" : "var(--ground)", stroke: full ? "none" : "currentColor", "stroke-dasharray": piece.dormant ? "1.5 2" : "none" });
   const around = { r: r + ring, "stroke-width": thick, visibility: piece.ring ? "visible" : "hidden" }, share = piece.ring ? piece.ring.passed / piece.ring.of : 0;
