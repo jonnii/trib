@@ -26,7 +26,7 @@ const keepEarly = 50
 func (r *reporter) passedEarly(p *plan) {
 	pass := EarlyPass{Commit: p.target}
 	for _, c := range p.checks {
-		pass.Keys = append(pass.Keys, c.key)
+		pass.Keys = append(pass.Keys, string(c.key))
 	}
 	r.update(func(rep *Report) {
 		rest := slices.DeleteFunc(slices.Clone(rep.Early), func(e EarlyPass) bool { return e.Commit == p.target })
@@ -50,7 +50,7 @@ func (t *Trib) earlyPasses(stage string) []EarlyPass {
 
 // covers says whether all of a stage's checks passed.
 func (e EarlyPass) covers(checks []plannedCheck) bool {
-	return !slices.ContainsFunc(checks, func(c plannedCheck) bool { return !slices.Contains(e.Keys, c.key) })
+	return !slices.ContainsFunc(checks, func(c plannedCheck) bool { return !slices.Contains(e.Keys, string(c.key)) })
 }
 
 // planEarly plans to check what an environment runs, though the stage before hasn't passed
