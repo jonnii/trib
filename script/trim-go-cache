@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Evict cold Go build artifacts on machines with a local size target."""
+import fcntl
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+
+def trim(root, target, cutoff):
+    # Go refreshes mtimes on use, at most once an hour. Leave recent
+    # artifacts alone even if that keeps us over the soft target.
+    cold = []
+    total = 0
+    for n in range(256):
+        prefix = f"{n:02x}"
+        bucket = root / prefix
+        if bucket.is_symlink() or not bucket.is_dir():
+            continue
+        with os.scandir(bucket) as entries:
+            for entry in entries:
+                if not re.fullmatch(prefix + r"[0-9a-f]{62}-[ad]", entry.name):
+                    continue
+                try:
+                    if not entry.is_file(follow_symlinks=False):
+                        continue
+                    info = entry.stat(follow_symlinks=False)
+                except FileNotFoundError:
+                    continue
+                total += info.st_size
+                if info.st_mtime < cutoff:
+                    cold.append((info.st_mtime_ns, entry.path, info.st_size))
+    for stamp, path, size in sorted(cold):
+        if total <= target:
+            break
+        try:
+            if os.lstat(path).st_mtime_ns == stamp:
+                os.unlink(path)
+                total -= size
+        except FileNotFoundError:
+            pass
+
+
+def main():
+    setting = subprocess.run(["git", "config", "--local", "--get", "trib.goCacheGiB"],
+                             stdout=subprocess.PIPE, text=True)
+    if setting.returncode:
+        return
+    gib = int(setting.stdout)
+    if gib <= 0:
+        return
+    root = Path(subprocess.check_output(["go", "env", "GOCACHE"], text=True).strip())
+    if not root.is_absolute() or not (root / "README").read_text().startswith(
+            "This directory holds cached build artifacts from the Go build system."):
+        return
+    with (root / ".trib-trim").open("a+") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        now = time.time()
+        lock.seek(0)
+        if now - float(lock.read() or 0) < 3600:
+            return
+        trim(root, gib << 30, now - 3 * 3600)
+        lock.truncate(0)
+        lock.write(str(now))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        print(f"Could not trim Go build cache: {error}", file=sys.stderr)

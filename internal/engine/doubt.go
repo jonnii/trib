@@ -124,12 +124,12 @@ func (t *Trib) flakes(head string, stage Stage, reported []Flake) ([]Flake, erro
 		add(f)
 	}
 	for _, c := range past {
-		for _, e := range parseTrailers(c.message) {
+		for _, e := range c.proofs {
 			if e.failed == 0 {
 				continue
 			}
 			f := Flake{Check: e.check, Key: e.key, Commit: c.sha, By: "commit", Failed: e.failed}
-			f.Time, _ = time.Parse(time.RFC3339, c.date)
+			f.Time = c.when
 			f.landing(c.message)
 			add(f)
 		}

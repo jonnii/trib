@@ -5,6 +5,7 @@ import "time"
 
 type Priority struct {
 	Rank           int  // stage order, starting at zero
+	Urgent         bool // a hotfix, which gets the next free worker
 	Aside          bool // nobody is waiting for the result
 	Behind         bool // later stage that gives way to landing and environments
 	Beside         bool // a group of work that is tried next to what is landing
@@ -15,6 +16,9 @@ type Priority struct {
 // Before breaks ties between jobs that both fit. Prefer long checks within
 // a stage so the last free worker is less likely to delay the whole stage.
 func (p Priority) Before(other Priority) bool {
+	if p.Urgent != other.Urgent {
+		return p.Urgent
+	}
 	if p.Aside != other.Aside {
 		return other.Aside
 	}

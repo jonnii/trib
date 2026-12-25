@@ -2,12 +2,7 @@ package engine
 
 import (
 	"bytes"
-	"errors"
-	"io/fs"
-	"maps"
-	"os"
-	"path/filepath"
-	"slices"
+	"context"
 	"strings"
 	"sync"
 
@@ -21,7 +16,7 @@ import (
 // answers has what git said about one repository.
 type answers struct {
 	mu    sync.Mutex
-	dirs  []string          // its own git directory, and the one it shares with other worktrees
+	dirs  git.Directories
 	known map[string]answer // by arguments and what those refer to
 	size  int
 }
@@ -41,13 +36,8 @@ func (a answer) final(args []string) bool {
 // repositories holds the answers for each repository, by directory.
 var repositories sync.Map
 
-const (
-	// maxAnswers is how many bytes of answers are kept for a repository.
-	maxAnswers = 16 << 20
-	// maxLoose is how many refs can have a file of their own. With more, reading them
-	// takes longer than asking git.
-	maxLoose = 500
-)
+// maxAnswers is how many bytes of answers are kept for a repository.
+const maxAnswers = 16 << 20
 
 func (r Repo) answers() *answers {
 	if a, ok := repositories.Load(r.Dir); ok {
@@ -136,7 +126,7 @@ func (r Repo) about(args []string) (about string, ok bool) {
 			return "", false
 		}
 		shallow, ok := r.shared("shallow")
-		return asked + refs.list(under...) + shallow, ok
+		return asked + refs.List(under...) + shallow, ok
 	case "cat-file":
 		if len(args) != 2 || args[0] != "blob" {
 			return "", false
@@ -150,7 +140,7 @@ func (r Repo) about(args []string) (about string, ok bool) {
 	default:
 		return "", false
 	}
-	var refs refs
+	var refs git.RefSnapshot
 	var said strings.Builder
 	said.WriteString(command)
 	found := false
@@ -189,7 +179,7 @@ func (r Repo) about(args []string) (about string, ok bool) {
 					return "", false
 				}
 			}
-			_, id := refs.find(name)
+			_, id := refs.Resolve(name)
 			if id == "" {
 				return "", false
 			}
@@ -220,7 +210,7 @@ func (r Repo) read(args []string) (string, bool) {
 		if !ok {
 			return "", false
 		}
-		_, name = refs.find(name)
+		_, name = refs.Resolve(name)
 	}
 	kind, content, ok := r.object(name)
 	if !ok {
@@ -258,68 +248,37 @@ func (r Repo) object(id string) (kind string, content []byte, ok bool) {
 	if !ok {
 		return "", nil, false
 	}
-	return git.LooseObject(dirs[1], id)
+	return git.LooseObject(dirs.Common, id)
 }
 
-// shared returns what is in a file of the git directory, or nothing if there is none.
 func (r Repo) shared(name string) (string, bool) {
 	dirs, ok := r.gitDirs()
 	if !ok {
 		return "", false
 	}
-	data, err := os.ReadFile(filepath.Join(dirs[1], name))
-	return string(data), err == nil || errors.Is(err, fs.ErrNotExist)
+	return dirs.Shared(name)
 }
 
-// gitDirs returns the repository's own git directory, and the one it shares with other
-// worktrees.
-func (r Repo) gitDirs() ([]string, bool) {
+func (r Repo) gitDirs() (git.Directories, bool) {
 	a := r.answers()
 	a.mu.Lock()
 	dirs := a.dirs
 	a.mu.Unlock()
-	if dirs != nil {
+	if dirs.Common != "" {
 		return dirs, true
 	}
-	if dir := r.plainGitDir(); dir != "" {
-		dirs = []string{dir, dir}
-	} else {
-		out, err := r.run("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
-		if dirs = strings.Split(out, "\n"); err != nil || len(dirs) != 2 {
-			return nil, false
-		}
+	dirs, ok := r.commands().Directories(context.Background())
+	if !ok {
+		return git.Directories{}, false
 	}
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	a.dirs = dirs
+	a.mu.Unlock()
 	return dirs, true
 }
 
-// plainGitDir returns the git directory if it is where git looks first, which is .git, or
-// the directory itself in a bare repository. Otherwise it is empty.
-func (r Repo) plainGitDir() string {
-	if os.Getenv("GIT_DIR") != "" || os.Getenv("GIT_COMMON_DIR") != "" || !filepath.IsAbs(r.Dir) {
-		return ""
-	}
-	dir := filepath.Join(r.Dir, ".git")
-	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
-		dir = r.Dir
-	}
-	for _, name := range []string{"HEAD", "objects", "refs"} {
-		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
-			return ""
-		}
-	}
-	return dir
-}
-
-// refs are the refs of a repository, HEAD included, with the id each holds or "ref: "
-// and the name of another one.
-type refs map[string]string
-
-// refs reads the refs. The files that they are in have a fixed format: see git help
-// gitrepository-layout and git help pack-refs. It reports false if they aren't in those.
-func (r Repo) refs() (refs, bool) {
+// refs returns the current view or reads a fresh snapshot.
+func (r Repo) refs() (git.RefSnapshot, bool) {
 	if r.view != nil {
 		return *r.view, true
 	}
@@ -327,121 +286,23 @@ func (r Repo) refs() (refs, bool) {
 	if !ok {
 		return nil, false
 	}
-	own, shared := dirs[0], dirs[1]
-	if _, err := os.Lstat(filepath.Join(shared, "reftable")); !errors.Is(err, fs.ErrNotExist) {
-		return nil, false
-	}
-	loose := refs{}
-	read := func(path, name string) error {
-		data, err := os.ReadFile(path)
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil // it went away in the meantime
-		}
-		if value := strings.TrimSpace(string(data)); isID(value) || strings.HasPrefix(value, "ref: ") {
-			loose[name] = value
-		} else if err == nil {
-			err = fs.ErrInvalid
-		}
-		return err
-	}
-	if read(filepath.Join(own, "HEAD"), "HEAD") != nil {
-		return nil, false
-	}
-	err := filepath.WalkDir(filepath.Join(shared, "refs"), func(path string, d fs.DirEntry, err error) error {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		if err != nil || d.IsDir() || strings.HasSuffix(path, ".lock") {
-			return err
-		}
-		if len(loose) > maxLoose {
-			return fs.ErrInvalid
-		}
-		name, err := filepath.Rel(shared, path)
-		if err != nil {
-			return err
-		}
-		return read(path, filepath.ToSlash(name))
-	})
-	if err != nil {
-		return nil, false
-	}
-	// This comes last, because git writes it before it removes the files of refs that are
-	// in it from then on. A file wins if there is one.
-	data, err := os.ReadFile(filepath.Join(shared, "packed-refs"))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, false
-	}
-	all := refs{}
-	for line := range strings.Lines(string(data)) {
-		// Other lines are comments, and what the tag on the line before leads to.
-		if id, name, ok := strings.Cut(strings.TrimSuffix(line, "\n"), " "); ok && isID(id) {
-			all[name] = id
-		}
-	}
-	maps.Copy(all, loose)
-	return all, true
-}
-
-// id is what a ref holds in the end, or empty.
-func (r refs) id(name string) string {
-	for range 5 {
-		value := r[name]
-		next, ok := strings.CutPrefix(value, "ref: ")
-		if !ok {
-			return value
-		}
-		name = next
-	}
-	return ""
-}
-
-// find returns the ref that git takes a name for, and the id that it holds. A name that
-// leads to another ref, as HEAD does, gives that one. Both are empty if there is none.
-func (r refs) find(name string) (ref, id string) {
-	for _, before := range []string{"", "refs/", "refs/tags/", "refs/heads/", "refs/remotes/"} {
-		if id := r.id(before + name); id != "" {
-			ref = before + name
-			if to, ok := strings.CutPrefix(r[ref], "ref: "); ok {
-				ref = to
-			}
-			return ref, id
-		}
-	}
-	return "", ""
+	return dirs.ReadRefs()
 }
 
 // branchAt says whether a branch holds an id, here or in the copies of the remote's.
-func (r refs) branchAt(id string) bool {
+func branchAt(r git.RefSnapshot, id string) bool {
 	for name, held := range r {
-		if held == id && (strings.HasPrefix(name, "refs/heads/") || strings.HasPrefix(name, "refs/remotes/") || strings.HasPrefix(name, protocol.Branches)) {
+		if held == id && (git.Ref(name).IsBranch() || strings.HasPrefix(name, protocol.Branches)) {
 			return true
 		}
 	}
 	return false
 }
 
-// list has a line with the id and the name of each ref that is, or is under, one of
-// the given names, in order.
-func (r refs) list(under ...string) string {
-	var lines strings.Builder
-	for _, name := range slices.Sorted(maps.Keys(r)) {
-		if slices.ContainsFunc(under, func(u string) bool {
-			u = strings.TrimSuffix(u, "/")
-			return name == u || strings.HasPrefix(name, u+"/")
-		}) {
-			if id := r.id(name); id != "" {
-				lines.WriteString(id + " " + name + "\n")
-			}
-		}
-	}
-	return lines.String()
-}
-
-// listRefs is refs.list for a repository, whatever way it keeps its refs.
+// listRefs also supports repositories with other storage formats.
 func (r Repo) listRefs(under ...string) (string, error) {
 	if all, ok := r.refs(); ok {
-		return all.list(under...), nil
+		return all.List(under...), nil
 	}
 	out, err := r.run(append([]string{"for-each-ref", "--format=%(objectname) %(refname)"}, under...)...)
 	if out != "" {
@@ -453,7 +314,7 @@ func (r Repo) listRefs(under ...string) (string, error) {
 // ref returns what a ref holds, by its full name. It is empty if there is no such ref.
 func (r Repo) ref(name string) (string, error) {
 	if r.view != nil {
-		return (*r.view).id(name), nil
+		return r.view.ID(name), nil
 	}
 	// A loose ref wins over a packed one. Read packed-refs second, since
 	// Git packs a ref before removing its loose file. Leave symbolic refs
@@ -471,34 +332,11 @@ func (r Repo) ref(name string) (string, error) {
 }
 
 func (r Repo) singleRef(name string) (string, bool) {
-	if !strings.HasPrefix(name, "refs/") || !fs.ValidPath(name) || strings.Contains(name, "\\") {
-		return "", false
-	}
 	dirs, ok := r.gitDirs()
 	if !ok {
 		return "", false
 	}
-	if _, err := os.Lstat(filepath.Join(dirs[1], "reftable")); !errors.Is(err, fs.ErrNotExist) {
-		return "", false
-	}
-	data, err := os.ReadFile(filepath.Join(dirs[1], name))
-	if err == nil {
-		id := strings.TrimSpace(string(data))
-		return id, isID(id)
-	}
-	if !errors.Is(err, fs.ErrNotExist) {
-		return "", false
-	}
-	packed, ok := r.shared("packed-refs")
-	if !ok {
-		return "", false
-	}
-	for line := range strings.Lines(packed) {
-		if id, ref, ok := strings.Cut(strings.TrimSuffix(line, "\n"), " "); ok && ref == name && isID(id) {
-			return id, true
-		}
-	}
-	return "", true
+	return dirs.ReadRef(git.Ref(name))
 }
 
 // isID says whether a revision is the full id of an object, rather than a name that can

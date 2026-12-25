@@ -58,6 +58,9 @@ func (r Repo) makeLanding(tree, head string, q Request, together int, trailers [
 	if len(q.skipped) > 0 {
 		message.WriteString(skipTrailer + ": " + strings.Join(q.skipped, ", ") + "\n" + reasonTrailer + ": " + q.why + "\n")
 	}
+	for _, line := range q.attested.trailers() {
+		message.WriteString(line + "\n")
+	}
 	if settled := r.settler.about(tree, q.SHA); settled != "" {
 		message.WriteString(settledTrailer + ": " + settled + "\n")
 	}

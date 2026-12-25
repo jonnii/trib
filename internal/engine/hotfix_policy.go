@@ -4,35 +4,144 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	cfg "github.com/jonnii/trib/internal/config"
 )
 
-// hotfixStage has the checks that a hotfix for a stage needs before it lands, which are those of
-// the stages before it. What needs an environment is left out, since hotfixes only go to one.
-func hotfixStage(config *Config, stage string, skipped []string) (Stage, error) {
-	if _, err := config.Stage(stage); err != nil {
+// hotfixRules is what a hotfix for a stage needs, and what of that can wait until it has
+// landed. They are those of the commit of the main branch that the hotfixes are on top of.
+// That went through all checks and a person put it there, so no hotfix can loosen them.
+type hotfixRules struct {
+	stage string
+	asks  []string // what whoever hands one over has to answer
+	uses  []cfg.Use
+	// limited says that a hotfix needs only uses. Otherwise it needs all checks, and says
+	// itself which of them it skips.
+	limited bool
+}
+
+func (r Repo) hotfixRules(ref, stage, commit string) (hotfixRules, error) {
+	h := hotfixRules{stage: stage}
+	base, _, err := r.offLine(commit, ref)
+	if err != nil || base == "" {
+		return h, err
+	}
+	config, err := r.config(base)
+	if err != nil {
+		return h, nil // it ran with that, so this isn't the time to argue: all checks count
+	}
+	of, err := config.Stage(stage)
+	if err != nil {
+		return h, nil // the stage is new
+	}
+	if of.Hotfix != nil {
+		h.asks = of.Hotfix.Attest
+	}
+	h.uses, h.limited = config.HotfixUses(of)
+	return h, nil
+}
+
+// refuses says why a hotfix can't skip some checks, if so.
+func (h hotfixRules) refuses(skipped []string) string {
+	var needed []string
+	for _, use := range h.uses {
+		if h.limited && slices.Contains(skipped, use.Name) {
+			needed = append(needed, use.Name)
+		}
+	}
+	if len(needed) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("it skips %s, which every hotfix for %s needs. The other checks wait until it has landed anyway", strings.Join(needed, ", "), h.stage)
+}
+
+// before has the checks that a hotfix needs before it lands. Without rules, those are all
+// of the stages before its own that aren't about an environment, except those it skips. What a
+// check does comes from the hotfix, like for any other work.
+func (h hotfixRules) before(config *Config, skipped []string) (Stage, error) {
+	if _, err := config.Stage(h.stage); err != nil {
 		return Stage{}, err
 	}
 	// It takes the place of the first stage, so these checks go before all others.
 	s := Stage{Name: config.Stages[0].Name}
-	for _, before := range config.Stages {
-		if before.Name == stage {
-			break
+	if h.limited {
+		for _, use := range h.uses {
+			if err := config.Has(use); err != nil {
+				return Stage{}, fmt.Errorf("a hotfix for %s needs %s, but this one %w", h.stage, use, err)
+			}
+			s.Uses, s.Checks = append(s.Uses, use), append(s.Checks, use.Name)
 		}
-		if before.Environment != "" {
-			continue
-		}
-		for _, c := range before.Checks {
-			if !slices.Contains(s.Checks, c) && !slices.Contains(skipped, c) {
-				s.Checks = append(s.Checks, c)
+		return s, nil
+	}
+	for _, stage := range h.full(config) {
+		for _, name := range stage.Checks {
+			if slices.Contains(s.Checks, name) || slices.Contains(skipped, name) {
+				continue
+			}
+			s.Checks = append(s.Checks, name)
+			if i := slices.IndexFunc(stage.Uses, func(u cfg.Use) bool { return u.Name == name }); i >= 0 {
+				s.Uses = append(s.Uses, stage.Uses[i])
 			}
 		}
 	}
 	return s, nil
 }
 
+// after has the checks that run once a hotfix has landed, by the stage that they belong to. They
+// are the ones that it skips, and all that its rules don't ask for in the same way.
+func (h hotfixRules) after(config *Config, skipped []string) (stages []Stage, err error) {
+	first, err := h.before(config, skipped)
+	if err != nil {
+		return nil, err
+	}
+	var seen []string
+	for _, stage := range h.full(config) {
+		stage.Checks = slices.DeleteFunc(slices.Clone(stage.Checks), func(name string) bool {
+			check := config.Used(stage, name)
+			done := slices.Contains(first.Checks, name) && config.Used(first, name).Equal(check)
+			id := name + "\x00" + check.Asks()
+			again := slices.Contains(seen, id)
+			seen = append(seen, id)
+			return done || again
+		})
+		if len(stage.Checks) > 0 {
+			stages = append(stages, stage)
+		}
+	}
+	return stages, nil
+}
+
+// full lists the stages before a hotfix's that can check it. What needs an environment is
+// left out, since hotfixes only go to one.
+func (h hotfixRules) full(config *Config) (stages []Stage) {
+	for _, stage := range config.Stages {
+		if stage.Name == h.stage {
+			break
+		}
+		if stage.Environment == "" {
+			stages = append(stages, stage)
+		}
+	}
+	return stages
+}
+
+// later names the checks that a hotfix landed without because its rules let them wait, and
+// not because it skips them.
+func (h hotfixRules) later(config *Config, skipped []string) (checks []string, err error) {
+	stages, err := h.after(config, skipped)
+	for _, stage := range stages {
+		for _, name := range stage.Checks {
+			if !slices.Contains(skipped, name) && !slices.Contains(checks, name) {
+				checks = append(checks, name)
+			}
+		}
+	}
+	return checks, err
+}
+
 // unproven says why a hotfix can't go to a stage, if it can't. It has to have passed all checks
-// that it doesn't say it skips.
-func (t *Trib) unproven(stage, commit string) (string, error) {
+// that it doesn't go without, and somebody has to have answered for it.
+func (t *Trib) unproven(ref, stage, commit string) (string, error) {
 	config, err := t.repo.config(commit)
 	if err != nil {
 		return err.Error(), nil
@@ -41,7 +150,18 @@ func (t *Trib) unproven(stage, commit string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	s, err := hotfixStage(config, stage, skipped)
+	rules, err := t.repo.hotfixRules(ref, stage, commit)
+	if err != nil {
+		return "", err
+	}
+	message, err := t.repo.git("log", "-1", "--format=%B", commit)
+	if err != nil {
+		return "", err
+	}
+	if open := readAttestation(message).unanswered(rules.asks); len(open) > 0 {
+		return fmt.Sprintf("nobody answered for %s: %s", short(commit), strings.Join(open, " ")), nil
+	}
+	s, err := rules.before(config, skipped)
 	if err != nil {
 		return err.Error(), nil
 	}
@@ -85,7 +205,7 @@ func (t *Trib) refuseHotfixes(ref, stage, from, to string) (fix bool, why string
 		} else if !related {
 			return true, fmt.Sprintf("%s runs %s now, which %s isn't on top of", stage, short(from), short(to)), nil
 		}
-		why, err = t.unproven(stage, to)
+		why, err = t.unproven(ref, stage, to)
 		return true, why, err
 	}
 	seen := map[string]bool{}
@@ -138,7 +258,7 @@ func (t *Trib) runsHotfix(ref, stage, running string) (bool, error) {
 	if err != nil || base == "" || len(own) == 0 {
 		return false, err
 	}
-	why, err := t.unproven(stage, running)
+	why, err := t.unproven(ref, stage, running)
 	return why == "", err
 }
 

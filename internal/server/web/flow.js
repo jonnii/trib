@@ -244,3 +244,11 @@ function drawMark(mark, piece) {
   const c = r * .45;
   set(cross, { d: `M${-c} ${-c}L${c} ${c}M${c} ${-c}L${-c} ${c}`, visibility: piece.trouble ? "visible" : "hidden" });
 }
+
+// dot draws a piece of work by itself.
+export function dot(piece) {
+  const mark = markNode();
+  drawMark(mark, piece);
+  mark.style.setProperty("--pool", "var(--ground)");
+  return mark;
+}

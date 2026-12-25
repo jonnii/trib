@@ -49,10 +49,11 @@ func (l *lander) verified(head string) (string, error) {
 }
 
 // environment says whether checks fail on a commit that is known to have passed them, in
-// which case the line has to stop. It only counts if they do so twice.
-func (t *Trib) environment(ctx context.Context, good, stage string, only func(plannedCheck) bool) (*Stop, error) {
+// which case the line has to stop. It only counts if they do so twice. If they pass the
+// second time, the environment may just have recovered.
+func (t *Trib) environment(ctx context.Context, good, stage string, only func(plannedCheck) bool) (stop *Stop, recovered bool, err error) {
 	if good == "" {
-		return nil, nil
+		return nil, false, nil
 	}
 	want := func(c plannedCheck) bool {
 		// A check that isn't trusted may have passed when it shouldn't.
@@ -60,13 +61,13 @@ func (t *Trib) environment(ctx context.Context, good, stage string, only func(pl
 	}
 	failed, _, _, err := t.tryAll(ctx, good, stage, want)
 	if err != nil || len(failed) == 0 {
-		return nil, err
+		return nil, false, err
 	}
 	failed, output, _, err := t.tryAll(ctx, good, stage, func(c plannedCheck) bool { return slices.Contains(names(failed), c.name) })
 	if err != nil || len(failed) == 0 {
-		return nil, err
+		return nil, err == nil, err
 	}
-	return &Stop{Commit: good, Checks: names(failed), Output: tail(output)}, nil
+	return &Stop{Commit: good, Checks: names(failed), Output: tail(output)}, false, nil
 }
 
 // halt stops the line.

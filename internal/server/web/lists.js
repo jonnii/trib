@@ -57,6 +57,8 @@ const approvalOf = stack => ({
   pending: "awaiting approval", consolidated: "approved together", individual: "approved individually",
 })[stack.approval];
 
+const sessionName = a => a.session ? `${a.name} · ${a.session}` : `${a.name} (session unknown)`;
+
 function line(p, here) {
   const note = brief(p), dot = el("i", `dot ${p.state}${p.dormant ? " dormant" : ""}${p.trouble ? " trouble" : ""}`);
   dot.setAttribute("aria-hidden", "true");
@@ -66,6 +68,8 @@ function line(p, here) {
   track.dataset.key = `track ${p.name}`;
   const d = more(`piece ${p.name}`, "",
     el("p", "detail", `${p.name} · ${p.author} · ${progress(p)}`),
+    p.person && p.person !== p.author ? el("p", "detail", `For ${p.person}`) : null,
+    ...(p.agents ?? []).map(a => el("p", "detail", sessionName(a))),
     p.first?.why ? el("p", "why", `Put first: ${p.first.why}`) : null,
     p.folders?.length ? el("p", "detail", `changes ${p.lines ? `${plural(p.lines, "line")} in ` : ""}${p.folders.map(folderName).join(", ")}`) : null,
     p.ring ? el("p", "detail", checksText(p)) : null,
@@ -118,12 +122,27 @@ function lines(key, pieces, { first = atFirst, seen = new Set(), here = p => pie
 const heading = (text, note) => el("h3", "part", text, note ? el("span", "detail", ` ${note}`) : null);
 const none = text => el("p", "none", text);
 
-// grouped lists who or what has the most first. Work in two folders is in both.
-function grouped(pieces, by) {
+function groupNames(p, by) {
+  if (by === "folder") return p.folders?.length ? p.folders : [""];
+  if (by === "session") return p.agents?.length ? p.agents.map(sessionName) : ["No agent recorded"];
+  return [personOf(p) || "Unknown person"];
+}
+
+// Count a piece once in each folder or session it belongs to.
+export function groupsOf(pieces, by) {
   const groups = new Map();
-  for (const p of pieces) for (const name of by === "folder" ? p.folders?.length ? p.folders : [""] : [personOf(p)]) groups.set(name, [...groups.get(name) ?? [], p]);
-  return [...groups].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
-    .map(([name, of]) => more(`${by} ${name}`, `${by === "folder" ? name ? folderName(name) : "no files yet" : name} · ${plural(of.length, "piece")}`, ...of.map(p => line(p))));
+  for (const p of pieces) for (const name of new Set(groupNames(p, by))) {
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(p);
+  }
+  return [...groups].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
+}
+
+function grouped(pieces, by) {
+  return groupsOf(pieces, by).map(([name, of]) => {
+    const label = by === "folder" ? name ? folderName(name) : "no files yet" : name;
+    return more(`${by} ${name}`, `${label} · ${plural(of.length, "piece")}`, ...of.map(p => line(p)));
+  });
 }
 
 const closed = pieces => {
@@ -160,6 +179,7 @@ export function matcher(text) {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   return words.length ? p => {
     const all = [p.title, p.name, p.author, p.person, p.on, p.blockedBy, p.next,
+      ...(p.agents ?? []).flatMap(a => [a.name, a.session]),
       ...((p.stack?.members ?? []).flatMap(m => [m.branch, m.title, m.sha, `#${m.pr}`])), ...Object.values(p.evidence ?? {}), ...(p.passed ?? []), ...(p.unproven ?? []), p.pull ? `#${p.pull.number}` : "", ...(p.folders ?? []).map(folderName)].join(" ").toLowerCase();
     return words.every(w => all.includes(w));
   } : null;
@@ -169,6 +189,7 @@ export function matcher(text) {
 // the work that is listed under what needs a person.
 export function overview(upper, pieces, asked) {
   const of = closedOf(pieces), seen = new Set();
+  if (view.by && pieces.length) return [el("h2", "", "Work"), ...grouped(pieces, view.by)];
   // A stack is listed as a whole, so that it shows what belongs together.
   const rest = upper.toReversed().map(s => [s, lines(s.key, s.pieces.filter(p => p.group || !asked.has(p)), { first: 3, seen }).filter(Boolean)]).filter(([, listed]) => listed.length);
   if (!of.length && !rest.length) return [];
@@ -180,7 +201,7 @@ export function overview(upper, pieces, asked) {
 export function listMatches(stretches, matches, by) {
   const found = stretches.flatMap(s => s.pieces).filter(matches);
   const title = el("h2", "", found.length === 1 ? "1 match" : `${found.length} matches`, found.length ? el("span", "detail", " lit up in the river") : null);
-  if (!found.length) return [title, none("Nothing that is on its way matches. Try part of a title, a name or a folder.")];
+  if (!found.length) return [title, none("Nothing that is on its way matches. Try part of a title, a name, an agent session or a folder.")];
   if (by) return [title, ...grouped(found, by)];
   return [title, ...stretches.flatMap(s => {
     const here = s.pieces.filter(matches);

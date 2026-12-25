@@ -74,6 +74,7 @@ func branchState(newest time.Time) string {
 // tip is the newest commit of a branch on the remote.
 type tip struct {
 	sha, branch          string
+	of                   string // the branch it was on, if that went on since
 	time                 time.Time
 	author, email, title string
 	lands                string // the branch it asks to land on, if it hands work over
@@ -278,8 +279,11 @@ func (t *Trib) extents(head string, config *Config, q *Queue) error {
 // on returns the unlanded branch that another builds on. What a project's own tool
 // says about a branch counts for more than its commits.
 func (u *unlanded) on(branch string, s *Stacks) (string, string) {
+	if on := u.nearest(branch, false); on != "" && u.of[on] == u.branchOf(branch) {
+		return on, "git" // no tool knows about that
+	}
 	if s != nil {
-		if on, ok := s.On[branch]; ok {
+		if on, ok := s.On[u.branchOf(branch)]; ok {
 			if _, ok := u.tips[on]; !ok {
 				return "", ""
 			}
@@ -295,7 +299,11 @@ func (u *unlanded) on(branch string, s *Stacks) (string, string) {
 // nearest finds the closest branch by ancestry, optionally only among submissions.
 func (u *unlanded) nearest(branch string, submitted bool) string {
 	names := map[string]string{} // of the other branches, by their newest commit
+	own := u.branchOf(branch)
 	others := slices.DeleteFunc(slices.Sorted(maps.Keys(u.tips)), func(name string) bool {
+		if submitted && u.passed[name] && u.of[name] == own {
+			return true
+		}
 		// A hotfix goes into the main branch by itself, or whatever has it takes its place.
 		return name == branch || isHotfixBranch(name) || u.tips[name] == u.tips[branch] || submitted && u.asks[u.tips[name]] == ""
 	})

@@ -47,6 +47,7 @@ type simOptions struct {
 	staged               bool  // it has a staging in front of it, which gets all of main
 	fixes                int   // how many hotfixes there are
 	backs                int   // how often production goes back to what it ran before
+	rules                bool  // its hotfixes wait only for the first stage, and need an answer
 }
 
 // world is one simulation. It runs inside a synctest bubble, whose clock only moves
@@ -60,6 +61,7 @@ type world struct {
 	start   time.Time
 	judge   *party
 	minutes *atomic.Int64 // the clock has moved on by this much
+	cut     bool          // it was given up, because the real time for it was over
 
 	mu            sync.Mutex
 	log           []string
@@ -591,10 +593,14 @@ func (w *world) config() string {
 	}
 	if w.production {
 		checks += "  smoke: sim smoke\n"
+		rules := ""
+		if w.rules {
+			rules = ", hotfix: {checks: [fast], attest: [\"What is broken?\"]}"
+		}
 		if w.staged {
 			stages += "  - {name: staging, checks: [smoke], environment: \"" + w.staging.url + "\"}\n"
 		}
-		stages += "  - {name: production, checks: [smoke], environment: \"" + w.live.url + "\", deploy: sim}\n"
+		stages += "  - {name: production, checks: [smoke], environment: \"" + w.live.url + "\", deploy: sim" + rules + "}\n"
 	}
 	if w.risk {
 		stages += "hooks: {risk: sim}\n"

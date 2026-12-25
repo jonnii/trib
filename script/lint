@@ -9,9 +9,9 @@ case ${1:-origin/main} in
        set -- "--new-from-rev=$base" ;;
 esac
 
-set -- run --no-config --allow-parallel-runners --concurrency=2 --timeout=5m \
+set -- run --config script/lint.yml --allow-parallel-runners --concurrency=2 --timeout=5m \
     --max-issues-per-linter=0 --max-same-issues=0 \
-    --default=none -E staticcheck,modernize,exhaustive,unparam,errorlint "$@" ./...
+    "$@" ./...
 
 if command -v mise >/dev/null; then
     exec mise x "golangci-lint@$version" -- golangci-lint "$@"

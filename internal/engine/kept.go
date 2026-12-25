@@ -75,7 +75,7 @@ func (l *Local) keeping() (common, locks string, err error) {
 	if !ok {
 		return "", "", fmt.Errorf("can't find the git directory of %s", l.repo.Dir)
 	}
-	return dirs[1], filepath.Join(dirs[1], "trib", "kept"), nil
+	return dirs.Common, filepath.Join(dirs.Common, "trib", "kept"), nil
 }
 
 // forget makes the next run of a check in each of its kept checkouts start from

@@ -189,24 +189,24 @@ func (o *overtaking) look(ctx context.Context) error {
 		if o.seen[q.SHA+o.head] || o.report.blocked(q) || !o.stands(q, work) {
 			continue
 		}
-		next, tree, err := o.with(tip, q, nil)
+		next, err := o.with(tip, q, nil)
 		if err != nil {
 			return err
 		}
-		var both string
-		if next != "" {
+		var both *overtakeCandidate
+		if next.ready() {
 			// The batch has to be able to land on top of it, without running anything else.
-			if both, _, err = o.with(batch, q, o.runs); err != nil {
+			if both, err = o.with(batch, q, o.runs); err != nil {
 				return err
 			}
 		}
-		if both == "" {
-			o.tryPreview(batch, q)
+		if !both.ready() {
+			o.tryPreview(batch, q, both)
 			o.seen[q.SHA+o.head] = true
 			continue
 		}
-		tip, batch = next, both
-		work, trees = append(work, q), append(trees, tree)
+		tip, batch = next.plan.target, both.plan.target
+		work, trees = append(work, q), append(trees, next.tree)
 	}
 	if len(work) == 0 {
 		return nil
@@ -225,32 +225,46 @@ func (o *overtaking) look(ctx context.Context) error {
 	return nil
 }
 
-// with merges work into a commit. It returns nothing if that conflicts, or if the result
-// would need a check to run other than those that already do.
-func (o *overtaking) with(commit string, q Request, running map[EvidenceKey]bool) (merged, tree string, err error) {
+// An overtakeCandidate belongs to one evaluation of a request against one base.
+type overtakeCandidate struct {
+	tree        string
+	plan        *plan
+	needsChecks bool
+}
+
+func (c *overtakeCandidate) ready() bool {
+	return c != nil && !c.needsChecks
+}
+
+// with merges a candidate and plans its checks. A candidate that needs more
+// checks can still be used for a preview.
+func (o *overtaking) with(commit string, q Request, running map[EvidenceKey]bool) (*overtakeCandidate, error) {
 	tree, why, err := o.repo.merge(commit, q.SHA, o.branch)
 	if err != nil || why != "" {
-		return "", "", err
+		return nil, err
 	}
+	p, err := o.planCandidate(commit, q, tree)
+	if err != nil || p == nil {
+		return nil, err
+	}
+	needsChecks := slices.ContainsFunc(p.checks, func(c plannedCheck) bool {
+		return !running[c.key] && (c.evidence == "" || o.doubts(c))
+	})
+	return &overtakeCandidate{tree: tree, plan: p, needsChecks: needsChecks}, nil
+}
+
+func (o *overtaking) planCandidate(commit string, q Request, tree string) (*plan, error) {
 	config, err := o.repo.config(tree)
 	if err != nil {
-		return "", "", nil // landing it says what is wrong
+		return nil, nil // landing it says what is wrong
 	}
 	stage, err := config.Stage(o.stage)
 	if err != nil || stage.Environment != "" {
-		return "", "", nil
+		return nil, nil
 	}
-	if merged, err = o.repo.commitLanding(tree, commit, q, 0, nil); err != nil {
-		return "", "", err
-	}
-	p, err := o.planCommit(merged, config, stage)
+	tip, err := o.repo.commitLanding(tree, commit, q, 0, nil)
 	if err != nil {
-		return "", "", err
+		return nil, err
 	}
-	if slices.ContainsFunc(p.checks, func(c plannedCheck) bool {
-		return !running[c.key] && (c.evidence == "" || o.doubts(c))
-	}) {
-		return "", "", nil
-	}
-	return merged, tree, nil
+	return o.planCommit(tip, config, stage)
 }

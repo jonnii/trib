@@ -120,3 +120,30 @@ func TestLandSaysThatLandingIsOff(t *testing.T) {
 		t.Errorf("%v\n%s", err, a.out)
 	}
 }
+
+func TestPlanningUsesPublishedStageTimingsAfterRestart(t *testing.T) {
+	f := newFixture(t)
+	var rep Report
+	for _, seconds := range []float64{9, 1, 4} {
+		rep.Timings = append(rep.Timings, Timing{By: "run", Checks: []CheckTime{{"good", "passed", seconds}, {"good", "failed", 99}}}, Timing{By: "clean", Checks: []CheckTime{{"good", "passed", 90}}})
+	}
+	data, err := json.Marshal(rep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.repo.publish(t.Context(), protocol.Live+"fast", string(data), false); err != nil {
+		t.Fatal(err)
+	}
+	watcher := newTrib(f.repo, f.backend, f.out)
+	watcher.live = &reporter{}
+	p, err := watcher.look(t.Context(), "main", "fast", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.checks) != 1 || p.checks[0].typical != 4 || p.checks[0].evidence != "" || len(p.timings) != 0 {
+		t.Fatalf("plan took more than the estimate from the report: %+v", p)
+	}
+	if got := watcher.live.runDuration("other", "good"); got != 0 {
+		t.Fatalf("another stage inherited %v seconds", got)
+	}
+}

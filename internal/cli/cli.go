@@ -23,20 +23,26 @@ func Main() {
 		signals = append(signals, syscall.SIGTERM)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), signals...)
-	defer stop()
 	err := run(ctx, os.Args[1:], os.Stdout)
+	stop()
+	if code := exitCode(err); code != 0 {
+		fmt.Fprintln(os.Stderr, "trib:", err)
+		os.Exit(code)
+	}
+}
+
+// exitCode distinguishes an unsuccessful result (1) from an error running
+// the command (2) and work that continues after the caller stops waiting (3).
+func exitCode(err error) int {
 	switch {
-	case err == nil:
-	case errors.Is(err, flag.ErrHelp):
+	case err == nil, errors.Is(err, flag.ErrHelp):
+		return 0
 	case errors.Is(err, engine.ErrChecksFailed), errors.Is(err, engine.ErrReturned), errors.Is(err, engine.ErrRefused), errors.Is(err, engine.ErrAdapter):
-		fmt.Fprintln(os.Stderr, "trib:", err)
-		os.Exit(1)
+		return 1
 	case errors.Is(err, engine.ErrWaiting), errors.Is(err, engine.ErrChecking), errors.Is(err, engine.ErrPromoting):
-		fmt.Fprintln(os.Stderr, "trib:", err)
-		os.Exit(3)
+		return 3
 	default:
-		fmt.Fprintln(os.Stderr, "trib:", err)
-		os.Exit(2)
+		return 2
 	}
 }
 
@@ -107,6 +113,8 @@ var commands = []command{
       -hotfix production                 put it on top of what that stage runs, instead of
                                          on main, and wait for that; trib then merges it
                                          into main too
+      -answer "..."                      answer a question that the stage asks about
+                                         hotfixes; once for each, in their order
       -no-wait                           don't wait for a stack or a hotfix either
 `, landCommand},
 	{"prioritize", `  trib prioritize [-ref main] [branch]   put a change before all others in the queue, only

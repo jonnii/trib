@@ -52,6 +52,13 @@ func (t *Trib) Land(ctx context.Context, target string, opts LandOptions) error 
 		return err
 	}
 	t.tellCameBack(t.out, target, branch)
+	if remote, err := t.repo.ref(protocol.Branches + branch); err != nil {
+		return err
+	} else if remote != "" && remote != head {
+		if head, err = t.repo.recoverLegacy(branch, target, head, remote); err != nil {
+			return err
+		}
+	}
 	if !opts.Again && opts.Title == "" {
 		if back, err := t.repo.returned(target, branch, head); err != nil {
 			return err

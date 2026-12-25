@@ -58,6 +58,7 @@ a { color: var(--link); }
 .offer .top { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
 .offer li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .375rem 0; overflow-wrap: anywhere; }
 .offer .fold { flex: none; }
+.caution { color: var(--hotfix); font-size: var(--small); }
 .offer .from { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .5rem; }
 .offer .from .label { min-height: 0; padding: 0; cursor: default; font-size: var(--text); }
 .offer .title { font-size: var(--text); font-weight: 500; }
@@ -143,7 +144,7 @@ h2 { font-size: 1rem; line-height: 1.4; }
 #work.picked #list > h2:first-child { min-height: 2.25rem; }
 #list > * + h2 { margin-top: 1.5rem; }
 .none { padding: .75rem 0; color: var(--quiet); font-size: var(--text); }
-#list summary { min-height: 44px; }
+#list summary { min-height: 44px; overflow-wrap: anywhere; }
 .piece { overflow-wrap: anywhere; }
 #list .piece > summary { display: grid; grid-template-columns: 1.375rem minmax(0, 1fr) auto; column-gap: .375rem; align-items: baseline; align-content: center; padding: .375rem 0; border-radius: var(--round); color: inherit; font-size: var(--text); }
 .piece .time { grid-area: 1 / 3; }

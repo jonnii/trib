@@ -20,7 +20,7 @@ type previewBackend interface {
 
 // tryPreview runs after the normal approval and dependency filters. Never
 // speculate about a conflict, a hotfix, or a change to check configuration.
-func (o *overtaking) tryPreview(batch string, q Request) {
+func (o *overtaking) tryPreview(batch string, q Request, candidate *overtakeCandidate) {
 	if !o.lookahead || o.preview != nil || o.clean || o.ask.Err() != nil || o.report.Checking == nil || q.id() == o.report.Checking.Request || slices.Contains(o.report.With, q.id()) || len(q.mends) > 0 || q.reverts != "" || len(q.restores) > 0 {
 		return
 	}
@@ -28,46 +28,49 @@ func (o *overtaking) tryPreview(batch string, q Request) {
 	if !ok || !pool.spare() {
 		return
 	}
-	tree, why, err := o.repo.merge(batch, q.SHA, o.branch)
-	if err != nil || why != "" {
+	// Overtaking may already have merged and planned this exact candidate
+	// before finding that it needs checks. Reuse that plan in this evaluation.
+	var tree string
+	if candidate != nil {
+		tree = candidate.tree
+	} else {
+		var why string
+		var err error
+		tree, why, err = o.repo.merge(batch, q.SHA, o.branch)
+		if err != nil || why != "" {
+			return
+		}
+	}
+	if _, err := o.repo.git("diff", "--quiet", batch, tree, "--", "trib.yaml"); err != nil {
 		return
 	}
-	if _, err = o.repo.git("diff", "--quiet", batch, tree, "--", "trib.yaml"); err != nil {
-		return
-	}
-	config, err := o.repo.config(tree)
-	if err != nil {
-		return
-	}
-	stage, err := config.Stage(o.stage)
-	if err != nil || stage.Environment != "" {
-		return
-	}
-	tip, err := o.repo.commitLanding(tree, batch, q, 0, nil)
-	if err != nil {
-		return
-	}
-	plan, err := o.planCommit(tip, config, stage)
-	if err != nil {
-		return
+	var p *plan
+	if candidate != nil {
+		p = candidate.plan
+	} else {
+		var err error
+		p, err = o.planCandidate(batch, q, tree)
+		if err != nil || p == nil {
+			return
+		}
 	}
 	// Try the shortest check first, making it likelier to finish before the
 	// current batch. Don't run anything already covered by this batch.
 	var pick *plannedCheck
 	var duration float64
-	for i, c := range plan.checks {
+	for i, c := range p.checks {
 		if c.evidence != "" || o.runs[c.key] || o.doubts(c) {
 			continue
 		}
-		d := typicalDuration(c.name, plan.timings)
+		d := c.typical
 		if pick == nil || d > 0 && (duration == 0 || d < duration) {
-			pick, duration = &plan.checks[i], d
+			pick, duration = &p.checks[i], d
 		}
 	}
 	if pick == nil {
 		return
 	}
-	job, err := o.job(*pick, tip)
+	job, err := o.job(*pick, p.target)
 	if err != nil {
 		return
 	}

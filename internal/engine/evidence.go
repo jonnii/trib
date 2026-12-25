@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -78,9 +79,11 @@ func parseTrailers(message string) []evidence {
 
 // pastCommit is a commit in recent history.
 type pastCommit struct {
-	sha, tree, date string
-	parents         []string
-	message         string
+	sha, tree string
+	when      time.Time
+	proofs    []evidence
+	parents   []string
+	message   string
 }
 
 // mostPast is how many commits recent history has.
@@ -92,28 +95,76 @@ func recent(ref string) []string {
 }
 
 // past lists the recent history of a commit, itself first.
-func (r Repo) past(ref string) ([]pastCommit, error) {
+func (r Repo) past(ref string) ([]*pastCommit, error) {
 	out, err := r.git(recent(ref)...)
-	return parsePast(out), err
+	return parsedHistory.parse(out), err
 }
 
 // mentions says whether a trailer may be in the history of a commit. It is there to not
 // search a history for something that most don't have.
 func (r Repo) mentions(ref, trailer string) bool {
 	past, err := r.past(ref)
-	return err != nil || len(past) == mostPast || slices.ContainsFunc(past, func(c pastCommit) bool {
+	return err != nil || len(past) == mostPast || slices.ContainsFunc(past, func(c *pastCommit) bool {
 		return strings.Contains(c.message, trailer+":")
 	})
 }
 
-func parsePast(out string) (past []pastCommit) {
+// Git still chooses membership and order on every history read. Share only
+// immutable records, keyed by the complete log entry so even a change to
+// shallow parents or replacement objects produces a different answer.
+var parsedHistory historyIndex
+
+const historyBytes = 8 << 20
+
+type historyIndex struct {
+	mu      sync.Mutex
+	entries map[string]*pastCommit
+	bytes   int
+}
+
+func (h *historyIndex) parse(out string) (past []*pastCommit) {
 	for entry := range strings.SplitSeq(out, "\x00") {
-		f := strings.SplitN(strings.TrimPrefix(entry, "\n"), "\n", 5)
-		if len(f) == 5 {
-			past = append(past, pastCommit{f[0], f[1], f[3], strings.Fields(f[2]), strings.TrimSpace(f[4])})
+		if entry = strings.TrimPrefix(entry, "\n"); entry != "" {
+			if c := h.lookup(entry); c != nil {
+				past = append(past, c)
+			}
 		}
 	}
 	return past
+}
+
+func (h *historyIndex) lookup(entry string) *pastCommit {
+	h.mu.Lock()
+	c := h.entries[entry]
+	h.mu.Unlock()
+	if c != nil {
+		return c
+	}
+
+	// A single retained commit must not keep the entire log alive.
+	entry = strings.Clone(entry)
+	f := strings.SplitN(entry, "\n", 5)
+	if len(f) != 5 {
+		return nil
+	}
+	when, _ := time.Parse(time.RFC3339, f[3])
+	message := strings.TrimSpace(f[4])
+	c = &pastCommit{sha: f[0], tree: f[1], parents: strings.Fields(f[2]), when: when, message: message, proofs: parseTrailers(message)}
+	if len(entry) > historyBytes {
+		return c
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if old := h.entries[entry]; old != nil {
+		return old
+	}
+	if h.entries == nil || len(h.entries) >= 4*mostPast || h.bytes+len(entry) > historyBytes {
+		h.entries = make(map[string]*pastCommit)
+		h.bytes = 0
+	}
+	h.entries[entry] = c
+	h.bytes += len(entry)
+	return c
 }
 
 // evidence maps each key recorded in recent history to the commit recording it. It
@@ -127,11 +178,11 @@ func (r Repo) evidence(ref string) (found map[EvidenceKey]string, timings []Timi
 	for _, c := range past {
 		commit, message := c.sha, c.message
 		timing := Timing{Commit: commit, By: "commit"}
-		timing.Time, _ = time.Parse(time.RFC3339, c.date)
+		timing.Time = c.when
 		if strings.Contains(message, "\n"+landedTrailer+": ") {
 			timing.By = "land"
 		}
-		for _, e := range parseTrailers(message) {
+		for _, e := range c.proofs {
 			if _, ok := found[e.key]; ok {
 				continue // a squash or cherry-pick repeats the same evidence
 			}

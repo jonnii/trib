@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"io"
 	"os"
 	"runtime"
 	"time"
@@ -73,7 +74,7 @@ func verifyCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 		return errors.New("-quarantine needs -land")
 	}
 
-	t, err := engine.Open(".", os.Stdout, engine.Options{
+	t, err := engine.Open(".", serviceOutput(flags.Name()), engine.Options{
 		Jobs: jobs, Groups: groups, Ahead: ahead, CheckUser: checkUser, Local: local, Revert: reverting,
 		Quarantine: quarantining, Clean: clean, CleanEvery: cleanEvery, Drain: drain, Lookahead: lookahead,
 	})
@@ -109,4 +110,16 @@ func verifyCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 		return t.Run(ctx, ref, stage)
 	}
 	return t.Watch(ctx, ref, stage, every, landing)
+}
+
+func serviceOutput(command string) io.Writer {
+	if os.Getenv("TRIB_LOG_FORMAT") == "json" {
+		switch command {
+		case "watch":
+			return engine.ServiceOutput(os.Stdout, "watcher")
+		case "work":
+			return engine.ServiceOutput(os.Stdout, "worker")
+		}
+	}
+	return os.Stdout
 }
