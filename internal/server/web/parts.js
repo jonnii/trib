@@ -184,14 +184,16 @@ function ask(n) {
     if (n.piece) go.dataset.piece = n.piece.name;
   }
   go.dataset.key = n.key;
-  return el("li", "", el("div", "", el("h3", "", n.title), el("p", "detail", n.note)), go);
+  const dot = el("i", `dot ${n.pull ? "review" : "trouble"}`);
+  dot.setAttribute("aria-hidden", "true");
+  return el("li", "", dot, el("div", "", el("h3", "", n.title), el("p", "detail", n.note)), go);
 }
 
 export function asks(all) {
   if (!all.length) return [];
   const rest = all.length - asksAtFirst(), open = view.open.has("asks");
   const fold = rest > 0 ? button(open ? "Show fewer" : `Show ${rest} more`, "asks") : null;
-  return [el("h2", "", `Needs attention · ${all.length}`,
+  return [el("h2", "", "Needs attention", el("span", "number", ` ${all.length}`),
     all.length > 1 && all.some(n => n.piece?.above.length) ? el("span", "detail", " biggest blocker first") : null),
   el("ul", "", ...(open ? all : all.slice(0, asksAtFirst())).map(ask)), fold];
 }

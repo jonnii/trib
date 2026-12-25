@@ -102,6 +102,18 @@ the proposed next step before proceeding.
 there in light, dark and at phone width. When you add a part or a new state of one, add it to
 `internal/server/web/components/components.js`, with its data in `samples.js` beside that.
 
+The design rests on four things. Sizes, gaps and colors are variables at the top of `page.css`;
+use those instead of new numbers.
+
+- **Contrast.** What people look for is large, bold or black, and what is said about it is small
+  and gray. Color has a meaning, so only the words that say what failed are red. Text has a
+  contrast of at least 4.5:1, and what people can press or type in at least 3:1.
+- **Repetition.** A line is a dot, a title, and below or beside it who and what happened, in
+  every list. Only a promotion is a filled button.
+- **Alignment.** Dots, text and times are at the same places in every list.
+- **Positioning.** What belongs together is closer than what doesn't: `--near`, `--beside`,
+  `--apart` and `--far`.
+
 ## Add a setting to trib.yaml
 
 List it in `internal/config/settings.go`, and say there whether a version that doesn't know it

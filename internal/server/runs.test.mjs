@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-const { headlineOf, noteOf, outcomeOf, runOf } = await import("./web/runs.js");
+const { aside, headlineOf, noteOf, outcomeOf, runOf } = await import("./web/runs.js");
 
 // Three pieces of work fail together. The first of them lands by itself, one is broken, and
 // the last is tried again later, with nothing to say that it was split off.
@@ -48,4 +48,13 @@ test("a run that is under way or handed work back says so", () => {
   assert.equal(headlineOf(of("4")), "Checking C");
   assert.equal(headlineOf(of("3")), "B: test failed");
   assert.equal(outcomeOf(of("3").work[0], of("3")), "handed back");
+});
+
+test("what happened to work is said apart from its title and branch", () => {
+  const title = "Round totals", branch = "cart/total";
+  assert.equal(aside("landed: Round totals (cart/total) as 00010001, after 2m", title, branch), "landed as 00010001, after 2m");
+  assert.equal(aside("handed back: Round totals (cart/total): test failed", title, branch), "handed back: test failed");
+  assert.equal(aside("started: Round totals (cart/total)", title, branch), "started");
+  assert.equal(aside("Round totals passed, to land next", title), "passed, to land next");
+  assert.equal(aside("soak: 00010001 passed", title, branch), "");
 });
