@@ -9,8 +9,8 @@ import (
 // One manifest uses the same reports for its proofs and warnings. Passes
 // are read on demand because older commits can have different stages.
 type manifestHistory struct {
-	line    []string          // first-parent history, newest first
-	found   map[string]string // evidence by check key at the tip under consideration
+	line    []string               // first-parent history, newest first
+	found   map[EvidenceKey]string // evidence by check key at the tip under consideration
 	reports map[string]Report
 	runs    map[stageRun]*Timing
 	passes  map[string]stagePasses

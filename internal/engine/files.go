@@ -19,7 +19,7 @@ type input struct {
 	note   string // why they aren't, if it declares some
 }
 
-func (in input) key(c plannedCheck) string { return evidenceKey(in.tree, c.Command()) }
+func (in input) key(c plannedCheck) EvidenceKey { return evidenceKey(in.tree, c.Command()) }
 
 // inputTTL is how long inputs are remembered. Nothing refers to the commits they are
 // in, so git deletes those after some weeks.

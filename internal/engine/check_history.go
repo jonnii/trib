@@ -8,13 +8,13 @@ import (
 // checkHistory belongs to a single watcher or staged commit attempt.
 // Callers serialize updates from concurrent checks in checkRun.execute.
 type checkHistory struct {
-	passed map[string]time.Duration
-	failed map[string]failures
+	passed map[EvidenceKey]time.Duration
+	failed map[EvidenceKey]failures
 }
 
-func (h *checkHistory) recordPass(key string, took time.Duration) {
+func (h *checkHistory) recordPass(key EvidenceKey, took time.Duration) {
 	if h.passed == nil {
-		h.passed = make(map[string]time.Duration)
+		h.passed = make(map[EvidenceKey]time.Duration)
 	}
 	h.passed[key] = took
 }
@@ -36,7 +36,7 @@ func (h *checkHistory) learn(from checkHistory) {
 	}
 	for key, f := range from.failed {
 		if h.failed == nil {
-			h.failed = map[string]failures{}
+			h.failed = map[EvidenceKey]failures{}
 		}
 		if f.count > h.failed[key].count {
 			h.failed[key] = f
@@ -58,7 +58,7 @@ func (h *checkHistory) recordFailure(c plannedCheck, output string) {
 		return
 	}
 	if h.failed == nil {
-		h.failed = map[string]failures{}
+		h.failed = map[EvidenceKey]failures{}
 	}
 	h.failed[c.key] = failures{h.failed[c.key].count + 1, tail(output)}
 }

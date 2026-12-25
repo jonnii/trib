@@ -35,7 +35,7 @@ func TestIdleWorkerPreview(t *testing.T) {
 	})
 	l := &lander{Trib: b.Trib, branch: "main"}
 	l.report.Checking = &Verdict{Request: "first"}
-	o := &overtaking{lander: l, ask: ctx, runs: map[string]bool{}}
+	o := &overtaking{lander: l, ask: ctx, runs: map[EvidenceKey]bool{}}
 	o.tryPreview(ref, q)
 	if o.preview != nil {
 		t.Fatal("enabled by default")

@@ -27,7 +27,7 @@ func TestDisprovedEvidenceCountsAgainOnceItPassesFromNothing(t *testing.T) {
 	stop()
 	config, _ := b.repo.config(head)
 	planned := func(on *Trib) plannedCheck {
-		checks, err := on.planChecks(config, config.Stages[0], head, map[string]string{key: head})
+		checks, err := on.planChecks(config, config.Stages[0], head, map[EvidenceKey]string{key: head})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -2,26 +2,24 @@ package engine
 
 import (
 	"fmt"
-
 	"slices"
-
 	"time"
 )
 
 // Disproof is evidence that turned out to be wrong: the check passed, and then failed from
 // nothing on the same commit.
 type Disproof struct {
-	Check  string    `json:"check"`
-	Key    string    `json:"key"`
-	Commit string    `json:"commit"`
-	Time   time.Time `json:"time"`
+	Check  string      `json:"check"`
+	Key    EvidenceKey `json:"key"`
+	Commit string      `json:"commit"`
+	Time   time.Time   `json:"time"`
 }
 
 // Flake is a check that failed and then passed with the same evidence key, so on the same
 // files.
 type Flake struct {
-	Check string `json:"check"`
-	Key   string `json:"key"`
+	Check string      `json:"check"`
+	Key   EvidenceKey `json:"key"`
 	// Commit is what it was about. For work that was landing, that is the work and not the
 	// merge that was checked, which nobody else has seen.
 	Commit string    `json:"commit"`
@@ -84,7 +82,7 @@ func disproving(old, wrong []Disproof) []Disproof {
 
 // disproved says whether evidence with a key turned out to be wrong for a stage, and the
 // check hasn't passed from nothing on those files since.
-func (t *Trib) disproved(stage, key string) bool {
+func (t *Trib) disproved(stage string, key EvidenceKey) bool {
 	all, ok := t.live.disproofs(stage)
 	if !ok {
 		rep, _ := t.repo.report(stage) // like what else it says, this can get lost
@@ -115,7 +113,7 @@ func (t *Trib) flakes(head string, stage Stage, reported []Flake) ([]Flake, erro
 	if err != nil {
 		return nil, err
 	}
-	all, known := []Flake{}, map[string]bool{}
+	all, known := []Flake{}, map[EvidenceKey]bool{}
 	add := func(f Flake) {
 		if !known[f.Key] && slices.Contains(stage.Checks, f.Check) {
 			known[f.Key] = true

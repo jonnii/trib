@@ -199,6 +199,9 @@ func (t *Trib) answer(ctx context.Context, target, branch, request string, progr
 		say("waiting: " + mine.Why + "\nonce it is approved, it lands by itself, so nobody has to wait here")
 	case q.Stopped != nil && mine.State != "checking":
 		say("your work stays queued, but " + q.Stopped.String())
+	case mine.State == "held" && len(mine.Checks) > 0:
+		// Whoever waits can begin to mend it.
+		say(strings.TrimSpace(mine.Why + "\n\n" + strings.TrimSpace(mine.Log)))
 	case mine.State == "held":
 		say("waiting: " + mine.Why)
 	case mine.State == "checking" || ahead > 0:

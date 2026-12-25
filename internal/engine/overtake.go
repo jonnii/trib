@@ -14,11 +14,11 @@ const overtakeEvery = 3 * time.Second
 type overtaking struct {
 	preview *previewCheck
 	*lander
-	head  string          // where the branch is now
-	batch string          // the batch, merged with all that has overtaken it
-	runs  map[string]bool // the evidence that the batch will have if it passes
-	seen  map[string]bool // what couldn't overtake, by request and head
-	count int             // how much has landed
+	head  string               // where the branch is now
+	batch string               // the batch, merged with all that has overtaken it
+	runs  map[EvidenceKey]bool // the evidence that the batch will have if it passes
+	seen  map[string]bool      // what couldn't overtake, by request and head
+	count int                  // how much has landed
 	quit  chan struct{}
 	ask   context.Context // ends when the batch doesn't have to wait any more
 	done  chan struct{}
@@ -28,7 +28,7 @@ type overtaking struct {
 // to run. That takes checks that declare their files, since the others have to run
 // again after any change. The returned function stops it and gives the branch's newest commit.
 func (l *lander) overtake(ctx context.Context, head, batch string, checks []plannedCheck) (stop func() string) {
-	o := &overtaking{lander: l, head: head, batch: batch, runs: map[string]bool{}, seen: map[string]bool{},
+	o := &overtaking{lander: l, head: head, batch: batch, runs: map[EvidenceKey]bool{}, seen: map[string]bool{},
 		quit: make(chan struct{}), done: make(chan struct{})}
 	ask, stopAsking := context.WithCancel(ctx)
 	o.ask = ask
@@ -46,7 +46,11 @@ func (l *lander) overtake(ctx context.Context, head, batch string, checks []plan
 	go func() {
 		defer close(o.done)
 		for {
-			if err := o.look(ctx); err != nil {
+			err := o.settleBeside(ctx)
+			if err == nil {
+				err = o.look(ctx)
+			}
+			if err != nil {
 				if ctx.Err() == nil {
 					fmt.Fprintf(l.out, "can't land anything ahead of what is being checked: %v\n", err)
 				}
@@ -57,6 +61,7 @@ func (l *lander) overtake(ctx context.Context, head, batch string, checks []plan
 				return
 			case <-ctx.Done():
 				return
+			case <-l.probed:
 			case <-time.After(overtakeEvery):
 			}
 			if err := l.repo.fetch(ctx, l.branch); err != nil {
@@ -79,13 +84,21 @@ func (l *lander) keepAsking(ctx context.Context, cancel func(), head string) (st
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		for l.report.Pulls != nil {
+		for l.report.Pulls != nil || len(l.probes) > 0 {
+			if err := l.settleBeside(ctx); err != nil {
+				if ctx.Err() == nil {
+					fmt.Fprintf(l.out, "can't hand back what failed while checks run: %v\n", err)
+				}
+				return
+			}
 			select {
 			case <-ctx.Done():
 				return
+			case <-l.probed:
+				continue
 			case <-time.After(overtakeEvery):
 			}
-			if !l.page.asksPulls(l.askPulls.at) {
+			if l.report.Pulls == nil || !l.page.asksPulls(l.askPulls.at) {
 				continue
 			}
 			err := l.lookAtPulls(ctx, head)
@@ -100,6 +113,18 @@ func (l *lander) keepAsking(ctx context.Context, cancel func(), head string) (st
 		<-done
 		return head
 	}
+}
+
+// settleBeside hands back what probes are done with while other work is being checked. If
+// the line has to stop, that waits until those checks are over.
+func (l *lander) settleBeside(ctx context.Context) error {
+	if len(l.probes) == 0 {
+		return nil
+	}
+	if stop, err := l.settle(); err != nil || stop != nil {
+		return err
+	}
+	return l.publish(ctx)
 }
 
 func (l *lander) lookAtPulls(ctx context.Context, head string) error {
@@ -202,7 +227,7 @@ func (o *overtaking) look(ctx context.Context) error {
 
 // with merges work into a commit. It returns nothing if that conflicts, or if the result
 // would need a check to run other than those that already do.
-func (o *overtaking) with(commit string, q Request, running map[string]bool) (merged, tree string, err error) {
+func (o *overtaking) with(commit string, q Request, running map[EvidenceKey]bool) (merged, tree string, err error) {
 	tree, why, err := o.repo.merge(commit, q.SHA, o.branch)
 	if err != nil || why != "" {
 		return "", "", err

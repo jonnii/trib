@@ -219,7 +219,7 @@ func (t *Trib) extents(head string, config *Config, q *Queue) error {
 		if on != "" {
 			below = u.reach(u.tips[on])
 		}
-		found := map[string]string{}
+		found := map[EvidenceKey]string{}
 		for commit := range u.reach(tip) {
 			c := changes[commit]
 			for _, p := range c.proves {

@@ -31,7 +31,7 @@ func (r Repo) remembered() (checkHistory, error) {
 	}
 	for line := range strings.Lines(string(data)) {
 		if key, ok := strings.CutPrefix(strings.TrimSpace(line), failedNote); ok {
-			history.recordFailure(plannedCheck{key: key}, "")
+			history.recordFailure(plannedCheck{key: EvidenceKey(key)}, "")
 		}
 	}
 	return history, nil

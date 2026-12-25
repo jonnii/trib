@@ -31,6 +31,18 @@ type checkRun struct {
 	*Trib
 	persist   bool
 	onFailure func(check string)
+	// grace is how long the other checks still get after one has failed, or as long as the
+	// run took until then, if that is more. So whoever has to mend it hears about whatever
+	// fails about as quickly. Zero lets every check finish.
+	grace time.Duration
+}
+
+// failGrace is that for work that is about to land.
+const failGrace = 10 * time.Second
+
+// runLanding runs checks that decide whether work can land, which it can't if any fails.
+func (t *Trib) runLanding(ctx context.Context, commit string, checks []plannedCheck, note func(int, func(*CheckStatus))) ([]string, error) {
+	return checkRun{Trib: t, grace: t.grace}.execute(ctx, commit, checks, note)
 }
 
 func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCheck, note func(int, func(*CheckStatus))) ([]string, error) {
@@ -42,7 +54,24 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 		twice    = true
 		printed  strings.Builder
 		trailers = make([]string, len(checks))
+		started  = time.Now()
+		cut      bool // the checks that still run are stopped
+		stopped  []string
 	)
+	whole := ctx
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	hurry := func() { // needs the lock
+		if t.grace == 0 || len(failed) != 1 {
+			return
+		}
+		time.AfterFunc(max(t.grace, time.Since(started)), func() {
+			mu.Lock()
+			defer mu.Unlock()
+			cut = true
+			cancel()
+		})
+	}
 	if note == nil {
 		note = func(int, func(*CheckStatus)) {}
 	}
@@ -128,6 +157,12 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 			}
 			mu.Lock()
 			defer mu.Unlock()
+			if err != nil && cut && whole.Err() == nil {
+				stopped = append(stopped, c.name)
+				fmt.Fprintf(t.out, "  stop  %-12s because %s failed\n", c.name, strings.Join(names(failed), ", "))
+				note(i, func(s *CheckStatus) { s.State, s.Started = CheckStateWaiting, nil })
+				return
+			}
 			if err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", c.name, err))
 				note(i, func(s *CheckStatus) { s.State, s.Started = CheckStateWaiting, nil })
@@ -137,6 +172,7 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 			if !res.Passed {
 				word, state, failed = "FAIL", CheckStateFailed, append(failed, c)
 				twice = twice && res.Twice
+				hurry()
 			}
 			note(i, func(s *CheckStatus) { s.State, s.Seconds = state, res.Run.Seconds() })
 			if res.Passed {
@@ -161,7 +197,7 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 				fmt.Fprintf(&printed, "%s:\n%s\n", c.name, output.Bytes())
 				t.history.recordFailure(c, output.String())
 				if t.persist {
-					if err := t.repo.remember(failedNote + c.key); err != nil {
+					if err := t.repo.remember(failedNote + string(c.key)); err != nil {
 						fmt.Fprintf(t.out, "        couldn't note that it failed: %v\n", err)
 					}
 				}
@@ -194,7 +230,8 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 		return nil, errors.Join(errs...)
 	}
 	if len(failed) > 0 {
-		return nil, &failure{failed, printed.String(), twice}
+		slices.Sort(stopped)
+		return nil, &failure{failed, printed.String(), twice, stopped}
 	}
 	return trailers, nil
 }
