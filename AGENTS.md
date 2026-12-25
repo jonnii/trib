@@ -107,6 +107,9 @@ what breaks the rules below. What it measures is in `components/design.js`, and 
 address shows the same on the page. `/components/whole.html?state=busy` is the whole page in one
 of the states of `samples.js`.
 
+What several views draw goes in `internal/server/web/parts/`, a file for each part with its
+styles beside it. A part draws what it is given and knows nothing about queues or promotions.
+
 The design rests on four things. Sizes, gaps and colors are variables at the top of `page.css`;
 use those instead of new numbers.
 
@@ -114,7 +117,8 @@ use those instead of new numbers.
   and gray. Color has a meaning, so only the words that say what failed are red. Text has a
   contrast of at least 4.5:1, and what people can press or type in at least 3:1.
 - **Repetition.** A line is a dot, a title, and below or beside it who and what happened, in
-  every list. Only a promotion is a filled button.
+  every list. It takes one row where there is room, and two if somebody should read what it says.
+  Draw it with `parts/line.js`. Only a promotion is a filled button.
 - **Alignment.** Dots, text and times are at the same places in every list.
 - **Positioning.** What belongs together is closer than what doesn't: `--near`, `--beside`,
   `--apart` and `--far`.

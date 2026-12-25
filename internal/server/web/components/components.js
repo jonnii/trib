@@ -5,6 +5,7 @@
 // draws it: it returns nodes, or puts them in the box that it is given if it has to measure them.
 import * as events from "../events.js";
 import { dot } from "../flow.js";
+import { dot as sign, line } from "../parts/line.js";
 import { listMatches, listStretch, matcher, overview } from "../lists.js";
 import { logOf } from "../log.js";
 import { strandedFixes } from "../hotfixes.js";
@@ -23,8 +24,13 @@ import { answered, ago, busy, diff, events as happened, manifest, marks, pool, p
 
 const text = async path => (await fetch(path)).text();
 const [css, html] = await Promise.all([text("../page.css"), text("../index.html")]);
-const sheet = new CSSStyleSheet();
-sheet.replaceSync(css);
+// A sheet made here leaves out what page.css imports, so those are put before it.
+const imported = await Promise.all([...css.matchAll(/^@import "(.+)";$/gm)].map(([, path]) => text(`../${path}`)));
+const sheets = [...imported, css.replace(/^@import .*$/gm, "")].map(rules => {
+  const made = new CSSStyleSheet();
+  made.replaceSync(rules);
+  return made;
+}), sheet = sheets.at(-1);
 const page = new DOMParser().parseFromString(html, "text/html");
 for (const image of page.images) image.setAttribute("src", `../${image.getAttribute("src")}`);
 
@@ -115,6 +121,8 @@ const review = (data, more, ...acts) => async () => {
 };
 const button = (className, label, change) => Object.assign(el("button", className, label), { type: "button", ...change });
 
+const lined = what => () => listed([line("div", what)]);
+
 const quiet = snapshot;
 const manyLeft = () => busy((d, { queue }) => { for (const r of queue.requests) if (r.state === "returned") r.since = ago(20000); queue.branches.push(...toReview()); });
 
@@ -134,6 +142,11 @@ const components = [
       ["Search, filled in", () => own("#find", n => { n.setAttribute("value", "basket"); })],
       ["Whose work stands out", () => own("#me", n => n.append(new Option("Highlight my work"), new Option("Highlight ann")))],
       ["Order of a list", () => own("#by")]] },
+    { name: "Line", about: "One thing in a list. It takes one row where there is room, and two if somebody should read what it says.", code: "parts/line.js", examples: [
+      ["Quiet", lined({ sign: sign("ready"), title: "Send mail from a queue", by: "kim · 2 commits", time: "6m" })],
+      ["Loud", lined({ sign: sign("back trouble"), title: "Read stock from the new API", by: "lee · test failed", time: "12m", loud: true })],
+      ["With something to press", () => place("section", "asks", line("div", { sign: sign("review"), title: "Add a search box to the header", heading: true, by: "ann · waiting 40m", end: button("go", "Review #32"), loud: true }))],
+      ["Too long for its row", lined({ sign: sign("draft"), title: "Let people pay with their phone at checkout, in every country where we sell something", by: "kim · started · pay/wallet", time: "10:46 AM" })]] },
     { name: "Folded text", about: "What is hidden until people ask for it.", code: "lists.js more", examples: [
       ["Closed", () => own("#key")], ["Open", () => own("#key", n => { n.open = true; })]] },
     { name: "Checks", about: "Beside each other, because most of them only passed.", code: "parts.js checksOf", examples: [["All states", () => checksOf([
@@ -268,7 +281,7 @@ function example([name, make]) {
   return [node, async () => {
     for (const theme of chosen.theme === "both" ? ["light", "dark"] : [chosen.theme]) {
       const frame = el("div", `frame ${theme}`.trim()), root = frame.attachShadow({ mode: "open" }), box = el("div", "");
-      root.adoptedStyleSheets = [sheet];
+      root.adoptedStyleSheets = sheets;
       root.append(box);
       frames.append(frame);
       try {

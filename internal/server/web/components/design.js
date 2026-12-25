@@ -77,9 +77,9 @@ function repetition(root) {
 
 // What stands at the same place in every list, and where that is taken from.
 const edges = [
-  ["dots", "#asks .dot, #list .piece .dot, #happened .knot", box => (box.left + box.right) / 2],
-  ["titles", "#asks h3, #list .piece:not(.change) .title, #happened li:not(ol li) > * .text", box => box.left],
-  ["times", "#list .piece .time, #happened .time, #rows .time", box => box.right],
+  ["dots", ".line > .dot", box => (box.left + box.right) / 2],
+  ["titles", ":not(.change) > .line > .title", box => box.left],
+  ["times", ".line > .time, #rows .time", box => box.right],
 ];
 
 function alignment(root) {
@@ -88,6 +88,12 @@ function alignment(root) {
     const at = [...root.querySelectorAll(where)].filter(shown).map(node => [edge(node.getBoundingClientRect()), node]);
     const odd = at.find(([x]) => Math.abs(x - at[0][0]) > near);
     if (odd) found.push(`Alignment: the ${what} of ${called(at[0][1].closest("li, details, .piece, .row") ?? at[0][1])} and ${called(odd[1].closest("li, details, .piece, .row") ?? odd[1])} are ${px(Math.abs(odd[0] - at[0][0]))} apart`);
+  }
+  for (const node of [...root.querySelectorAll(".line")].filter(shown)) {
+    const boxes = [...node.children].map(n => [n, n.getBoundingClientRect()]);
+    const pair = boxes.flatMap((a, i) => boxes.slice(i + 1).map(b => [a, b])).find(([[, a], [, b]]) =>
+      Math.min(a.right, b.right) - Math.max(a.left, b.left) > near && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > near);
+    if (pair) found.push(`Alignment: ${called(pair[1][0])} covers a part of ${called(pair[0][0])}`);
   }
   if (root.scrollWidth > root.clientWidth + near) found.push(`Alignment: it is ${px(root.scrollWidth - root.clientWidth)} wider than the room for it`);
   return found;

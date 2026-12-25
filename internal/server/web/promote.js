@@ -3,6 +3,7 @@
 import { skipped, waitingFixes } from "./hotfixes.js";
 import { lanesOf } from "./lanes.js";
 import { more } from "./lists.js";
+import { line } from "./parts/line.js";
 import { age, el, list, plural, short, since } from "./words.js";
 
 const looking = { stage: null };
@@ -137,13 +138,12 @@ function proven(proofs) {
 }
 
 function change(c) {
-  const d = more(`change ${c.sha}`, "",
+  const d = more(`change ${c.sha}`, line("summary", { title: c.title, time: age(since(c.time)).replace("under ", "<"),
+    by: c.gone ? "taken out again" : c.proof.some(p => p.by === "none") ? "not proven" : `${plural(c.files.length, "file")}, +${c.added} −${c.cut}` }),
     el("p", "detail", `${short(c.sha)} · ${c.made.join(" with ")}`),
     el("p", "detail", c.gone || proven(c.proof)),
     el("ul", "files", ...c.files.map(f => el("li", "", f))));
   d.className = "piece change";
-  d.firstElementChild.append(el("span", "title", c.title), el("span", "detail by", c.gone ? "taken out again" : c.proof.some(p => p.by === "none") ? "not proven" : `${plural(c.files.length, "file")}, +${c.added} −${c.cut}`),
-    el("span", "time", age(since(c.time)).replace("under ", "<")));
   return d;
 }
 
