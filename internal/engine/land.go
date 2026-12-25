@@ -106,6 +106,9 @@ func (t *Trib) await(ctx context.Context, target, branch, request string, every 
 	delay := min(time.Second, every)
 	progress := newLandProgress(t.out)
 	defer progress.clear()
+	listening, stop := context.WithCancel(ctx)
+	defer stop()
+	news := t.hearChanges(listening, target, branch)
 	for {
 		if err := t.repo.fetchQueue(ctx, target); err != nil {
 			if ctx.Err() == nil {
@@ -117,7 +120,7 @@ func (t *Trib) await(ctx context.Context, target, branch, request string, every 
 			fmt.Fprintln(t.out, "still waiting, is trib watch -land running somewhere?")
 			hinted = true
 		}
-		pause(ctx, delay)
+		news.pause(ctx, delay)
 		if ctx.Err() != nil {
 			progress.clear()
 			again := "trib land -wait 90s"

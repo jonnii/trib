@@ -391,6 +391,7 @@ func TestPullRequestsAreFollowedWhileChecksRun(t *testing.T) {
 	a.onTop("work", "origin/main", "one")
 	a.handOver()
 	trib := newTrib(b.repo, b.backend, b.out)
+	trib.overtakeEvery = 100 * time.Millisecond
 	trib.page = &pageLink{}
 	done := make(chan error, 1)
 	go func() { done <- tickWith(trib) }()

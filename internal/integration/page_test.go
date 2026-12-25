@@ -40,10 +40,10 @@ func pageRepo(t *testing.T) (*engine.Trib, string) {
 func TestPageIsOnlyForThisMachine(t *testing.T) {
 	f, _ := pageRepo(t)
 	for _, addr := range []string{":0", "0.0.0.0:0", "192.168.1.2:0", "example.com:0"} {
-		if err := server.Serve(context.Background(), f, io.Discard, "main", addr, "", false); err == nil {
+		if err := server.Serve(context.Background(), f, io.Discard, "main", addr, "", "", false); err == nil {
 			t.Errorf("served on %s without a login", addr)
 		}
-		if err := server.Serve(context.Background(), f, io.Discard, "main", addr, "guessable", false); err == nil {
+		if err := server.Serve(context.Background(), f, io.Discard, "main", addr, "guessable", "", false); err == nil {
 			t.Errorf("served on %s with a short password", addr)
 		}
 	}
@@ -87,7 +87,7 @@ func TestPageNeedsThePassword(t *testing.T) {
 	for given, want := range map[string]int{"": 401, "wrong": 401, password + "x": 401, password: 200} {
 		for _, asks := range []string{
 			"GET /", "GET /page.js", "GET /status.json", "GET /events.json", "GET /manifest.json", "GET /diff.txt", "GET /metrics",
-			"GET /live", "GET " + engine.WatchPath, "GET " + engine.AskedPath, "GET " + engine.OutputPath,
+			"GET /live", "GET " + engine.ChangesPath, "GET " + engine.WatchPath, "GET " + engine.AskedPath, "GET " + engine.OutputPath,
 			"POST " + engine.OutputPath, "POST " + engine.NewsPath, "POST /promote", "GET /hooks/forge", "GET /nothing",
 		} {
 			method, path, _ := strings.Cut(asks, " ")

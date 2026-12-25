@@ -407,6 +407,21 @@ $("list").addEventListener("change", e => {
 });
 
 $("reload").addEventListener("click", () => location.reload());
+$("sign-in-again").addEventListener("click", () => location.reload());
+
+// Whoever signed in is on the page itself, since the status is the same for everybody.
+const { person } = document.documentElement.dataset;
+$("person").hidden = !person;
+$("person").firstElementChild.textContent = person;
+$("sign-out").addEventListener("click", async () => {
+  try {
+    const reply = await fetch("sign-out", { method: "POST" });
+    if (!reply.ok) throw new Error(reply.status);
+    location.reload();
+  } catch (err) {
+    console.warn("trib: not signed out:", err);
+  }
+});
 $("close").addEventListener("click", () => show("events"));
 $("asks").addEventListener("click", e => {
   if (!e.target.closest("[data-fold]")) return;
@@ -460,6 +475,7 @@ async function poll() {
   if (told) events.fresh(draw);
   try {
     const reply = await fetch("status.json", { signal: AbortSignal.timeout(150_000) });
+    $("signed-out").hidden = !person || reply.status !== 401;
     if (!reply.ok) throw new Error(reply.status);
     data = await reply.json();
     reached = Date.now();

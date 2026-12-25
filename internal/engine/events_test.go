@@ -48,56 +48,58 @@ func inOrder(happened []string, want ...string) bool {
 
 func TestEventsOfALanding(t *testing.T) {
 	a, b := twoMachines(t)
-	a.git("switch", "-q", "-c", "work")
-	if err := a.Start(context.Background(), "main", "Add x"); err != nil {
-		t.Fatal(err)
-	}
-	stop := b.watch()
-	eventually(t, "the announcement is written down", func() bool { return inOrder(a.happened(), "work-started work") })
-	a.write("x", "")
-	a.git("commit", "-q", "-m", "add x")
-	if err := a.land(); err != nil {
-		t.Fatalf("%v\n%s", err, b.out)
-	}
-	want := []string{"work-started work", "work-handed-over work", "work-checking work", "check-started work", "check-passed work", "work-landed work", "stage-passed"}
-	eventually(t, "all of it is written down", func() bool { return inOrder(a.happened(), want...) })
+	onFakeClock(t, func(t *testing.T) {
+		a.git("switch", "-q", "-c", "work")
+		if err := a.Start(context.Background(), "main", "Add x"); err != nil {
+			t.Fatal(err)
+		}
+		stop := b.watch()
+		eventually(t, "the announcement is written down", func() bool { return inOrder(a.happened(), "work-started work") })
+		a.write("x", "")
+		a.git("commit", "-q", "-m", "add x")
+		if err := a.land(); err != nil {
+			t.Fatalf("%v\n%s", err, b.out)
+		}
+		want := []string{"work-started work", "work-handed-over work", "work-checking work", "check-started work", "check-passed work", "work-landed work", "stage-passed"}
+		eventually(t, "all of it is written down", func() bool { return inOrder(a.happened(), want...) })
 
-	a.git("switch", "-q", "-c", "bad", "origin/main")
-	a.write("broken", "")
-	a.git("commit", "-q", "-m", "break it")
-	if err := a.land(); err == nil {
-		t.Fatal("it landed")
-	}
-	want = append(want, "work-handed-over bad", "check-failed bad", "work-returned bad")
-	eventually(t, "the failure is written down", func() bool { return inOrder(a.happened(), want...) })
-	stop()
+		a.git("switch", "-q", "-c", "bad", "origin/main")
+		a.write("broken", "")
+		a.git("commit", "-q", "-m", "break it")
+		if err := a.land(); err == nil {
+			t.Fatal("it landed")
+		}
+		want = append(want, "work-handed-over bad", "check-failed bad", "work-returned bad")
+		eventually(t, "the failure is written down", func() bool { return inOrder(a.happened(), want...) })
+		stop()
 
-	// Another watcher goes on from there, and finds what it missed.
-	before := len(a.happened())
-	a.git("push", "-q", "origin", "--delete", "bad")
-	stop = b.watch()
-	eventually(t, "the deletion is written down", func() bool { return inOrder(a.happened(), append(want, "work-gone bad")...) })
-	stop()
-	for _, kind := range a.happened()[before:] {
-		if strings.HasPrefix(kind, "work-") && kind != "work-gone bad" {
-			t.Errorf("%s was written down again", kind)
+		// Another watcher goes on from there, and finds what it missed.
+		before := len(a.happened())
+		a.git("push", "-q", "origin", "--delete", "bad")
+		stop = b.watch()
+		eventually(t, "the deletion is written down", func() bool { return inOrder(a.happened(), append(want, "work-gone bad")...) })
+		stop()
+		for _, kind := range a.happened()[before:] {
+			if strings.HasPrefix(kind, "work-") && kind != "work-gone bad" {
+				t.Errorf("%s was written down again", kind)
+			}
 		}
-	}
-	var history strings.Builder
-	err := a.StreamEvents(t.Context(), "main", 0, func(events []Event) error {
-		for _, e := range events {
-			fmt.Fprintln(&history, e)
+		var history strings.Builder
+		err := a.StreamEvents(t.Context(), "main", 0, func(events []Event) error {
+			for _, e := range events {
+				fmt.Fprintln(&history, e)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, line := range []string{"started: Add x (work)\n", "landed: Add x (work) as ", "handed back: break it (bad): good failed"} {
-		if !strings.Contains(history.String(), line) {
-			t.Errorf("%q isn't in:\n%s", line, history.String())
+		for _, line := range []string{"started: Add x (work)\n", "landed: Add x (work) as ", "handed back: break it (bad): good failed"} {
+			if !strings.Contains(history.String(), line) {
+				t.Errorf("%q isn't in:\n%s", line, history.String())
+			}
 		}
-	}
+	}, a, b)
 }
 
 func TestStreamEventsFollowsOnlyNewEvents(t *testing.T) {

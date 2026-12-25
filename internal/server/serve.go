@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"io/fs"
 	"net/http"
@@ -35,6 +36,20 @@ const healthEvery = 30 * time.Second
 // versionMark is where index.html says which version of the page it belongs to.
 const versionMark = `data-version=""`
 
+// personMark is where it says who looks at it, if they signed in.
+const personMark = `data-person=""`
+
+func signedInAs(index []byte, v visitor) []byte {
+	if !v.verified {
+		return index
+	}
+	mark := `data-person="` + html.EscapeString(v.name) + `"`
+	if v.can < mayPromote {
+		mark += " data-looks"
+	}
+	return bytes.Replace(index, []byte(personMark), []byte(mark), 1)
+}
+
 // pageVersion tells versions of the page apart by its files, so that a release that changed
 // none of them isn't a new one.
 func pageVersion(files fs.FS) (string, error) {
@@ -52,24 +67,32 @@ func pageVersion(files fs.FS) (string, error) {
 
 // Serve shows a branch on a web page until ctx is cancelled. It only reads, and
 // keeps what people decide there for the trib watch that asks for it.
-// Without a password, it only listens to this machine.
-func Serve(ctx context.Context, t *engine.Trib, out io.Writer, branch, addr, password string, hosted bool) error {
+// Without a password, it only listens to this machine. signIn names the adapter that people
+// sign in with, if they don't all use that password.
+func Serve(ctx context.Context, t *engine.Trib, out io.Writer, branch, addr, password, signIn string, hosted bool) error {
 	if err := httpx.CheckPassword(password, engine.PasswordVariable); err != nil {
 		return err
 	}
-	var token string
+	var tokens map[string]string
 	if !hosted {
-		token = os.Getenv(engine.MetricsTokenVariable)
-		if token != "" && (password == "" || len(token) < httpx.MinSecretLength) {
-			return fmt.Errorf("%s requires %s and a token of at least %d characters", engine.MetricsTokenVariable, engine.PasswordVariable, httpx.MinSecretLength)
+		var err error
+		if tokens, err = readTokens(password); err != nil {
+			return err
 		}
 	}
 	listener, err := httpx.Listen(addr, password, engine.PasswordVariable)
 	if err != nil {
 		return err
 	}
+	var who *people
+	if signIn != "" {
+		if who, err = openPeople(ctx, t, signIn, password, hosted); err != nil {
+			listener.Close()
+			return err
+		}
+	}
 	srv := &http.Server{
-		Handler:        handler(ctx, t, branch, password, token, hosted),
+		Handler:        handler(ctx, t, branch, password, tokens, hosted, who),
 		ReadTimeout:    5 * time.Second,
 		IdleTimeout:    httpx.IdleTimeout,
 		MaxHeaderBytes: httpx.MaxHeaderBytes,
@@ -80,6 +103,24 @@ func Serve(ctx context.Context, t *engine.Trib, out io.Writer, branch, addr, pas
 		return err
 	}
 	return nil
+}
+
+// readTokens returns the secrets that each open one path for reading, by path.
+func readTokens(password string) (map[string]string, error) {
+	tokens := map[string]string{}
+	for path, variable := range map[string]string{"/metrics": engine.MetricsTokenVariable, engine.ChangesPath: engine.NewsTokenVariable} {
+		token := os.Getenv(variable)
+		// Without a password, the page is only for this machine. It may still have a token for
+		// another page, to listen to that.
+		if token == "" || password == "" && variable == engine.NewsTokenVariable {
+			continue
+		}
+		if password == "" || len(token) < httpx.MinSecretLength {
+			return nil, fmt.Errorf("%s requires %s and a token of at least %d characters", variable, engine.PasswordVariable, httpx.MinSecretLength)
+		}
+		tokens[path] = token
+	}
+	return tokens, nil
 }
 
 // Files are the ones that the page is made of.
@@ -93,11 +134,12 @@ func Files() fs.FS {
 
 // Handler answers for the page.
 func Handler(ctx context.Context, t *engine.Trib, branch, password string) http.Handler {
-	return handler(ctx, t, branch, password, "", false)
+	return handler(ctx, t, branch, password, nil, false, nil)
 }
 
-// If a page is hosted, trib host has the list of projects two levels above it.
-func handler(ctx context.Context, t *engine.Trib, branch, password, token string, hosted bool) http.Handler {
+// If a page is hosted, trib host has the list of projects two levels above it. Tokens each
+// open one path, for reading.
+func handler(ctx context.Context, t *engine.Trib, branch, password string, tokens map[string]string, hosted bool, who *people) http.Handler {
 	files := Files()
 	version, err := pageVersion(files)
 	if err != nil {
@@ -175,6 +217,7 @@ func handler(ctx context.Context, t *engine.Trib, branch, password, token string
 		io.WriteString(w, body.String())
 	})
 	mux.Handle("GET /live", live.handler(ctx, status, happened))
+	mux.Handle("GET "+engine.ChangesPath, live.changes(ctx, branch, status, happened))
 	mux.HandleFunc("GET /events.json", func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		refresh(refreshEvery)
@@ -194,9 +237,9 @@ func handler(ctx context.Context, t *engine.Trib, branch, password, token string
 	mux.HandleFunc("GET "+engine.OutputPath, printed.follow(ctx))
 	mux.Handle("POST "+engine.OutputPath, http.NewCrossOriginProtection().Handler(http.HandlerFunc(printed.take)))
 	mux.Handle("GET /", http.FileServerFS(files))
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Write(index)
+		w.Write(signedInAs(index, visitorOf(r)))
 	})
 	mux.HandleFunc("GET /status.json", func(w http.ResponseWriter, _ *http.Request) {
 		data, err := status(refreshEvery)
@@ -256,14 +299,7 @@ func handler(ctx context.Context, t *engine.Trib, branch, password, token string
 			http.Error(w, a.Stage+" changed since you looked, so look again", http.StatusConflict)
 			return
 		}
-		who, _, _ := r.BasicAuth()
-		if who = strings.Join(strings.Fields(who), " "); who == "" {
-			who = "somebody"
-		}
-		if len(who) > 60 {
-			who = who[:60]
-		}
-		decided.put(a.Stage, engine.Ask{Commit: a.Commit, From: a.From, By: strings.ToValidUTF8(who, "") + " on the page", Time: time.Now().UTC()})
+		decided.put(a.Stage, engine.Ask{Commit: a.Commit, From: a.From, By: askedBy(r), Time: time.Now().UTC()})
 		live.poke()
 		live.tell(engine.PageNews{Kind: engine.NewsAsked})
 		w.WriteHeader(http.StatusAccepted)
@@ -291,15 +327,24 @@ func handler(ctx context.Context, t *engine.Trib, branch, password, token string
 	open.HandleFunc("POST /hooks/forge", live.forge(func(ctx context.Context, headers map[string]string, body []byte) ([]engine.PageNews, error) {
 		return t.ForgeNews(ctx, branch, headers, body)
 	}))
+	if who != nil {
+		who.add(open, password)
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, pattern := open.Handler(r); pattern != "" && password != "" {
-			w.Header().Set("Cache-Control", "no-store")
+			httpx.PageHeaders(w.Header(), "'none'")
 			open.ServeHTTP(w, r)
 			return
 		}
 		if password != "" {
-			scrape := token != "" && r.Method == "GET" && r.URL.Path == "/metrics" && httpx.SameSecret(r.Header.Get("Authorization"), "Bearer "+token)
-			if _, given, _ := r.BasicAuth(); !scrape && !httpx.SameSecret(given, password) {
+			token := tokens[r.URL.Path]
+			reads := token != "" && r.Method == "GET" && httpx.SameSecret(r.Header.Get("Authorization"), "Bearer "+token)
+			if who != nil && !reads {
+				httpx.PageHeaders(w.Header(), "'none'")
+				who.let(w, r, password, mux)
+				return
+			}
+			if _, given, _ := r.BasicAuth(); !reads && !httpx.SameSecret(given, password) {
 				httpx.RequirePassword(w)
 				return
 			}
@@ -316,6 +361,24 @@ func handler(ctx context.Context, t *engine.Trib, branch, password, token string
 		}
 		mux.ServeHTTP(w, r)
 	})
+}
+
+// askedBy says who decided something on the page, for people who read it later.
+func askedBy(r *http.Request) string {
+	v, how := visitorOf(r), " on the page"
+	who, _, _ := r.BasicAuth()
+	if v.verified {
+		who = v.name
+	} else if v.can != mayNothing { // others are signed in, and this is only what somebody typed
+		how += ", with the password"
+	}
+	if who = strings.Join(strings.Fields(who), " "); who == "" {
+		who = "somebody"
+	}
+	if len(who) > 60 {
+		who = who[:60]
+	}
+	return strings.ToValidUTF8(who, "") + how
 }
 
 // collectedWithin is how recently trib watch has to have asked the page for the page to

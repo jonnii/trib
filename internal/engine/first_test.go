@@ -202,34 +202,36 @@ func TestOnlyExplicitPriorityIsRemembered(t *testing.T) {
 
 func TestPuttingWorkFirstCanBeTakenBack(t *testing.T) {
 	a, b := twoMachines(t)
-	a.work("one", "one", "")
-	a.earlierRequest()
-	a.handOver()
-	a.work("two", "two", "")
-	a.handOver()
-	a.prioritize("two", Priority{By: "Ann"})
-	b.watch()() // it is written down
-	a.work("three", "three", "")
-	if err := a.Prioritize(t.Context(), "main", "three", Priority{Undo: true}); err == nil {
-		t.Error("took back what nobody asked for")
-	}
-	if a.landed() == "" {
-		a.prioritize("two", Priority{Undo: true})
-		if q := a.queued().Requests; q[0].Branch != "one" || q[1].First != nil {
-			t.Errorf("queue = %+v", q)
+	onFakeClock(t, func(t *testing.T) {
+		a.work("one", "one", "")
+		a.earlierRequest()
+		a.handOver()
+		a.work("two", "two", "")
+		a.handOver()
+		a.prioritize("two", Priority{By: "Ann"})
+		b.watch()() // it is written down
+		a.work("three", "three", "")
+		if err := a.Prioritize(t.Context(), "main", "three", Priority{Undo: true}); err == nil {
+			t.Error("took back what nobody asked for")
 		}
-	}
-	a.git("push", "-q", "origin", "three")
-	a.git("switch", "-q", "one")
-	if err := a.Prioritize(t.Context(), "main", "three", Priority{By: "Ann"}); err == nil || !strings.Contains(err.Error(), "isn't handed over") {
-		t.Errorf("err = %v", err)
-	}
-	if err := b.repo.publish(t.Context(), protocol.Workers+"main", `{"capabilities": [], "updated": "2026-01-01T00:00:00Z"}`, true); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Prioritize(t.Context(), "main", "one", Priority{By: "Ann"}); err == nil || !strings.Contains(err.Error(), "doesn't know priorities") {
-		t.Errorf("err = %v", err)
-	}
+		if a.landed() == "" {
+			a.prioritize("two", Priority{Undo: true})
+			if q := a.queued().Requests; q[0].Branch != "one" || q[1].First != nil {
+				t.Errorf("queue = %+v", q)
+			}
+		}
+		a.git("push", "-q", "origin", "three")
+		a.git("switch", "-q", "one")
+		if err := a.Prioritize(t.Context(), "main", "three", Priority{By: "Ann"}); err == nil || !strings.Contains(err.Error(), "isn't handed over") {
+			t.Errorf("err = %v", err)
+		}
+		if err := b.repo.publish(t.Context(), protocol.Workers+"main", `{"capabilities": [], "updated": "2026-01-01T00:00:00Z"}`, true); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.Prioritize(t.Context(), "main", "one", Priority{By: "Ann"}); err == nil || !strings.Contains(err.Error(), "doesn't know priorities") {
+			t.Errorf("err = %v", err)
+		}
+	}, a, b)
 }
 
 // What is being checked could land and be in the way.
@@ -242,6 +244,7 @@ func TestWhatIsBeingCheckedMakesWay(t *testing.T) {
 	a.write("slow", "")
 	a.git("commit", "-q", "-m", "slow")
 	a.handOver()
+	b.overtakeEvery = 100 * time.Millisecond
 	stop := b.watch()
 	defer stop()
 	eventually(t, "it is being checked", func() bool { return a.request("refactor").State == "checking" })

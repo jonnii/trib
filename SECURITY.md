@@ -7,6 +7,8 @@ anyone else, including those who open pull requests from forks.
 | --- | --- |
 | **Can push to the repository** | Everything in it: land work, claim that a check passed, change the checks, promote. Nothing is signed to protect against them. `approval` in `trib.yaml` holds work for a person, but whoever pushes to main directly goes around it. |
 | **Has the page's password** | See all that the page shows, and promote. On `trib host` also add and remove projects, and see the passwords of their workers. |
+| **Signs in to the page** with GitHub | Promote if they can push to the repository. In a private one, others who can read it only look. |
+| **Has the page's token for news or metrics** | Hear that something happened, or read the figures, and nothing else. |
 | **Has a worker's password** | Read that project's repository, and say that a check passed. On `trib host` each project has its own. |
 | **A check**, so any code that somebody hands over | Read the repository and use the network. With `-check-user` it can't read trib's keys and passwords. Without that, it can read whatever trib itself can. |
 | **An adapter or a hook** | It runs as trib does. Adapters see every `TRIB_ADAPTER_` variable, so also each other's tokens. |
@@ -22,6 +24,7 @@ here and a test too.
 | --- | --- |
 | Get a check skipped with evidence in a pull request, whether somebody merges, squashes or rebases it | `TestEvidenceOfStrangersDoesntCount`, `TestWhatCountsGoesByWhoBroughtItFirst` |
 | Read or change anything on the page without its password | `TestPageNeedsThePassword` |
+| Look at the page of a public repository by signing in, or go on looking after losing access | `TestSigningInThatDoesNotWork`, `TestLosingAccess` |
 | Learn from the page why something is wrong | `TestPageSaysItsVersionWithoutAPassword` |
 | Learn which projects a `trib host` has, or how they are | `TestStrangersDontLearnAboutProjects` |
 | Get into one project with the password of another | `TestOneProjectsPasswordDoesntOpenAnother` |

@@ -80,6 +80,30 @@ func TestHooksHearWhatHappensOnce(t *testing.T) {
 	}, a, b)
 }
 
+// The first round of a new process is enough to mend main, before it looks for the first time
+// at what is new.
+func TestHooksHearWhatTheFirstRoundMends(t *testing.T) {
+	a, b := twoMachines(t)
+	told := hooked(t, a, b)
+	onFakeClock(t, func(t *testing.T) {
+		stop := b.watch()
+		eventually(t, "main is verified", func() bool { return b.verified("fast") })
+		a.pushAll("broken")
+		eventually(t, "it is broken", func() bool { return slices.Contains(events(told()), "broken") })
+		stop()
+		before := len(told())
+		a.git("rm", "-q", "broken")
+		a.git("commit", "-q", "-m", "mend it")
+		a.git("push", "-q", "origin", "main")
+		stop = b.watch()
+		eventually(t, "it is mended", func() bool { return slices.Contains(events(told()), "mended") })
+		stop()
+		if got := events(told()[before:]); !slices.Equal(got, []string{"mended"}) {
+			t.Errorf("told of %v after the restart", got)
+		}
+	}, a, b)
+}
+
 func TestHooksHearWhatWasTakenOut(t *testing.T) {
 	a, b := twoMachines(t)
 	b.reverts = true

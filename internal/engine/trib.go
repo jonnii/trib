@@ -43,6 +43,8 @@ type Trib struct {
 	// verifies origin's branch, and its tags are the ones that count.
 	local bool
 	drain time.Duration // grace period for an active landing during shutdown
+	// During checks, look for work that can go first and changes to pull requests.
+	overtakeEvery time.Duration
 	// reverts takes commits that break a check out of the branch again. Only
 	// Watch does that, and only if it lands work.
 	reverts bool
@@ -56,6 +58,7 @@ type Trib struct {
 	live   *reporter
 	events *recorder // nil if nobody else would see them
 	page   *pageLink // where Watch hears of promotions besides the repository
+	news   newsFrom  // where commands that wait hear that something happened
 	tapes  *tapes    // what checks print, if there is a page to show it
 	runState
 }
@@ -94,7 +97,10 @@ func newTrib(repo Repo, backend Backend, out io.Writer) *Trib {
 	if logger == nil {
 		logger = slog.New(lineHandler{w})
 	}
-	return &Trib{grace: failGrace, patience: waitsForSecond, limits: watchLimits, repo: repo, inputs: &inputCache{}, backend: backend, out: w, logger: logger}
+	return &Trib{
+		grace: failGrace, patience: waitsForSecond, overtakeEvery: 3 * time.Second,
+		limits: watchLimits, repo: repo, inputs: &inputCache{}, backend: backend, out: w, logger: logger,
+	}
 }
 
 // lockedWriter lets checks and searches print at the same time.
@@ -381,6 +387,7 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 		ref, shared, err := t.keepUp(ctx, branch)
 		if err == nil {
 			seen.look(ctx, every) // if that fails, it says so when it looks by itself
+			hooks.begin(ctx, branch, ref, shared)
 		}
 		if err == nil {
 			p, more, landErr, err = t.watchRound(ctx, queue, ref, shared, land)

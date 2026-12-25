@@ -273,7 +273,9 @@ func TestProvenWorkOvertakesWhatIsBeingChecked(t *testing.T) {
 				hand("api/two") // would need the api check to run with api/one
 				a.git("fetch", "-q", "origin")
 			}, func() bool { return strings.Contains(files(), "readme") && strings.Contains(files(), "api/one") }, new(sync.Once)}
-			if err := b.tick(); err != nil {
+			machine := newTrib(b.repo, b.backend, b.out)
+			machine.overtakeEvery = 100 * time.Millisecond
+			if err := tickWith(machine); err != nil {
 				t.Fatal(err)
 			}
 			got := files()
@@ -319,78 +321,80 @@ func TestProvenWorkOvertakesWhatIsBeingChecked(t *testing.T) {
 
 func TestACleanCheckCatchesAMissedFile(t *testing.T) {
 	a, b := twoMachines(t)
-	// It needs lib too, but doesn't fail without it.
-	a.withParts(`checks:
+	onFakeClock(t, func(t *testing.T) {
+		// It needs lib too, but doesn't fail without it.
+		a.withParts(`checks:
   web:
     run: test ! -e web/broken && test ! -e lib/broken
     files: [web]
 stages: [{name: fast, checks: [web]}]
 `)
-	a.git("push", "-q", "origin", "main")
-	b.schedule.interval = time.Millisecond
-	b.quarantines, b.reverts = true, true
-	stop := b.watch()
-	clean := func(commit string) func() bool {
-		return func() bool { c := a.see().Clean; return c != nil && c.Commit == commit }
-	}
-	eventually(t, "a good commit is checked from nothing", clean(a.git("rev-parse", "main")))
-	stop()
+		a.git("push", "-q", "origin", "main")
+		b.schedule.interval = time.Millisecond
+		b.quarantines, b.reverts = true, true
+		stop := b.watch()
+		clean := func(commit string) func() bool {
+			return func() bool { c := a.see().Clean; return c != nil && c.Commit == commit }
+		}
+		eventually(t, "a good commit is checked from nothing", clean(a.git("rev-parse", "main")))
+		stop()
 
-	a.pushAll("lib/a", "lib/broken", "lib/c")
-	bad, head := a.git("rev-parse", "main~1"), a.git("rev-parse", "main")
-	stop = b.watch()
-	eventually(t, "the miss is caught", func() bool { return clean(head)() && len(a.see().Short) == 1 })
-	s := a.see()
-	if a.sharedTag() != head {
-		t.Error("the broken commit was meant to pass at first")
-	}
-	if len(s.Clean.Broke) != 1 || !strings.HasPrefix(s.Clean.Broke[0], "web: broken by "+short(bad)) {
-		t.Errorf("blamed %v, want %s", s.Clean.Broke, short(bad))
-	}
+		a.pushAll("lib/a", "lib/broken", "lib/c")
+		bad, head := a.git("rev-parse", "main~1"), a.git("rev-parse", "main")
+		stop = b.watch()
+		eventually(t, "the miss is caught", func() bool { return clean(head)() && len(a.see().Short) == 1 })
+		s := a.see()
+		if a.sharedTag() != head {
+			t.Error("the broken commit was meant to pass at first")
+		}
+		if len(s.Clean.Broke) != 1 || !strings.HasPrefix(s.Clean.Broke[0], "web: broken by "+short(bad)) {
+			t.Errorf("blamed %v, want %s", s.Clean.Broke, short(bad))
+		}
 
-	// From here on the check gets everything, on other machines too. Work that waits
-	// is no reason to go back to a commit that is broken as well.
-	a.write("other", "")
-	if err := a.Commit(context.Background(), CommitOptions{}, []string{"-m", "other"}); err == nil {
-		t.Error("it still got only what it declares")
-	}
-	a.git("reset", "-q", "--hard", "main")
-	a.waiting("waits", "waits")
-	a.git("switch", "-q", "main")
-	a.pushAll("next")
-	next := a.remoteMain()
-	eventually(t, "the next commit fails", func() bool { return a.see().State == "failed" })
-	eventually(t, "nobody is blamed for it", func() bool {
-		return strings.Contains(b.said(), "nothing in this batch broke it") || strings.Contains(b.said(), "already fails at")
-	})
-	if a.remoteMain() != next {
-		t.Errorf("main moved to %s", a.git("log", "-1", "--format=%B", a.remoteMain()))
-	}
+		// From here on the check gets everything, on other machines too. Work that waits
+		// is no reason to go back to a commit that is broken as well.
+		a.write("other", "")
+		if err := a.Commit(context.Background(), CommitOptions{}, []string{"-m", "other"}); err == nil {
+			t.Error("it still got only what it declares")
+		}
+		a.git("reset", "-q", "--hard", "main")
+		a.waiting("waits", "waits")
+		a.git("switch", "-q", "main")
+		a.pushAll("next")
+		next := a.remoteMain()
+		eventually(t, "the next commit fails", func() bool { return a.see().State == "failed" })
+		eventually(t, "nobody is blamed for it", func() bool {
+			return strings.Contains(b.said(), "nothing in this batch broke it") || strings.Contains(b.said(), "already fails at")
+		})
+		if a.remoteMain() != next {
+			t.Errorf("main moved to %s", a.git("log", "-1", "--format=%B", a.remoteMain()))
+		}
 
-	a.git("rm", "-q", "lib/broken")
-	a.git("commit", "-q", "-m", "fix")
-	a.git("push", "-q", "origin", "main")
-	eventually(t, "the fix is verified and trusted", func() bool { return b.verified("fast") && len(a.see().Clean.Failed) == 0 })
-	stop()
+		a.git("rm", "-q", "lib/broken")
+		a.git("commit", "-q", "-m", "fix")
+		a.git("push", "-q", "origin", "main")
+		eventually(t, "the fix is verified and trusted", func() bool { return b.verified("fast") && len(a.see().Clean.Failed) == 0 })
+		stop()
 
-	// The declaration is still short, so it isn't used, even by a new process.
-	b.Trib = newTrib(b.repo, b.backend, b.out)
-	a.git("fetch", "-q", "origin", "main")
-	a.git("switch", "-q", "-C", "main", "origin/main")
-	a.pushAll("lib/broken")
-	if err := b.run(); err == nil {
-		t.Error("the same mistake passed again")
-	}
-	a.git("rm", "-q", "lib/broken")
-	a.write("trib.yaml", strings.Replace(a.git("show", "main:trib.yaml"), "[web]\nstages", "[web, lib]\nstages", 1))
-	a.git("commit", "-q", "-m", "declare lib")
-	a.git("push", "-q", "origin", "main")
-	if err := b.run(); err != nil {
-		t.Fatal(err)
-	}
-	if s := a.see(); len(s.Short) != 0 {
-		t.Errorf("%v is still said to need more", s.Short)
-	}
+		// The declaration is still short, so it isn't used, even by a new process.
+		b.Trib = newTrib(b.repo, b.backend, b.out)
+		a.git("fetch", "-q", "origin", "main")
+		a.git("switch", "-q", "-C", "main", "origin/main")
+		a.pushAll("lib/broken")
+		if err := b.run(); err == nil {
+			t.Error("the same mistake passed again")
+		}
+		a.git("rm", "-q", "lib/broken")
+		a.write("trib.yaml", strings.Replace(a.git("show", "main:trib.yaml"), "[web]\nstages", "[web, lib]\nstages", 1))
+		a.git("commit", "-q", "-m", "declare lib")
+		a.git("push", "-q", "origin", "main")
+		if err := b.run(); err != nil {
+			t.Fatal(err)
+		}
+		if s := a.see(); len(s.Short) != 0 {
+			t.Errorf("%v is still said to need more", s.Short)
+		}
+	}, a, b)
 }
 
 func TestOnlyJobsNeedFilteredCommits(t *testing.T) {
