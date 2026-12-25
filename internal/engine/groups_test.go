@@ -121,6 +121,7 @@ stages: [{name: fast, checks: [all]}]
 `
 
 func TestGroupsLandAllButWhatIsBroken(t *testing.T) {
+	t.Parallel()
 	for name, settings := range map[string]string{"all files": plain, "declared": config2(parts)} {
 		t.Run(name, func(t *testing.T) {
 			var files []string

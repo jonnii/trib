@@ -12,6 +12,7 @@ import (
 // Exercise a real remote and the forge adapter at the boundary between two
 // watchers. Replay any schedule with -run TestCombinedSimulation -sim.seed N.
 func TestCombinedSimulation(t *testing.T) {
+	t.Parallel()
 	seeds := []uint64{1, 2, 3, 4, 5, 6}
 	if *simSeed != 0 {
 		seeds = []uint64{*simSeed}

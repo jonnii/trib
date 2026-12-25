@@ -303,6 +303,7 @@ func TestWorkIsNotBlamedForAnOutageThatJustEnded(t *testing.T) {
 }
 
 func TestMatchingFailuresWhenTheOutageEndsBeforeTheProbe(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name                string
 		recovers, different bool
