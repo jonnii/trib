@@ -40,12 +40,13 @@
         </ul>
       </details>
     </div>
-    <input id="find" type="search" placeholder="Find work and events  /" aria-keyshortcuts="/" aria-label="Find work, events, a name or a folder" autocomplete="off">
+    <input id="find" type="search" placeholder="Find work and events  /" aria-keyshortcuts="/" aria-label="Find work, events, a name, an agent session or a folder" autocomplete="off">
     <section id="pane" aria-label="Details" hidden>
       <div id="tools">
         <select id="by" aria-label="Group by" autocomplete="off">
           <option value="">In order</option>
-          <option value="author">By author</option>
+          <option value="author">By person</option>
+          <option value="session">By agent session</option>
           <option value="folder">By folder</option>
         </select>
         <button id="close" class="fold" type="button">Close</button>

@@ -137,9 +137,9 @@ function drawWork(bad) {
   $("work").classList.toggle("picked", !nothing);
   const all = nothing && !running && !mobile.matches ? overview(upper, pieces, new Set(wanted.map(n => n.piece))) : [];
   $("pane").hidden = nothing && !all.length;
-  $("tools").hidden = nothing;
+  $("close").hidden = nothing;
   sheet(mobile.matches && !nothing && !matches);
-  $("by").hidden = !matches && !stretch;
+  $("by").hidden = !nothing && !matches && !stretch;
   put($("happened"), events.draw(spot));
   $("raise").textContent = view.open.has("events") ? "Show less" : "All events";
   document.documentElement.classList.toggle("raised", view.open.has("events"));
