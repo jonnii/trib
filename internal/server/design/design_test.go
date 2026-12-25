@@ -3,6 +3,7 @@
 package design
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -23,6 +24,14 @@ func TestPageDesign(t *testing.T) {
 	files := http.FileServer(http.Dir("../web"))
 	mux := http.NewServeMux()
 	mux.Handle("/", files)
+	for at, file := range map[string]string{"/page.css": "../web/page.css", "/host/page/page.css": "../web/page.css", "/host/host.css": "../../host/web/host.css"} {
+		styles := ownFont(t, file)
+		mux.HandleFunc(at, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/css; charset=utf-8")
+			w.Write(styles)
+		})
+	}
+	mux.Handle("/fonts/", http.FileServer(http.Dir("testdata")))
 	// The page of trib host has the same styles, so it can break by a change to them.
 	mux.Handle("/host/", http.StripPrefix("/host/", http.FileServer(http.Dir("../../host/web"))))
 	mux.Handle("/host/page/", http.StripPrefix("/host/page/", files))
@@ -31,6 +40,7 @@ func TestPageDesign(t *testing.T) {
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		httpx.PageHeaders(w.Header(), "'none'")
+		w.Header().Set("Content-Security-Policy", w.Header().Get("Content-Security-Policy")+"; font-src 'self'")
 		mux.ServeHTTP(w, r)
 	}))
 	t.Cleanup(srv.Close)
@@ -77,6 +87,26 @@ func TestPageDesign(t *testing.T) {
 			}
 		})
 	}
+}
+
+// ownFont returns styles with fonts from testdata in place of the machine's. Words are as
+// wide as the font makes them, so without this the test finds something on one machine and
+// nothing on another. This font is wider than most, so what fits here fits elsewhere.
+func ownFont(t *testing.T, file string) []byte {
+	styles, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := bytes.ReplaceAll(styles, []byte(" system-ui, sans-serif"), []byte(" check"))
+	own = bytes.ReplaceAll(own, []byte(" ui-monospace, monospace"), []byte(" check-code"))
+	if bytes.Equal(own, styles) || bytes.Contains(own, []byte("system-ui")) || bytes.Contains(own, []byte("monospace")) {
+		t.Fatalf("%s names its fonts in another way than this test knows, so it can't put its own there", file)
+	}
+	return append(own, `
+@font-face { font-family: check; font-weight: 100 500; src: url(/fonts/DejaVuSans.woff2); }
+@font-face { font-family: check; font-weight: 600 900; src: url(/fonts/DejaVuSans-Bold.woff2); }
+@font-face { font-family: check-code; font-weight: 100 900; src: url(/fonts/DejaVuSansMono.woff2); }
+`...)
 }
 
 func findBrowser(t *testing.T) string {

@@ -107,7 +107,8 @@ what breaks the rules below. What it measures is in `components/design.js`, and 
 address shows the same on the page. `/components/whole.html?state=busy` is the whole page in one
 of the states of `samples.js`. It also presses its way through that, see `components/taps.js`.
 The page of trib host has the same styles, so it opens that too, with what is in
-`internal/server/design/testdata`.
+`internal/server/design/testdata`. The test brings its own font, which is a wide one, so it
+measures the same on every machine.
 
 What the page works out has small tests in `internal/server/*.test.mjs`. `node --test
 internal/server/*.test.mjs` is the quickest way to run them. `test:page` runs them in the browser.

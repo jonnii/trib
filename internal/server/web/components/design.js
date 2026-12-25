@@ -2,6 +2,9 @@
 // looks at what the browser made of it, so it also finds what comes from two rules together.
 import { el } from "../words.js";
 
+// The test brings its own fonts. Words have another width until those are here.
+await Promise.all([...document.fonts].map(font => font.load()));
+
 const readable = 4.5, seen = 3, near = .75;
 
 const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
