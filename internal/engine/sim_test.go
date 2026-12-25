@@ -304,8 +304,26 @@ func (w *world) verdict(clients []*client, settled bool) {
 	// Main only ever grows, and trib never makes it worse.
 	last := line[0]
 	stages := w.stages()
+	before := "fast" // staging
+	if w.later {
+		before = "slow"
+	}
+	passed, runs := map[string]bool{}, "" // that stage, and what staging runs
 	for _, m := range w.moves {
 		tag, isTag := strings.CutPrefix(m.ref, "refs/tags/confidence/")
+		switch {
+		case m.ref == "refs/tags/env/staging":
+			runs = m.commit
+		case tag == before:
+			passed[m.commit] = true
+		case tag == "staging":
+			if !passed[m.commit] {
+				w.fail("confidence/staging was moved to %.8s, which hadn't passed %s", m.commit, before)
+			}
+			if runs != m.commit {
+				w.count("staging passes counted after it moved on")
+			}
+		}
 		switch {
 		case m.ref == "refs/heads/main":
 			if place[m.commit] == 0 {

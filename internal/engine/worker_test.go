@@ -136,7 +136,7 @@ func TestPlanningUsesPublishedStageTimingsAfterRestart(t *testing.T) {
 	}
 	watcher := newTrib(f.repo, f.backend, f.out)
 	watcher.live = &reporter{}
-	p, err := watcher.look(t.Context(), "main", "fast", false)
+	p, err := watcher.look(t.Context(), "main", "main", "fast", false)
 	if err != nil {
 		t.Fatal(err)
 	}

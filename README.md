@@ -949,8 +949,12 @@ production: running d5f8ce69, which passed
 
 Then deploy 5db743e8 to production in your usual way, or have trib do it (see below), and
 trib checks it there too.
-An environment running something that skipped the stage before it is reported, and
-isn't checked until that has passed.
+
+An environment can run a commit that hasn't passed the stage before yet, such as when
+staging deploys main right away and a slower stage comes before it. trib checks it there at
+once, and remembers a pass. `confidence/staging` only moves to that commit once it has passed
+the stage before too, even if staging runs something newer by then. A commit that the stage
+before skipped can't pass, and isn't checked.
 
 Checks run on the machine that runs `trib watch`, so they have to be able to reach
 the environment. A check that fails is tried again every 5 minutes, since an
