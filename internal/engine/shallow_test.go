@@ -29,8 +29,8 @@ func TestLandedWorkIsNotInLineInAShallowClone(t *testing.T) {
 		t.Fatal("the clone isn't shallow")
 	}
 	c.git(append([]string{"fetch", "-q", "--depth=1", "origin"}, protocol.FetchRefspecs()...)...)
-	if u, err := c.repo.requests("main", c.git("rev-parse", "origin/main")); err != nil || len(u) != 1 {
-		t.Fatalf("requests before = %+v, %v; want the old one, or this shows nothing", u, err)
+	if scan, err := c.repo.scan("main", c.git("rev-parse", "origin/main")); err != nil || len(scan.requests) != 1 {
+		t.Fatalf("requests before = %+v, %v; want the old one, or this shows nothing", scan.requests, err)
 	}
 	c.wantBranches("new: add two, 1 commit")
 	if q := c.queued(); len(q.Requests) != 0 {

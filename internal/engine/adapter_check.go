@@ -189,7 +189,7 @@ func (t *Trib) aboutBranches(ctx context.Context, seam, branch string) (question
 	if !shared {
 		return question{}, errors.New("this adapter is about branches on a remote named origin, and there is none")
 	}
-	u, err := t.repo.unlanded(branch, ref, nil)
+	u, err := t.repo.unlanded(branch, ref)
 	if err != nil {
 		return question{}, err
 	}

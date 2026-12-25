@@ -90,27 +90,28 @@ func (l *lander) learnStacks(ctx context.Context, config *Config, u *unlanded, r
 
 // unlanded is the work that a branch doesn't have, by name and by commit.
 type unlanded struct {
-	target  string
-	tips    map[string]string          // the newest commit of each branch
-	of      map[string]string          // the branch of what was handed over before that went on, by name
-	passed  map[string]bool            // which of that doesn't hold up the rest of its branch
-	asks    map[string]RequestID       // request ID by submitted commit
-	work    []workCommit               // a commit comes before its parents
-	commits map[string]workCommit      // the same by commit
-	parents map[string][]string        // of each commit
-	below   map[string]map[string]bool // every commit that one leads to, itself included
+	physical []tip
+	target   string
+	tips     map[string]string          // the newest commit of each branch
+	of       map[string]string          // the branch of what was handed over before that went on, by name
+	passed   map[string]bool            // which of that doesn't hold up the rest of its branch
+	asks     map[string]RequestID       // request ID by submitted commit
+	work     []workCommit               // a commit comes before its parents
+	commits  map[string]workCommit      // the same by commit
+	parents  map[string][]string        // of each commit
+	below    map[string]map[string]bool // every commit that one leads to, itself included
 }
 
-func (r Repo) unlanded(target, head string, requests []Request) (*unlanded, error) {
+func (r Repo) unlanded(target, head string) (*unlanded, error) {
 	tips, err := r.tipsFor(target, head)
 	if err != nil {
 		return nil, err
 	}
-	return r.indexTips(target, head, queueScan{tips: tips, requests: requests})
+	return r.indexTips(target, head, queueScan{tips: tips})
 }
 
 func (r Repo) indexTips(target, head string, scan queueScan) (*unlanded, error) {
-	u := &unlanded{target: target, tips: map[string]string{}, of: map[string]string{}, asks: map[string]RequestID{}, commits: map[string]workCommit{}, parents: map[string][]string{}, below: map[string]map[string]bool{}}
+	u := &unlanded{physical: scan.physical, target: target, tips: map[string]string{}, of: map[string]string{}, asks: map[string]RequestID{}, commits: map[string]workCommit{}, parents: map[string][]string{}, below: map[string]map[string]bool{}}
 	for _, tip := range scan.tips {
 		if tip.branch != target {
 			u.tips[tip.branch] = tip.sha

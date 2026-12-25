@@ -107,14 +107,11 @@ func (r Repo) tips(head string) ([]tip, error) {
 	return found, nil
 }
 
-// branches lists the work that isn't on head and wasn't handed over, newest first. It
+// unfinishedBranches lists the work that isn't on head and wasn't handed over, newest first. It
 // leaves out branches that were given up or look forgotten. Those that keep says yes to
 // are active however old they are, unless it is nil.
-func (r Repo) branches(u *unlanded, head string, keep func(branch string) bool) ([]Branch, error) {
-	tips, err := r.tips(head)
-	if err != nil {
-		return nil, err
-	}
+func (u *unlanded) unfinishedBranches(keep func(branch string) bool) []Branch {
+	tips := slices.Clone(u.physical)
 	slices.SortStableFunc(tips, func(a, b tip) int { return cmp.Or(b.time.Compare(a.time), cmp.Compare(a.branch, b.branch)) })
 	var found []Branch
 	for _, tip := range tips {
@@ -155,7 +152,7 @@ func (r Repo) branches(u *unlanded, head string, keep func(branch string) bool) 
 			b.Title, b.Started = last.title, &began
 		}
 	}
-	return found, nil
+	return found
 }
 
 // extents fills in the extent of the work in a queue. Checks are those of the first stage.

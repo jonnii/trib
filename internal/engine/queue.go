@@ -311,9 +311,7 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 		pull, open := rep.Pulls.Open[branch]
 		return open && !pull.Draft
 	}
-	if q.Branches, err = t.repo.branches(u, head, asksForReview); err != nil {
-		return nil, err
-	}
+	q.Branches = u.unfinishedBranches(asksForReview)
 	for i := range q.Branches {
 		q.Branches[i].On, q.Branches[i].OnSource = u.on(q.Branches[i].Name, rep.Stacks)
 		q.Branches[i].Makers = madeBy(u.own(q.Branches[i].SHA, q.Branches[i].On), Makers{}).or(q.Branches[i].Author)
