@@ -16,4 +16,7 @@ parallel=4
 case "$(nproc 2>/dev/null || echo 1)" in
     3|4|5) parallel=2 ;;
 esac
+case ${GOMAXPROCS:-} in
+    1|2) parallel=$GOMAXPROCS ;;
+esac
 exec go test -vet=off -parallel "$parallel" "$@" ./internal/engine
