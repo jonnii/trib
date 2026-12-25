@@ -58,7 +58,7 @@ func (t *Trib) Prove(ctx context.Context, branch, commit string) (*Proven, error
 	if len(past) > 0 {
 		p.Title, _, _ = strings.Cut(past[0].message, "\n")
 	}
-	found, _, err := t.repo.evidence(sha)
+	found, _, err := t.evidenceBeyond(sha, branch)
 	if err != nil {
 		return nil, err
 	}

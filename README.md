@@ -397,8 +397,22 @@ check's command. It survives rewording, squashing and rebasing as long as the fi
 up the same. If any of them or the command changes, the check runs again. The key doesn't cover the
 machine or its tool versions.
 
-Evidence is trusted, not signed. Anyone who can write a commit message can claim
-a pass, so don't rely on it for commits from people you don't trust.
+Evidence is trusted, not signed: whoever can push to the repository can claim a pass. For
+everyone else, trib only believes it in work that it landed itself, with `trib land`. Commits that
+got to main in another way have their checks run again, because a pull request from a stranger can
+say anything in its messages. That is so for a pull request merged on GitHub, and for what you
+push to main yourself.
+
+If only people you trust can get something into main, their evidence can count however it got
+there:
+
+```yaml
+evidence: anyone
+```
+
+An older trib counts all evidence, and needs [`optional: [evidence]`](#settings-that-an-older-trib-doesnt-know)
+to accept that line. A repository without a remote, and `-local`, count all of it too.
+[SECURITY.md](SECURITY.md) has who trib trusts with what.
 
 ### Checks that failed first
 

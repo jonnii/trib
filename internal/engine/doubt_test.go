@@ -111,7 +111,7 @@ func TestTheHookHearsOfDisprovedEvidence(t *testing.T) {
 		config, _ := os.ReadFile(a.repo.Dir + "/trib.yaml")
 		a.write("trib.yaml", strings.Replace(string(config), "if test -e broken", "if test -e "+a.log+".outage", 1))
 		a.git("commit", "-q", "-m", "depend on something else")
-		a.git("push", "-q", "origin", "main")
+		a.believesAnyone()
 		b.schedule.interval = time.Hour
 		stop := b.watch()
 		eventually(t, "it passes from nothing", func() bool { c := a.see().Clean; return c != nil && len(c.Failed) == 0 })

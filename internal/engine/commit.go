@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -28,6 +29,7 @@ type staged struct {
 	stage      Stage
 	skip       []string
 	why        string
+	target     string // the branch that it is for, if known
 }
 
 func (t *Trib) staging(opts CommitOptions) (*staged, error) {
@@ -70,7 +72,7 @@ func (t *Trib) staging(opts CommitOptions) (*staged, error) {
 		}
 	}
 	stage.Checks = slices.DeleteFunc(slices.Clone(stage.Checks), func(c string) bool { return slices.Contains(skip, c) })
-	return &staged{tree: tree, head: head, config: config, stage: stage, skip: skip, why: why}, nil
+	return &staged{tree: tree, head: head, config: config, stage: stage, skip: skip, why: why, target: opts.Target}, nil
 }
 
 // Commit runs a stage's checks against the staged files and, if they pass,
@@ -122,7 +124,7 @@ func (engine *Trib) checkStaged(ctx context.Context, s *staged, out io.Writer, o
 	t.live = &reporter{wake: make(chan struct{}, 1)}
 	t.live.open(t.repo, s.stage.Name, false)
 	// Checks whose files haven't changed since they last passed have nothing to add.
-	found, _, err := t.repo.evidence(s.head)
+	found, _, err := t.evidenceBeyond(s.head, cmp.Or(s.target, "main"))
 	if err != nil {
 		return nil, err
 	}

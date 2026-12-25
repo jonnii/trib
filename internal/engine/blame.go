@@ -84,7 +84,7 @@ func (t *Trib) blame(ctx context.Context, branch string, p *plan, failing []plan
 	if len(batch) == 0 || len(batch) == 1 && !t.reverts {
 		return nil // the commit that failed is the only suspect
 	}
-	found, _, err := t.repo.evidence(p.target)
+	found, _, err := t.evidence(p.target)
 	if err != nil {
 		return err
 	}

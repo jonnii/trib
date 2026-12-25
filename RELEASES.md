@@ -2,6 +2,12 @@
 
 ## 0.3.0
 
+**Evidence only counts in work that trib landed.** Commits that reached main without `trib land`,
+such as a pull request merged on GitHub or a direct push, have their checks run again. Otherwise a
+stranger could claim in a commit message that a check passed. If only people you trust can get
+something into main, `evidence: anyone` in `trib.yaml` brings back what it did before. See
+[Evidence](https://github.com/jonnii/trib#evidence).
+
 **trib now deletes branches that landed.** An hour after `trib watch -land` lands work, it deletes
 the branch on the remote. That is on by default, and the first time it also goes for branches
 that landed before you updated. Main keeps all of their commits.

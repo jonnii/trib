@@ -436,7 +436,7 @@ func (t *Trib) tryAll(ctx context.Context, commit, stageName string, want func(p
 		return nil, "", nil, err
 	}
 	if t.limits.times > 0 {
-		_, timings, err := t.repo.evidence(commit)
+		_, timings, err := t.evidence(commit)
 		if err != nil {
 			return nil, "", nil, err
 		}
@@ -499,9 +499,9 @@ func (r Repo) replay(ctx context.Context, commit, onto string) (replayed, confli
 		return "", "", err
 	}
 	name, email, _ := strings.Cut(author, "\n")
-	replayed, err = r.commands().Input(ctx, fmt.Sprintf("%s\n\nThis is %s again, which trib had quarantined.\n", r.title(commit), commit),
+	replayed, err = r.asTrib(ctx, fmt.Sprintf("%s\n\nThis is %s again, which trib had quarantined.\n", r.title(commit), commit),
 		"-c", "commit.gpgSign=false", "-c", "author.name="+name, "-c", "author.email="+email,
-		"-c", "committer.name=trib", "-c", "committer.email=trib@localhost", "commit-tree", tree, "-p", onto)
+		"commit-tree", tree, "-p", onto)
 	return replayed, "", err
 }
 

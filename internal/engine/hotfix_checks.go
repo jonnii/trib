@@ -44,11 +44,11 @@ func (s *stageHotfixes) makeUp(ctx context.Context, ref, tip string) error {
 		if len(stages) == 0 {
 			continue
 		}
-		found, _, err := s.repo.evidence(commit)
+		t := newTrib(s.repo, s.unhurried, s.out)
+		found, _, err := t.evidence(commit)
 		if err != nil {
 			return err
 		}
-		t := newTrib(s.repo, s.unhurried, s.out)
 		var checks []plannedCheck
 		for _, stage := range stages {
 			more, err := t.planChecks(config, stage, commit, found)

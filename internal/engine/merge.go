@@ -71,11 +71,10 @@ func (r Repo) makeLanding(tree, head string, q Request, together int, trailers [
 	}
 	author, email := q.Author, q.email
 	if author == "" || email == "" {
-		author, email = "trib", "trib@localhost"
+		author, email = "trib", tribAddress
 	}
-	return r.commands().Input(context.Background(), message.String(), "-c", "commit.gpgSign=false",
+	return r.asTrib(context.Background(), message.String(), "-c", "commit.gpgSign=false",
 		"-c", "author.name="+author, "-c", "author.email="+email,
-		"-c", "committer.name=trib", "-c", "committer.email=trib@localhost",
 		"commit-tree", tree, "-p", head, "-p", q.SHA)
 }
 
