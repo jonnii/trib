@@ -45,11 +45,13 @@ func workCommand(ctx context.Context, flags *flag.FlagSet, args []string) error 
 			most += n
 		}
 	}
-	t, err := engine.Open(".", serviceOutput("work"), engine.Options{Jobs: jobs, CheckUser: checkUser, With: strings.Fields(with)})
+	out := serviceOutput("work")
+	t, err := engine.Open(".", out, engine.Options{Jobs: jobs, CheckUser: checkUser, With: strings.Fields(with)})
 	if err != nil {
 		return err
 	}
 	ctx, closing := closing(ctx)
+	defer offerProfiles(t, "work", out)()
 	return t.Work(ctx, closing, watcher, os.Getenv(engine.WorkPasswordVariable), take, most)
 }
 

@@ -74,7 +74,8 @@ func verifyCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 		return errors.New("-quarantine needs -land")
 	}
 
-	t, err := engine.Open(".", serviceOutput(flags.Name()), engine.Options{
+	out := serviceOutput(flags.Name())
+	t, err := engine.Open(".", out, engine.Options{
 		BudgetLocal: flags.Name() != "watch", Jobs: jobs, Groups: groups, Ahead: ahead, CheckUser: checkUser, Local: local, Revert: reverting,
 		Quarantine: quarantining, Clean: clean, CleanEvery: cleanEvery, Drain: drain, Lookahead: lookahead,
 	})
@@ -109,6 +110,7 @@ func verifyCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 	if flags.Name() == "run" {
 		return t.Run(ctx, ref, stage)
 	}
+	defer offerProfiles(t, "watch", out)()
 	return t.Watch(ctx, ref, stage, every, landing)
 }
 

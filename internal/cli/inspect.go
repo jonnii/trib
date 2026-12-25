@@ -63,6 +63,7 @@ func inspectCommand(ctx context.Context, flags *flag.FlagSet, args []string) err
 		}
 		return t.StreamEvents(ctx, ref, every, eventPrinter(os.Stdout, ref, last, asJSON, follow))
 	case "serve":
+		defer offerProfiles(t, "serve", os.Stdout)()
 		return server.Serve(ctx, t, os.Stdout, ref, addr, os.Getenv(engine.PasswordVariable), hosted)
 	default:
 		snapshot, err := t.Snapshot(ctx, ref)

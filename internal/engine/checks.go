@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime/trace"
 	"slices"
 	"strings"
 	"sync"
@@ -168,7 +169,8 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 			queued = make(chan struct{})
 		}
 		wg.Go(func() {
-			ctx := ctxs[i]
+			ctx, task := trace.NewTask(ctxs[i], "check "+c.name)
+			defer task.End()
 			// Wait before taking a local slot. A concurrent commit in another
 			// worktree may have passed since we read the history. Only a pass
 			// can replace our own run, and only under the usual trust rules.
