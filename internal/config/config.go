@@ -49,8 +49,10 @@ type Config struct {
 // Stage is a tag and the checks a commit must pass before the tag moves to it.
 // Every stage but the first only takes commits that passed the one before.
 type Stage struct {
-	Name   string   `yaml:"name"`
-	Checks []string `yaml:"checks"`
+	Name string `yaml:"name"`
+	// Uses are the checks and what each one gets here, and Checks has only their names.
+	Uses   []Use    `yaml:"checks"`
+	Checks []string `yaml:"-"`
 	// Environment is set if the checks are about a commit where it runs, rather
 	// than about its files. It is a URL that answers with the commit running there.
 	Environment string `yaml:"environment"`
@@ -60,6 +62,9 @@ type Stage struct {
 	// Notice has patterns for the files that a person should hear about before they
 	// promote a change to them.
 	Notice []string `yaml:"notice"`
+	// Hotfix says what a hotfix for the environment needs. Without it, that is every check
+	// of the stages before this one that isn't about an environment.
+	Hotfix *HotfixRules `yaml:"hotfix"`
 }
 
 // Tag is the git tag marking the newest commit that passed the stage.
@@ -91,6 +96,11 @@ func Parse(data []byte) (*Config, error) {
 		return nil, fmt.Errorf("%s: %w", File, err)
 	}
 	c.Skipped = skipped
+	for i, s := range c.Stages {
+		for _, use := range s.Uses {
+			c.Stages[i].Checks = append(c.Stages[i].Checks, use.Name)
+		}
+	}
 	if err := c.validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", File, err)
 	}
@@ -101,10 +111,14 @@ func Parse(data []byte) (*Config, error) {
 // ignore gives the checks of files that don't declare any all but the ignored ones.
 func (c *Config) ignore() {
 	for _, s := range c.Stages {
-		if s.Environment != "" {
-			continue // what runs there isn't chosen by files
+		names := s.Checks
+		if s.Environment != "" { // what runs there isn't chosen by files
+			names = nil
+			for _, use := range c.hotfixUses(s) {
+				names = append(names, use.Name)
+			}
 		}
-		for _, name := range s.Checks {
+		for _, name := range names {
 			if check := c.Checks[name]; len(check.Files) == 0 {
 				check.Files = c.Needed()
 				c.Checks[name] = check
@@ -192,9 +206,14 @@ func (c *Config) validate() error {
 		if err := validPatterns(s.Notice); err != nil {
 			return fmt.Errorf("notice of stage %q %w", s.Name, err)
 		}
-		for _, name := range s.Checks {
-			if _, ok := c.Checks[name]; !ok {
-				return fmt.Errorf("stage %q uses unknown check %q", s.Name, name)
+		if err := c.validUses(s.Uses); err != nil {
+			return fmt.Errorf("stage %q %w", s.Name, err)
+		}
+	}
+	for i, s := range c.Stages {
+		if s.Hotfix != nil {
+			if err := c.validHotfix(i); err != nil {
+				return fmt.Errorf("hotfix of stage %q %w", s.Name, err)
 			}
 		}
 	}
@@ -268,6 +287,9 @@ type Check struct {
 	// Env names the only variables that the command gets, besides the usual ones. An
 	// empty list means none, and without a list it gets all.
 	Env []string
+	// With has the parameters of the command, which are variables for it, by name. Where the
+	// check is used can set others for that.
+	With Params
 }
 
 func (c *Check) UnmarshalYAML(node *yaml.Node) error {
@@ -296,6 +318,8 @@ func (c *Check) UnmarshalYAML(node *yaml.Node) error {
 		case "env":
 			c.Env = []string{}
 			err = value.Decode(&c.Env)
+		case "with":
+			err = value.Decode(&c.With)
 		default:
 			err = fmt.Errorf("line %d: a check has no field %q", key.Line, key.Value)
 		}
@@ -334,7 +358,7 @@ func validPatterns(patterns []string) error {
 var validVariable = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 func (c Check) Equal(other Check) bool {
-	return c.Run == other.Run && slices.Equal(c.Files, other.Files) &&
+	return c.Script() == other.Script() && slices.Equal(c.Files, other.Files) &&
 		(c.Env == nil) == (other.Env == nil) && slices.Equal(c.Env, other.Env)
 }
 
@@ -352,9 +376,9 @@ func (c Check) Asks() string {
 // gets if it declares them. Their values aren't in it, just like versions of tools.
 func (c Check) Command() string {
 	if c.Env == nil {
-		return c.Run
+		return c.Script()
 	}
-	return fmt.Sprintf("%s\n# gets only %q", c.Run, c.Env)
+	return fmt.Sprintf("%s\n# gets only %q", c.Script(), c.Env)
 }
 
 // Before returns the stage that commits have to pass before they reach another.

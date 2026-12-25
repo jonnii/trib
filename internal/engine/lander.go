@@ -128,7 +128,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 			return false, err
 		}
 		if good != head {
-			s, err := l.environment(ctx, good, l.stage, nil)
+			s, _, err := l.environment(ctx, good, l.stage, nil)
 			if err != nil {
 				return false, err
 			}
@@ -270,7 +270,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		}
 		l.batch.accept(a.work)
 		l.forgetPlaces(func(branch string) bool {
-			return slices.ContainsFunc(a.work, func(q Request) bool { return q.Branch == branch })
+			return slices.ContainsFunc(a.work, func(q Request) bool { return q.work() == branch })
 		})
 		if l.groups != nil {
 			l.groups.count(len(a.work), 0)
@@ -364,16 +364,21 @@ func (l *lander) refuseConflicts(head string, waiting, work []Request) error {
 func (l *lander) handBack(v Verdict) {
 	fmt.Fprintf(l.out, "handed back %s: %s\n", short(string(v.Request)), v.Why)
 	l.report.Returned = append(l.report.Returned, v)
-	l.keepPlace(l.about[v.Request])
+	if q := l.about[v.Request]; strings.Contains(v.Why, brokenAnyway) {
+		// Ahead of others it would only fail again, and what mends the branch may be waiting.
+		l.forgetPlaces(func(branch string) bool { return branch == q.work() })
+	} else {
+		l.keepPlace(q)
+	}
 }
 
 // keepPlace lets work that has to change first go on from where it was in line. Otherwise
 // what takes long to get right would be behind all that is new, each time.
 func (l *lander) keepPlace(q Request) {
-	if _, ok := l.report.Places[q.Branch]; ok || q.Branch == "" || q.Time.IsZero() {
+	if _, ok := l.report.Places[q.work()]; ok || q.Branch == "" || q.Time.IsZero() {
 		return
 	}
-	places := map[string]time.Time{q.Branch: q.Time}
+	places := map[string]time.Time{q.work(): q.Time}
 	maps.Copy(places, l.report.Places) // copies of the report share the old one
 	l.report.Places = places
 }
@@ -537,7 +542,7 @@ func (l *lander) planLanding(head string, work []Request, a *attempt) (*landingP
 		a.why = err.Error()
 		return nil, nil
 	}
-	stage, err := l.stageOf(config, work[0].skipped)
+	stage, err := l.stageOf(config, head, work[0].skipped)
 	if err != nil {
 		a.why = err.Error()
 		return nil, nil
@@ -577,15 +582,12 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 	if a.work[0].reverts == "" && l.hotfix == "" {
 		stop = l.overtake(ctx, head, tip, p.checks)
 	}
-	fresh := l.unproven(p.checks)
-	began := time.Now()
 	run := l.runLanding
 	if a.work[0].reverts != "" {
 		run = l.runChecks // it can land if others fail, so all of them have to finish
 	}
 	trailers, err := run(checks, tip, p.checks, note)
 	a.head = stop()
-	l.proves(began, slices.DeleteFunc(fresh, func(c plannedCheck) bool { _, ok := l.history.passed[c.key]; return !ok }))
 	if ctx.Err() != nil {
 		l.saveChecks(a, p.checks)
 	}
@@ -652,16 +654,6 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 		owner: l, run: a.run, head: head, work: slices.Clone(a.work),
 		trees: batch.trees, trailers: trailers,
 	}, nil
-}
-
-// unproven returns the checks that have to run.
-func (l *lander) unproven(checks []plannedCheck) (found []plannedCheck) {
-	for _, c := range checks {
-		if _, passed := l.history.passed[c.key]; !passed && c.evidence == "" {
-			found = append(found, c)
-		}
-	}
-	return found
 }
 
 // confirm runs checks again that failed for some work. They go by themselves, since the
@@ -738,9 +730,13 @@ func describe(work []Request) string {
 }
 
 // stageOf returns the stage that work has to pass before it lands.
-func (l *lander) stageOf(config *Config, skipped []string) (Stage, error) {
+func (l *lander) stageOf(config *Config, head string, skipped []string) (Stage, error) {
 	if l.hotfix != "" {
-		return hotfixStage(config, l.hotfix, skipped)
+		rules, err := l.repo.hotfixRules(l.main, l.hotfix, head)
+		if err != nil {
+			return Stage{}, err
+		}
+		return rules.before(config, skipped)
 	}
 	return config.Stage(l.stage)
 }
@@ -748,12 +744,12 @@ func (l *lander) stageOf(config *Config, skipped []string) (Stage, error) {
 // passes says whether a check is known to pass on a commit of the branch.
 func (l *lander) passes(head string, c plannedCheck) bool {
 	config, err := l.repo.config(head)
-	if err != nil || !config.Checks[c.name].Equal(c.Check) {
-		return true // whatever brought the check is what fails it
-	}
-	stage, err := l.stageOf(config, nil)
 	if err != nil {
 		return true
+	}
+	stage, err := l.stageOf(config, head, nil)
+	if err != nil || !config.Used(stage, c.name).Equal(c.Check) {
+		return true // whatever brought the check is what fails it
 	}
 	if l.live.distrusts(c.name) {
 		return false
@@ -857,7 +853,7 @@ func (l *lander) noteRun(run Run, work []Request, p *plan, progress func([]Check
 	// If none has to run, the stage says the same about the commit that lands.
 	some := slices.ContainsFunc(p.checks, func(c plannedCheck) bool { return c.evidence == "" })
 	for i := range checks {
-		checks[i].TypicalSeconds = typicalDuration(checks[i].Name, p.timings)
+		checks[i].TypicalSeconds = p.checks[i].typical
 		if some {
 			record(CheckStatus{}, checks[i])
 		}

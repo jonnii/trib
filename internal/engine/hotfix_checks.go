@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// makeUp starts running the checks that hotfixes skipped, one hotfix at a time.
+// makeUp starts running the checks that hotfixes landed without, one hotfix at a time.
 func (s *stageHotfixes) makeUp(ctx context.Context, ref, tip string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -29,31 +29,38 @@ func (s *stageHotfixes) makeUp(ctx context.Context, ref, tip string) error {
 		if err != nil {
 			return err
 		}
-		if len(skipped) == 0 {
-			continue
-		}
 		config, err := s.repo.config(commit)
 		if err != nil {
 			return err
 		}
-		stage, err := hotfixStage(config, s.hotfix, nil)
+		rules, err := s.repo.hotfixRules(ref, s.hotfix, commit)
 		if err != nil {
 			return err
 		}
-		stage.Checks = slices.DeleteFunc(stage.Checks, func(c string) bool { return !slices.Contains(skipped, c) })
+		stages, err := rules.after(config, skipped)
+		if err != nil {
+			return err
+		}
+		if len(stages) == 0 {
+			continue
+		}
 		found, _, err := s.repo.evidence(commit)
 		if err != nil {
 			return err
 		}
-		t := newTrib(s.repo, s.backend, s.out)
-		checks, err := t.planChecks(config, stage, commit, found)
-		if err != nil {
-			return err
+		t := newTrib(s.repo, s.unhurried, s.out)
+		var checks []plannedCheck
+		for _, stage := range stages {
+			more, err := t.planChecks(config, stage, commit, found)
+			if err != nil {
+				return err
+			}
+			checks = append(checks, more...)
 		}
 		if err := s.noteRun(ctx, hotfixRun{Commit: commit, Checks: checkStatuses(checks)}); err != nil {
 			return err
 		}
-		fmt.Fprintf(s.out, "%s: running what the hotfix %s skipped\n", s.hotfix, short(commit))
+		fmt.Fprintf(s.out, "%s: running what the hotfix %s landed without\n", s.hotfix, short(commit))
 		s.busy = true
 		s.wg.Go(func() { s.runSkipped(ctx, t, commit, checks) })
 		return nil
@@ -79,13 +86,13 @@ func (s *stageHotfixes) runSkipped(ctx context.Context, t *Trib, commit string, 
 	var f *failure
 	if err != nil && !errors.As(err, &f) {
 		if ctx.Err() == nil {
-			fmt.Fprintf(s.out, "couldn't run what the hotfix %s skipped, trying again: %v\n", short(commit), err)
+			fmt.Fprintf(s.out, "couldn't run what the hotfix %s landed without, trying again: %v\n", short(commit), err)
 		}
 		return
 	}
 	if f != nil {
 		run.Log = tail(f.output)
-		fmt.Fprintf(s.out, "the hotfix %s fails %s, which it skipped\n", short(commit), strings.Join(names(f.checks), ", "))
+		fmt.Fprintf(s.out, "the hotfix %s fails %s, which it landed without\n", short(commit), strings.Join(names(f.checks), ", "))
 	}
 	for i := range run.Checks {
 		if run.Checks[i].Evidence != "" {

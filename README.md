@@ -125,6 +125,31 @@ something else, or Ctrl-C, stops the checks. So does nobody asking for half an h
 If you don't want to run slow checks yourself, use plain `git commit`. The machine that
 lands your work then runs them.
 
+### Checks with parameters
+
+A check can take parameters, so that one check serves as a quick look in one place and a
+thorough one in another:
+
+```yaml
+checks:
+  soak:
+    run: ./soak --for "$budget"
+    with: {budget: 5m}
+stages:
+  - name: fast
+    checks: [test, { soak: { budget: 30s } }]
+  - name: soak
+    checks: [soak]
+```
+
+`with` lists all parameters and what they usually are. The command gets them as environment
+variables. A stage or the rules for [hotfixes](#hotfixes) can set others where they use the
+check, but only ones that `with` has, so a typo is an error.
+
+The parameters are part of the command that evidence is about. So a pass with `30s` never
+counts for `5m`, and neither does it the other way round, because trib can't know which of
+them says more.
+
 ## What stays between runs
 
 A check's checkout stays on the machine for its next run. trib changes only the
@@ -362,8 +387,8 @@ handed over add-a-thing, to land on main
 next in the queue
 ```
 
-Landing goes on by itself, so you don't have to wait. Go on with what comes next, on a branch
-on top of this one if it needs this work. If the work comes back, the next `trib commit`,
+Landing goes on by itself, so you don't have to wait. Go on with what comes next, on the same
+branch or on one on top of it if it needs this work. If the work comes back, the next `trib commit`,
 `trib start` or `trib land` in that clone says so, with the reason and where to mend it. To
 wait for the answer, for up to that long, add `-wait`:
 
@@ -399,9 +424,10 @@ last merge carries the evidence.
 
 If the work conflicts or a check fails, it is handed back: `trib land` prints why
 and exits with status 1, and the rest goes ahead. Fix the branch and run
-`trib land` again: the branch keeps the place in line that it had. To have another go with
-the same commits, for example because main was broken, run `trib land -again`. A check has
-to fail twice before trib hands work back for it, so
+`trib land` again: the branch keeps the place in line that it had, unless main was already broken
+without it, because then what mends main has to go first. To have another go with the
+same commits, for example because main was broken, run `trib land -again`. A check has to fail
+twice before trib hands work back for it, so
 that a flaky one rarely does.
 
 Once a check has failed, nothing can land with it, so trib doesn't wait for the slow ones.
@@ -417,8 +443,15 @@ If a check already fails on main without your work, it says so.
 `trib land` pushes your branch and a request under `refs/trib/requests/<target>/<branch>`
 together. It leaves your commits alone. The request points to a temporary commit whose
 parent is the exact tip you submitted. Only that tip becomes the second parent of the
-merge. Pushing another commit takes the work out of line. The worker removes the request
-when it lands or sees that the branch has changed or gone away.
+merge. The worker removes the request when it lands or is taken back.
+
+You can go on with the branch after handing it over. The commits you handed over stay in
+line, and count as a branch of their own below the newer ones, called `add-a-thing@3f2a9c1e`.
+Run `trib land` again when the newer ones are ready, and they come next in line. If the
+earlier ones are handed back, fix that on top and run `trib land`: what is on the branch now
+is then tried by itself. Work is taken back if you change or remove its commits, delete the
+branch, or run `trib drop`. If the branch has a pull request, newer commits need another
+approval, so only what you hand over last can land.
 
 You can stop waiting at any time. Running `trib land` again says how the work is doing.
 With `--stack` or `-hotfix` it waits unless you add `-no-wait`, because there is more to do
@@ -526,6 +559,7 @@ needs its checks and approvals.
   being checked goes on and can land before it.
 - It stays first until it lands, also if it is handed back or changes. Conflicting work waits
   an hour at most for a change that can't be tried, such as one that needs a fix or an approval.
+  What you add to the branch afterwards doesn't go first, unless it fixes what was handed back.
 - `trib prioritize -undo feat/batching` gives it its old place back, and `trib drop` ends it too.
 
 `trib status` says what was put first, by whom, and what made way for it. `trib events` has it
@@ -614,6 +648,11 @@ first, and `person`, which is the author unless `TRIB_PERSON` said otherwise. Co
 `git commit` don't name an agent, so work with only those gets the one that announced it or
 handed it over. The merge that lands work repeats them. Like all of a commit, they are there
 for anyone who can read the repository. Nothing checks that they are true.
+
+On the dashboard, choose **By person** or **By agent session** in the work list or
+search results. Search for a person and group by session to see their threads.
+Work appears under each session that contributed to it. If the tool supplied no
+session ID, its work appears together under the tool’s name with “session unknown”.
 
 ### In the queue
 
@@ -951,7 +990,7 @@ $ trib promote production
 `trib watch -land` lands it on `trib/hotfix/production`, a branch that it makes when the first
 hotfix comes. More hotfixes go on top of each other there. They need the checks of all
 stages before production, except for those of stages with an environment, such as staging,
-which never run a hotfix. An open pull request holds a hotfix like any other work.
+which never run a hotfix. You can [ask for less, or for more](#what-a-hotfix-needs). An open pull request holds a hotfix like any other work.
 `trib promote production` then proposes the newest hotfix, and a person still decides. The page
 lists it beside what is ready from main.
 
@@ -969,6 +1008,8 @@ That puts `Trib-Skip` and `Trib-Skip-Reason` trailers in the commit, which you c
 by hand. They only count on the hotfix branch. trib runs the skipped checks once the hotfix has
 landed there, without holding it up, and `trib status` and `trib promote` say how they did.
 
+With workers, the checks of a hotfix get the next one that has room, before any other work.
+
 Main needs every hotfix too, or the next promotion would undo it:
 
 - trib merges each one into main as soon as it lands, first in the queue and with all of main's
@@ -981,9 +1022,49 @@ Main needs every hotfix too, or the next promotion would undo it:
   with the trailer does the same. A test that comes with the hotfix, and goes to main as
   well, is better proof.
 
+A hotfix is checked on top of what production runs, so promoting something else in the meantime
+makes it start over. The page and `trib promote` say so while one is being checked.
+
 Once production runs a commit from main again, the hotfix branch is gone. Going back to what
 production ran before takes a hotfix away, and `trib promote` warns about that. `trib hotfix
 production` shows the hotfixes there are and whether main has them.
+
+#### What a hotfix needs
+
+A stage with an environment can have rules for its hotfixes:
+
+```yaml
+stages:
+  - name: production
+    environment: https://www.example.com/version
+    checks: [production-up]
+    hotfix:
+      checks: [fast, { soak: { budget: 1m } }]
+      attest:
+        - What is broken in production?
+        - How did you check that this fixes it?
+        - What could it break, and how would we undo it?
+```
+
+- `checks` names stages, single checks, or checks with other
+  [parameters](#checks-with-parameters). A hotfix waits only for those, and can't skip them.
+  The rest runs once it has landed, and gives way to other work. `trib promote` says how that
+  went. Without `checks`, a hotfix needs all of them, and can skip some as above.
+- `attest` has questions for whoever makes the hotfix, often an agent. `trib land -hotfix
+  production` lists them and doesn't go on without an answer to each:
+
+  ```
+  trib land -hotfix production -answer "Nobody can log in" -answer "Logged in with it" \
+    -answer "Only the login page. Go back to d5f8ce69"
+  ```
+
+  The answers are in the commit on the hotfix branch, with who gave them, and `trib promote`
+  shows them to whoever decides. They are somebody's word and no proof, so ask for checks as
+  well. New commits need new answers, and handing over the same ones again doesn't.
+
+The rules are those of the commit from main that production runs or that its hotfixes are on
+top of. So a hotfix can't change them for itself, and new rules count once a commit that has
+them is promoted.
 
 Hotfixes go through `trib watch`, so they need it to work. If that is what broke, deploy in your
 usual way.
@@ -1029,6 +1110,9 @@ network or a push fails, it keeps retrying without repeating checks that passed.
 `trib serve` shows a branch on a page at http://127.0.0.1:7337. `trib status` prints how
 far each stage has got, what is being checked now, and what broke, and `trib status
 -json` has all that the page shows, for programs and agents.
+
+Every part of the page is at http://127.0.0.1:7337/components/ too, drawn with made-up data, for
+people who change how it looks.
 
 The top of the page says how the branch is. Below that, the page lists what needs a person: pull requests to approve, commits left in
 quarantine, and work that was handed back and that nobody touched for three hours. What holds
@@ -1298,6 +1382,25 @@ lost, late or repeated does no harm. The page refuses what isn't signed with the
 By default it only moves tags. To land work too, start it with `tini -- trib-start
 watch -land`. The key then writes to main as well. Add `-revert` or `-quarantine` to let it take out
 what breaks main.
+
+### Reading check logs
+
+`trib-start watch` and `trib-start work` write check events as one JSON object per line.
+Other messages, including output from failed checks, can still be plain text.
+Set `TRIB_LOG_FORMAT=text` to keep the text summaries in the images. When you run
+`trib watch` or `trib work` directly, set `TRIB_LOG_FORMAT=json` to get the events.
+
+To count completed checks once, filter for `component=watcher` and `event=check.completed`.
+Look at `stage`, `check`, `commit` and `result` (`passed` or `failed`). A failed check has
+`level=error`. The watcher reports time waiting for a worker in `queue_ms`, preparation in
+`setup_ms` and the check itself in `run_ms`. It reports reused passes as `check.skipped`,
+cancellations as `check.canceled` and trouble running a check as `check.error`.
+
+For a check run on another machine, find the same `job_id` in the worker logs. Each attempt
+gets its own ID. When only some files matter, the worker's `commit` is the watcher's
+`job_commit`. The worker reports its busiest moment during the job in
+`worker.job.resources` as `peak_jobs`. When available, `cgroup_throttled_ms` covers the whole
+worker during that time, so jobs that overlap can report the same throttling.
 
 ### For your own project
 
@@ -1759,8 +1862,8 @@ the line stops.
 
 Work waits for that answer beside the line, and what is behind it gets checked meanwhile.
 `trib land` prints what failed right away. If several checks failed, trib only runs the one
-that is usually the quickest: if it passes, the work is to blame for that at least. It is
-also handed back once the same check passes for other work.
+that is usually the quickest: if it passes, the work is to blame for that at least. If it
+fails and then passes, the environment may just have recovered, so the work is tried again.
 
 When the line stops, `trib status` says so:
 
@@ -1823,13 +1926,15 @@ Workers can take several minutes to start or run out of disk space during a chec
 Half of the simulations have a production, some with a staging in front of it. Somebody
 promotes what trib offers and now and then goes back, while others put hotfixes on top of
 what runs there. Some of those skip checks, are broken, or conflict with main, and then
-main needs them in another form. Deployments take a while and can fail.
+main needs them in another form. In half of those, hotfixes have rules of their own, and
+somebody has to answer for each. Deployments take a while and can fail.
 
 ```
 go test ./internal/engine -run '^TestCombinedSimulation$' -v    # six stack landing schedules
 go test ./internal/engine -run '^TestCombinedSimulation$' -sim.seed 3 # replay a conflicting push
 go test ./internal/engine -run TestSimulation -v                # a few, as part of the tests
 go test ./internal/engine -run TestSimulation -v -sim.for 10m   # as many as fit in 10 minutes
+go test ./internal/engine -run TestSimulation -v -sim.budget 1m # the same, but stop in the middle of one
 go test ./internal/engine -run TestSimulation -sim.seed 7       # one, and all that happened in it
 ```
 

@@ -44,3 +44,28 @@ chmod +x "$2"/*
             self.assertFalse(old.exists())
             self.assertTrue((cache / version / "trib").exists())
             self.assertEqual((root / "builds").read_text(), "build\n")
+
+
+class GoCacheTest(unittest.TestCase):
+    def test_evict_only_cold_build_artifacts(self):
+        import runpy
+        trim = runpy.run_path(str(Path(__file__).with_name("trim-go-cache")))["trim"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bucket = root / "aa"
+            bucket.mkdir()
+            old, warm, hot = [bucket / ("a" * 63 + digit + "-d") for digit in "123"]
+            other = bucket / "unrelated"
+            for file, stamp in [(old, 1), (warm, 2), (hot, 4), (other, 1)]:
+                file.write_bytes(b"x")
+                os.utime(file, (stamp, stamp))
+            link = bucket / ("a" * 64 + "-d")
+            link.symlink_to(other)
+            trim(root, 2, 3)
+            self.assertFalse(old.exists())
+            self.assertTrue(warm.exists())
+            trim(root, 0, 3)
+            self.assertFalse(warm.exists())
+            self.assertTrue(hot.exists())
+            self.assertTrue(link.is_symlink())
+            self.assertTrue(other.exists())

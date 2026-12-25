@@ -39,17 +39,17 @@ requests:
 
 		switch {
 		case root.Restack:
-			r.Next = fmt.Sprintf("Restack %s with your stacking tool, check the new tip and run trib land%s again.", root.Branch, ref)
+			r.Next = fmt.Sprintf("Restack %s with your stacking tool, check the new tip and run trib land%s again.", root.work(), ref)
 		case root.BlockedBy != "":
 			if q.unlanded.tips[root.BlockedBy] != "" {
-				r.Next = "Run trib land" + ref + " on " + root.BlockedBy + " first."
+				r.Next = "Run trib land" + ref + " on " + q.unlanded.branchOf(root.BlockedBy) + " first."
 			}
 		case root.State == "returned" && root.Pull != nil && root.Pull.State == "refused":
 			r.Next = fmt.Sprintf("Address the requested changes on %s and request another review of %s.", root.Branch, root.Pull)
 		case root.State == "returned" && root.Pull.over() && root.Pull.State == "closed":
 			r.Next = fmt.Sprintf("Reopen %s, or open another one for %s.", root.Pull, root.Branch)
 		case root.State == "returned":
-			r.Next = fmt.Sprintf("Run trib explain%s -only %s, fix the branch and resubmit it.", ref, quote(root.Branch))
+			r.Next = fmt.Sprintf("Run trib explain%s -only %s, fix the branch and resubmit it.", ref, quote(root.work()))
 		case root.State == "held" && root.Pull != nil && root.Pull.State == "draft":
 			r.Next = fmt.Sprintf("Mark %s on %s ready for review.", root.Pull, root.Branch)
 		case root.State == "held" && root.Pull != nil && (root.Pull.State == "review" || root.Pull.State == "changed"):

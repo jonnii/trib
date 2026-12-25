@@ -27,8 +27,12 @@ var (
 	simReport = flag.String("sim.report", "", "write one JSON record per completed simulation to this file")
 	simSeed   = flag.Uint64("sim.seed", 0, "run only the simulation with this seed, and print what happened")
 	simFor    = flag.Duration("sim.for", 0, "run simulations for this long, instead of a few")
+	simBudget = flag.Duration("sim.budget", 0, "like -sim.for, but also give up on what still runs by then, once one is through")
 	simFrom   = flag.Uint64("sim.from", 1, "the first seed for -sim.for")
 )
+
+// Real time stands still in a simulation, so these say from outside when to give up on it.
+var simOver, simThrough atomic.Bool
 
 // simulation draws what happens from a seed. One in three is about a main that breaks a
 // lot, with quarantine on.
@@ -75,6 +79,7 @@ func simulation(seed uint64) simOptions {
 	if seed > 3 && draw("production", 2) == 0 {
 		o.production, o.staged = true, draw("staged", 2) == 0
 		o.fixes, o.backs = draw("fixes", 4), draw("backs", 3)
+		o.rules = draw("rules", 2) == 0
 	}
 	return o
 }
@@ -138,9 +143,14 @@ func simulate(t *testing.T, o simOptions) (w *world) {
 			wg.Go(fixer.fixer)
 		}
 		why := w.settle(clients)
+		wrong := len(w.wrong)
 		cancel()
 		wg.Wait()
 		w.workerJobs.Wait()
+		if w.cut {
+			w.wrong = w.wrong[:wrong] // the rest is about being stopped
+			w.count("given up when time was over")
+		}
 		if o.workers.Max > 0 {
 			time.Sleep(time.Minute) // connections take a while to close
 		}
@@ -149,7 +159,9 @@ func simulate(t *testing.T, o simOptions) (w *world) {
 		if why != "" {
 			w.fail("it didn't settle: %s", why)
 		}
-		w.verdict(clients, why == "")
+		if !w.cut {
+			w.verdict(clients, why == "")
+		}
 	})
 	parties.Range(func(at, _ any) bool {
 		if strings.HasPrefix(at.(string), dir+"/") {
@@ -193,6 +205,10 @@ func (w *world) settle(clients []*client) (why string) {
 	for limit := time.Now().Add(6 * time.Hour); time.Now().Before(limit) && len(w.wrong) == 0; {
 		w.sleep(time.Minute, "judge")
 		w.minutes.Add(1)
+		if simOver.Load() && simThrough.Load() {
+			w.cut = true
+			return ""
+		}
 		if w.busy.Load() > 0 {
 			why = "clients are still working"
 			continue
@@ -527,6 +543,10 @@ func TestSimulation(t *testing.T) {
 		}
 		return
 	}
+	if *simBudget > 0 {
+		*simFor = *simBudget
+		time.AfterFunc(*simBudget, func() { simOver.Store(true) })
+	}
 	// Between them these have a quarantine, a revert, conflicts, outages that stop the line, a
 	// crash, a race and network trouble, and they are short.
 	seeds := []uint64{2, 3}
@@ -555,7 +575,10 @@ func TestSimulation(t *testing.T) {
 				t.Logf("seed %d took %s: %v", seed, time.Since(began).Round(time.Second/10), w.seen)
 				mu.Lock()
 				record(w)
-				total["simulations"]++
+				if !w.cut {
+					simThrough.Store(true)
+					total["simulations"]++
+				}
 				for what, n := range w.seen {
 					total[what] += n
 				}

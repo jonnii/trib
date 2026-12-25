@@ -180,7 +180,7 @@ func (t *Trib) passedThere(p *plan) error {
 		return nil
 	}
 	for i, c := range p.checks {
-		if slices.Contains(stage.Checks, c.name) && then.Checks[c.name].Command() == c.Command() {
+		if slices.Contains(stage.Checks, c.name) && then.Used(stage, c.name).Command() == c.Command() {
 			p.checks[i].evidence = p.tagged
 		}
 	}

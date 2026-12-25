@@ -356,13 +356,13 @@ func TestBrokenMainIsNotBlamedOnTheWorkAndCanBeFixed(t *testing.T) {
 	}
 }
 
-func TestPushingOnTopTakesWorkBack(t *testing.T) {
+func TestChangingTheCommitTakesWorkBack(t *testing.T) {
 	a, b := twoMachines(t)
 	before := a.remoteMain()
 	a.work("work", "x", "")
 	a.handOver()
-	a.git("commit", "-q", "--allow-empty", "-m", "not yet")
-	a.git("push", "-q", "origin", "work")
+	a.git("commit", "-q", "--amend", "-m", "not yet")
+	a.git("push", "-q", "--force", "origin", "work")
 	if err := b.tick(); err != nil {
 		t.Fatal(err)
 	}
@@ -580,9 +580,8 @@ func TestPreparedLanding(t *testing.T) {
 				t.Fatalf("nothing to publish: %+v", result)
 			}
 			if action == "withdraw" {
-				a.write("two", "")
-				a.git("commit", "-q", "-m", "more")
-				a.git("push", "-q", "origin", "work")
+				a.git("commit", "-q", "--amend", "-m", "something else")
+				a.git("push", "-q", "--force", "origin", "work")
 			}
 			commits, err := ready.apply(t.Context())
 			if err != nil {
@@ -614,8 +613,8 @@ func TestWithdrawDuringChecks(t *testing.T) {
 		t.Fatal("missing request")
 	}
 	a.write("two", "")
-	a.git("commit", "-q", "-m", "more")
-	a.git("push", "-q", "origin", "work")
+	a.git("commit", "-q", "--amend", "-m", "one and two")
+	a.git("push", "-q", "--force", "origin", "work")
 	l := lander{Trib: b.Trib, branch: "main"}
 	if result, err := l.land(context.Background(), base, batch); err != nil || result.landed {
 		t.Fatalf("outdated batch = %+v, %v", result, err)
@@ -648,8 +647,8 @@ func TestReplacingRequestProtectsItFromCleanup(t *testing.T) {
 	a, b := twoMachines(t)
 	a.work("work", "x", "")
 	a.handOver()
-	a.git("commit", "--allow-empty", "-qm", "withdraw")
-	a.git("push", "-q", "origin", "work")
+	a.git("commit", "--amend", "-qm", "withdraw")
+	a.git("push", "-q", "--force", "origin", "work")
 	b.queued()
 	_, stale, err := b.repo.scan("main", a.remoteMain())
 	if err != nil || len(stale) != 1 {
@@ -737,9 +736,9 @@ func TestLandWhereOnlyBranchesCanBePushed(t *testing.T) {
 		t.Errorf("in line: %+v, worked on: %+v", q.Requests, q.Branches)
 	}
 
-	// Another commit takes it back.
-	a.git("commit", "-q", "--allow-empty", "-m", "more")
-	a.git("push", "-q", "origin", "work")
+	// Changing it takes it back.
+	a.git("commit", "-q", "--amend", "-m", "something else")
+	a.git("push", "-q", "--force", "origin", "work")
 	b.mustTick()
 	if a.atRemote(name) != "" || len(a.queued().Requests) != 0 {
 		t.Error("the request survived")
@@ -883,6 +882,7 @@ func TestWorkThatWasHandedBackKeepsItsPlace(t *testing.T) {
 	a.git("switch", "-q", "main")
 	a.work("two", "same", "2\n")
 	tick()
+	a.earlierRequest()
 	a.handOver()
 	tick()
 	a.wantState("returned", "conflicts with main")
@@ -907,6 +907,7 @@ func TestWorkThatWasHandedBackKeepsItsPlace(t *testing.T) {
 	a.write("last", "4\n")
 	a.git("add", "last")
 	a.git("commit", "-q", "-m", "last")
+	a.earlierRequest()
 	a.handOver()
 	a.git("switch", "-q", "two")
 	a.handOver()

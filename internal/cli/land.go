@@ -16,6 +16,7 @@ func landCommand(ctx context.Context, flags *flag.FlagSet, args []string) error 
 	var stack, preview, abort bool
 	var ref, title, hotfix string
 	var again bool
+	var answers messages
 	wait := waitFlags(flags)
 	flags.BoolVar(&stack, "stack", false, "")
 	flags.BoolVar(&preview, "dry-run", false, "")
@@ -23,6 +24,7 @@ func landCommand(ctx context.Context, flags *flag.FlagSet, args []string) error 
 	flags.StringVar(&ref, "ref", "main", "")
 	flags.StringVar(&hotfix, "hotfix", "", "")
 	flags.StringVar(&title, "m", "", "")
+	flags.Var(&answers, "answer", "")
 	flags.BoolVar(&again, "again", false, "")
 	if err := parse(flags, args); err != nil {
 		return err
@@ -38,6 +40,9 @@ func landCommand(ctx context.Context, flags *flag.FlagSet, args []string) error 
 	}
 	if stack && hotfix != "" {
 		return errors.New("choose either --stack or --hotfix")
+	}
+	if len(answers) > 0 && hotfix == "" {
+		return errors.New("-answer is for a hotfix, with -hotfix and its stage")
 	}
 	if (preview || abort) && !stack || preview && abort {
 		return errors.New("use --dry-run or --abort with land --stack")
@@ -66,7 +71,7 @@ func landCommand(ctx context.Context, flags *flag.FlagSet, args []string) error 
 		return t.LandStack(ctx, ref, title, action, *wait)
 	}
 	if hotfix != "" { // it goes on top of what that stage runs, and trib brings it to ref later
-		return t.LandHotfix(ctx, ref, hotfix, title, *wait)
+		return t.LandHotfix(ctx, ref, hotfix, engine.HotfixOptions{Title: title, Answers: answers, Wait: *wait})
 	}
 	// Landing goes on by itself. A stack and a hotfix have more to do here once they landed.
 	wait.NoWait = wait.Timeout == 0

@@ -93,7 +93,7 @@ func (l *lander) learnPulls(ctx context.Context, config *Config, u *unlanded, re
 		var err error
 		if len(u.tips) > 0 {
 			err = l.repo.askAdapter(ctx, "trib-forge-"+name, adapter.PullsRequest{Version: adapter.Version, Ask: "pulls",
-				Remote: remoteName, Target: l.branch, Branches: slices.Sorted(maps.Keys(u.tips))}, &answer)
+				Remote: remoteName, Target: l.branch, Branches: u.branches()}, &answer)
 		}
 		if ctx.Err() != nil {
 			return nil
@@ -314,6 +314,10 @@ func (l *lander) approval(u *unlanded, config *Config, head string, q Request) (
 	if p.Error != "" && !l.pullsKnown[q.id()] {
 		return &Verdict{Why: fmt.Sprintf("it isn't known whether this has a pull request, because trib can't ask %s: %s", p.From, p.Error)}, nil
 	}
+	if q.Of != "" && p.has(q.Of) {
+		open := p.Open[q.Of]
+		return &Verdict{Why: fmt.Sprintf("%s has newer commits, and pull request #%d is about those too. Run trib land on %s again: %s", q.Of, open.Number, q.Of, open.URL)}, nil
+	}
 	seen := map[string]bool{}
 	var missing func(branch, commit string) (*Verdict, error)
 	missing = func(branch, commit string) (*Verdict, error) {
@@ -378,7 +382,7 @@ func (l *lander) approval(u *unlanded, config *Config, head string, q Request) (
 		if err != nil || file == "" {
 			return nil, err
 		}
-		return &Verdict{Why: fmt.Sprintf("%sit changes %s, which needs a person's approval here. Open a pull request for %s", about, file, branch)}, nil
+		return &Verdict{Why: fmt.Sprintf("%sit changes %s, which needs a person's approval here. Open a pull request for %s", about, file, u.branchOf(branch))}, nil
 	}
 	return missing(q.Branch, q.SHA)
 }

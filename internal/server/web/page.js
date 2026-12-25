@@ -1,222 +1,20 @@
 // Draws status.json. Everything in it came from someone's commit, so it only
 // ever goes on the page as text.
 import * as events from "./events.js";
-import { checksText, drawFlow, inOrder, layout, reach } from "./flow.js";
-import { isWeb, listMatches, listStretch, matcher, more, overview } from "./lists.js";
+import { listMatches, listStretch, matcher, overview } from "./lists.js";
 import { act, offers, open as openPromotion, shownCommit, view as viewPromotion } from "./promote.js";
 import { strandedFixes } from "./hotfixes.js";
-import { lanesOf } from "./lanes.js";
-import { logLine, logOf, shows } from "./log.js";
-import { places, view as viewWorkers } from "./workers.js";
+import { logOf, shows } from "./log.js";
+import { asks, offered, put, row, times } from "./parts.js";
+import { drawStream, tipOf, upperOf } from "./stream.js";
+import { view as viewWorkers } from "./workers.js";
 import { colorLevels, drawRiver } from "./river.js";
 import { headline, rows, troubled } from "./rows.js";
 import { go, read, save, start, view } from "./view.js";
-import { closedOf, holder, needs, piecesOf, sizeOf, stretches } from "./work.js";
-import { age, clock, el, length, personOf, plural, short, since } from "./words.js";
+import { closedOf, needs, piecesOf } from "./work.js";
+import { age, el, personOf, short, since } from "./words.js";
 
 const $ = id => document.getElementById(id);
-const marks = { passed: "✓", failed: "✕", running: "●", waiting: "○" };
-
-function check(c) {
-  let note = c.state;
-  if (c.evidence) note = `skipped, evidence in ${short(c.evidence)}`;
-  else if (c.state === "running") note = `running for ${length(since(c.started))}`;
-  else if (c.seconds) note = `${c.state} in ${length(c.seconds)}`;
-  const mark = el("span", "mark", marks[c.state] ?? "?");
-  mark.setAttribute("aria-hidden", "true");
-  return el("li", c.state, mark, c.name, el("span", "detail", note));
-}
-
-function button(label, key) {
-  const b = el("button", "fold", label);
-  b.type = "button";
-  b.dataset.key = b.dataset.fold = key;
-  return b;
-}
-
-// offered draws what can be promoted to a stage now. It is always there, so that people know
-// where to look, and says why if nothing can.
-function offered(o) {
-  const press = (className, label, commit, key) => {
-    const b = el("button", className, label);
-    b.type = "button";
-    b.dataset.promote = o.stage;
-    if (commit) b.dataset.commit = commit;
-    b.dataset.key = `promote ${o.stage} ${key}`;
-    return b;
-  };
-  const other = press("fold", "Other versions", o.runs, "other");
-  return el("section", "offer",
-    el("div", "top", el("h2", "", `Promote to ${o.stage}`, el("span", "detail", o.runs ? ` now ${short(o.runs)}` : "")), other),
-    o.on ? el("p", "detail", o.on) : null,
-    o.news ? el("p", o.bad ? "why trouble" : "detail", o.news) : null,
-    o.from.length ? el("ul", "", ...o.from.map(f => {
-      const go = press("go", `Promote ${f.name}`, f.commit, f.name), label = el("span", `label${f.hotfix ? " hotfix" : ""}`, el("b", "", f.name));
-      label.style.setProperty("--level", "var(--level-0)");
-      return el("li", "", el("div", "", el("div", "from", label, el("span", "title", f.title)), el("p", "detail", f.note)), go);
-    })) : null,
-    o.rest ? el("p", "detail", o.rest) : null);
-}
-
-function promoteButton(stage) {
-  const env = data.stages.find(s => s.name === stage).environment;
-  const b = el("button", "fold", env.ready ? `Review ${plural(env.newer, "change")}` : "Review releases");
-  b.type = "button";
-  b.dataset.promote = stage;
-  b.dataset.key = `look ${stage}`;
-  return b;
-}
-
-// checksOf draws checks beside each other, because most of them only passed.
-const checksOf = checks => checks?.length ? el("ul", "checks", ...checks.map(check)) : null;
-
-// pick is something in the history that people can pick, to see more of it.
-function pick(tag, className, key, ...children) {
-  const b = el(tag, className, ...children);
-  b.type = "button";
-  b.dataset.show = b.dataset.key = key;
-  b.setAttribute("aria-expanded", String(key === view.show));
-  return b;
-}
-
-function stageLabel(s) {
-  const b = pick("button", `label${s.bad ? " bad" : ""}`, `stage ${s.name}`, el("b", "", s.name));
-  b.style.setProperty("--level", `var(--level-${s.level})`);
-  return b;
-}
-
-// about says who made a commit and how it landed.
-const about = (c, said) => el("p", "detail", el("span", "sha", short(c.sha)), [` · ${c.author}`, clock(c.time), c.waited != null ? `waited ${length(c.waited)} to land` : "", c.together > 1 ? `with ${c.together - 1} more` : "", said].filter(Boolean).join(" · "));
-
-// row draws a line for something that happened, and what there is to know about it if people
-// picked it or a stage that is there.
-function row(r) {
-  if (r.group) return el("h2", "group", r.group);
-  const commits = r.commits ?? [], stages = r.stages ?? [];
-  const commit = commits.find(c => `commit ${c.sha}` === view.show), stage = stages.find(s => `stage ${s.name}` === view.show);
-  const several = commits.length > 1, first = commits[0], picked = Boolean(commit || stage);
-  const title = first && r.lane != null ? pick("button", "title", `commit ${(commit ?? first).sha}`, r.title) : el("span", "title", r.title);
-  if (first) title.dataset.key = `row ${r.key}`;
-  return el("div", `row${r.bad ? " bad" : ""}${picked ? " picked" : ""}${several ? " several" : ""}${view.me && !several && first && personOf(first) === view.me ? " mine" : ""}`,
-    el("div", "head", stages.length ? el("span", "labels", ...stages.map(stageLabel)) : null, title,
-      r.note || first && !several ? el("span", "by detail", r.note ?? first.author) : null, r.time ? el("span", "time", r.time) : null),
-    ...r.meta.filter(Boolean).map(m => el("p", "detail", m)),
-    r.why ? el("p", "why", r.why) : null,
-    ...stages.flatMap(s => (s.notes ?? []).filter(Boolean).map(n => el("p", s.bad ? "why trouble" : "why", n))),
-    commit && !several ? about(commit, r.said) : null,
-    ...stages.filter(s => s === stage || commit && !several).map(s => el("div", "stage", el("p", "", el("b", "", s.name), el("span", "detail", ` ${s.text}`)), checksOf(s.checks),
-      ...[s.clean, ...s.more ?? []].filter(Boolean).map(n => el("p", "detail", n)), s.promote ? promoteButton(s.promote) : null)),
-    several && commit ? el("ul", "items", ...commits.map(c => el("li", "", pick("button", "title", `commit ${c.sha}`, c.title), el("span", "by detail", c.author), c === commit ? about(c) : null))) : null,
-    checksOf(r.checks),
-    r.output ? more(`${r.key} output`, "Output", el("pre", "", r.output)) : null,
-    r.unfold ? button("Show what happened", r.unfold) : null,
-    r.fold ? button("Fold this up", r.fold) : null);
-}
-
-const doers = { commit: "before committing", land: "before landing", run: "after landing", clean: "from nothing" };
-
-// bars draws a list of times. Each has a commit, a text, how long it took, and notes.
-function bars(title, className, times) {
-  if (!times?.length) return null;
-  const longest = Math.max(1, ...times.map(t => t.seconds));
-  return el("section", `timings ${className}`, el("h2", "", title), el("ul", "", ...times.map(t => {
-    const bar = el("span", "bar");
-    bar.style.width = `${100 * t.seconds / longest}%`;
-    return el("li", "", el("span", "", el("span", "sha", short(t.commit)), t.text),
-      ...t.notes.filter(Boolean).map(n => el("span", "detail", n)), el("span", "track", bar));
-  })));
-}
-
-// flakes lists the checks of a stage that failed and then passed on the same files, the ones
-// that do that most first.
-function flakes(s) {
-  if (!s.flaky?.length) return null;
-  const by = Object.values(Object.groupBy(s.flaky, f => f.check)).sort((a, b) => b.length - a.length);
-  const where = f => ({ land: `landing ${f.branch}`, commit: `before ${short(f.commit)} was committed`, clean: `${short(f.commit)} from nothing` })[f.by] ?? short(f.commit);
-  return el("section", "timings", el("h2", "", `What failed in ${s.name}, then passed`), el("ul", "", ...by.map(all => el("li", "",
-    el("span", "", `${all[0].check} · ${all.length === 1 ? "once" : `${all.length} times`}`),
-    el("span", "detail", `last ${age(since(all[0].time))} ago, ${where(all[0])}`)))));
-}
-
-function ending(o) {
-  if (!o.ended) return "still broken";
-  if (o.quarantine) return `trib quarantined ${plural(o.among)}${o.back ? ` and put ${o.among - (o.out?.length ?? 0)} back` : ""}${o.out?.length ? `, kept ${o.out.map(short).join(", ")}` : ""}`;
-  if (o.reverted) return `trib reverted ${short(o.culprit)}`;
-  if (o.fixed === o.commit) return "passed when tried again";
-  return `fixed by ${short(o.fixed)}`;
-}
-
-function times(data) {
-  const lasted = o => o.ended ? (new Date(o.ended) - new Date(o.began)) / 1000 : since(o.began);
-  return [
-    ...data.stages.map(s => bars(`How long ${s.name} was broken`, "outages", s.outages?.map(o => ({
-      commit: o.commit, seconds: lasted(o), text: `${length(lasted(o))} · ${o.checks.join(", ")} · ${ending(o)}`,
-      notes: [`${age(since(o.began))} ago`, o.why] })))),
-    // The checks all run at once, so the bar is the slowest one.
-    ...data.stages.map(s => bars(`How long ${s.name} took`, "", s.timings?.map(t => ({
-      commit: t.commit, seconds: Math.max(...t.checks.map(c => c.seconds)),
-      text: [...t.checks].sort((a, b) => b.seconds - a.seconds)
-        .map(c => `${c.name} ${length(c.seconds)}${c.state === "failed" ? " (failed)" : ""}`).join(" · "),
-      notes: [`${doers[t.by] ?? t.by}, ${age(since(t.time))} ago`] })))),
-    ...data.stages.map(s => flakes(s)),
-    bars("How long work waited to land", "", data.queue?.landed?.map(l => ({
-      commit: l.commit, seconds: l.waited, text: `${length(l.waited)}${l.together > 1 ? `, with ${l.together - 1} more` : ""} · ${l.title}`,
-      notes: [`${age(since(l.time))} ago`] }))),
-  ];
-}
-
-// put replaces what is in a place, if that changed. It opens what the view says is open,
-// and keeps the keyboard where it was.
-function put(place, nodes) {
-  const fresh = place.cloneNode(false);
-  fresh.append(...nodes.filter(Boolean));
-  for (const d of fresh.querySelectorAll("details")) d.open = view.open.has(d.dataset.key);
-  if (fresh.isEqualNode(place)) return;
-  const key = place.contains(document.activeElement) ? document.activeElement.closest("[data-key]")?.dataset.key : null;
-  place.replaceChildren(...fresh.childNodes);
-  if (key == null) return;
-  const again = [...place.querySelectorAll("[data-key]")].find(n => n.dataset.key === key);
-  (again?.matches("details") ? again.firstElementChild : again)?.focus({ preventScroll: true });
-}
-
-// asksAtFirst is how much of what needs a person shows before they ask for the rest. On a
-// narrow screen the river is below that.
-const asksAtFirst = () => innerWidth < 900 ? 2 : 3;
-
-function ask(n) {
-  let go;
-  if (n.pull && isWeb(n.pull.url)) {
-    go = el("a", "go", `Review #${n.pull.number}`);
-    go.href = n.pull.url;
-  } else {
-    go = el("button", "go", "See why");
-    go.type = "button";
-    go.dataset.show = n.pull ? "review" : n.to;
-    if (n.piece) go.dataset.piece = n.piece.name;
-  }
-  go.dataset.key = n.key;
-  return el("li", "", el("div", "", el("h3", "", n.title), el("p", "detail", n.note)), go);
-}
-
-function asks(all) {
-  if (!all.length) return [];
-  const rest = all.length - asksAtFirst(), open = view.open.has("asks");
-  const fold = rest > 0 ? button(open ? "Show fewer" : `Show ${rest} more`, "asks") : null;
-  return [el("h2", "", `Needs attention · ${all.length}`,
-    all.length > 1 && all.some(n => n.piece?.above.length) ? el("span", "detail", " biggest blocker first") : null),
-  el("ul", "", ...(open ? all : all.slice(0, asksAtFirst())).map(ask)), fold];
-}
-
-function band(b) {
-  const node = el("button", b.bad ? "band bad" : "band", el("b", "", b.name, ` ${b.pieces.length}`, b.elapsed ? ` · ${b.elapsed}` : ""), b.note ? el("span", "detail", b.note) : null, ...b.places ?? []);
-  node.type = "button";
-  node.dataset.key = node.dataset.show = b.key;
-  if (b.pieces.length) node.setAttribute("aria-label", `${node.textContent}. Use left and right arrows to choose a branch.`);
-  node.style.height = `${b.height}px`;
-  node.setAttribute("aria-pressed", String(b.key === view.show && !matcher(view.find)));
-  return node;
-}
-
 let data, reached = 0, drawn = [], plan, arrived = false;
 let spotted = 0; // the number of the event that someone picked
 
@@ -307,11 +105,7 @@ const stackOf = piece => p => p === piece || piece.group != null && p.group === 
 // drawWork draws the river of all work and the list beside it.
 function drawWork(bad) {
   const pieces = piecesOf(data);
-  // Where work stops is only there if some did, or if people were looking at it.
-  const upper = data.queue ? stretches(data, pieces).filter(s => !s.side || s.pieces.length || s.key === view.show) : [], log = logOf(data, view.me);
-  // The workers run the checks, so they are shown with them.
-  const checking = upper.find(s => s.key === "checking"), machines = checking && places(data);
-  if (machines) Object.assign(checking, { places: machines, least: 46 + 18 * (machines.filter(Boolean).length + (checking.note ? 1 : 0)) });
+  const upper = upperOf(data, pieces, view.show), checking = upper.find(s => s.key === "checking"), log = logOf(data, view.me);
   if (view.show === "workers" && checking) view.show = "checking"; // older links
   // What people look at stays, whatever happens in it.
   if (!view.show) start(bad ? "main" : "events");
@@ -331,18 +125,9 @@ function drawWork(bad) {
   $("about").textContent = about.work ? `about “${pieces.find(p => p.name === about.work)?.title ?? about.work}”`
     : about.commit ? `about ${short(about.commit)}` : about.run ? "about one landing run" : about.stage ? `of ${about.stage}` : view.find.trim() ? `with “${view.find.trim()}”` : "";
   const spot = spotOf(log, pieces);
-  plan = layout($("flow").clientWidth, upper);
-  put($("bands"), plan.bands.map(band));
-  plan.lanes = inOrder(lanesOf(data).filter(l => log.some(line => line.labels?.some(o => o.key === `next ${l.name}`))));
-  $("log").style.setProperty("--more", Math.max(0, plan.lanes.length - 1) + (log.some(l => l.side) ? 1 : 0));
-  put($("log"), log.map(line => logLine(line, matches ? null : view.show, line === spot?.line, plan.lanes)));
-  // The labels of what is under way are left of the lines, so the longest says where those run.
-  plan.gutter = Math.max(0, ...[...$("log").querySelectorAll(".coming .label")].map(b => b.offsetWidth - reach(plan.lanes[b.dataset.lane])));
-  $("log").style.setProperty("--gutter", `${plan.gutter}px`);
-  // How high a line is depends on its text.
-  plan.log = log.map((line, i) => ({ ...line, y: $("log").offsetTop + $("log").children[i].offsetTop, height: $("log").children[i].offsetHeight }));
   const selected = pieces.find(p => p.name === about.work);
-  drawFlow($("dots"), plan, spot?.piece ? p => p === spot.piece : selected ? stackOf(selected) : matches, view.track, view.me);
+  plan = drawStream({ flow: $("flow"), dots: $("dots"), bands: $("bands"), log: $("log") }, data, upper, log, { chosen: matches ? null : view.show, spotted: spot?.line,
+    lit: spot?.piece ? p => p === spot.piece : selected ? stackOf(selected) : matches });
   drawNames(pieces);
   if (cursor) tip(plan.dots.find(d => d.piece.name === cursor && d.band === document.activeElement.dataset.show));
   else if (!$("tip").hidden && !$("flow").matches(":hover")) tip();
@@ -352,9 +137,9 @@ function drawWork(bad) {
   $("work").classList.toggle("picked", !nothing);
   const all = nothing && !running && !mobile.matches ? overview(upper, pieces, new Set(wanted.map(n => n.piece))) : [];
   $("pane").hidden = nothing && !all.length;
-  $("tools").hidden = nothing;
+  $("close").hidden = nothing;
   sheet(mobile.matches && !nothing && !matches);
-  $("by").hidden = !matches && !stretch;
+  $("by").hidden = !nothing && !matches && !stretch;
   put($("happened"), events.draw(spot));
   $("raise").textContent = view.open.has("events") ? "Show less" : "All events";
   document.documentElement.classList.toggle("raised", view.open.has("events"));
@@ -366,7 +151,7 @@ function drawWork(bad) {
   drawn = history ? rows(data, view.unfold) : [];
   if (!history) return;
   $("river").classList.toggle("beside", drawn.some(r => r.lane > 0 || r.shape === "quarantine"));
-  put($("rows"), drawn.map(row));
+  put($("rows"), drawn.map(r => row(data, r)));
   drawRiver($("water"), $("rows"), drawn);
 }
 
@@ -537,8 +322,7 @@ function tip(dot) {
   if (!dot) { cursor = ""; return; }
   dot.node?.classList.add("pointed");
   for (const t of plan.ties) if (t.a === dot.piece || t.a.group && t.a.group === dot.piece.group) t.node?.classList.add("pointed");
-  const p = dot.piece, held = holder(p.group ?? [p]), band = plan.bands.find(b => b.key === dot.band);
-  tip.replaceChildren(el("b", "", p.title), el("span", "", [`${p.author}, ${age(since(p.at))} ago`, p.mends, p.putFirst, p.madeWay, p.trouble, p.group || p.stack ? `stack of ${sizeOf(p.group ?? [p])}${held ? `, ${held.why}` : ""}` : "", checksText(p), p.lines ? `${plural(p.lines, "line")} changed` : "", band.name, band.note].filter(Boolean).join(" · ")));
+  tip.replaceChildren(...tipOf(dot, plan));
   tip.style.left = `${Math.max(0, Math.min(dot.x + 10, $("flow").clientWidth - tip.offsetWidth))}px`;
   tip.style.top = `${dot.y + 12}px`;
 }

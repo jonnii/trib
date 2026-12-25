@@ -134,7 +134,7 @@ func toPush(r Repo, args []string) (reports map[string]string, there Repo, ok bo
 		case leased:
 			refs, ok := there.refs()
 			name, was, _ := strings.Cut(lease, ":")
-			if !ok || refs.id(name) != was {
+			if !ok || refs.ID(name) != was {
 				return nil, there, false
 			}
 			free[name] = true
@@ -208,20 +208,20 @@ func copyObject(from, to Repo, id string) bool {
 		return false
 	}
 	name := filepath.Join("objects", id[:2], id[2:])
-	at := filepath.Join(target[1], name)
+	at := filepath.Join(target.Common, name)
 	if _, err := os.Stat(at); err == nil {
 		return true
 	}
 	// Another name for the same file will do, since objects never change.
 	os.MkdirAll(filepath.Dir(at), 0o755)
-	err := os.Link(filepath.Join(source[1], name), at)
+	err := os.Link(filepath.Join(source.Common, name), at)
 	return err == nil || errors.Is(err, os.ErrExist)
 }
 
 // setRef takes the lock that git does.
 func setRef(r Repo, ref, id string) bool {
 	dirs, _ := r.gitDirs()
-	at := filepath.Join(dirs[1], ref)
+	at := filepath.Join(dirs.Common, ref)
 	os.MkdirAll(filepath.Dir(at), 0o755)
 	lock, err := os.OpenFile(at+".lock", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 	if err != nil {
@@ -299,15 +299,15 @@ func toFetch(r Repo, args []string) (reports map[string]string, remote Repo, ok 
 				continue
 			}
 			found = true
-			if copies && here.id(to+rest) != there.id(name) {
+			if copies && here.ID(to+rest) != there.ID(name) {
 				if to+rest == name && isReport(name) {
-					reports[name] = there.id(name)
+					reports[name] = there.ID(name)
 					continue
 				}
 				return nil, remote, false
 			}
 			// Git updates its usual copy of a branch too, wherever it was asked to put it.
-			if branch, ok := strings.CutPrefix(name, "refs/heads/"); ok && here.id("refs/remotes/origin/"+branch) != there.id(name) {
+			if branch, ok := strings.CutPrefix(name, "refs/heads/"); ok && here.ID("refs/remotes/origin/"+branch) != there.ID(name) {
 				return nil, remote, false
 			}
 		}

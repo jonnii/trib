@@ -1,0 +1,304 @@
+// Shows every part of the page by itself, with made-up reports from samples.js. All of it is
+// drawn by the code and the style sheet of the page, so what is here is what people get.
+//
+// To add something, give it an entry in components. An example has a name and a function that
+// draws it: it returns nodes, or puts them in the box that it is given if it has to measure them.
+import * as events from "../events.js";
+import { dot } from "../flow.js";
+import { listMatches, listStretch, matcher, overview } from "../lists.js";
+import { logOf } from "../log.js";
+import { strandedFixes } from "../hotfixes.js";
+import { asks, checksOf, offered, put, row, times } from "../parts.js";
+import { act, offers, open as openPromotion, view as promotion } from "../promote.js";
+import { colorLevels, drawRiver } from "../river.js";
+import { headline, rows } from "../rows.js";
+import { drawStream, tipOf, upperOf } from "../stream.js";
+import { view } from "../view.js";
+import { needs, piecesOf } from "../work.js";
+import { el } from "../words.js";
+import { places, view as workers } from "../workers.js";
+import { ago, busy, diff, events as happened, manifest, marks, pool, pooled, snapshot, states, toReview } from "./samples.js";
+
+const text = async path => (await fetch(path)).text();
+const [css, html] = await Promise.all([text("../page.css"), text("../index.html")]);
+const sheet = new CSSStyleSheet();
+sheet.replaceSync(css);
+const page = new DOMParser().parseFromString(html, "text/html");
+for (const image of page.images) image.setAttribute("src", `../${image.getAttribute("src")}`);
+
+// What the parts ask trib serve for is answered here, so nothing leaves this page.
+const answers = {};
+globalThis.fetch = async path => {
+  const answer = answers[String(path).split("?")[0]];
+  return answer == null ? new Response("can’t read the repository", { status: 500 }) : new Response(typeof answer === "string" ? answer : JSON.stringify(answer));
+};
+
+// As the page is when it opens, except for what an example says.
+const looking = (change, make) => {
+  Object.assign(view, { show: "", track: "", stage: "", commit: "", find: "", by: "", me: "", open: new Set(), unfold: new Set() }, change);
+  return make();
+};
+const place = (tag, id, ...children) => Object.assign(el(tag, "", ...children), { id });
+const svg = id => Object.assign(document.createElementNS("http://www.w3.org/2000/svg", "svg"), { id });
+const opened = (selector, nodes) => {
+  for (const n of nodes.filter(Boolean)) for (const d of [n, ...n.querySelectorAll("details")].filter(d => d.matches("details"))) if (d.matches(selector)) d.open = true;
+  return nodes;
+};
+// A part of index.html, with what the page would put in it.
+const own = (selector, change = () => {}) => {
+  const node = document.importNode(page.querySelector(selector), true);
+  node.hidden = false;
+  change(node);
+  return node;
+};
+const listed = nodes => place("section", "pane", place("div", "list", ...nodes.filter(Boolean)));
+
+const state = data => () => {
+  const h = headline(data()), node = place("section", "state", el("h2", "", h.title), h.text ? el("p", "", h.text) : null);
+  if (h.bad) node.className = "bad";
+  return node;
+};
+const offer = data => () => place("div", "offers", ...offers(data()).map(offered));
+const attention = (data, change) => () => looking(change, () => {
+  const d = data(), stranded = strandedFixes(d);
+  return place("section", "asks", ...asks([...stranded, ...needs(d, piecesOf(d))]).filter(Boolean));
+});
+const stream = (data, options = {}) => box => looking(options.view, () => {
+  const d = data(), flow = place("div", "flow", svg("dots"), place("div", "bands"), place("div", "log"), Object.assign(place("p", "tip"), { hidden: true }));
+  flow.style.maxWidth = "27rem";
+  box.append(flow);
+  const [dots, bands, log, tip] = flow.children, pieces = piecesOf(d), upper = options.upper === false ? [] : upperOf(d, pieces, view.show);
+  const plan = drawStream({ flow, dots, bands, log }, d, upper, logOf(d, view.me), { chosen: view.show || null, lit: options.lit });
+  const under = plan.dots.find(o => o.name === options.tip);
+  if (!under) return;
+  tip.hidden = false;
+  tip.replaceChildren(...tipOf(under, plan));
+  Object.assign(tip.style, { left: `${Math.min(under.x + 10, flow.clientWidth - tip.offsetWidth)}px`, top: `${under.y + 12}px` });
+});
+const stretch = (key, open, change, data = states.busy) => () => looking({ show: key, ...change }, () => {
+  const d = data(), pieces = piecesOf(d);
+  return listed(opened(open ? `[data-key="piece ${open}"]` : ".none", listStretch(d, upperOf(d, pieces, key).find(s => s.key === key), pieces, view.by)));
+});
+const shorter = d => ({ ...d, commits: d.commits.slice(0, 8) });
+const past = (data, show = "", unfold = []) => box => looking({ show, unfold: new Set(unfold) }, () => {
+  const d = shorter(data()), lines = rows(d, view.unfold), river = place("div", "river", svg("water"), place("div", "rows"));
+  river.classList.toggle("beside", lines.some(r => r.lane > 0 || r.shape === "quarantine"));
+  box.append(place("section", "pane", river));
+  put(river.lastChild, lines.map(r => row(d, r)));
+  drawRiver(river.firstChild, river.lastChild, lines);
+});
+
+// list asks for events as the page does, so it takes a moment until they are there.
+const list = (answer, { find = "", open = "", spot, more = false, breaks = false } = {}) => async () => {
+  answers["events.json"] = { events: answer, more };
+  view.find = find;
+  events.look({ stage: "nothing" }, () => {});
+  await new Promise(done => events.look({}, done));
+  if (breaks) {
+    delete answers["events.json"];
+    await new Promise(done => events.older(done));
+  }
+  return place("div", "happened", ...opened(open || ".none", events.draw(spot).filter(Boolean)));
+};
+const review = (data, more, ...acts) => async () => {
+  const d = data();
+  Object.assign(answers, { "manifest.json": manifest(d, more), "diff.txt": diff });
+  await new Promise(done => openPromotion("production", null, done));
+  for (const what of acts) {
+    act(what);
+    await new Promise(done => setTimeout(done, 20));
+  }
+  return listed(opened("[data-key^='diff ']", promotion(d)));
+};
+const button = (className, label, change) => Object.assign(el("button", className, label), { type: "button", ...change });
+
+const quiet = snapshot;
+const manyLeft = () => busy((d, { queue }) => { for (const r of queue.requests) if (r.state === "returned") r.since = ago(20000); queue.branches.push(...toReview()); });
+
+const components = [
+  ["Basics", [
+    { name: "Colors", about: "The variables at the top of page.css, light on the left and dark on the right. The levels are worked out from the water’s three colors, one for each stage.", draw: colors },
+    { name: "Text", about: "Four sizes, and one for code.", examples: [["", sizes]] },
+    { name: "Corners", about: "Boxes, buttons, fields and labels share one.", code: "--round", examples: [["", () => { const node = el("div", ""); Object.assign(node.style, { width: "8rem", height: "4rem", background: "var(--shoal)", borderRadius: "var(--round)" }); return node; }]] },
+    { name: "Buttons", about: "Only a promotion is a filled button, so that it stands out. Everything else is a quiet one or a link.", code: ".go .fold", examples: [
+      ["Promotion", () => button("go", "Promote main")],
+      ["Quiet", () => place("section", "asks", el("ul", "", el("li", "", button("go", "See why"))))],
+      ["Link", () => button("fold", "Other versions")],
+      ["Link that can’t be used", () => button("fold", "Following pay/wallet · No recent activity", { disabled: true })]] },
+    { name: "Fields", code: "#find #me #by #choice", examples: [
+      ["Search", () => own("#find")],
+      ["Search, filled in", () => own("#find", n => { n.setAttribute("value", "basket"); })],
+      ["Whose work stands out", () => own("#me", n => n.append(new Option("Highlight my work"), new Option("Highlight ann")))],
+      ["Order of a list", () => own("#by")]] },
+    { name: "Folded text", about: "What is hidden until people ask for it.", code: "lists.js more", examples: [
+      ["Closed", () => own("#key")], ["Open", () => own("#key", n => { n.open = true; })]] },
+    { name: "Checks", about: "Beside each other, because most of them only passed.", code: "parts.js checksOf", examples: [["All states", () => checksOf([
+      { name: "vet", state: "passed", seconds: 12 }, { name: "format", state: "passed", evidence: "0002".repeat(10) }, { name: "test", state: "running", started: ago(74) }, { name: "soak", state: "waiting" }, { name: "lint", state: "failed", seconds: 41 }])]] },
+  ]],
+  ["Top of the page", [
+    { name: "Header", code: "index.html", examples: [["", () => own("header", n => {
+      n.querySelector("#repo").textContent = "shop";
+      n.querySelector("#fresh").textContent = "Live";
+      n.querySelector("#me").append(new Option("Highlight my work"));
+    })]] },
+    { name: "Notices", about: "About the page itself, above everything else.", code: "#outdated #problem #tracking", examples: [
+      ["The page is out of date", () => own("#outdated")],
+      ["Something went wrong", () => own("#problem", n => { n.textContent = "git fetch: could not read from the remote repository"; })],
+      ["Following a branch", () => place("div", "tracking", button("fold", "Following pay/wallet · In progress"), button("fold", "Stop following"))]] },
+    { name: "Headline", about: "How things are, in a few words. It is red if work can’t go on by itself.", code: "rows.js headline", examples: [
+      ["Healthy", state(states.healthy)], ["Work on its way", state(states.busy)], ["Broken", state(states.broken)], ["Broken, and the cause is known", state(states.found)], ["A later stage failed", state(states.stageFailed)],
+      ["In quarantine", state(states.quarantine)], ["The line is stopped", state(states.stopped)], ["Nothing verified yet", state(states.unverified)]] },
+    { name: "Promote", about: "What can go to an environment now, or why nothing can. It is always there.", code: "parts.js offered", examples: [
+      ["Ready", offer(states.healthy)], ["A hotfix and main are ready", offer(states.hotfixReady)], ["A promotion would send back a hotfix", offer(states.hotfixChecked)], ["Nothing is ready", offer(states.nothingReady)], ["It lacks a hotfix", offer(states.lacks)],
+      ["Deploying", offer(states.deploying)], ["Deploying failed", offer(states.deployFailed)]] },
+    { name: "Needs attention", about: "What only a person can move on. The biggest blocker comes first.", code: "parts.js asks", examples: [
+      ["A few", attention(states.busy)], ["Many", attention(manyLeft)], ["A hotfix that can’t get into main", attention(states.hotfixStuck)]] },
+  ]],
+  ["River", [
+    { name: "Dots", about: "A dot is a piece of work. It is hollow until it is handed over, and larger if it changes more. The ring fills up with the checks that passed.", code: "flow.js dot", examples: [["", dots]] },
+    { name: "River", about: "All work on its way, over the branch and its stages.", code: "stream.js drawStream", narrow: true, examples: [
+      ["Busy", stream(states.busy)], ["A hotfix goes first, and a check failed", stream(states.urgent)], ["Quiet", stream(states.healthy)], ["One stretch is picked", stream(states.busy, { view: { show: "line" } })],
+      ["What a search finds stands out", stream(states.busy, { lit: matcher("search") })], ["One person’s work stands out", stream(states.busy, { view: { me: "ann" } })],
+      ["Pointing at a dot", stream(states.busy, { tip: "search/box" })]] },
+    { name: "Branch and stages", about: "Like git log with its tags. A label shows what a stage has got to, and a dashed one where it is going.", code: "log.js logLine", narrow: true, examples: [
+      ["Checking", stream(states.waiting, { upper: false })], ["Deploying", stream(states.deploying, { upper: false })], ["Broken", stream(states.broken, { upper: false })], ["A stage failed", stream(states.stageFailed, { upper: false })],
+      ["In quarantine", stream(states.quarantine, { upper: false })], ["Production runs a hotfix", stream(states.hotfix, { upper: false })], ["The hotfix is in main", stream(states.hotfixLanded, { upper: false })],
+      ["The hotfix can’t get into main", stream(states.hotfixStuck, { upper: false })], ["A stage is picked", stream(states.healthy, { upper: false, view: { show: "stage production" } })]] },
+    { name: "Workers", about: "A square for each check that can run at once.", code: "workers.js places", examples: [
+      ["Busy", worker(pooled)], ["More than six places", worker(() => pooled({ workers: [{ ...pool().workers[0], most: 16 }], waiting: {} }))],
+      ["One is starting", worker(() => pooled({ workers: pool().workers.slice(1), waiting: {} }))], ["None", worker(() => pooled({ wanted: undefined, workers: [] }))]] },
+  ]],
+  ["Lists", [
+    { name: "Work", about: "A line for each piece of work. Work that builds on other work is joined to it.", code: "lists.js listStretch", examples: [
+      ["In progress", stretch("drafts")], ["Queued, with a stack and work that was put first", stretch("line")], ["Handed back, one opened", stretch("back", "stock/api")], ["To approve", stretch("review")], ["A hotfix goes first", stretch("line", "", {}, states.urgent)], ["A check failed", stretch("checking", "stock/api", {}, states.urgent)], ["Being checked, opened", stretch("checking", "cart/total")],
+      ["By author", stretch("drafts", "", { by: "author" })], ["What a search finds", () => looking({ find: "search" }, () => { const d = busy(); return listed(listMatches(upperOf(d, piecesOf(d)), matcher("search"), "")); })],
+      ["A search without matches", () => looking({ find: "x" }, () => listed(listMatches([], () => false, "")))],
+      ["All work at a glance", () => looking({}, () => { const d = busy(), pieces = piecesOf(d); return listed(overview(upperOf(d, pieces), pieces, new Set())); })]] },
+    { name: "History", about: "What happened on the branch, a line for each commit.", code: "parts.js row, river.js", examples: [
+      ["Healthy", past(quiet)], ["A commit is picked", past(quiet, `commit ${quiet().commits[1].sha}`)], ["A stage is picked", past(quiet, "stage production")], ["Being checked", past(states.waiting)], ["Broken", past(states.broken)], ["The cause is known", past(states.found)],
+      ["Repaired", past(states.repaired)], ["In quarantine", past(states.quarantine)], ["Production runs a hotfix", past(states.hotfix)]] },
+    { name: "Events", about: "What happened, newest first. Blue landed or passed, red failed.", code: "events.js draw", examples: [
+      ["Single ones, one picked", list(happened.single, { spot: { n: happened.single[2].n, found: true } })], ["Something with steps", list(happened.steps)], ["Its steps", list(happened.steps, { open: "details" })],
+      ["Landing runs", list(happened.runs)], ["A run that failed, opened", list(happened.runs, { open: `[data-key="event run 1"]` })], ["There are older ones", list(happened.single.slice(0, 2), { more: true })],
+      ["None yet", list([])], ["A search without matches", list([], { find: "x" })], ["More can’t be loaded", list(happened.single.slice(0, 2), { more: true, breaks: true })]] },
+    { name: "Worker list", about: "What each worker runs, and what waits.", code: "workers.js view", examples: [
+      ["Busy", () => listed(workers(pooled()))], ["No worker takes a check", () => listed(workers(pooled({ waiting: { soak: 1 }, no_taker: ["soak"], next: [{ check: "soak", kind: "soak", commit: "", since: ago(131) }] })))],
+      ["No workers", () => listed(workers(pooled({ wanted: undefined, workers: [] })))]] },
+    { name: "Promotion review", about: "What a promotion would change, and the last question before it happens.", code: "promote.js view", examples: [
+      ["To decide", review(quiet)], ["Asking once more", review(quiet, {}, "sure")], ["With the diff", review(quiet, {}, "diff")], ["It can’t be promoted", review(quiet, { refused: "0001 didn’t pass soak", changes: [] })],
+      ["Going back", review(quiet, { back: true, look: [] })], ["Loading failed", async () => { answers["manifest.json"] = null; await new Promise(done => openPromotion("production", null, done)); return listed(promotion(quiet())); }]] },
+    { name: "How long things took", about: "Bars, with the longest at full width.", code: "parts.js times", examples: [["", () => place("div", "times", ...times(states.times()).filter(Boolean))]] },
+  ]],
+];
+
+function dots() {
+  return el("ul", "swatches", ...marks.map(m => {
+    const node = svg("dots");
+    node.setAttribute("viewBox", "-9 -9 18 18");
+    Object.assign(node.style, { position: "static", width: "36px", height: "36px", flex: "none" });
+    node.append(dot(m.piece));
+    const li = el("li", "", node, el("span", "", m.name));
+    Object.assign(li.style, { display: "inline-flex", alignItems: "center", gap: ".5rem", width: "15rem", padding: ".25rem 0", fontSize: "var(--text)" });
+    return li;
+  }));
+}
+
+function worker(data) {
+  return () => {
+    const band = el("div", "band", ...places(data()).filter(Boolean));
+    band.style.cursor = "default";
+    return band;
+  };
+}
+
+// What each variable is for. One that is missing here still shows up, without a text.
+const uses = { ground: "Behind everything", ink: "Text", quiet: "Text that says more about something", line: "Borders", bed: "The line of events, empty bars and places", shoal: "Shallow water, and notices", hollow: "Work that isn’t handed over",
+  picked: "Behind what is picked or pointed at", new: "Commits that no stage has passed", shallow: "The first stage", water: "Passed or landed, and stages in the middle", deep: "The last stage", link: "Links", good: "Added lines in a diff, and only those",
+  first: "Work that was put first", hotfix: "Hotfixes", bad: "Failed", "bad-ground": "Behind what failed", press: "The filled button" };
+
+function colors(box) {
+  const root = sheet.cssRules[0].style, names = [...root].filter(n => n.startsWith("--") && root.getPropertyValue(n).includes("light-dark("));
+  const levels = snapshot().stages.map((s, i) => [`--level-${i}`, `Level of ${s.name}`, ""]);
+  box.append(el("div", "swatches", ...[...names.map(n => [n, uses[n.slice(2)] ?? "Not described yet", root.getPropertyValue(n).replace(/^\s*light-dark\((.*)\)$/, "$1")]), ...levels].map(([name, use, value]) => {
+    const paint = el("div", "paint", el("i", "light"), el("i", "dark"));
+    paint.style.setProperty("--paint", `var(${name})`);
+    return el("div", "swatch", paint, el("b", "", name), el("div", "", use), value ? el("code", "", value) : null);
+  })));
+}
+
+function sizes(box) {
+  const lines = [["#state h2", place("div", "state", el("h2", "", "main is healthy"))], ["h2", el("h2", "", "Needs attention")], ["--text", el("h3", "", "Show delivery dates in the basket")],
+    ["--small", el("span", "detail", "waited 2m 30s to land")], ["code", el("code", "", "0001ab12 checkout/basket.go")]].map(([name, node]) => {
+    const li = el("li", "", el("code", "", name), node);
+    Object.assign(li.style, { display: "flex", alignItems: "baseline", gap: "1.5rem", padding: ".5rem 0" });
+    Object.assign(li.firstChild.style, { flex: "none", width: "9rem", color: "var(--quiet)" });
+    return li;
+  });
+  box.append(el("ul", "", ...lines));
+  for (const li of lines) li.firstChild.append(`, ${getComputedStyle(li.lastChild.firstElementChild ?? li.lastChild).fontSize}`);
+}
+
+const settings = new URLSearchParams(location.search), chosen = { theme: settings.get("theme") ?? "", width: settings.get("width") ?? "" };
+// The style sheet of the page knows some ids, such as work.
+const idOf = name => `about-${name.toLowerCase().replaceAll(" ", "-")}`;
+
+function example([name, make]) {
+  const frames = el("div", "frames"), node = el("figure", "example", name ? el("figcaption", "", name) : null, frames);
+  return [node, async () => {
+    for (const theme of chosen.theme === "both" ? ["light", "dark"] : [chosen.theme]) {
+      const frame = el("div", `frame ${theme}`.trim()), root = frame.attachShadow({ mode: "open" }), box = el("div", "");
+      root.adoptedStyleSheets = [sheet];
+      root.append(box);
+      frames.append(frame);
+      try {
+        const made = await make(box);
+        if (made) box.append(made);
+      } catch (err) {
+        console.error(name, err);
+        frame.replaceWith(el("p", "failure", `This can’t be drawn: ${err.message}`));
+      }
+    }
+  }];
+}
+
+let drawing = 0;
+async function draw() {
+  const mine = ++drawing, main = document.querySelector("main");
+  document.documentElement.className = [chosen.theme, chosen.width].join(" ").trim();
+  for (const b of document.querySelectorAll(".choices button")) b.setAttribute("aria-pressed", String(chosen[b.parentElement.dataset.choice] === b.value));
+  const later = [], sections = [];
+  for (const c of components.flatMap(([, of]) => of)) {
+    const node = el("section", "component", el("h2", "", c.name), el("p", "", c.about ?? "", c.about && c.code ? " " : "", c.code ? el("code", "", c.code) : null));
+    node.id = idOf(c.name);
+    const examples = el("div", c.narrow ? "examples narrow" : "examples");
+    node.append(examples);
+    for (const e of c.examples ?? []) {
+      const [figure, fill] = example(e);
+      examples.append(figure);
+      later.push(fill);
+    }
+    c.draw?.(node);
+    sections.push(node);
+  }
+  main.replaceChildren(...sections);
+  // One after the other, because the parts of the page share what people look at.
+  for (const fill of later) {
+    if (mine !== drawing) return;
+    await fill();
+  }
+  document.documentElement.dataset.drawn = mine;
+}
+
+colorLevels(document.documentElement, snapshot().stages);
+document.querySelector("nav").append(...components.flatMap(([title, of]) => [el("h2", "", title), ...of.map(c => Object.assign(el("a", "", c.name), { href: `#${idOf(c.name)}` }))]));
+document.querySelector("header").addEventListener("click", e => {
+  const b = e.target.closest(".choices button");
+  if (!b) return;
+  chosen[b.parentElement.dataset.choice] = b.value;
+  const said = String(new URLSearchParams(Object.entries(chosen).filter(([, value]) => value)));
+  history.replaceState(null, "", `${location.pathname}${said && `?${said}`}${location.hash}`);
+  draw();
+});
+await draw();
+// The places that links lead to weren't there yet when the page opened.
+if (location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();

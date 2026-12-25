@@ -257,7 +257,7 @@ func (t *Trib) handedBack(onto string, r Request, config *Config) Break {
 func brokenChecks(config *Config, names []string) (found []BrokenCheck) {
 	for _, name := range names {
 		if c, ok := config.Checks[name]; ok {
-			found = append(found, BrokenCheck{name, c.Run, c.Files, c.Env})
+			found = append(found, BrokenCheck{name, c.Script(), c.Files, c.Env})
 		}
 	}
 	return found
@@ -293,7 +293,7 @@ func (t *Trib) Explain(ctx context.Context, branch, only string) (*Explanation, 
 	}
 	if only != "" {
 		e.Breaks = slices.DeleteFunc(e.Breaks, func(b Break) bool {
-			return b.Branch != only && (len(only) < 4 || !strings.HasPrefix(b.Commit, only) && !strings.HasPrefix(b.Culprit, only))
+			return b.Branch != only && b.Branch != earlierName(only, b.Commit) && (len(only) < 4 || !strings.HasPrefix(b.Commit, only) && !strings.HasPrefix(b.Culprit, only))
 		})
 	}
 	return e, nil

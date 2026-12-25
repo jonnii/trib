@@ -3,6 +3,7 @@ package engine
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -12,17 +13,18 @@ import (
 // that failed on a commit that passed it before. The work is set aside until then, and what
 // is behind it in line gets checked meanwhile.
 type probe struct {
-	commit  string // passed the check before
-	check   plannedCheck
-	head    string    // the commit that is broken, if this is about the branch and not the work
-	work    []Verdict // is handed back with these unless the line has to stop
-	started time.Time
-	cancel  context.CancelFunc
-	proven  bool // the check passed for something else since then
+	commit string // passed the check before
+	check  plannedCheck
+	head   string    // the commit that is broken, if this is about the branch and not the work
+	work   []Verdict // is handed back with these unless the line has to stop
+	cancel context.CancelFunc
 
 	done chan struct{} // closed once the rest is known
 	stop *Stop
-	err  error
+	// recovered says that the check failed there once and then passed. The work may only
+	// have failed because of what is over now, so it gets another try.
+	recovered bool
+	err       error
 }
 
 const makingSure = "; making sure that it isn't because of the environment"
@@ -74,15 +76,15 @@ func (l *lander) suspectEnvironment(ctx context.Context, head string, failed []p
 
 func (l *lander) startProbe(ctx context.Context, p *probe) *probe {
 	side := newTrib(l.repo, apart(l.backend), l.out) // so that landing doesn't wait for it
-	side.live, side.aside = l.live, true
+	side.live = l.live
 	ctx, p.cancel = context.WithCancel(ctx)
-	p.started, p.done = time.Now(), make(chan struct{})
+	p.done = make(chan struct{})
 	l.probes = append(l.probes, p)
 	l.searches.wg.Go(func() {
 		defer l.probed.ring()
 		defer close(p.done)
 		defer p.cancel()
-		p.stop, p.err = side.environment(ctx, p.commit, l.stage, func(c plannedCheck) bool {
+		p.stop, p.recovered, p.err = side.environment(ctx, p.commit, l.stage, func(c plannedCheck) bool {
 			return c.name == p.check.name && c.Equal(p.check.Check)
 		})
 	})
@@ -96,16 +98,6 @@ func (l *lander) holdFor(p *probe, v Verdict) {
 	l.report.Probing = append(l.report.Probing, v)
 }
 
-// proves takes in that checks passed which began to run at some time. Those didn't fail
-// because of the environment before that, so nobody has to wait for a probe.
-func (l *lander) proves(since time.Time, checks []plannedCheck) {
-	for _, p := range l.probes {
-		p.proven = p.proven || p.head == "" && !p.started.After(since) && slices.ContainsFunc(checks, func(c plannedCheck) bool {
-			return c.name == p.check.name && c.Equal(p.check.Check)
-		})
-	}
-}
-
 // settle hands back the work that isn't up against the environment. If the line has to
 // stop, it returns that instead and leaves everything as it is.
 func (l *lander) settle() (*Stop, error) {
@@ -116,25 +108,30 @@ func (l *lander) settle() (*Stop, error) {
 			answered = true
 		default:
 		}
-		if answered && p.stop != nil && !p.proven {
+		if answered && p.stop != nil {
 			return p.stop, nil
 		}
 		had := len(p.work)
 		p.work = slices.DeleteFunc(p.work, func(v Verdict) bool { _, ok := l.about[v.Request]; return !ok })
 		withdrawn := had > 0 && len(p.work) == 0 && p.head == ""
-		if !answered && !p.proven && !withdrawn {
+		if !answered && !withdrawn {
 			continue
 		}
 		p.cancel()
 		l.probes = slices.DeleteFunc(l.probes, func(o *probe) bool { return o == p })
 		l.report.Probing = slices.DeleteFunc(l.report.Probing, func(v Verdict) bool { return verdict(p.work, v.Request) != nil })
-		if p.err != nil && !p.proven && !withdrawn {
+		if p.err != nil && !withdrawn {
 			if p.head != "" {
 				l.examined = "" // ask again
 			}
 			return nil, p.err // the work is in line again
 		}
+		if p.recovered {
+			fmt.Fprintf(l.out, "%s failed on %s and then passed, so what failed for that is tried again\n", p.check.name, short(p.commit))
+			continue
+		}
 		for _, v := range p.work {
+			v.Time = time.Now()
 			if err := l.refuse(v); err != nil {
 				return nil, err
 			}

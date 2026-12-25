@@ -95,6 +95,13 @@ func readPlace(text string, asked time.Time) time.Time {
 func (rep *QueueReport) prioritized(u *unlanded, requests []Request) map[string]First {
 	found := map[string]First{}
 	for branch, f := range rep.First {
+		if u.tips[branch] == "" { // what was handed over before a branch went on, and has changed since
+			if of := earlierOf(branch); u.tips[of] != "" {
+				if _, ok := rep.First[of]; !ok {
+					branch = of
+				}
+			}
+		}
 		if tip := u.tips[branch]; tip != "" && u.commits[tip].drops != branch {
 			found[branch] = f
 		}
@@ -103,11 +110,44 @@ func (rep *QueueReport) prioritized(u *unlanded, requests []Request) map[string]
 		switch was, ok := found[q.Branch]; {
 		case q.asksFirst == nil:
 		case q.asksFirst.By == "":
-			delete(found, q.Branch)
+			maps.DeleteFunc(found, func(branch string, f First) bool {
+				return u.branchOf(branch) == q.work() && !f.Time.After(q.asksFirst.Time)
+			})
 		case !ok || q.asksFirst.Time.After(was.Time):
 			f := *q.asksFirst
 			f.Title = q.Title
 			found[q.Branch] = f
+		}
+	}
+	return rep.passOn(found, requests)
+}
+
+// passOn lets the oldest work of a branch that is still in line go first, if somebody put
+// the branch first and it went on since. What comes on top later isn't meant. If that work
+// failed, what its branch has on top may well have the fix, so that goes first.
+func (rep *QueueReport) passOn(found map[string]First, requests []Request) map[string]First {
+	asked := map[string]bool{} // by themselves
+	for _, q := range requests {
+		asked[q.Branch] = q.asksFirst != nil && q.asksFirst.By != ""
+	}
+	for _, q := range inPlace(requests, nil) {
+		if q.Of == "" {
+			continue
+		}
+		if rep.failed(q) {
+			if f, ok := found[q.Branch]; ok {
+				if _, already := found[q.Of]; !already {
+					found[q.Of] = f
+				}
+				delete(found, q.Branch)
+			}
+			continue
+		}
+		if f, ok := found[q.Of]; ok && !asked[q.Of] {
+			if _, already := found[q.Branch]; !already {
+				found[q.Branch] = f
+			}
+			delete(found, q.Of)
 		}
 	}
 	return found
@@ -284,7 +324,7 @@ func (l *lander) choose(head string, waiting []Request) []Request {
 func (r *QueueReport) firstWithout(work []Request) map[string]First {
 	left := map[string]First{}
 	for branch, f := range r.First {
-		if !slices.ContainsFunc(work, func(q Request) bool { return q.Branch == branch }) {
+		if !slices.ContainsFunc(work, func(q Request) bool { return q.Branch == branch || q.Branch == earlierOf(branch) }) {
 			left[branch] = f
 		}
 	}

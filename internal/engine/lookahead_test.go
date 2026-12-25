@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
 
 func TestIdleWorkerPreview(t *testing.T) {
-	a, b := twoMachines(t)
+	a, b := shareFixture(t, newSerialFixture(t))
 	a.withParts(parts)
 	a.git("push", "-q", "origin", "main")
 	a.work("next", "web/next", "ok")
@@ -33,21 +36,37 @@ func TestIdleWorkerPreview(t *testing.T) {
 		}
 		return false
 	})
-	l := &lander{Trib: b.Trib, branch: "main"}
+	l := &lander{Trib: b.Trib, branch: "main", stage: "fast"}
 	l.report.Checking = &Verdict{Request: "first"}
 	o := &overtaking{lander: l, ask: ctx, runs: map[string]bool{}}
-	o.tryPreview(ref, q)
+	o.tryPreview(ref, q, nil)
 	if o.preview != nil {
 		t.Fatal("enabled by default")
 	}
 	l.lookahead = true
 	l.report.With = []RequestID{q.id()}
-	o.tryPreview(ref, q)
+	o.tryPreview(ref, q, nil)
 	if o.preview != nil {
 		t.Fatal("duplicated the active batch")
 	}
 	l.report.With = nil
-	o.tryPreview(ref, q)
+	trace := filepath.Join(t.TempDir(), "git-trace.json")
+	t.Setenv("GIT_TRACE2_EVENT", trace)
+	candidate, err := o.with(ref, q, o.runs)
+	if err != nil || candidate == nil || candidate.ready() {
+		t.Fatalf("expected candidate needing checks, got %+v, error %v", candidate, err)
+	}
+	o.tryPreview(ref, q, candidate)
+	data, err := os.ReadFile(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(data), `"merge-tree","--write-tree"`); n != 1 {
+		t.Fatalf("overtake and preview ran merge-tree %d times", n)
+	}
+	if n := strings.Count(string(data), `"commit-tree","`+candidate.tree+`","-p"`); n != 1 {
+		t.Fatalf("overtake and preview ran commit-tree %d times", n)
+	}
 	if o.preview == nil {
 		t.Fatal("no preview")
 	}

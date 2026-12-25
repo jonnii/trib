@@ -1,0 +1,33 @@
+version: "2"
+run:
+  relative-path-mode: gomod
+linters:
+  default: none
+  enable: [staticcheck, modernize, exhaustive, unparam, errorlint, depguard]
+  settings:
+    depguard:
+      rules:
+        # Integration tests can run a real server alongside the engine.
+        engine:
+          files: ["**/internal/engine/**.go", "!$test"]
+          deny:
+            - pkg: github.com/jonnii/trib/internal/cli
+              desc: return a structured result for the CLI to render
+            - pkg: github.com/jonnii/trib/internal/server
+              desc: keep the dashboard outside the engine
+            - pkg: github.com/jonnii/trib/internal/host
+              desc: let the host configure and start the engine
+            - pkg: github.com/jonnii/trib/internal/setup
+              desc: use internal/config to read settings
+            - pkg: github.com/jonnii/trib/adapters/
+              desc: use the adapter contract, leaving implementations to the caller
+        libraries:
+          files:
+            - "**/internal/git/**.go"
+            - "**/internal/config/**.go"
+            - "**/internal/protocol/**.go"
+            - "**/internal/engine/scheduler/**.go"
+            - "!$test"
+          deny:
+            - pkg: github.com/jonnii/trib/internal/
+              desc: keep these libraries independent of application packages

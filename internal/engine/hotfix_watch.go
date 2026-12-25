@@ -22,56 +22,32 @@ type hotfixer struct {
 	every  time.Duration
 	by     map[string]*stageHotfixes // by stage
 	moved  bool                      // it has pushed something since the last fetch
-	said   string                    // the last problem, so that it is only mentioned once
+	// unhurried runs what hotfixes landed without. It gives way to landing.
+	unhurried Backend
 }
 
 // stageHotfixes tracks one environment and its background checks.
 type stageHotfixes struct {
 	*lander
-	mu   sync.Mutex // guards what follows
-	kept hotfixReport
-	busy bool // whether skipped checks are running
-	wg   sync.WaitGroup
+	unhurried Backend
+	mu        sync.Mutex // guards what follows
+	kept      hotfixReport
+	busy      bool // whether those checks are running
+	wg        sync.WaitGroup
 }
 
 // startHotfixing does that until ctx is cancelled. The returned function waits for the end.
 func (t *Trib) startHotfixing(ctx context.Context, branch string, every time.Duration) (wait func()) {
-	h := &hotfixer{Trib: newTrib(t.repo, apart(t.backend), t.out), branch: branch, every: every, by: map[string]*stageHotfixes{}}
+	h := &hotfixer{Trib: newTrib(t.repo, inHurry(t.backend), t.out), branch: branch, every: every, by: map[string]*stageHotfixes{}, unhurried: behindOf(t.backend)}
 	h.events, h.page = t.events, t.page
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		// This and promoting take turns with the rest of Watch, instead of all at once.
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(every / 3):
+	poll := pollLoop{stagger: every / 3, every: every, problem: "trouble with hotfixes"}
+	waitForPoll := poll.start(ctx, h.out, func(bool) (bool, error) { return h.round(ctx) })
+	return func() {
+		waitForPoll()
+		for _, s := range h.by {
+			s.wg.Wait()
 		}
-		for {
-			busy, err := h.round(ctx)
-			problem := ""
-			if err != nil {
-				problem = err.Error()
-			}
-			if problem != "" && problem != h.said && ctx.Err() == nil {
-				fmt.Fprintf(h.out, "trouble with hotfixes: %s\n", problem)
-			}
-			h.said = problem
-			pause := every
-			if busy && err == nil {
-				pause = 0
-			}
-			select {
-			case <-ctx.Done():
-				for _, s := range h.by {
-					s.wg.Wait()
-				}
-				return
-			case <-time.After(pause):
-			}
-		}
-	}()
-	return func() { <-done }
+	}
 }
 
 func (h *hotfixer) round(ctx context.Context) (busy bool, err error) {
@@ -114,7 +90,7 @@ func (h *hotfixer) stage(ref, name, firstStage string) (*stageHotfixes, error) {
 	s := &stageHotfixes{lander: &lander{
 		Trib:   newTrib(h.repo, h.backend, h.out),
 		branch: branch, hotfix: name, main: ref, every: h.every,
-	}}
+	}, unhurried: h.unhurried}
 	s.events, s.page = h.events, h.page
 	s.live = &reporter{wake: make(chan struct{}, 1)}
 	s.live.open(h.repo, firstStage, false)
@@ -305,6 +281,11 @@ func (s *stageHotfixes) landNext(ctx context.Context, config *Config, ref, head 
 				why = fmt.Sprintf("it skips %s and doesn't say why. Add a trailer %s: with the reason", strings.Join(q.skipped, ", "), reasonTrailer)
 			}
 		}
+		if why == "" {
+			if why, err = s.meetsRules(ref, head, &q); err != nil {
+				return false, err
+			}
+		}
 		if why != "" {
 			s.handBack(Verdict{Request: q.id(), Time: time.Now(), Why: why})
 			return true, nil
@@ -323,6 +304,29 @@ func (s *stageHotfixes) landNext(ctx context.Context, config *Config, ref, head 
 		return true, nil // or the environment changed, and it goes on top of something else
 	}
 	return false, nil
+}
+
+// meetsRules says why a hotfix can't be checked as it is, if so: it skips what it needs, or
+// lacks answers. It adds the answers to the request.
+func (s *stageHotfixes) meetsRules(ref, head string, q *Request) (why string, err error) {
+	rules, err := s.repo.hotfixRules(ref, s.hotfix, head)
+	if err != nil {
+		return "", err
+	}
+	if why := rules.refuses(q.skipped); why != "" {
+		return why, nil
+	}
+	if q.marker != "" {
+		message, err := s.repo.git("log", "-1", "--format=%B", q.marker)
+		if err != nil {
+			return "", err
+		}
+		q.attested = readAttestation(message)
+	}
+	if open := q.attested.unanswered(rules.asks); len(open) > 0 {
+		return fmt.Sprintf("a hotfix for %s needs answers that this lacks: %s Hand it over with trib land -hotfix %s, which says how to give them", s.hotfix, strings.Join(open, " "), s.hotfix), nil
+	}
+	return "", nil
 }
 
 // movedOn says whether the environment changed since a hotfix was put on top of what runs

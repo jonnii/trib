@@ -64,6 +64,10 @@ type Job struct {
 
 // Result is the answer to a job, and where the time went.
 type Result struct {
+	// The pool fills these in locally to match watcher logs to the worker's attempt.
+	worker string
+	jobID  string
+
 	Passed bool
 	Twice  bool          // it failed, and then failed again from nothing
 	First  string        // the end of what it printed when it failed, if it then passed from nothing

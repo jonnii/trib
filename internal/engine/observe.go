@@ -22,7 +22,6 @@ type observer struct {
 	mu     sync.Mutex
 	known  *knownWork
 	looked string // the refs it last looked at
-	said   string // the last problem, so that it is only mentioned once
 }
 
 // knownWork is what events say about the refs they come from.
@@ -78,27 +77,10 @@ func (t *Trib) startObserving(ctx context.Context, branch string, every time.Dur
 	if o.page != nil {
 		nudged = o.page.seen
 	}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for {
-			problem := ""
-			if err := o.look(ctx, every); err != nil {
-				problem = err.Error()
-			}
-			if problem != "" && problem != o.said && ctx.Err() == nil {
-				fmt.Fprintf(o.out, "can't tell what happened: %s\n", problem)
-			}
-			o.said = problem
-			select {
-			case <-ctx.Done():
-				return
-			case <-nudged:
-			case <-time.After(every):
-			}
-		}
-	}()
-	return o, func() { <-done }
+	poll := pollLoop{every: every, wake: nudged, problem: "can't tell what happened"}
+	return o, poll.start(ctx, o.out, func(bool) (bool, error) {
+		return false, o.look(ctx, every)
+	})
 }
 
 // look writes down what is new. Watch does that before it acts on something, so that the
@@ -474,7 +456,11 @@ func queueEvents(was, now *QueueReport, about func(kind EventKind, request Reque
 		}
 	}
 	for _, branch := range slices.Sorted(maps.Keys(now.First)) {
-		if f := now.First[branch]; !f.Time.Equal(was.First[branch].Time) {
+		f, known := now.First[branch], false
+		for before, w := range was.First { // the name changes when the branch goes on
+			known = known || w.Time.Equal(f.Time) && (before == branch || earlierOf(before) == branch || earlierOf(branch) == before)
+		}
+		if !known {
 			events = append(events, Event{Kind: WorkPrioritized, Branch: branch, Title: f.Title, By: f.By, Why: f.Why})
 		}
 	}

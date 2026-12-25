@@ -21,6 +21,7 @@ type groups struct {
 	ctx  context.Context // ends when trib does, unlike that of a landing
 	done bell            // rings when one of them has an answer
 
+	checks  runningChecks
 	running []*group
 	ready   []string            // tips that passed in a group, or can't be to blame for one that failed
 	from    map[string]string   // the run that failed and has each tip tried again
@@ -479,7 +480,7 @@ func (g *groups) beginOn(on *aheadOf, m merging, why *failure, run Run) error {
 		config, err := g.repo.config(r.tree)
 		var stage Stage
 		if err == nil {
-			stage, err = g.stageOf(config, nil)
+			stage, err = g.stageOf(config, m.head, nil)
 		}
 		if err != nil || stage.Environment != "" {
 			if on != nil {
@@ -523,11 +524,15 @@ func (g *groups) beginOn(on *aheadOf, m merging, why *failure, run Run) error {
 	g.Trib.giveWay()
 	ctx, cancel := context.WithCancel(g.ctx)
 	r.stop = cancel
+	runChecks := checkRun{Trib: t}
+	if why == nil {
+		runChecks.shared = &g.checks
+	}
 	go func() {
 		defer g.done.ring()
 		defer close(r.done)
 		defer cancel()
-		_, r.err = t.runChecks(ctx, commit, r.checks, note)
+		_, r.err = runChecks.execute(ctx, commit, r.checks, note)
 	}()
 	g.running = append(g.running, r)
 	return nil

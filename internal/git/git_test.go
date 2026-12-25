@@ -3,6 +3,7 @@ package git
 import (
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,11 +48,11 @@ func TestCommandOutputOnFailure(t *testing.T) {
 	}
 }
 
-func TestRemoteMatches(t *testing.T) {
+func TestRemoteRefs(t *testing.T) {
 	r := Repository{Dir: t.TempDir()}
 	ctx := t.Context()
-	if ok, err := r.RemoteMatches(ctx, "missing", nil); !ok || err != nil {
-		t.Fatalf("empty: %v %v", ok, err)
+	if found, err := r.RemoteRefs(ctx, "missing"); len(found) != 0 || err != nil {
+		t.Fatalf("empty: %v %v", found, err)
 	}
 	if _, err := r.Run(ctx, "init", "-q", "-b", "topic/sub"); err != nil {
 		t.Fatal(err)
@@ -67,9 +68,9 @@ func TestRemoteMatches(t *testing.T) {
 	want := map[Ref]CommitID{Branch("topic/sub"): CommitID(tip), marker: CommitID(tip)}
 	check := func(expected bool) {
 		t.Helper()
-		got, err := r.RemoteMatches(ctx, ".", want)
-		if err != nil || got != expected || len(want) != 2 {
-			t.Fatalf("match=%v, err=%v, expected=%v, refs=%v", got, err, expected, want)
+		got, err := r.RemoteRefs(ctx, ".", Branch("topic/sub"), marker)
+		if err != nil || maps.Equal(got, want) != expected {
+			t.Fatalf("found=%v, err=%v, expected=%v, refs=%v", got, err, expected, want)
 		}
 	}
 	check(false)
@@ -79,7 +80,7 @@ func TestRemoteMatches(t *testing.T) {
 	check(true)
 	want[marker] = "different"
 	check(false)
-	if _, err := r.RemoteMatches(ctx, "./missing", want); err == nil {
+	if _, err := r.RemoteRefs(ctx, "./missing", marker); err == nil {
 		t.Fatal("missing remote treated as a changed tip")
 	}
 }
