@@ -1,2 +1,83 @@
 [tools]
 go = "1.27.5"
+golangci-lint = "2.16.0"
+
+[tasks.build]
+description = "Build the CLI and adapters in .bin"
+run = "go build -o .bin/ ./apps/trib ./adapters/..."
+
+[tasks.compile]
+description = "Compile every Go package without writing binaries"
+run = "go build ./..."
+
+[tasks.fmt]
+description = "Format Go sources in place"
+run = "gofmt -w ."
+
+[tasks."fmt:check"]
+description = "List unformatted Go files and fail if any need formatting"
+run = '''
+files=$(gofmt -l .) || exit 1
+if [ -n "$files" ]; then
+  printf '%s\n' "$files"
+  exit 1
+fi
+'''
+
+[tasks.vet]
+description = "Run go vet on every package"
+run = "go vet ./..."
+
+[tasks.lint]
+description = "Lint the full tree, including in checkouts without Git history"
+run = "script/lint --all"
+
+[tasks."lint:changed"]
+description = "Lint changes since the branch split from origin/main"
+run = "script/lint"
+
+[tasks."test:engine:1"]
+description = "Run engine tests in shard 1 of 4"
+run = "script/test-engine 1"
+
+[tasks."test:engine:2"]
+description = "Run engine tests in shard 2 of 4"
+run = "script/test-engine 2"
+
+[tasks."test:engine:3"]
+description = "Run engine tests in shard 3 of 4"
+run = "script/test-engine 3"
+
+[tasks."test:engine:4"]
+description = "Run engine tests in shard 4 of 4"
+run = "script/test-engine 4"
+
+[tasks."test:engine"]
+description = "Run all four engine shards"
+depends = ["test:engine:1", "test:engine:2", "test:engine:3", "test:engine:4"]
+
+[tasks."test:packages"]
+description = "Test every Go package outside the engine shards"
+run = '''
+all=$(go list ./...) || exit 1
+packages=$(printf '%s\n' "$all" | grep -Fxv github.com/jonnii/trib/internal/engine)
+test -n "$packages" && go test -vet=off $packages
+'''
+
+[tasks.test]
+description = "Run all Go tests"
+depends = ["test:engine", "test:packages"]
+
+[tasks."test:scripts"]
+description = "Test the launcher and verification scripts with Python"
+run = "python3 -B -m unittest discover -s script -p 'test_*.py'"
+
+[tasks.check]
+description = "Check formatting, vet, lint and run the Go tests"
+depends = ["fmt:check", "vet", "lint", "test"]
+
+[tasks.soak]
+description = "Run a minute of engine simulations using this hour's seed"
+run = '''
+nice go test ./internal/engine -count=1 -run '^TestSimulation$' -parallel 1 -timeout 1h -v -sim.for 1m -sim.from "$(date -u +%Y%m%d%H)00"
+'''
