@@ -173,7 +173,7 @@ func TestLaterWorkIsTriedAfterEarlierWorkCameBack(t *testing.T) {
 		t.Fatalf("queue = %s", got)
 	}
 	a.handOver()
-	if back, err := a.repo.cameBack("main"); err != nil || len(back) != 0 {
+	if back, err := a.repo.cameBack(a.repo.submissionState("main")); err != nil || len(back) != 0 {
 		t.Errorf("came back = %+v, %v, but what is in line has the fix", back, err)
 	}
 	b.mustTick()

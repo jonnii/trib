@@ -128,15 +128,16 @@ func (t *Trib) Start(ctx context.Context, target, title string) error {
 	if err != nil {
 		return err
 	}
-	defer t.tellCameBack(t.out, target, "")
+	state := t.repo.submissionState(target)
+	defer t.tellCameBack(t.out, state, "")
 	work, err := t.repo.work(ref, head)
 	if err != nil {
 		return err
 	}
 	if len(work) > 0 {
-		if _, pending, err := t.repo.pending(target, branch, head); err != nil {
+		if _, pending, err := t.repo.pending(state, branch, head); err != nil {
 			return err
-		} else if goOn, err := t.repo.leavesInLine(target); err != nil {
+		} else if goOn, err := state.leavesInLine(); err != nil {
 			return err
 		} else if pending && !goOn {
 			return fmt.Errorf("the work on %s is still queued to land, and this would take it back\n"+
