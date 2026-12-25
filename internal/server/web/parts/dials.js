@@ -37,7 +37,7 @@ function causes(all, said) {
 // is open, and said the one that the headline is about.
 export const dials = (all, picked = "", said = "") => all.length ? [el("ul", "dials", ...all.map(d => {
   const item = el("button", d.off ? `dial ${d.level}` : d.none ? "dial unmeasured" : "dial",
-    el("span", "name full", d.name), el("span", "name brief", d.short), chevron(), el("span", "value full", d.value), el("span", "normal", d.normal), el("span", "value brief", d.brief), gauge(d));
+    el("span", "name full", d.name), el("span", "name brief", d.short), chevron(), el("span", "value full", d.value), el("span", "value brief", d.brief), gauge(d), d.normal ? el("span", "normal", d.normal) : null);
   item.type = "button";
   item.dataset.show = item.dataset.key = `dial ${d.key}`;
   item.setAttribute("aria-label", `${d.name}: ${d.value}${d.normal ? `, normal is ${d.normal}` : ""}`);

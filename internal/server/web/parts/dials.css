@@ -33,11 +33,10 @@
 @container (max-width: 21rem) { .dials { column-gap: var(--near); } .dial > .value { font-size: var(--small); } }
 @container (min-width: 56rem) {
   .dials { column-gap: var(--apart); }
-  .dial { grid-template: "name chevron" auto "value normal" auto "gauge gauge" auto / minmax(0, 1fr) auto; align-items: baseline; column-gap: var(--near); padding: .375rem 0 .5rem; }
+  .dial { grid-template: "name chevron" auto "value value" auto "gauge gauge" auto "normal normal" auto / minmax(0, 1fr) auto; align-items: baseline; column-gap: var(--near); padding: .375rem 0 .5rem; }
   .dial > .brief { display: none; }
   .dial > .full { display: block; }
-  .dial > .normal { display: block; grid-area: normal; color: var(--quiet); font-size: var(--small); }
-  .dial > .name { color: inherit; }
+  .dial > .normal { display: block; grid-area: normal; color: var(--quiet); font-size: var(--small); white-space: normal; }
   .dial > .value { font-size: var(--head); }
   .dial > .chevron { display: block; grid-area: chevron; justify-self: end; color: var(--quiet); font-size: var(--head); line-height: 1; }
 }

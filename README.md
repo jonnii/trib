@@ -480,7 +480,7 @@ command. It still counts as a pass, and nothing is held up. But the check may no
 it needed something that the machine didn't have at first.
 
 - `trib times` lists which checks do it most, out of the last 50 times. The page has the same
-  behind "Landed on the first try".
+  behind "Runs that landed".
 - The [hook](#hooks) `flaky` runs a program of yours when it happens.
 - It counts tries of `trib commit`, landing, later stages, and checks from nothing. It
   leaves out environments, which can break and recover with the same commit in them.
@@ -1390,14 +1390,14 @@ nothing to look at. One that isn't is orange, or red if it is by far, and the to
 do, if trib knows. The top itself is only red if something is broken, so that work can't go on until
 somebody does something. A phone has short names for the dials:
 
-- **Waiting for a landing:** nothing landed or was handed back for this long while work is in line.
+- **Since queue moved:** nothing landed or was handed back for this long while work is in line.
   Normal is up to 15 minutes, or three times what the checks usually take if that is longer.
 - **Time to land:** the median of the last hour, or of the work still in line if that waits longer.
   Normal is up to three times what the checks usually take: the run that is under way, the work's
   own, and one to spare.
-- **Checks take:** the longest check of a run that landed, as the median of the last hour. Normal is
+- **Check duration:** the longest check of a run that landed, as the median of the last hour. Normal is
   up to one and a half times the usual, and at least a minute more than that.
-- **Landed on the first try:** of the last 10 runs in the last hour. Normal is 7 or more.
+- **Runs that landed:** of the last 10 runs in the last hour. Normal is 7 or more.
 - **Newest version:** how long work has landed since a commit last passed all that comes before the
   last environment. Normal is up to 30 minutes.
 
