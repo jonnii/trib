@@ -81,12 +81,20 @@ func (r Repo) remember(note string) error {
 	return err
 }
 
-func (r Repo) memory() (string, error) {
+func (r Repo) memory() (string, error) { return r.ownFile("passed") }
+
+// ownFile is where trib keeps something about a repository, beside what git has there.
+func (r Repo) ownFile(name string) (string, error) {
 	if dirs, ok := r.gitDirs(); ok {
-		return filepath.Join(dirs.Common, "trib", "passed"), nil
+		return filepath.Join(dirs.Common, "trib", name), nil
 	}
 	common, err := r.git("rev-parse", "--path-format=absolute", "--git-common-dir")
-	return filepath.Join(common, "trib", "passed"), err
+	return filepath.Join(common, "trib", name), err
+}
+
+// ProfileSocket is where the trib watch, work or serve in a repository offers its profiles.
+func (t *Trib) ProfileSocket(command string) (string, error) {
+	return t.repo.ownFile(command + ".sock")
 }
 
 // claimCheck serializes local commits with the same evidence key until

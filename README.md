@@ -1543,6 +1543,25 @@ gets its own ID. When only some files matter, the worker's `commit` is the watch
 `worker.job.resources` as `peak_jobs`. When available, `cgroup_throttled_ms` covers the whole
 worker during that time, so jobs that overlap can report the same throttling.
 
+### Looking into a running trib
+
+If `trib watch`, `trib work` or `trib serve` is slow, stuck or takes more memory than it should,
+ask it what it is doing. Run this in its clone, which is `/srv/repo` in the images:
+
+```sh
+trib profile goroutines                       # what everything in trib watch waits for, as text
+trib profile cpu -for 30s > cpu.pprof         # then go tool pprof cpu.pprof
+trib profile heap -of serve > heap.pprof      # what holds memory
+trib profile trace -for 10s > trace.out       # then go tool trace trace.out
+```
+
+A trace shows each check and each git command by name, under user-defined tasks and regions.
+A profile that nobody asks for costs nothing, and it doesn't need a restart.
+
+Profiles say a lot about a program, so they aren't on the page or on any port. trib offers them
+at a socket in `.git/trib`, which only the user that runs trib can open. Checks that run as
+another user can't.
+
 ### For your own project
 
 `deploy/Dockerfile` is made for trib's own repository. For another one, use the published
