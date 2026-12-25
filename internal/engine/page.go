@@ -2,9 +2,11 @@ package engine
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"sync"
 	"time"
@@ -22,17 +24,29 @@ const (
 	NewsPath = "/news"
 	// WatchPath is where trib watch listens to the page.
 	WatchPath = "/watch.jsonl"
+	// OutputPath is where trib watch sends what a check prints, and people read it.
+	OutputPath = "/output"
 )
 
 // PageNews is a line of what the page tells trib watch.
 type PageNews struct {
 	Kind   string `json:"kind"`             // more can come
 	Branch string `json:"branch,omitempty"` // that was pushed to, if that is known
+	Tape   string `json:"tape,omitempty"`   // that somebody looks at
+}
+
+// Printed is a part of what a check printed, on its way to the page.
+type Printed struct {
+	Tape string `json:"tape"`
+	From int64  `json:"from"`
+	Text string `json:"text,omitempty"`
+	Gone bool   `json:"gone,omitempty"` // trib watch doesn't have it
 }
 
 const (
 	NewsNone   = "none"              // it is only still there
 	NewsAsked  = "asked"             // somebody asked for a promotion
+	NewsOutput = "output"            // somebody looks at what a check prints
 	NewsPushed = adapter.Pushed      // the forge says that somebody pushed
 	NewsPull   = adapter.PullChanged // the forge says that a pull request changed
 )
@@ -58,7 +72,7 @@ func (t *Trib) ForgeNews(ctx context.Context, branch string, headers map[string]
 	}
 	var news []PageNews
 	for _, n := range answer.News {
-		news = append(news, PageNews(n))
+		news = append(news, PageNews{Kind: n.Kind, Branch: n.Branch})
 	}
 	return news, nil
 }
@@ -94,12 +108,14 @@ type pageLink struct {
 	asked  bell // there is something for whoever promotes
 	pushed bell // there is something for whoever lands work
 	seen   bell // the same for whoever writes down what others do
+	tapes  *tapes
 
 	mu    sync.Mutex
 	alive time.Time // when the page last said something
 	// These say whether the forge tells about pushes and pull requests. That only shows once
 	// it does, and it ends when trib finds something that it wasn't told about.
 	pushes, pulls telling
+	sending       map[string]bool // the tapes that go to the page
 }
 
 // telling is what trib was told about one kind of news.
@@ -300,6 +316,9 @@ func (l *pageLink) listen(ctx context.Context) (heard bool) {
 		}
 		silence.Reset(pageSilence)
 		heard = true
+		if n.Kind == NewsOutput {
+			l.print(ctx, n.Tape)
+		}
 		l.hear(n)
 	}
 	return heard
@@ -324,8 +343,74 @@ func (l *pageLink) hear(n PageNews) {
 	l.seen.ring()
 }
 
+const (
+	// printEvery is how often a tape's news goes to the page at most, and printBeat how
+	// often there is a message without any, to find out whether somebody still looks.
+	printEvery = 500 * time.Millisecond
+	printBeat  = 10 * time.Second
+)
+
+// print sends the page what a check printed and goes on with what it prints, until nobody
+// looks at that any more. The page asks again if it stops hearing about it.
+func (l *pageLink) print(ctx context.Context, id string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.sending[id] {
+		return
+	}
+	if l.sending == nil {
+		l.sending = map[string]bool{}
+	}
+	l.sending[id] = true
+	go func() {
+		defer func() {
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			delete(l.sending, id)
+		}()
+		tape := l.tapes.find(id)
+		if tape == nil {
+			l.post(ctx, OutputPath, Printed{Tape: id, Gone: true})
+			return
+		}
+		for at := int64(0); ; {
+			text, from, to, more := tape.Since(at)
+			if !l.post(ctx, OutputPath, Printed{Tape: id, From: from, Text: text}) {
+				return
+			}
+			at = to
+			select {
+			case <-ctx.Done():
+				return
+			case <-more:
+				pause(ctx, printEvery)
+			case <-time.After(printBeat):
+			}
+		}
+	}()
+}
+
+// post says whether the page took something in.
+func (l *pageLink) post(ctx context.Context, path string, what any) bool {
+	data, err := json.Marshal(what)
+	if err != nil {
+		return false
+	}
+	req, err := l.request(ctx, http.MethodPost, path)
+	if err != nil {
+		return false
+	}
+	req.Body, req.ContentLength = io.NopCloser(bytes.NewReader(data)), int64(len(data))
+	res, err := pageClient.Do(req)
+	if err != nil {
+		return false
+	}
+	res.Body.Close()
+	return res.StatusCode == http.StatusNoContent
+}
+
 func newPageLink(asks *pageAsks) *pageLink {
-	return &pageLink{pageAsks: asks, news: make(bell, 1), asked: make(bell, 1), pushed: make(bell, 1), seen: make(bell, 1)}
+	return &pageLink{pageAsks: asks, tapes: &tapes{}, news: make(bell, 1), asked: make(bell, 1), pushed: make(bell, 1), seen: make(bell, 1)}
 }
 
 // recentFetch lets background polls share Watch's last fetch. While the

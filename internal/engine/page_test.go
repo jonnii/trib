@@ -14,3 +14,7 @@ func TestPromoteOnThePage(t *testing.T) {
 func TestNewsThroughThePage(t *testing.T) {
 	engine.CheckNewsThroughThePage(t, server.Handler)
 }
+
+func TestOutputOnThePage(t *testing.T) {
+	engine.CheckOutputOnThePage(t, server.Handler)
+}

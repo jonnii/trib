@@ -55,6 +55,7 @@ type Trib struct {
 	live   *reporter
 	events *recorder // nil if nobody else would see them
 	page   *pageLink // where Watch hears of promotions besides the repository
+	tapes  *tapes    // what checks print, if there is a page to show it
 	runState
 }
 
@@ -87,14 +88,18 @@ func newTrib(repo Repo, backend Backend, out io.Writer) *Trib {
 	if !ok {
 		w = &lockedWriter{w: out}
 	}
-	return &Trib{grace: failGrace, patience: waitsForSecond, limits: watchLimits, repo: repo, inputs: &inputCache{}, backend: backend, out: w, logger: w.logger}
+	logger := w.logger
+	if logger == nil {
+		logger = slog.New(lineHandler{w})
+	}
+	return &Trib{grace: failGrace, patience: waitsForSecond, limits: watchLimits, repo: repo, inputs: &inputCache{}, backend: backend, out: w, logger: logger}
 }
 
 // lockedWriter lets checks and searches print at the same time.
 type lockedWriter struct {
 	mu     sync.Mutex
 	w      io.Writer
-	logger *slog.Logger
+	logger *slog.Logger // nil if people read this, who get lines
 }
 
 func (l *lockedWriter) Write(p []byte) (int, error) {
@@ -325,11 +330,8 @@ const maxRetry = 5 * time.Minute
 // one batch at a time, and verifies the branch in between. Without a stage, it
 // verifies the first one that way and follows the others at the same time.
 func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.Duration, land bool) error {
-	if t.logger != nil {
-		t.logger.Info("Watcher started", "event", "watcher.started", "branch", branch, "interval_ms", every.Milliseconds(), "land", land)
-	} else {
-		fmt.Fprintf(t.out, "watching %s every %s\n", branch, every)
-	}
+	t.logger.Info("Watcher started", "event", "watcher.started", "branch", branch, "interval_ms", every.Milliseconds(), "land", land,
+		linef("watching %s every %s", branch, every))
 	remote, err := t.repo.hasRemote()
 	remote = remote && err == nil && !t.local
 	if land {

@@ -17,6 +17,7 @@ const Other = "other"
 const (
 	workQuiet  = 30 * time.Second // how long a worker can say nothing before its job goes to another
 	workBeat   = 3 * time.Second  // how often it says that it is still there
+	workSpeak  = time.Second      // how often it passes on what a job printed
 	workCall   = 10 * time.Second // how long it says how a job goes in one call, well below workQuiet
 	nextWait   = 25 * time.Second // how long it waits for a job before it asks again
 	mostLosses = 2                // how many workers a job may take down with it

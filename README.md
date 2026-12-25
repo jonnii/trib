@@ -163,6 +163,60 @@ The parameters are part of the command that evidence is about. So a pass with `3
 counts for `5m`, and neither does it the other way round, because trib can't know which of
 them says more.
 
+### Checks in containers
+
+A check that needs its own software, such as a database or a compiler that the machine lacks, can
+be a target in a Dockerfile. trib needs no setting for that, only a command:
+
+```yaml
+checks:
+  test: docker build --target test .
+```
+
+```dockerfile
+FROM golang:1.27.5@sha256:... AS tools
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql
+WORKDIR /src
+
+FROM tools AS test
+COPY . .
+RUN --mount=type=cache,target=/root/.cache/go-build go test ./...
+```
+
+- **The tools are part of the evidence.** The Dockerfile is one of the commit's files, so a change
+  to it runs the check again, and is tried before it lands like any other change. Name the image
+  by its digest, since trib can't see that a tag has moved. A check that declares its `files` has
+  to include the Dockerfile and `.dockerignore`.
+- **It stays fast.** BuildKit keeps the layers with the tools, and the cache mount keeps what your
+  build tool knows. trib can't do that for it, as nothing in the container ends up in the checkout.
+- **A pass can be an earlier one.** For the same files BuildKit repeats a pass without running
+  anything, also when trib wants to check them [again from nothing](#what-stays-between-runs). It
+  never repeats a failure. With `--no-cache-filter test` the check always runs, but then it doesn't
+  get what the cache mount has either, so it is slower each time.
+- Put `.git` in `.dockerignore`, or each new commit looks like a change.
+
+Whoever may use Docker on a machine is as good as root there, and so are the checks. A
+[worker](#running-checks-on-other-machines) that is a container itself usually can't start others,
+for example on Railway. It can use a BuildKit on another machine, for which it needs no rights at
+all. Put the client in the worker's image, and let checks see the address:
+
+```dockerfile
+FROM ghcr.io/jonnii/trib-worker:latest
+COPY --from=moby/buildkit:v0.35.2 /usr/bin/buildctl /usr/local/bin/
+ENV BUILDKIT_HOST=tcp://buildkit.example.org:1234 TRIB_ENV=BUILDKIT_HOST
+```
+
+```yaml
+checks:
+  test: >
+    buildctl build --frontend dockerfile.v0 --local context=. --local dockerfile=.
+    --opt target=test
+```
+
+Anyone who reaches that address can run what they like there, so give it
+[TLS certificates](https://github.com/moby/buildkit#expose-buildkit-as-a-tcp-service) or keep it
+on a private network.
+
 ## What stays between runs
 
 A check's checkout stays on the machine for its next run. trib changes only the
@@ -379,6 +433,36 @@ passes that way, the evidence counts again, so an outage doesn't spoil it for go
 - The [hook](#hooks) `disproved` runs a program of yours when it happens.
 - The commit keeps the confidence tags that it has, and can still be promoted. Look at
   `trib status` first.
+
+### Showing the evidence to other tools
+
+`trib evidence` lists each check that a commit had to pass, and what says that it did. It only
+counts passes of that commit, or of the same files in an earlier one.
+
+```sh
+trib evidence env/production
+trib evidence -in-toto env/production > evidence.jsonl
+```
+
+`-in-toto` prints an [in-toto](https://in-toto.io) statement for each pass, one per line, as a
+[test result](https://github.com/in-toto/attestation/blob/main/spec/predicates/test-result.md)
+about the git commit. The stage, the command and the evidence key are in the annotations. There
+is no statement for a check without evidence, so whoever reads them has to know which checks to
+expect.
+
+The statements aren't signed. A signature says who exported them, and not that the checks really
+ran. With [cosign](https://docs.sigstore.dev), a signed one is checked like this:
+
+```sh
+head -n 1 evidence.jsonl > statement.json
+cosign attest-blob --key cosign.key --statement statement.json --bundle statement.bundle
+cosign verify-blob-attestation --key cosign.pub --bundle statement.bundle \
+  --type https://in-toto.io/attestation/test-result/v0.1 \
+  --digestAlg gitCommit --digest "$(git rev-parse env/production^{commit})"
+```
+
+By default cosign also writes each signature to a public log. The statements have the commands
+from trib.yaml in them, so read cosign's own documentation first if those are private.
 
 ## Showing what you work on
 
@@ -1215,6 +1299,13 @@ If [workers](#running-checks-on-other-machines) run the checks, **Checking** has
 place for each check that they can run at once, hatched where one runs. Pick it to see what
 each worker runs, for how long, and what waits for one.
 
+Pick the name of a check that runs to see what it prints, as it prints it. That shows where a
+check hangs. The names are links in the list of workers, in work that is being checked and under
+a stage. This needs `trib watch -page`. The output goes from `trib watch` to the page only while
+somebody looks, and never to the repository. `trib watch` keeps the last 64 KB of each of the last
+40 checks until it stops. Some tools print nothing until they are done, such as `go test` for a
+package without `-v`.
+
 A [hotfix](#hotfixes) is orange, on a line of its own beside the branch that starts at the
 commit that the environment had. The line joins the branch at the commit that brought the
 hotfix there, and is dotted while that is on its way. It is red if a person has to help. Work
@@ -1436,6 +1527,51 @@ no worker can take. Queue and pool series appear only when reported.
 `trib_stage_commits_behind`, `trib_stage_state` and `trib_check_last_duration_seconds`
 show stage progress and the latest run of each check in recent timings.
 
+### Tracing landings
+
+`trib-traces-otlp` turns trib's events into [OpenTelemetry](https://opentelemetry.io) traces, so
+that a landing can be looked at in Jaeger, Grafana Tempo or whatever else takes OTLP over HTTP. It
+is a program of its own, next to trib's adapters. Run it anywhere with a clone:
+
+```sh
+docker run -d -p 127.0.0.1:16686:16686 -p 127.0.0.1:4318:4318 jaegertracing/jaeger:latest
+trib events -json -n 5000 | trib-traces-otlp
+```
+
+That sends what the last 5,000 events say, and then exits. To keep sending each landing as it
+ends, leave this running:
+
+```sh
+trib events -follow -json -n 5000 | trib-traces-otlp -new -page https://trib.example.org
+```
+
+`-new` leaves out what ended before it started. `-page` links each trace to its run on trib's page.
+Landings that end while it isn't running are missing afterwards; the first command sends them too.
+A landing has the same ids each time, but some servers show it twice if they get it twice.
+
+Each piece of work is a trace, from when it was handed over until it landed, was handed back or
+was dropped:
+
+- `RUN land` is all of it. Time without anything below it is time in line.
+- `held` is time that it had to wait for something, such as an approval, with the reason.
+- `try` is one run of the checks, and the checks are below it. Work that was tried together has
+  the same run in each of its traces, with the same `trib.run.id`, so don't add those up to find
+  out how busy the workers were.
+
+The names follow OpenTelemetry's
+[conventions for CI/CD](https://opentelemetry.io/docs/specs/semconv/cicd/cicd-spans/), which are a
+release candidate and can still change. What those have no name for starts with `trib.`.
+
+| Variable | What it sets |
+| --- | --- |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Where to send traces, without `/v1/traces`. It is `http://localhost:4318` if left out |
+| `OTEL_EXPORTER_OTLP_HEADERS` | Headers such as a token, as `authorization=Bearer%20...` |
+| `OTEL_RESOURCE_ATTRIBUTES` | What else to put on each trace, such as `deployment.environment.name=production` |
+| `OTEL_SERVICE_NAME` | The name to list the traces under, instead of `trib` |
+
+It sends JSON, and not protobuf or gRPC. If your server doesn't take that, put OpenTelemetry's
+Collector in between.
+
 ## Watching from a server
 
 `deploy/Dockerfile` keeps `trib watch` running on this repository. It needs one
@@ -1500,6 +1636,25 @@ gets its own ID. When only some files matter, the worker's `commit` is the watch
 `job_commit`. The worker reports its busiest moment during the job in
 `worker.job.resources` as `peak_jobs`. When available, `cgroup_throttled_ms` covers the whole
 worker during that time, so jobs that overlap can report the same throttling.
+
+### Looking into a running trib
+
+If `trib watch`, `trib work` or `trib serve` is slow, stuck or takes more memory than it should,
+ask it what it is doing. Run this in its clone, which is `/srv/repo` in the images:
+
+```sh
+trib profile goroutines                       # what everything in trib watch waits for, as text
+trib profile cpu -for 30s > cpu.pprof         # then go tool pprof cpu.pprof
+trib profile heap -of serve > heap.pprof      # what holds memory
+trib profile trace -for 10s > trace.out       # then go tool trace trace.out
+```
+
+A trace shows each check and each git command by name, under user-defined tasks and regions.
+A profile that nobody asks for costs nothing, and it doesn't need a restart.
+
+Profiles say a lot about a program, so they aren't on the page or on any port. trib offers them
+at a socket in `.git/trib`, which only the user that runs trib can open. Checks that run as
+another user can't.
 
 ### For your own project
 

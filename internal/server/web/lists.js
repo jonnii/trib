@@ -1,5 +1,6 @@
 // Lists the work in a stretch of the river, or what a search finds.
 import { checksText } from "./flow.js";
+import { checksOf } from "./parts.js";
 import { view } from "./view.js";
 import { closedOf, holder, linkOf, others, runsOf, sizeOf, standing } from "./work.js";
 import { age, el, length, personOf, plural, short, since } from "./words.js";
@@ -82,7 +83,7 @@ function line(p) {
     ...(p.agents ?? []).map(a => el("p", "detail", sessionName(a))),
     p.first?.why ? el("p", "why", `Put first: ${p.first.why}`) : null,
     p.folders?.length ? el("p", "detail", `changes ${p.lines ? `${plural(p.lines, "line")} in ` : ""}${p.folders.map(folderName).join(", ")}`) : null,
-    p.ring ? el("p", "detail", checksText(p)) : null,
+    p.running?.length ? checksOf(p.running) : p.ring ? el("p", "detail", checksText(p)) : null,
     p.run ? runLink(p.run, p.name) : null,
     p.evidence ? el("p", "detail", "Evidence for this tip · ", p.passed.map(name => `${name} @ ${short(p.evidence[name])}`).join(", ")) : null,
     p.unproven?.length ? el("p", "detail", `No matching evidence · ${p.unproven.join(", ")}`) : null,

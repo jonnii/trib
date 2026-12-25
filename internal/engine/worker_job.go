@@ -9,7 +9,8 @@ type SentJob struct {
 	ID     string             `json:"id"`
 	Since  string             `json:"since,omitempty"`
 	Doubts bool               `json:"doubts,omitempty"`
-	Calls  bool               `json:"calls,omitempty"` // the worker can say how it goes in several calls
+	Prints bool               `json:"prints,omitempty"` // somebody may want to see what it prints
+	Calls  bool               `json:"calls,omitempty"`  // the worker can say how it goes in several calls
 	Job    protocol.WorkerJob `json:"job"`
 }
 

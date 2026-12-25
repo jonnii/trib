@@ -5,6 +5,7 @@ import { listMatches, listStretch, matcher, overview } from "./lists.js";
 import { act, offers, open as openPromotion, shownCommit, view as viewPromotion } from "./promote.js";
 import { strandedFixes } from "./hotfixes.js";
 import { logOf, shows } from "./log.js";
+import * as output from "./output.js";
 import { asks, offered, put, row, times } from "./parts.js";
 import { drawStream, tipOf, upperOf } from "./stream.js";
 import { view as viewWorkers } from "./workers.js";
@@ -111,7 +112,7 @@ function drawWork(bad) {
   if (!view.show) start(bad ? "main" : "events");
   follow(upper);
   const running = view.show.startsWith("run "); // a landing run is one of the events
-  if (!["promote", "events"].includes(view.show) && !running && !upper.some(b => b.key === view.show) && !shows(log, view.show) && !data.commits.some(c => view.show === `commit ${c.sha}`) && !data.stages.some(s => view.show === `stage ${s.name}`)) view.show = "main";
+  if (!["promote", "events"].includes(view.show) && !running && !output.tapeOf(view.show) && !upper.some(b => b.key === view.show) && !shows(log, view.show) && !data.commits.some(c => view.show === `commit ${c.sha}`) && !data.stages.some(s => view.show === `stage ${s.name}`)) view.show = "main";
   put($("tracking"), tracking(upper));
   $("work").hidden = false;
   const stranded = strandedFixes(data);
@@ -146,7 +147,9 @@ function drawWork(bad) {
   const content = promoting ? viewPromotion(data) : matches ? listMatches([...upper, { key: "closed", name: "Closed pull requests", pieces: closedOf(pieces) }], matches, view.by)
     : stretch ? [...listStretch(data, stretch, pieces, view.by), ...stretch.places ? viewWorkers(data) : []] : all;
   put($("list"), content);
-  const history = !matches && !stretch && !promoting && !nothing;
+  output.follow(matches ? "" : output.tapeOf(view.show), draw);
+  output.draw($("output"), data);
+  const history = !matches && !stretch && !promoting && !nothing && !output.tapeOf(view.show);
   $("river").hidden = !history;
   drawn = history ? rows(data, view.unfold) : [];
   if (!history) return;
