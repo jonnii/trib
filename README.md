@@ -184,13 +184,35 @@ before taking another slot. If the first check fails or stops, the waiting
 commit runs its own check. Use `-clean` to run independently.
 
 `trib commit` stops at the first failure, so that you can start on it, while the other
-checks go on by themselves. Run the same command again to see how they did. Checks that
+checks go on by themselves. Run the same command again to see how they did, and whether your
+change is [why it failed](#failures-that-arent-yours). Checks that
 passed on the same files in this repository aren't run again. With `-wait 90s` it also stops
 waiting after that time, and the same command goes on waiting and then commits. Staging
 something else, or Ctrl-C, stops the checks. So does nobody asking for half an hour.
 
 If you don't want to run slow checks yourself, use plain `git commit`. The machine that
 lands your work then runs them.
+
+### Failures that aren't yours
+
+A check that fails in `trib commit` runs again from nothing. If it passes then, that is a pass,
+and the evidence says that it [failed first](#checks-that-failed-first). If it fails again, trib
+runs it once more on the commit below, without your change:
+
+```
+  FAIL  test         run 3.01s, setup 29ms, queue 0s
+        it fails without your change too, on 0fd8ddb7
+nothing was committed, but your change isn't why test failed. Mend that first, or commit with
+git commit, and trib land has the checks run again elsewhere
+```
+
+You see the failure at once, and the rest goes on by itself. Run the same command again for
+the answer. It takes no longer if everything passes, and only what failed runs again.
+
+- If your change adds the check or changes its command or files, there is nothing to compare with.
+- trib compares whole checks, so one that failed before can hide something new that your change
+  breaks in it.
+- The commit below can be one of yours. trib says so if it isn't on main yet.
 
 ### Checks with parameters
 
@@ -285,8 +307,7 @@ Old files can mislead a check, so trib doesn't let them decide:
 
 - If a check fails with files from an earlier run, it runs again from nothing, and
   that answer counts. If it passes, those files are deleted. `trib commit` shows you the
-  first failure meanwhile. If it makes no sense, run the same command again to get the
-  second answer.
+  first failure meanwhile, and [does the same for every failure](#failures-that-arent-yours).
 - Files from a run that was interrupted, or of a different command, aren't used.
 - `trib watch` checks the newest verified commit again from nothing once an hour, if
   there is a new one, even if it came with evidence. If a check fails there, `trib
@@ -481,6 +502,8 @@ it needed something that the machine didn't have at first.
 
 - `trib times` lists which checks do it most, out of the last 50 times. The page has the same
   behind "Landed on the first try".
+- A check that did it 3 times in a week is under "Needs attention" on the page, until it hasn't
+  for a day. What it printed is there too.
 - The [hook](#hooks) `flaky` runs a program of yours when it happens.
 - It counts tries of `trib commit`, landing, later stages, and checks from nothing. It
   leaves out environments, which can break and recover with the same commit in them.
@@ -605,9 +628,17 @@ Work that is queued at the same time lands together, up to 32 branches on one ru
 the checks. Each still gets a merge of its own. If the checks fail, trib tries half of
 them, and so on until it has found the one to hand back. If the check that failed declares
 its files, only work that changes some of those can be to blame, or work that changes
-trib.yaml. The rest lands first, and doesn't wait for the search. After handing something back,
-trib tries half as many at once as had failed together. If one of those is bad too, it halves
-again, and each batch that lands doubles it. A stack isn't cut there if the rest of it comes
+trib.yaml. The rest lands first, and doesn't wait for the search.
+
+Trying halves takes long if each half that is fine has to pass every check. So if a check
+failed that usually takes at most 30 seconds, and a quarter of what the slowest one takes,
+trib looks for the work to hand back with only that check. The rest then lands on one run of
+all of them. With a check that compiles the code, such as `go vet`, this soon finds changes
+that git merges but that don't compile together.
+
+After handing something back that it found by trying halves, trib tries half as many at once
+as had failed together. If one of those is bad too, it halves again, and each batch that
+lands doubles it. A stack isn't cut there if the rest of it comes
 next in line. The commits in between weren't checked by themselves: only the
 last merge carries the evidence.
 
@@ -1559,6 +1590,47 @@ checks from nothing, on the same machine as the `run` rows.
 Below that are the checks that failed and then passed on the same files, out of the last 50
 times that happened. Leaving out environments, that means a check that isn't reliable, or one that
 needed something a machine didn't have at first.
+
+### Finding what to speed up
+
+`trib times` has single runs. `trib bottlenecks` says where to spend your time if landing takes
+too long. This is from trib's own branch, with some lines left out:
+
+```
+$ trib bottlenecks
+main, 100 landing runs from 2026-12-25 01:30 to 2026-12-25 22:00; -n looks at more
+
+110 changes took 6m27s to land on average, usually 5m9s, and one in ten over 11m25s
+  its own checks                   3m21s  52%
+  in line behind other work        2m23s  37%
+  runs with it that were given up  29s    8%
+  runs with it that failed         14s    4%
+
+60 runs passed their checks in 3m55s on average, of which the longest check took 2m35s
+
+what would make those runs shorter, each by itself, and by how much at least
+  checks as fast as in the clean run, which has them one at a time         1m33s  40%
+  never waiting for a worker that has to start or is busy with other work  43s    18%
+  one more check at the same time, on another machine                      16s    7%
+  test-3 in half the time                                                  11s    5%
+  lint in half the time                                                    4.9s   2%
+```
+
+- It plays each of these runs again from when its checks began and ended, in the same order and
+  places. So a check that takes long but holds nothing up is far down in that list.
+- The other checks take as long as they did. If the checks share a machine, they get faster too
+  when one of them needs less of it, so expect a bit more than it says.
+- When the first line is the one with the clean run, the machines are the limit. Then what counts
+  is all that the checks do together, and not only the longest one.
+- Halving one of several checks that are about as long gains little. Ask about all of them:
+  `trib bottlenecks -if 'test*=50%'`, or `-if lint=10s`, which can be repeated.
+- A second table has what each check costs in all, also after landing, how often it failed or was
+  reused, how long it takes before a commit and in the clean run, and whether that changed lately.
+
+It only looks at the last 100 landing runs, or as many as `-n` says, so it stays quick on a
+busy branch. The events go back for some thousands of steps, which on a very busy branch can be
+less than that. The first line says which time it is about. After a change to the
+checks, `-since 2h` leaves out what ran before. `-json` has the same for tools.
 
 The page changes by itself when there is something new, usually within a second or two of
 trib saying so. For that, `trib watch` needs to know the page (`-page`, as for

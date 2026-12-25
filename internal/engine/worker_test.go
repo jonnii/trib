@@ -210,3 +210,39 @@ func TestFirstHeartbeatSharesClaimPublication(t *testing.T) {
 	}
 	b.wantReport(protocol.Workers+"main", `{"version":"new"}`)
 }
+
+func TestUnchangedProgressKeepsHeartbeatDeadline(t *testing.T) {
+	a, b := twoMachines(t)
+	onFakeClock(t, func(t *testing.T) {
+		l := lander{Trib: b.Trib, branch: "main"}
+		defer l.reportWorker(context.Background(), true)()
+		l.worker.progress("request", nil)
+		read := func() Worker {
+			w, err := b.repo.readWorker("main")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return w
+		}
+		eventually(t, "first report", func() bool { return read().Request == "request" })
+		first := read().Updated
+		before := gitRuns(b.repo.Dir)
+		for range 10 {
+			l.worker.progress("request", nil)
+			time.Sleep(2 * between)
+		}
+		if got := gitRuns(b.repo.Dir) - before; got != 0 {
+			t.Fatalf("duplicate progress ran %d Git commands", got)
+		}
+		if !read().Updated.Equal(first) {
+			t.Fatal("duplicate progress refreshed the heartbeat")
+		}
+		for time.Since(first) < beat+settle {
+			l.worker.progress("request", nil)
+			time.Sleep(settle / 2)
+		}
+		if !read().Updated.After(first) {
+			t.Fatal("notifications postponed the heartbeat")
+		}
+	}, a, b)
+}

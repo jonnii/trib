@@ -161,8 +161,10 @@ export const states = {
     Object.assign(soak, { state: "checking", target: at(2), checks: all(["soak"], "waiting") });
     queue.requests = [request("cart/total", "Round totals in the cart", "sam", "checking"), request("mail/queue", "Send mail from a queue", "kim", "waiting")];
   }),
-  broken: () => snapshot((d, { fast, at }) => {
-    back(fast, 3, at(3));
+  broken: () => snapshot((d, { fast, soak, staging, production, at }) => {
+    for (const stage of [fast, soak, staging]) back(stage, 3, at(3));
+    Object.assign(staging.environment, { running: at(3), behind: 3 });
+    Object.assign(production.environment, { ready: at(3), newer: 2 });
     failing(fast, at(0), "test");
     fast.outages = [{ commit: at(0), checks: ["test"], began: minutes(5) }];
     fast.searches = [{ check: "test", among: 3 }];
@@ -211,6 +213,9 @@ export const states = {
   nothingReady: () => snapshot((d, { soak, production, at }) => { back(soak, 5, at(5)); checking(soak, at(0), running("soak", 74)); Object.assign(production.environment, { ready: "", newer: 0 }); }),
   deploying: () => snapshot((d, { production, at }) => { production.environment.promotions.unshift({ commit: at(0), from: at(5), by: "ann on the page", time: ago(42), accepted: ago(40), started: true, state: "deploying" }); }),
   deployFailed: () => snapshot((d, { production, at }) => { production.environment.promotions.unshift({ commit: at(0), from: at(5), by: "ann on the page", time: minutes(8), accepted: minutes(8), started: true, ended: minutes(6), state: "failed", why: "the new version never answered" }); }),
+  flaky: () => busy(d => {
+    d.stages[0].flaky = [70, 300, 2000].map((n, i) => ({ check: "test", by: i ? "commit" : "land", branch: i ? "" : "cart/total", commit: d.commits[i].sha, time: minutes(n), failed: 1, output: i ? "" : "--- FAIL: TestCartKeepsItsPrices (5.01s)\n    cart_test.go:88: timed out waiting until the cart is saved" }));
+  }),
   times: () => snapshot((d, { fast, at, queue }) => {
     fast.outages = [{ commit: at(2), culprit: at(3), checks: ["test"], began: minutes(400), ended: minutes(380), fixed: at(1), why: "the cache kept old prices" }];
     fast.flaky = [{ check: "test", by: "land", branch: "cart/total", commit: at(1), time: minutes(70) }, { check: "test", by: "commit", commit: at(4), time: minutes(300) }];
@@ -261,10 +266,12 @@ export const events = {
 export function manifest(data, more) {
   const proof = (test = "commit") => [...checks.slice(0, 2).map(name => ({ name, by: "commit" })), { name: "test", by: test }];
   const change = (c, i) => ({ ...c, made: i ? [c.author] : [c.author, "an agent"], files: ["checkout/basket.go", "checkout/basket_test.go"].slice(i % 2), added: 40 - 9 * i, cut: 6 * i, proof: i === 2 ? [...proof(), { name: "opens", by: "none" }] : proof(i ? "land" : "commit") });
-  const changes = data.commits.slice(0, 4).map(change), to = data.commits[0];
+  const ready = data.stages.find(s => s.name === "production").environment.ready;
+  const start = Math.max(0, data.commits.findIndex(c => c.sha === ready));
+  const changes = data.commits.slice(start, 5).map(change), to = data.commits[start];
   return { version: 1, stage: "production", after: "staging", from: data.commits[5].sha, to, changes, files: 7, added: 106, cut: 36, verification: "verified",
     proof: [...proof("land"), { name: "soak", by: "run" }, { name: "opens", by: "run" }], look: ["deploy/Dockerfile changed, which says how this is deployed", "1 change has a check that nothing says passed"],
-    choices: [{ ...to, verification: "verified" }, { ...data.commits[1], verification: "verified" }], ...more };
+    choices: [{ ...to, verification: "verified" }, { ...data.commits[start + 1], verification: "verified" }], ...more };
 }
 
 // released is what went to production: a hotfix and its way back, a failed try, and routine ones.

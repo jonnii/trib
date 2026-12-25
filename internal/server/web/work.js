@@ -122,7 +122,20 @@ export function holder(group) {
 // closedOf lists what is only left of closed pull requests, starting with the last one.
 export const closedOf = pieces => pieces.filter(p => p.state === "closed").sort((a, b) => new Date(b.at) - new Date(a.at));
 
-// needs lists what only a person can move on, starting with what holds up the most.
+// A check is worth mending if it was this often flaky in a week. A day after the last time it
+// may be mended.
+const oftenFlaky = 3, week = 7 * 86400, day = 86400;
+
+// unsteady lists the checks that often fail and then pass on the same files. Nothing waits for
+// them, so nobody would notice.
+export const unsteady = data => data.stages.flatMap(s => Object.values(Object.groupBy(s.flaky ?? [], f => f.check)).flatMap(all => {
+  const lately = all.filter(f => since(f.time) < week), last = lately.length ? Math.min(...lately.map(f => since(f.time))) : week;
+  return lately.length < oftenFlaky || last > day ? [] : [{ key: `flaky ${s.name} ${all[0].check}`, title: `${all[0].check} is flaky`, times: lately.length, to: "dial first",
+    note: `failed and then passed ${lately.length} times this week · last ${age(last)} ago`, why: "Every time, it had to run again. Look at what it printed, and mend the test." }];
+})).sort((a, b) => b.times - a.times);
+
+// needs lists what only a person can move on, starting with what holds up the most. Flaky
+// checks hold up nothing, so they come last.
 export function needs(data, pieces) {
   const out = (data.queue?.quarantine?.out ?? []).map(o => ({ key: `out ${o.commit}`, title: o.title, note: `in quarantine: ${o.why}`, to: "main" }));
   // One stack asks for one thing at a time, from its base up.
@@ -133,7 +146,7 @@ export function needs(data, pieces) {
     .map(p => ({ key: `ask ${p.name}`, title: p.title, piece: p, pull: p.state === "review" ? p.pull : null, to: "back",
       note: [p.author, p.forgotten ? `handed back ${age(since(p.at))} ago, not picked up` : p.pull.state === "changed" ? linkOf(p.pull).note : `waiting ${age(since(p.at))}`,
         p.group || p.stack ? `stack of ${sizeOf(p.group ?? [p])}` : p.above.length ? `holds up ${p.above.length}` : "", also(p) ? `${also(p)} more to approve` : ""].filter(Boolean).join(" · "),
-      why: [p.forgotten && p.trouble ? `${p.trouble}.` : "", p.above.length ? `${plural(p.above.length, "more piece")} of work can’t land until this does.` : ""].filter(Boolean).join(" ") }))];
+      why: [p.forgotten && p.trouble ? `${p.trouble}.` : "", p.above.length ? `${plural(p.above.length, "more piece")} of work can’t land until this does.` : ""].filter(Boolean).join(" ") })), ...unsteady(data)];
 }
 
 // Keep each stack together, starting at its base. Visit each branch once
