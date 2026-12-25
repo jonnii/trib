@@ -215,6 +215,7 @@ func TestWhatIsBeingCheckedMakesWay(t *testing.T) {
 	a.write("slow", "")
 	a.git("commit", "-q", "-m", "slow")
 	a.handOver()
+	b.overtakeEvery = 100 * time.Millisecond
 	stop := b.watch()
 	defer stop()
 	eventually(t, "it is being checked", func() bool { return a.request("refactor").State == "checking" })

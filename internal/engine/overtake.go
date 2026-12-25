@@ -7,9 +7,6 @@ import (
 	"time"
 )
 
-// overtakeEvery is how often trib looks for work that can overtake what it is checking.
-const overtakeEvery = 3 * time.Second
-
 // overtaking lands work that needs no check to run while others run for a batch.
 type overtaking struct {
 	preview *previewCheck
@@ -61,7 +58,7 @@ func (l *lander) overtake(ctx context.Context, head, batch string, checks []plan
 			case <-ctx.Done():
 				return
 			case <-l.probed:
-			case <-time.After(overtakeEvery):
+			case <-time.After(l.overtakeEvery):
 			}
 			if err := l.repo.fetch(ctx, l.branch); err != nil {
 				return // the batch will run into the same thing
@@ -94,7 +91,7 @@ func (l *lander) keepAsking(ctx context.Context, cancel func(), head string) (st
 				return
 			case <-l.probed:
 				continue
-			case <-time.After(overtakeEvery):
+			case <-time.After(l.overtakeEvery):
 			}
 			if l.report.Pulls == nil || !l.page.asksPulls(l.askPulls.at) {
 				continue

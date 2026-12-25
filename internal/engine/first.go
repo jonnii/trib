@@ -359,9 +359,9 @@ func (l *lander) giveWay(ctx context.Context, head string, work []Request) (chec
 			select {
 			case <-checks.Done():
 				return
-			case <-time.After(overtakeEvery):
+			case <-time.After(l.overtakeEvery):
 			}
-			if !l.repo.fetchedWithin(overtakeEvery) && l.repo.fetch(checks, l.branch) != nil {
+			if !l.repo.fetchedWithin(l.overtakeEvery) && l.repo.fetch(checks, l.branch) != nil {
 				continue // the landing runs into the same thing
 			}
 			markers, err := l.repo.markers(l.branch)
