@@ -67,7 +67,7 @@ func TestChecksThatEndedUnheardStillCount(t *testing.T) {
 	}
 	eventually(t, "the check is done", func() bool { id, _, _ := at.running(); return id == "" })
 	out, err := f.inSteps("bad", 0)
-	if !errors.Is(err, ErrChecksFailed) || strings.Count(out, "it is wrong") != 1 || f.runs() != 1 {
+	if !errors.Is(err, ErrChecksFailed) || strings.Count(out, "it is wrong") != 1 || f.runs() != 2 {
 		t.Errorf("err = %v after %d runs, said\n%s", err, f.runs(), out)
 	}
 }
