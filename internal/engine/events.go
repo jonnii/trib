@@ -57,6 +57,7 @@ type Event struct {
 	part   string // the report it belongs to. It isn't written down once a newer writer has that
 	must   bool   // nothing alongside may get there in that case either
 	claims string // what this writer wants to speak for
+	once   int64  // tells it from all others of this process, so that it isn't written down twice
 }
 
 // The kinds of events. More can come, so readers have to put up with ones they don't know.
@@ -123,10 +124,12 @@ type eventLog struct {
 
 	writer *Writer // nil unless this is trib watch
 
-	mu     sync.Mutex
-	tip    string         // the commit that has the newest of these
-	said   map[string]any // what the reports say as far as the writer knows
-	others bool           // someone else added events since those were compared
+	mu      sync.Mutex
+	tip     string         // the commit that has the newest of these
+	said    map[string]any // what the reports say as far as the writer knows
+	others  bool           // someone else added events since those were compared
+	unsure  []sentEvents   // pushes that may have got there, though they said otherwise
+	written map[int64]bool // the events that such a push did bring, by once
 	eventHistory
 }
 

@@ -101,30 +101,32 @@ func (o *observer) look(ctx context.Context, every time.Duration) error {
 		o.known, o.looked = nil, "" // if this has to go on after all, it starts with what the other one saw
 		return nil
 	}
-	// The rest of Watch fetches too, unless it is busy with something.
-	if !o.page.recentFetch(o.repo, every) || o.page.unread() {
+	known := o.known
+	if known == nil {
+		if err := o.events.claim(ctx, observing); err != nil {
+			return err
+		}
+		events, err := o.events.log.read()
+		if err != nil {
+			return err
+		}
+		known = newKnownWork()
+		for _, e := range events {
+			known.take(e)
+		}
+	}
+	// The rest of Watch fetches too, unless it is busy with something. But the events can be
+	// about commits that came after that, if an older trib watch wrote them just now.
+	if o.known == nil || !o.page.recentFetch(o.repo, every) || o.page.unread() {
 		o.page.looking()
 		if err := o.repo.fetch(ctx, o.branch); err != nil {
 			return err
 		}
 	}
+	o.known = known
 	refs, err := o.observedRefs()
 	if err != nil || refs == o.looked {
 		return err
-	}
-	if o.known == nil {
-		if err := o.events.claim(ctx, observing); err != nil {
-			return err
-		}
-		o.known = newKnownWork()
-		events, err := o.events.log.read()
-		if err != nil {
-			o.known = nil
-			return err
-		}
-		for _, e := range events {
-			o.known.take(e)
-		}
 	}
 	events, err := o.news(o.known)
 	if err != nil {

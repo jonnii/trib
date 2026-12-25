@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -148,6 +150,87 @@ func testEventsFromTwoWriters(t *testing.T, machines func(*testing.T) (*fixture,
 }
 
 // Many are read with git, and then the log is cut short under someone who read it before.
+// If a push gets there but its reply doesn't, and then nothing gets through for a while, what it
+// brought isn't written down again along with what happened since.
+func TestEventsOnceIfTheReplyIsLost(t *testing.T) {
+	for _, others := range []bool{false, true} {
+		t.Run(fmt.Sprintf("others=%t", others), func(t *testing.T) {
+			a, b := twoMachines(t)
+			ctx := t.Context()
+			r := newRecorder(a.repo, "main")
+			remote := a.git("remote", "get-url", "origin")
+			hook := filepath.Join(remote, "hooks", "post-receive") // it runs once the refs have moved
+			if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(hook, []byte("#!/bin/sh\nmv '"+remote+"' '"+remote+".gone'\nkill -9 $PPID\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			r.record(Event{Kind: "one"}, Event{Kind: "two"})
+			if err := r.flush(ctx, nil); err == nil {
+				t.Fatal("it knows that they got there")
+			}
+			if err := os.Rename(remote+".gone", remote); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(hook); err != nil {
+				t.Fatal(err)
+			}
+			want := []string{"one", "two", "three"}
+			if others {
+				b.happened()
+				if err := newEventLog(b.repo, "main").add(ctx, []Event{{Kind: "other"}}, nil); err != nil {
+					t.Fatal(err)
+				}
+				want = []string{"one", "two", "other", "three"}
+			}
+			r.record(Event{Kind: "three"})
+			if err := r.flush(ctx, nil); err != nil {
+				t.Fatal(err)
+			}
+			if got := b.happened(); !slices.Equal(got, want) {
+				t.Errorf("got %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// A trib watch that takes over can hear of commits that landed after its own look at the
+// branch. It doesn't take that for a step back.
+func TestTakingOverFromOneThatKnowsMore(t *testing.T) {
+	a, b := twoMachines(t)
+	ctx := t.Context()
+	watch := func(f *fixture, ago time.Duration) *observer {
+		f.events = asWatch(f, ago)
+		return &observer{Trib: f.watchTask(f.backend), branch: "main"}
+	}
+	look := func(o *observer) {
+		t.Helper()
+		if err := o.look(ctx, time.Nanosecond); err != nil {
+			t.Fatal(err)
+		}
+		if err := o.events.flush(ctx, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	older, newer := watch(a, time.Hour), watch(b, 0)
+	look(older)
+	if err := b.repo.fetch(ctx, "main"); err != nil {
+		t.Fatal(err)
+	}
+	a.pushAll("x", "y")
+	look(older)
+	fetched.Store(b.repo.Dir, completedFetch{"main", time.Now(), time.Now()}) // just before that
+	newer.look(ctx, time.Hour)
+	newer.events.flush(ctx, nil)
+	look(newer)
+	want := []string{"commit-pushed", "commit-pushed", "commit-pushed"}
+	got := slices.DeleteFunc(a.happened(), func(kind string) bool { return kind != "commit-pushed" })
+	if !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
 func TestEventsAreCutShort(t *testing.T) {
 	a, b := twoMachines(t)
 	ctx := context.Background()

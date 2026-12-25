@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jonnii/trib/internal/git"
@@ -12,6 +13,9 @@ import (
 
 // maxPending is how many can wait while the remote can't be reached.
 const maxPending = 2000
+
+// recorded counts the events of this process.
+var recorded atomic.Int64
 
 // recorder writes events down without holding up whatever they are about. A nil recorder
 // does nothing.
@@ -49,6 +53,9 @@ func follow(pending, events []Event) []Event {
 			e.Time = time.Now()
 		}
 		e.Time = e.Time.UTC().Truncate(time.Millisecond)
+		if e.once == 0 {
+			e.once = recorded.Add(1)
+		}
 		if e.about != "" {
 			if i := slices.IndexFunc(pending, func(p Event) bool { return p.about == e.about }); i >= 0 {
 				if pending[i].about, pending[i].now = "", nil; pending[i].Kind == Noted {
