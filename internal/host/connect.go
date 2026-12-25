@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/jonnii/trib/adapter"
+	"github.com/jonnii/trib/internal/adapterexec"
 	"github.com/jonnii/trib/internal/engine"
 	"github.com/jonnii/trib/internal/httpx"
 )
@@ -49,27 +50,18 @@ func (h *Host) ask(ctx context.Context, question any, answer adapter.Answer) err
 	if h.Connector == "" {
 		return errors.New("this trib host has no adapter to connect accounts with")
 	}
-	input, err := json.Marshal(question)
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(ctx, askLimit)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, h.Connector)
-	cmd.Dir, cmd.Env, cmd.WaitDelay = h.Dir, withoutPasswords(), time.Second
-	var said, trouble bytes.Buffer
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(input), &said, &trouble
 	name := filepath.Base(h.Connector)
-	if err := cmd.Run(); err != nil {
-		if ctx.Err() == context.DeadlineExceeded {
-			return fmt.Errorf("%s didn't answer within %s", name, askLimit)
+	return adapterexec.Ask(name, question, answer, func(input []byte) ([]byte, error) {
+		command := adapterexec.Command{Program: h.Connector, Dir: h.Dir, Env: withoutPasswords(), Limit: askLimit}
+		said, failure := command.Run(ctx, input, (*exec.Cmd).Run)
+		if failure == nil {
+			return said, nil
 		}
-		return errors.New(firstOf(strings.TrimSpace(trouble.String()), name+": "+err.Error()))
-	}
-	if err := adapter.Read(said.Bytes(), answer); err != nil {
-		return fmt.Errorf("%s gave an answer that isn't right: %w", name, err)
-	}
-	return nil
+		if failure.TimedOut {
+			return nil, fmt.Errorf("%s didn't answer within %s", name, askLimit)
+		}
+		return nil, errors.New(firstOf(failure.Stderr, name+": "+failure.Err.Error()))
+	})
 }
 
 func (h *Host) connection(id string) *Connection {
