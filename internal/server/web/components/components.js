@@ -194,7 +194,7 @@ const components = [
       ["One is starting", worker(() => pooled({ workers: pool().workers.slice(1), waiting: {} }))], ["None", worker(() => pooled({ wanted: undefined, workers: [] }))]] },
   ]],
   ["Lists", [
-    { name: "Work", about: "A line for each piece of work. Work that builds on other work is joined to it.", code: "lists.js listStretch", examples: [
+    { name: "Work", about: "A line for each piece of work. A stack is one thing, with a bar for how far it has got and all its steps.", code: "lists.js listStretch", examples: [
       ["In progress", stretch("drafts")], ["Queued, with a stack and work that was put first", stretch("line")], ["Handed back, one opened", stretch("back", "stock/api")], ["To approve", stretch("review")], ["A hotfix goes first", stretch("line", "", {}, states.urgent)], ["A check failed", stretch("aside", "stock/api", {}, states.urgent)], ["Being checked, opened", stretch("checking", "cart/total")],
       ["By author", stretch("drafts", "", { by: "author" })], ["What a search finds", () => looking({ find: "search" }, () => { const d = busy(); return listed(listMatches(upperOf(d, piecesOf(d)), matcher("search"), "")); })],
       ["A search without matches", () => looking({ find: "x" }, () => listed(listMatches([], () => false, "")))],
