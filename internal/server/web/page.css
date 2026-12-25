@@ -104,7 +104,6 @@ a { color: var(--link); }
 #offers { container-type: inline-size; }
 @container (max-width: 29rem) { .offer h2 .detail { display: none; } }
 
-#asks { margin-top: var(--far); }
 h2 { font-size: var(--head); line-height: 1.35; }
 .number { color: var(--quiet); font-weight: 400; }
 .bad > b .number { color: inherit; }
@@ -115,8 +114,8 @@ h2 { font-size: var(--head); line-height: 1.35; }
 #asks .go:hover, .next .go:hover, #outdated .go:hover, #signed-out .go:hover { background: var(--picked); }
 /* What is next, with its button below it, or beside it where there is room. */
 #asks { container-type: inline-size; }
-.next { display: grid; gap: var(--between); margin: var(--beside) 0; padding: .875rem 1rem 1rem; border: 1px solid var(--edge); border-radius: var(--round); overflow-wrap: anywhere; }
-.next h3 { font-size: var(--body); font-weight: 600; }
+.next { display: grid; background: var(--shoal); gap: var(--between); margin: var(--beside) 0; padding: .875rem 1rem 1rem; border-radius: var(--round); overflow-wrap: anywhere; }
+.next h3 { font-size: var(--head); font-weight: 600; line-height: 1.35; }
 .next .why { margin-top: var(--near); }
 .next .go { justify-content: center; }
 @container (min-width: 27rem) { .next { grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: .75rem 1rem; } }
@@ -250,7 +249,8 @@ html:not(.raised) #happened .part { display: none; }
 .event.bad .dot { --c: var(--bad); background: var(--c); }
 .event button[aria-pressed=true] { background: var(--picked); box-shadow: var(--bleed); }
 .event > p { padding: 0 0 var(--pad) var(--indent); }
-.event.routine .line > .title { color: var(--quiet); }
+.event:is(.routine, .good) .line > .title { color: var(--quiet); }
+.event .line:is(:hover, :focus-visible, [aria-pressed=true]) > .title, .event [open] > .line > .title { color: var(--ink); }
 #happened > .fold { margin-left: var(--indent); }
 .event ol .time { width: 4.25rem; text-align: right; line-height: inherit; }
 .event .text { flex: 1; }
@@ -276,10 +276,11 @@ html:not(.raised) #happened .part { display: none; }
   html, .raised { scroll-padding: 1rem 0; }
   body, .raised body { max-width: none; padding: 1.5rem 2rem 4rem; }
   #flow { margin-top: 0; }
-  #work { display: grid; grid-template: "flow offers" auto "flow asks" auto "flow find" auto "flow pane" auto "flow events" 1fr / 27rem minmax(0, 1fr); gap: 0 var(--far); margin-top: var(--apart); }
+  #work { display: grid; grid-template: "flow asks" auto "flow offers" auto "flow find" auto "flow pane" auto "flow events" 1fr / 27rem minmax(0, 1fr); gap: 0 var(--far); margin-top: var(--apart); }
   #flow { grid-area: flow; align-self: start; position: sticky; }
-  #offers { grid-area: offers; margin-top: .3125rem; }
-  #asks { grid-area: asks; }
+  #asks { grid-area: asks; margin-top: var(--beside); }
+  #offers { grid-area: offers; margin-top: var(--far); }
+  #asks:empty + #offers { margin-top: .3125rem; }
   #find { grid-area: find; }
   /* What is picked must not push the events out of sight. */
   #pane { grid-area: pane; margin-top: var(--apart); }
@@ -292,7 +293,7 @@ html:not(.raised) #happened .part { display: none; }
 }
 /* With room for a third column the events are in it, beside what is picked and not below that. */
 @media (min-width: 84rem) {
-  #work { grid-template: "flow offers events" auto "flow asks events" auto "flow find events" auto "flow pane events" 1fr / clamp(27rem, 25vw, 34rem) minmax(0, 4fr) minmax(0, 3fr); }
+  #work { grid-template: "flow asks events" auto "flow offers events" auto "flow find events" auto "flow pane events" 1fr / clamp(27rem, 25vw, 34rem) minmax(0, 4fr) minmax(0, 3fr); }
   #events, .raised #events { align-self: start; margin-top: var(--beside); }
   .picked #pane { max-height: none; overflow: visible; }
 }
@@ -391,7 +392,10 @@ body { font-variant-numeric: tabular-nums; }
 .piece[open] > summary { color: var(--link); }
 #dots .mine .core { stroke: var(--ink); stroke-width: 2; }
 #dots .tracked .core { stroke: var(--ink); stroke-width: 2.5; }
+#dots:has(.pip.pointed) .pip:not(.pointed, .dim) { opacity: .35; }
 #dots .pip.pointed { opacity: 1; }
+[data-work].pointed { background: var(--picked); }
+.next:has(.pointed) { box-shadow: inset 0 0 0 2px var(--water); }
 #dots .pointed .core { stroke: var(--ink); stroke-width: 2; }
 #tip { overflow-wrap: anywhere; }
 @media (max-width: 899px) {
@@ -441,11 +445,12 @@ body { font-variant-numeric: tabular-nums; }
 .piece.member > * { margin-left: 0; }
 .stack > details:not(.piece) > summary { margin-left: var(--indent); }
 .fold:is(:disabled, [aria-disabled=true]) { color: var(--quiet); cursor: default; }
-/* On a phone the whole river is on the first screen, below a line each for what needs people
-   and for what can be promoted. */
+/* Keep the start of the river in sight below the actions and search on a phone. */
 @media (max-width: 899px) {
   :root { --far: 1.75rem; --title: 1.375rem; }
-  body { padding-top: .75rem; }
+  body { padding-top: var(--beside); }
+  #dials { margin-top: var(--beside); }
+  #away { margin-top: var(--beside); padding-top: var(--near); }
   #me { width: auto; border: 0; padding: 0; background: none; color: var(--link); text-align: right; }
   #state { padding-top: .5rem; }
   #state p { font-size: var(--text); }
@@ -454,7 +459,12 @@ body { font-variant-numeric: tabular-nums; }
   :is(#asks, .offer) > .line, #asks > ul > li > .line { --pad: .5rem; border-top: 1px solid var(--line); border-radius: 0; }
   :is(#asks, .offer) > .line > .title, #asks > ul > li > .line > .title { font-weight: 600; }
   .offer + .offer { margin-top: 0; }
-  #flow { margin-top: var(--around); }
+  #find { margin-top: var(--beside); }
+  #flow { margin-top: var(--beside); }
+  #bands.compact { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: var(--beside); }
+  #bands.compact .band { width: auto; min-height: var(--press-height); justify-content: center; margin: 0; padding: 0; }
+  #bands.compact b { font-size: var(--small); }
+  #bands.compact:not(:empty) + #log { margin-top: var(--beside); }
 }
 @media (pointer: coarse) { :root { --press-height: 44px; } #list summary, .fold, .event > * > .line, .event > .line { min-height: 44px; } }
 #person { display: flex; align-items: center; gap: var(--beside); }

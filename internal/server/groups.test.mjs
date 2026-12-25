@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 // The names of the stretches are drawn before the dots are placed.
-globalThis.document ??= { createElement: () => ({ style: {}, dataset: {}, append() {}, setAttribute() {} }) };
+globalThis.document ??= { createElement: () => ({ style: { setProperty() {} }, dataset: {}, append() {}, setAttribute() {} }) };
 globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {} });
 const { groupsFor, lanesOf, openedOf } = await import("./web/groups.js");
 const { view } = await import("./web/view.js");

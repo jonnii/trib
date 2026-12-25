@@ -10,7 +10,14 @@ function sessions() {
   $("by").dispatchEvent(new Event("change"));
 }
 
+function search(value) {
+  $("find").value = value;
+  $("find").dispatchEvent(new Event("input"));
+}
+
 const phone = [
+  ["search above the river", () => search("cart"), () => !sheet() && $("list").querySelector(".piece") && $("find").offsetTop < $("pane").offsetTop && $("pane").offsetTop < $("flow").offsetTop],
+  ["clear search", () => search(""), () => $("pane").hidden],
   ["what needs people", "#asks .line", () => sheet() && text($("list")).includes("Needs attention") && Boolean($("list").querySelector(".next .go"))],
   ["work in that list", "#list .line", () => sheet() && Boolean($("list").querySelector(".piece[open]"))],
   ["back", () => history.back(), () => sheet() && text($("list")).includes("Needs attention")],
@@ -45,6 +52,12 @@ const wide = [
   ["a dial", ".dials li:nth-child(3) .dial", () => Boolean($("list").querySelector(".strip"))],
   ["the same dial again", ".dials li:nth-child(3) .dial", () => !$("list").querySelector(".strip")],
   ["a stretch of the river", ".band", () => Boolean($("list").querySelector(".piece"))],
+  ["a work row highlights its dot", () => document.querySelector("#list .piece > summary").focus(), () => Boolean($("dots").querySelector(".pip.pointed"))],
+  ["a dot highlights its row", () => {
+    const band = document.querySelector(".band");
+    band.focus();
+    band.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  }, () => document.querySelector("#list .pointed .title")?.textContent === $("tip").firstElementChild?.textContent && !$("tip").hidden],
   ["work in that list", "#list .piece > summary", () => Boolean($("list").querySelector(".piece[open]"))],
   ["back", () => history.back(), () => !$("list").querySelector(".piece[open]")],
   ["Group by session", sessions, () => $("list").querySelectorAll(".part").length > 1 && $("heads").children.length > 2],

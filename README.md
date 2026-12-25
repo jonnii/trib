@@ -1482,7 +1482,8 @@ With more than a few of those, point at a dot or pick it to see the rest of its 
 lists show a stack as one, from its base up, and say what holds it up. Each stretch lists
 only the work that it counts, and says where the rest of the stack is; pick that to see it.
 
-Point at a dot to see what it is, whose and how old, and pick it for the rest. Pick a
+Point at a dot to see its title, author and age. Its row lights up in the work list.
+Point at a row or focus it with the keyboard to find its dot in the river. Pick a
 stretch to list what is in it, or search for a title, an author or a folder to see where it
 is. The time until work lands is an estimate from recent runs, and assumes that nothing
 fails.
@@ -1511,7 +1512,8 @@ begun with `trib hotfix` is orange from the start, and so is its way through the
 
 On wide screens the work is listed beside the river until you select something. With room for a
 third column, from about 1340 pixels, the events are in that.
-On a phone, details open full screen with matching events below them.
+On a phone, search and its results sit above the river. When the queue is idle, the empty
+stretches share a row. Details open full screen with matching events below them.
 
 The river ends in the branch, drawn like `git log` with its tags: each stage is a label on
 the commit it is at, so stages at the same commit share a line, and the commits between them

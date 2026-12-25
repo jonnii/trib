@@ -172,7 +172,7 @@ export function drawFlow(svg, plan, lit, track, me) {
   const { bands, dots, ties, middle, log } = plan, branchAt = branchOf(plan), sideAt = branchAt + 16, water = [], commits = log.filter(l => !l.nowhere && !l.side);
   const spot = l => l.y + (l.labels ? 22 : 13), head = spot(commits[0]);
   const flow = (d, stroke, width, more) => water.push(svgNode("path", { d, fill: "none", stroke, "stroke-width": width, ...more }));
-  if (bands.length) {
+  if (bands.length && !plan.compact) {
     water.push(svgNode("path", { d: banks(plan), fill: "var(--shoal)" }));
     if (plan.columns.length) {
       const left = plan.columns[0].left, right = 2 * middle - left, end = plan.height - plan.mouth;

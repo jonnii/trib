@@ -26,8 +26,24 @@
   <section id="away" aria-label="While you were away"></section>
   <div id="tracking" aria-live="polite"></div>
   <div id="work" hidden>
-    <div id="offers" aria-label="What can be promoted" role="group"></div>
     <section id="asks"></section>
+    <div id="offers" aria-label="What can be promoted" role="group"></div>
+    <input id="find" type="search" placeholder="Find work and events  /" aria-keyshortcuts="/" aria-label="Find work, events, a name, an agent session or a folder" autocomplete="off">
+    <section id="pane" aria-label="Details" hidden>
+      <div id="tools">
+        <button id="close" class="fold" type="button">Close</button>
+      </div>
+      <div id="list"></div>
+      <section id="output" aria-label="Output of a check" hidden>
+        <div></div>
+        <p class="why" role="status"></p>
+        <pre tabindex="0"></pre>
+      </section>
+      <div id="river" hidden>
+        <svg id="water" aria-hidden="true"></svg>
+        <div id="rows"></div>
+      </div>
+    </section>
     <div id="flow">
       <div id="lanes">
         <select id="by" aria-label="Group work by" autocomplete="off">
@@ -56,22 +72,6 @@
         </ul>
       </details>
     </div>
-    <input id="find" type="search" placeholder="Find work and events  /" aria-keyshortcuts="/" aria-label="Find work, events, a name, an agent session or a folder" autocomplete="off">
-    <section id="pane" aria-label="Details" hidden>
-      <div id="tools">
-        <button id="close" class="fold" type="button">Close</button>
-      </div>
-      <div id="list"></div>
-      <section id="output" aria-label="Output of a check" hidden>
-        <div></div>
-        <p class="why" role="status"></p>
-        <pre tabindex="0"></pre>
-      </section>
-      <div id="river" hidden>
-        <svg id="water" aria-hidden="true"></svg>
-        <div id="rows"></div>
-      </div>
-    </section>
     <section id="events" aria-labelledby="happened-title">
       <div class="top">
         <h2 id="happened-title">Events <span id="about" class="detail"></span></h2>
