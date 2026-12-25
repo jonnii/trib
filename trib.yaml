@@ -4,17 +4,23 @@
 ignore: ["*.md", doc, .github]
 
 checks:
+  # Go needs one of the page's files, because it builds the folder in, but not what is in them.
+  # So a change to only the page leaves these three and the engine tests out.
   format:
     mise: fmt:check
+    files: &go ["!*.md", "!doc", "!.github", "!internal/server/*.mjs", "!internal/server/design/testdata", "!internal/server/web/*.js", "!internal/server/web/*.css", "!internal/server/web/components", "!internal/server/web/parts"]
   vet:
     mise: vet
+    files: *go
   lint:
     mise: lint
+    files: *go
   # Engine tests use the server in external tests and exercise the Stackit
-  # adapter when installed. Keep all four pieces on the same set of inputs.
+  # adapter when installed. Keep all four pieces on the same set of inputs. They ask the
+  # server only for data, never for the page's own files.
   test:
     mise: test:engine:1
-    files: &engine [go.mod, go.sum, mise.toml, script/test-engine, adapter, adapters/trib-stacks-stackit, internal/adapterexec, internal/config, internal/engine, internal/git, internal/httpx, internal/protocol, internal/server]
+    files: &engine [go.mod, go.sum, mise.toml, script/test-engine, adapter, adapters/trib-stacks-stackit, internal/adapterexec, internal/config, internal/engine, internal/git, internal/httpx, internal/protocol, "internal/server/*.go", internal/server/web/index.html]
   test-2:
     mise: test:engine:2
     files: *engine
