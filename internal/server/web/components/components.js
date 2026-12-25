@@ -11,7 +11,7 @@ import { listMatches, listStretch, matcher, overview } from "../lists.js";
 import { logOf } from "../log.js";
 import { strandedFixes } from "../hotfixes.js";
 import { fill } from "../output.js";
-import { asks, checksOf, offered, put, row, times } from "../parts.js";
+import { askedShort, asks, checksOf, offered, offeredShort, put, row, times } from "../parts.js";
 import { act, offers, open as openPromotion, view as promotion } from "../promote.js";
 import { colorLevels, drawRiver } from "../river.js";
 import { headline, rows } from "../rows.js";
@@ -68,10 +68,10 @@ const state = data => () => {
   if (h.bad) node.className = "bad";
   return node;
 };
-const offer = data => () => place("div", "offers", ...offers(data()).map(offered));
-const attention = (data, change) => () => looking(change, () => {
+const offer = (data, draw = offered) => () => place("div", "offers", ...offers(data()).map(draw));
+const attention = (data, change, draw = asks) => () => looking(change, () => {
   const d = data(), stranded = strandedFixes(d);
-  return place("section", "asks", ...asks([...stranded, ...needs(d, piecesOf(d))]).filter(Boolean));
+  return place("section", "asks", ...draw([...stranded, ...needs(d, piecesOf(d))]).filter(Boolean));
 });
 const stream = (data, options = {}) => box => looking(options.view, () => {
   const d = data(), flow = place("div", "flow", svg("dots"), place("div", "bands"), place("div", "log"), Object.assign(place("p", "tip"), { hidden: true }));
@@ -173,11 +173,13 @@ const components = [
     { name: "Headline", about: "How things are, in a few words. It is red if work can’t go on by itself.", code: "parts/headline.js, rows.js headline", examples: [
       ["Healthy", state(states.healthy)], ["Work on its way", state(states.busy)], ["Broken", state(states.broken)], ["Broken, and the cause is known", state(states.found)], ["A later stage failed", state(states.stageFailed)],
       ["In quarantine", state(states.quarantine)], ["The line is stopped", state(states.stopped)], ["Nothing verified yet", state(states.unverified)]] },
-    { name: "Promote", about: "What can go to an environment now, or why nothing can. It is always there.", code: "parts.js offered", examples: [
+    { name: "Promote", about: "What can go to an environment now, or why nothing can. It is always there.", code: "parts.js offered, offeredShort", examples: [
       ["Ready", offer(states.healthy)], ["A hotfix and main are ready", offer(states.hotfixReady)], ["A promotion would send back a hotfix", offer(states.hotfixChecked)], ["Nothing is ready", offer(states.nothingReady)], ["It lacks a hotfix", offer(states.lacks)],
-      ["Deploying", offer(states.deploying)], ["Deploying failed", offer(states.deployFailed)]] },
-    { name: "Needs attention", about: "What only a person can move on. The biggest blocker comes first.", code: "parts.js asks", examples: [
-      ["A few", attention(states.busy)], ["Many", attention(manyLeft)], ["A hotfix that can’t get into main", attention(states.hotfixStuck)]] },
+      ["Deploying", offer(states.deploying)], ["Deploying failed", offer(states.deployFailed)],
+      ["On a phone, ready", offer(states.hotfixReady, offeredShort)], ["On a phone, nothing is ready", offer(states.nothingReady, offeredShort)], ["On a phone, deploying failed", offer(states.deployFailed, offeredShort)]] },
+    { name: "Needs attention", about: "What only a person can move on. The biggest blocker comes first.", code: "parts.js asks, askedShort", examples: [
+      ["A few", attention(states.busy)], ["Many", attention(manyLeft)], ["A hotfix that can’t get into main", attention(states.hotfixStuck)],
+      ["On a phone", attention(states.busy, {}, askedShort)], ["On a phone, only one", attention(states.hotfixStuck, {}, askedShort)]] },
   ]],
   ["River", [
     { name: "Dots", about: "A dot is a piece of work. It is hollow until it is handed over, and larger if it changes more. The ring fills up with the checks that passed.", code: "flow.js dot", examples: [["", dots]] },

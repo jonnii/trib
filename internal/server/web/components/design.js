@@ -55,6 +55,7 @@ function contrasts(root) {
     if (is < needs) found.push(`Contrast: ${called(node)} has ${times(is)} with what is behind it, and needs ${times(needs)}`);
   }
   for (const node of controls(root)) {
+    if (getComputedStyle(node).borderTopStyle === "none") continue; // it looks like a link
     const back = behind(above(node)), style = getComputedStyle(node);
     const is = Math.max(contrast(over(paint(style.borderTopColor), back), back), contrast(behind(node), back));
     if (is < seen) found.push(`Contrast: the edge of ${called(node)} has ${times(is)}, and what people can press or type in needs ${times(seen)}`);
@@ -122,7 +123,7 @@ export function pageFaults() {
   const $ = id => document.getElementById(id), found = [], style = getComputedStyle(document.documentElement);
   const gap = name => parseFloat(style.getPropertyValue(name)) * 16, box = node => node.getBoundingClientRect();
   const wide = matchMedia("(min-width: 900px)").matches;
-  const sections = (wide ? ["offers", "asks", "find", "pane", "events"] : ["offers", "asks"]).map($).filter(n => shown(n) && box(n).height > 0);
+  const sections = (wide ? ["offers", "asks", "find", "pane", "events"] : []).map($).filter(n => shown(n) && box(n).height > 0);
   sections.slice(1).forEach((node, i) => {
     const is = box(node).top + parseFloat(getComputedStyle(node).paddingTop) - box(sections[i]).bottom, should = gap(node.id === "pane" ? "--apart" : "--far");
     if (Math.abs(is - should) > near) found.push(`Positioning: #${node.id} is ${px(is)} below #${sections[i].id}, and that is ${px(should)}`);

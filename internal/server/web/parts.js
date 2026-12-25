@@ -34,17 +34,19 @@ function button(label, key) {
   return b;
 }
 
+// promotes makes a button lead to the promotion of a commit to a stage.
+function promotes(b, o, commit, key) {
+  b.type = "button";
+  b.dataset.promote = o.stage;
+  if (commit) b.dataset.commit = commit;
+  b.dataset.key = `promote ${o.stage} ${key}`;
+  return b;
+}
+
 // offered draws what can be promoted to a stage now. It is always there, so that people know
 // where to look, and says why if nothing can.
 export function offered(o) {
-  const press = (className, label, commit, key) => {
-    const b = el("button", className, label);
-    b.type = "button";
-    b.dataset.promote = o.stage;
-    if (commit) b.dataset.commit = commit;
-    b.dataset.key = `promote ${o.stage} ${key}`;
-    return b;
-  };
+  const press = (className, label, commit, key) => promotes(el("button", className, label), o, commit, key);
   const other = press("fold", "Other versions", o.runs, "other");
   return el("section", "offer",
     el("div", "top", el("h2", "", `Promote to ${o.stage}`, el("span", "detail", o.runs ? ` now ${short(o.runs)}` : "")), other),
@@ -56,6 +58,18 @@ export function offered(o) {
       return el("li", "", el("div", "", el("div", "from", label, el("span", "title", f.title)), el("p", "detail", f.note)), go);
     })) : null,
     o.rest ? el("p", "detail", o.rest) : null);
+}
+
+// offeredShort is a line for each thing that can be promoted, with its button, or one that says
+// why nothing can and leads to the other versions.
+export function offeredShort(o) {
+  const why = o.news || o.rest, cut = why.search(/: /), title = cut < 0 ? why.replace(/\.$/, "") : why.slice(0, cut), more = cut < 0 ? "" : why.slice(cut + 2).replace(/\.$/, "");
+  return el("section", "offer",
+    o.caution ? el("p", "caution", o.caution) : null,
+    ...o.from.map(f => line("div", { sign: dot(f.hotfix ? "hotfix" : "landed"), title: f.title, by: `to ${o.stage} · ${f.note}`, end: promotes(el("button", "go", `Promote ${f.name}`), o, f.commit, f.name), loud: true })),
+    o.from.length ? null : promotes(line("button", { sign: dot(o.bad ? "trouble" : "closed"), title, by: [`to ${o.stage}`, more].filter(Boolean).join(" · "), end: chevron(), loud: true }), o, o.runs, "other"),
+    o.from.length && o.news ? el("p", o.bad ? "why trouble" : "detail", o.news) : null,
+    o.from.length && o.rest ? el("p", "detail", o.rest) : null);
 }
 
 function promoteButton(data, stage) {
@@ -203,9 +217,20 @@ const next = n => el("li", "next", el("div", "", el("h3", "", n.title), el("p", 
 
 const ask = n => el("li", "", leads(n, line(away(n) ? "a" : "button", { sign: dot(n.pull ? "review" : "trouble"), title: n.title, by: n.note, end: chevron(), loud: true })));
 
-export function asks(all) {
+// askedShort is one line for all that needs attention, which leads to it. A phone has the river
+// on its first screen because of that.
+export function askedShort(all) {
+  if (all.length < 2) return all.length ? [el("ul", "", ask(all[0]))] : [];
+  const [n] = all, above = n.piece?.above.length;
+  const b = line("button", { sign: dot(n.pull ? "review" : "trouble"), title: n.title, by: `first of ${all.length} that need you · ${above ? `holds up ${above} more` : n.note}`, end: chevron(), loud: true });
+  b.type = "button";
+  b.dataset.show = b.dataset.key = "needs";
+  return [b];
+}
+
+export function asks(all, whole) {
   if (!all.length) return [];
-  const rest = all.length - asksAtFirst(), open = view.open.has("asks");
+  const rest = whole ? 0 : all.length - asksAtFirst(), open = whole || view.open.has("asks");
   const fold = rest > 0 ? button(open ? "Show fewer" : `Show ${rest} more`, "asks") : null;
   const [first, ...others] = open ? all : all.slice(0, asksAtFirst());
   return [el("h2", "", "Needs attention", el("span", "number", ` ${all.length}`)), el("ul", "", next(first), ...others.map(ask)), fold];

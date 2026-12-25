@@ -88,8 +88,8 @@ h2 { font-size: var(--head); line-height: 1.35; }
 .go { flex: none; display: inline-flex; align-items: center; min-height: var(--press-height); padding: 0 .75rem; border: 1px solid transparent; border-radius: var(--round); background: var(--press); color: #fff; font: inherit; font-size: var(--text); font-weight: 600; text-decoration: none; cursor: pointer; }
 
 /* Only a promotion is a filled button, so that it stands out. */
-#asks .go, #outdated .go, #signed-out .go { border-color: var(--edge); background: var(--ground); color: var(--link); }
-#asks .go:hover, #outdated .go:hover, #signed-out .go:hover { background: var(--picked); }
+#asks .go, .next .go, #outdated .go, #signed-out .go { border-color: var(--edge); background: var(--ground); color: var(--link); }
+#asks .go:hover, .next .go:hover, #outdated .go:hover, #signed-out .go:hover { background: var(--picked); }
 /* What is next, with its button below it, or beside it where there is room. */
 #asks { container-type: inline-size; }
 .next { display: grid; gap: .75rem; margin: var(--beside) 0; padding: .875rem 1rem 1rem; border: 1px solid var(--edge); border-radius: var(--round); overflow-wrap: anywhere; }
@@ -177,6 +177,7 @@ h2 + .part, #happened > .part:first-child { padding-top: var(--beside); }
 .piece > :last-child:not(summary) { margin-bottom: .75rem; }
 .dot.draft, .dot.held, .dot.closed { background: none; }
 .dot.draft, .dot.closed { --c: var(--hollow); }
+.dot.hotfix { --c: var(--hotfix); }
 .dot.dormant { border-style: dotted; }
 .dot.review { --c: var(--ink); }
 .dot.back, .dot.aside { --c: var(--ink); }
@@ -392,7 +393,21 @@ body { font-variant-numeric: tabular-nums; }
 .piece.member > * { margin-left: 0; }
 .stack > details:not(.piece) > summary { margin-left: var(--indent); }
 .fold:is(:disabled, [aria-disabled=true]) { color: var(--quiet); cursor: default; }
-@media (max-width: 899px) { :root { --far: 1.75rem; } }
+/* On a phone the whole river is on the first screen, below a line each for what needs people
+   and for what can be promoted. */
+@media (max-width: 899px) {
+  :root { --far: 1.75rem; --title: 1.375rem; }
+  body { padding-top: .75rem; }
+  #me { width: auto; border: 0; padding: 0; background: none; color: var(--link); text-align: right; }
+  #state { padding-top: .5rem; }
+  #state p { font-size: var(--text); }
+  #work > :is(#asks, #offers) { margin-top: 0; }
+  #work > #asks:not(:empty), #work > #asks:empty + #offers { margin-top: .875rem; }
+  :is(#asks, .offer) > .line, #asks > ul > li > .line { --pad: .5rem; border-top: 1px solid var(--line); border-radius: 0; }
+  :is(#asks, .offer) > .line > .title, #asks > ul > li > .line > .title { font-weight: 600; }
+  .offer + .offer { margin-top: 0; }
+  #flow { margin-top: 1rem; }
+}
 @media (pointer: coarse) { :root { --press-height: 44px; } #list summary, .fold, .event > * > .line, .event > .line { min-height: 44px; } }
 #person { display: flex; align-items: center; gap: var(--beside); }
 #sign-in { display: grid; justify-items: center; gap: var(--apart); max-width: 24rem; margin: 0 auto; padding-top: 18vh; text-align: center; }
