@@ -166,6 +166,11 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 	}
 	m := &Manifest{Version: 1, Stage: stage.Name, After: before.Name, From: from, Changes: []Change{}, Look: []string{}}
 	m.Verification = passes.verdict(line, to)
+	if from != to {
+		if m.Look, err = t.startsOver(ref, stage.Name, to); err != nil {
+			return nil, err
+		}
+	}
 	if fix {
 		m.Verification = VerificationHotfix
 	}

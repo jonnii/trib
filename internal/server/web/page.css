@@ -58,6 +58,7 @@ a { color: var(--link); }
 .offer .top { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
 .offer li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .375rem 0; overflow-wrap: anywhere; }
 .offer .fold { flex: none; }
+.caution { color: var(--hotfix); font-size: var(--small); }
 .offer .from { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .5rem; }
 .offer .from .label { min-height: 0; padding: 0; cursor: default; font-size: var(--text); }
 .offer .title { font-size: var(--text); font-weight: 500; }

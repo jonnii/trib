@@ -18,7 +18,7 @@ import (
 func inAHurry(t *testing.T, rules ...string) (a, b *fixture, staging, production *host, first, second string) {
 	a, b, staging, production, _ = withDeploys(t)
 	config := strings.Replace(a.git("show", "HEAD:trib.yaml"), "stages:\n  - name: fast\n    checks: [good]\n",
-		"  slow: echo slow >> "+a.log+"; test ! -e bug && test ! -e "+a.log+".down\nstages:\n  - name: fast\n    checks: [good]\n  - name: soak\n    checks: [slow]\n", 1)
+		"  slow: echo slow >> "+a.log+"; while test -e "+a.log+".hold; do sleep 0.02; done; test ! -e bug && test ! -e "+a.log+".down\nstages:\n  - name: fast\n    checks: [good]\n  - name: soak\n    checks: [slow]\n", 1)
 	config += "\n"
 	if len(rules) > 0 { // these are about a slow check that takes a parameter
 		config = strings.Replace(config, "  slow: echo slow >> ", "  slow:\n    with: {how: full}\n    run: echo $how >> ", 1) + "    hotfix: " + rules[0] + "\n"
@@ -438,6 +438,27 @@ func TestWhatCountsAsAHotfixOnMain(t *testing.T) {
 	want("", "")
 	f.git("commit", "-q", "--allow-empty", "-m", "Put back\n\nTrib-Put-Back: "+again)
 	want(again, "matched")
+}
+
+func TestPromotingSaysThatAHotfixStartsOver(t *testing.T) {
+	a, _, _, _, _, second := inAHurry(t)
+	hold := a.log + ".hold"
+	if err := os.WriteFile(hold, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Remove(hold) })
+	a.hotfix("fix/one", "mended", "x")
+	if err := a.LandHotfix(context.Background(), "main", "production", HotfixOptions{Wait: WaitOptions{NoWait: true}}); err != nil {
+		t.Fatal(err)
+	}
+	const warning = "A hotfix is being checked on top of what production runs now: mend mended (fix/one)."
+	warned := func() bool { return strings.Contains(strings.Join(a.preview(second).Look, "\n"), warning) }
+	eventually(t, "it warns while the hotfix is checked", warned)
+	if err := os.Remove(hold); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the hotfix lands", func() bool { return a.hotfixTip() != "" })
+	eventually(t, "it no longer warns", func() bool { return !warned() })
 }
 
 func TestHotfixIsKnownFromTheStart(t *testing.T) {

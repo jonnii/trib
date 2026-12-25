@@ -1008,6 +1008,9 @@ Main needs every hotfix too, or the next promotion would undo it:
   with the trailer does the same. A test that comes with the hotfix, and goes to main as
   well, is better proof.
 
+A hotfix is checked on top of what production runs, so promoting something else in the meantime
+makes it start over. The page and `trib promote` say so while one is being checked.
+
 Once production runs a commit from main again, the hotfix branch is gone. Going back to what
 production ran before takes a hotfix away, and `trib promote` warns about that. `trib hotfix
 production` shows the hotfixes there are and whether main has them.
