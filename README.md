@@ -501,7 +501,7 @@ command. It still counts as a pass, and nothing is held up. But the check may no
 it needed something that the machine didn't have at first.
 
 - `trib times` lists which checks do it most, out of the last 50 times. The page has the same
-  behind "Landed on the first try".
+  behind "Runs that landed".
 - A check that did it 3 times in a week is under "Needs attention" on the page, until it hasn't
   for a day. What it printed is there too.
 - The [hook](#hooks) `flaky` runs a program of yours when it happens.
@@ -1423,14 +1423,14 @@ goes through as it should. The thick part of a dial is its normal range. If all 
 nothing to look at. One that isn't is red, and below them it says why, if the events show it. A phone
 has short names for them:
 
-- **Waiting for a landing:** nothing landed or was handed back for this long while work is in line.
+- **Since queue moved:** nothing landed or was handed back for this long while work is in line.
   Normal is up to 15 minutes, or three times what the checks usually take if that is longer.
 - **Time to land:** the median of the last hour, or of the work still in line if that waits longer.
   Normal is up to three times what the checks usually take: the run that is under way, the work's
   own, and one to spare.
-- **Checks take:** the longest check of a run that landed, as the median of the last hour. Normal is
+- **Check duration:** the longest check of a run that landed, as the median of the last hour. Normal is
   up to one and a half times the usual, and at least a minute more than that.
-- **Landed on the first try:** of the last 10 runs in the last hour. Normal is 7 or more.
+- **Runs that landed:** of the last 10 runs in the last hour. Normal is 7 or more.
 - **Newest version:** how long work has landed since a commit last passed all that comes before the
   last environment. Normal is up to 30 minutes.
 

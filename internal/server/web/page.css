@@ -146,10 +146,10 @@ h2 { font-size: var(--head); line-height: 1.35; }
 .band.batches b { white-space: normal; text-wrap: balance; }
 .band.batches > .detail { position: absolute; transform: translateY(-50%); }
 .band.bad b { color: var(--bad); }
-.band .places { max-width: none; margin-block: var(--near); }
+.band .places { margin-block: var(--near); }
 /* What the river is grouped by, and the names of its lanes. */
 #lanes { position: relative; min-height: var(--press-height); margin-bottom: var(--near); }
-#by { max-width: 7.875rem; min-height: var(--press-height); margin-left: -.25rem; padding: 0; border: 0; border-radius: var(--round); background: var(--ground); color: var(--link); font: inherit; font-size: var(--small); cursor: pointer; }
+#by { max-width: 7.875rem; height: var(--press-height); margin-left: -.25rem; padding: 0; border: 0; border-radius: var(--round); background: var(--ground); color: var(--link); font: inherit; font-size: var(--small); cursor: pointer; }
 .lane { position: absolute; bottom: 0; display: flex; align-items: center; justify-content: center; gap: var(--near); min-height: var(--press-height); padding: 0 var(--near); border: 0; border-radius: var(--round); background: none; color: inherit; font: inherit; cursor: pointer; }
 .lane .step { flex: none; }
 .lane .detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -195,7 +195,7 @@ h2 { font-size: var(--head); line-height: 1.35; }
 #tools { float: right; position: relative; z-index: 1; display: flex; gap: var(--around); margin: -.625rem 0 var(--near) var(--around); }
 #close { min-height: 44px; }
 #find { display: block; width: 100%; margin-top: var(--far); }
-#find { min-height: var(--press-height); padding: 0 .75rem; border: 1px solid var(--edge); border-radius: var(--round); background: var(--ground); color: inherit; font: inherit; }
+#find { height: var(--press-height); padding: 0 .75rem; border: 1px solid var(--edge); border-radius: var(--round); background: var(--ground); color: inherit; font: inherit; }
 #find::placeholder { color: var(--quiet); opacity: 1; }
 .part { padding: var(--apart) 0 var(--near); font-size: var(--text); font-weight: 600; }
 h4.part { margin: 0; padding-top: var(--beside); }
@@ -410,12 +410,21 @@ body { font-variant-numeric: tabular-nums; }
   html:not(.raised) #happened .none { padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 
-/* A place for each check that a worker can run at once, hatched like the lines of the branch. */
-.places { display: flex; flex-wrap: wrap; gap: var(--near) var(--beside); }
-.worker { display: flex; gap: 3px; }
+/* A place for each check that a worker can run at once, hatched like the lines of the branch. It
+   fills up from below until the check has run for as long as it usually does. */
+.places { --place: 14px; --gap: 3px; display: flex; flex-wrap: wrap; gap: 4px var(--beside); }
+.band .places { max-width: 7.875rem; overflow: visible; white-space: normal; }
+.worker { display: flex; flex-wrap: wrap; gap: 4px var(--gap); }
 .line > .place { margin-left: 2.5px; align-self: center; }
-.place { flex: none; width: 14px; height: 14px; border: 1.5px solid var(--bed); border-radius: 4px; }
-.place.busy { --c: var(--water); border-color: var(--c); background: repeating-linear-gradient(135deg, var(--c) 0 2px, var(--ground) 2px 4.25px); }
+.place { flex: none; width: var(--place, 14px); height: var(--place, 14px); border: 1.5px solid var(--bed); border-radius: calc(var(--place, 14px) * .28); }
+.place.busy { --c: var(--water); border-color: var(--c); background: linear-gradient(var(--ground) calc(100% - var(--part, 100%)), transparent 0), repeating-linear-gradient(135deg, var(--c) 0 2px, var(--ground) 2px 4.25px); }
+.line.slow > .time { font-weight: 600; color: var(--ink); }
+/* Many workers, a line for each. */
+.crew > li { display: grid; grid-template-columns: 4.5rem auto minmax(0, 1fr); column-gap: var(--beside); align-items: baseline; padding: var(--near) 0; font-size: var(--text); }
+.crew b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+.crew .worker { align-self: center; flex-wrap: nowrap; min-width: calc(4 * 14px + 9px); --gap: 3px; }
+.crew .running { display: flex; flex-wrap: wrap; column-gap: var(--between); }
+.job.slow > .detail { font-weight: 600; color: var(--ink); }
 .trouble.detail, .why.trouble { color: var(--bad); }
 
 /* A stack is one thing in a list: how far it has got as a bar, then each step with its number. */

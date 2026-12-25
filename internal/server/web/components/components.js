@@ -27,7 +27,7 @@ import { needs, piecesOf } from "../work.js";
 import { el } from "../words.js";
 import { places, view as workers } from "../workers.js";
 import { faultsOf, report, styleFaults } from "./design.js";
-import { answered, ago, busy, diff, events as happened, manifest, marks, landedBefore, missed, pool, pooled, released, snapshot, states, toReview } from "./samples.js";
+import { answered, ago, busy, crew, diff, events as happened, manifest, marks, landedBefore, missed, pool, pooled, released, snapshot, states, toReview } from "./samples.js";
 
 const text = async path => (await fetch(path)).text();
 const [css, html] = await Promise.all([text("../page.css"), text("../index.html")]);
@@ -207,7 +207,7 @@ const components = [
     { name: "Dials", about: "Whether work goes through as it should. The bar is the normal range, and the dot is how it is now.", code: "dials.js, parts/dials.js", examples: [
       ["All in range", measured(states.healthy)], ["Work waits long", measured(states.slow)], ["Nothing lands", measured(states.outage)], ["Nothing happened lately", measured(states.idle)], ["A new project, where nothing is usual yet", measured(states.young)]] },
     { name: "Behind a dial", about: "What somebody gets who picks one: how it was before, and what it comes from.", code: "behind.js, history.js, parts/chart.js", examples: [
-      ["Waiting for a landing", deep("landing", states.broken)], ["Time to land", deep("wait")], ["Checks take", deep("checks")], ["Landed on the first try", deep("first")], ["What is flaky", deep("first", states.flaky)], ["Newest version", deep("ready", states.stageFailed)],
+      ["Since queue moved", deep("landing", states.broken)], ["Time to land", deep("wait")], ["Check duration", deep("checks")], ["Runs that landed", deep("first")], ["What is flaky", deep("first", states.flaky)], ["Newest version", deep("ready", states.stageFailed)],
       ["A new project", deep("wait", states.young, () => ({ landings: landedBefore().landings.slice(-1), checks: ["test"], failed: [] }))], ["Nothing landed yet", deep("checks", states.idle, () => ({ landings: [], checks: ["test"], failed: [] }))], ["It can’t be had", deep("wait", states.healthy, () => null)]] },
     { name: "Promote", about: "What can go to an environment now, or why nothing can. It is always there.", code: "parts.js offered, offeredShort", examples: [
       ["Ready", offer(states.healthy)], ["An earlier commit passed", offer(states.broken)], ["A hotfix and main are ready", offer(states.hotfixReady)], ["A promotion would send back a hotfix", offer(states.hotfixChecked)], ["Nothing is ready", offer(states.nothingReady)], ["It lacks a hotfix", offer(states.lacks)],
@@ -228,8 +228,8 @@ const components = [
       ["Checking", stream(states.waiting, { upper: false })], ["Deploying", stream(states.deploying, { upper: false })], ["Broken", stream(states.broken, { upper: false })], ["A stage failed", stream(states.stageFailed, { upper: false })],
       ["In quarantine", stream(states.quarantine, { upper: false })], ["Production runs a hotfix", stream(states.hotfix, { upper: false })], ["The hotfix is in main", stream(states.hotfixLanded, { upper: false })],
       ["The hotfix can’t get into main", stream(states.hotfixStuck, { upper: false })], ["A stage is picked", stream(states.healthy, { upper: false, view: { show: "stage production" } })]] },
-    { name: "Workers", about: "A square for each check that can run at once.", code: "workers.js places", examples: [
-      ["Busy", worker(pooled)], ["More than six places", worker(() => pooled({ workers: [{ ...pool().workers[0], most: 16 }], waiting: {} }))],
+    { name: "Workers", about: "A square for each check that can run at once, those of one worker together. It fills up until the check has run for as long as it usually does.", code: "workers.js places", examples: [
+      ["Busy", worker(pooled)], ["Four workers, one is very slow", worker(() => pooled(crew(4)))], ["Sixteen", worker(() => pooled(crew(16)))], ["Sixty, a square for each", worker(() => pooled(crew(60)))], ["More than can be drawn", worker(() => pooled(crew(200)))],
       ["One is starting", worker(() => pooled({ workers: pool().workers.slice(1), waiting: {} }))], ["None", worker(() => pooled({ wanted: undefined, workers: [] }))]] },
   ]],
   ["Lists", [
@@ -249,7 +249,7 @@ const components = [
       ["Landing runs", list(happened.runs)], ["A run that failed, opened", list(happened.runs, { open: `[data-key="event run 1"]` })], ["There are older ones", list(happened.single.slice(0, 2), { more: true })],
       ["None yet", list([])], ["A search without matches", list([], { find: "x" })], ["More can’t be loaded", list(happened.single.slice(0, 2), { more: true, breaks: true })]] },
     { name: "Worker list", about: "What each worker runs, and what waits.", code: "workers.js view", examples: [
-      ["Busy", () => listed(workers(pooled()))], ["No worker takes a check", () => listed(workers(pooled({ waiting: { soak: 1 }, no_taker: ["soak"], next: [{ check: "soak", kind: "soak", commit: "", since: ago(131) }] })))],
+      ["Busy", () => listed(workers(pooled()))], ["Sixteen workers", () => listed(workers(pooled(crew(16))))], ["No worker takes a check", () => listed(workers(pooled({ waiting: { soak: 1 }, no_taker: ["soak"], next: [{ check: "soak", kind: "soak", commit: "", since: ago(131) }] })))],
       ["No workers", () => listed(workers(pooled({ wanted: undefined, workers: [] })))]] },
     { name: "Output of a check", about: "What a check prints while it runs. It is there once somebody picks the check’s name.", code: "output.js fill", examples: [
       ["Running", output({ state: "running" }, "=== RUN   TestCart\n--- PASS: TestCart (0.02s)\n=== RUN   TestCheckout\n    waiting for the payment service\n")],
@@ -280,7 +280,7 @@ function dots() {
 
 function worker(data) {
   return () => {
-    const band = el("div", "band", ...places(data()).filter(Boolean));
+    const band = el("div", "band", ...places(data()).nodes);
     band.style.cursor = "default";
     return band;
   };
