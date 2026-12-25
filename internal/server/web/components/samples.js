@@ -136,6 +136,18 @@ const soaking = { kind: "stage", what: "soak failed 3 times.", do: "Look at what
 export const states = {
   healthy: () => snapshot(),
   busy: () => busy(),
+  batches: () => snapshot((d, { queue: q }) => {
+    q.requests = [
+      request("cart/total", "Round totals in the cart", "sam", "checking", { run: "land", since: minutes(12) }),
+      request("stock/api", "Read stock from the new API", "lee", "checking", { run: "stock", among: 2, since: minutes(4) }),
+      request("search/index", "Index products by name", "ann", "checking", { run: "search", among: 1 }),
+      request("stock/count", "Count items in the basket", "lee", "checking", { run: "stock", among: 2, since: minutes(4) }),
+      request("mail/queue", "Send receipts from a queue", "kim", "checking", { run: "mail", among: 1, ahead: 1, on: "cart/total", since: ago(16) }),
+      request("mail/plain", "Send plain text receipts", "kim", "waiting", { on: "mail/queue" })];
+    q.worker.checks = [...all(["format", "vet"]), running("test", 60)];
+    q.worker.pool = pool();
+    d.batchChecks = { stock: [...all(["format"]), running("test", 30)], search: [...all(["format", "vet"]), running("test", 20)], mail: [running("format", 6)] };
+  }),
   slow: () => busy(d => { d.dials = dials({ wait: { value: 1053, off: true, since: minutes(42), why: crowded[0].what, causes: crowded }, checks: { value: 206, limit: 342, causes: [crowded[0]] } }); }),
   outage: () => busy(d => {
     d.dials = dials({ landing: { value: 187200, off: true, since: minutes(3120), why: retried.what, causes: [retried] },

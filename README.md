@@ -1480,7 +1480,8 @@ commit that the environment had. The line joins the branch at the commit that br
 hotfix there, and is dotted while that is on its way. It is red if a person has to help. Work
 begun with `trib hotfix` is orange from the start, and so is its way through the queue to the branch.
 
-On wide screens the work is listed beside the river until you select something.
+On wide screens the work is listed beside the river until you select something. With room for a
+third column, from about 1340 pixels, the events are in that.
 On a phone, details open full screen with matching events below them.
 
 The river ends in the branch, drawn like `git log` with its tags: each stage is a label on
