@@ -369,7 +369,8 @@ func (f *fixture) watch() (stop func()) {
 // onFakeClock runs a test on a clock that only moves on while everything in it waits, and
 // not while git or a check runs. So a wait takes no time, and a slow machine can't run out of
 // it. The clock stands still for the network and for a program that has to be stopped, so it
-// can't go with those. The fixtures have to be made before, and are the test's own meanwhile.
+// can't go with those. Checks take no time at all on it, which matters to tests about how long
+// they take. The fixtures have to be made before, and are the test's own meanwhile.
 func onFakeClock(t *testing.T, test func(t *testing.T), fixtures ...*fixture) {
 	t.Helper()
 	now := time.Now()
@@ -765,35 +766,37 @@ func (f *fixture) see() StageSnapshot {
 
 func TestOthersSeeACheckRunning(t *testing.T) {
 	a, b := twoMachines(t)
-	if err := b.run(); err != nil {
-		t.Fatal(err)
-	}
-	a.push("x")
-	a.push("y")
-	target := a.git("rev-parse", "main")
-	if s := a.see(); s.State != "waiting" || s.Behind != 2 || s.Checks[0].State != "waiting" {
-		t.Errorf("before the check: %+v", s)
-	}
-	hold := holdBackend{b.backend, target, make(chan struct{}, 1), make(chan struct{})}
-	b.backend = hold
-	stop := b.watch()
-	eventually(t, "the check shows as running", func() bool {
-		s := a.see()
-		return s.State == "checking" && s.Checks[0].State == "running" && s.Checks[0].Started != nil
-	})
-	a.push("z") // arrives too late for this batch
-	if s := a.see(); s.State != "checking" || s.Target != target || s.Behind != 3 {
-		t.Errorf("with a newer commit waiting: %+v", s)
-	}
-	// Stopping has to take back the claim that something is being checked.
-	stop()
-	if s := a.see(); s.State != "waiting" {
-		t.Errorf("after stopping: %+v", s)
-	}
-	close(hold.release)
-	stop = b.watch()
-	eventually(t, "everything is verified", func() bool { return a.see().State == "passed" })
-	stop()
+	onFakeClock(t, func(t *testing.T) {
+		if err := b.run(); err != nil {
+			t.Fatal(err)
+		}
+		a.push("x")
+		a.push("y")
+		target := a.git("rev-parse", "main")
+		if s := a.see(); s.State != "waiting" || s.Behind != 2 || s.Checks[0].State != "waiting" {
+			t.Errorf("before the check: %+v", s)
+		}
+		hold := holdBackend{b.backend, target, make(chan struct{}, 1), make(chan struct{})}
+		b.backend = hold
+		stop := b.watch()
+		eventually(t, "the check shows as running", func() bool {
+			s := a.see()
+			return s.State == "checking" && s.Checks[0].State == "running" && s.Checks[0].Started != nil
+		})
+		a.push("z") // arrives too late for this batch
+		if s := a.see(); s.State != "checking" || s.Target != target || s.Behind != 3 {
+			t.Errorf("with a newer commit waiting: %+v", s)
+		}
+		// Stopping has to take back the claim that something is being checked.
+		stop()
+		if s := a.see(); s.State != "waiting" {
+			t.Errorf("after stopping: %+v", s)
+		}
+		close(hold.release)
+		stop = b.watch()
+		eventually(t, "everything is verified", func() bool { return a.see().State == "passed" })
+		stop()
+	}, a, b)
 }
 
 func TestOthersSeeWhatBroke(t *testing.T) {

@@ -40,59 +40,63 @@ func (b hookBackend) Run(ctx context.Context, job Job, out io.Writer) (Result, e
 
 func TestOtherWorkIsCheckedWhileTheEnvironmentIs(t *testing.T) {
 	a, b := twoMachines(t)
-	if err := b.run(); err != nil {
-		t.Fatal(err)
-	}
-	open := make(chan struct{})
-	b.backend = probeBackend{b.backend, a.remoteMain(), open}
-	a.work("bad", "broken", "")
-	a.handOver()
-	stop := b.watch()
-	eventually(t, "it is set aside", func() bool { return a.request("bad").State == QueueStateHeld })
-	if r := a.request("bad"); len(r.Checks) != 1 || !strings.HasSuffix(r.Why, makingSure) {
-		t.Errorf("held = %+v", r)
-	}
-	a.git("switch", "-q", "main")
-	a.work("good", "fine", "")
-	a.handOver()
-	eventually(t, "the other lands", func() bool { return strings.Contains(a.files(), "fine") })
-	if r := a.request("bad"); r.State != QueueStateHeld {
-		t.Errorf("without an answer: %+v", r)
-	}
-	close(open)
-	eventually(t, "it is handed back", func() bool { return a.request("bad").State == QueueStateReturned })
-	stop()
-	if r := a.request("bad"); strings.Contains(r.Why, "environment") || len(r.Checks) != 1 {
-		t.Errorf("returned = %+v", r)
-	}
+	onFakeClock(t, func(t *testing.T) {
+		if err := b.run(); err != nil {
+			t.Fatal(err)
+		}
+		open := make(chan struct{})
+		b.backend = probeBackend{b.backend, a.remoteMain(), open}
+		a.work("bad", "broken", "")
+		a.handOver()
+		stop := b.watch()
+		eventually(t, "it is set aside", func() bool { return a.request("bad").State == QueueStateHeld })
+		if r := a.request("bad"); len(r.Checks) != 1 || !strings.HasSuffix(r.Why, makingSure) {
+			t.Errorf("held = %+v", r)
+		}
+		a.git("switch", "-q", "main")
+		a.work("good", "fine", "")
+		a.handOver()
+		eventually(t, "the other lands", func() bool { return strings.Contains(a.files(), "fine") })
+		if r := a.request("bad"); r.State != QueueStateHeld {
+			t.Errorf("without an answer: %+v", r)
+		}
+		close(open)
+		eventually(t, "it is handed back", func() bool { return a.request("bad").State == QueueStateReturned })
+		stop()
+		if r := a.request("bad"); strings.Contains(r.Why, "environment") || len(r.Checks) != 1 {
+			t.Errorf("returned = %+v", r)
+		}
+	}, a, b)
 }
 
 // In production Watch drains, and then every turn has a context of its own.
 func TestAProbeOutlivesTheTurnThatStartedIt(t *testing.T) {
 	a, b := twoMachines(t)
-	if err := b.run(); err != nil {
-		t.Fatal(err)
-	}
-	b.drain = time.Second
-	open := make(chan struct{})
-	b.backend = probeBackend{b.backend, a.remoteMain(), open}
-	a.work("bad", "broken", "")
-	a.handOver()
-	stop := b.watch()
-	eventually(t, "it is set aside", func() bool { return a.request("bad").State == QueueStateHeld })
-	a.git("switch", "-q", "main")
-	a.work("good", "fine", "")
-	a.handOver()
-	eventually(t, "the other lands", func() bool { return strings.Contains(a.files(), "fine") })
-	if r := a.request("bad"); r.State != QueueStateHeld {
-		t.Errorf("without an answer: %+v", r)
-	}
-	close(open)
-	eventually(t, "it is handed back", func() bool { return a.request("bad").State == QueueStateReturned })
-	stop()
-	if out := b.out.String(); strings.Contains(out, "canceled") || strings.Contains(out, "can't") {
-		t.Errorf("got:\n%s", out)
-	}
+	onFakeClock(t, func(t *testing.T) {
+		if err := b.run(); err != nil {
+			t.Fatal(err)
+		}
+		b.drain = time.Second
+		open := make(chan struct{})
+		b.backend = probeBackend{b.backend, a.remoteMain(), open}
+		a.work("bad", "broken", "")
+		a.handOver()
+		stop := b.watch()
+		eventually(t, "it is set aside", func() bool { return a.request("bad").State == QueueStateHeld })
+		a.git("switch", "-q", "main")
+		a.work("good", "fine", "")
+		a.handOver()
+		eventually(t, "the other lands", func() bool { return strings.Contains(a.files(), "fine") })
+		if r := a.request("bad"); r.State != QueueStateHeld {
+			t.Errorf("without an answer: %+v", r)
+		}
+		close(open)
+		eventually(t, "it is handed back", func() bool { return a.request("bad").State == QueueStateReturned })
+		stop()
+		if out := b.out.String(); strings.Contains(out, "canceled") || strings.Contains(out, "can't") {
+			t.Errorf("got:\n%s", out)
+		}
+	}, a, b)
 }
 
 func TestShutdownDoesNotHandBackWhatAProbeIsAbout(t *testing.T) {
@@ -176,23 +180,25 @@ func TestWorkIsHandedBackIfTheEnvironmentCanNotBeChecked(t *testing.T) {
 
 func TestWithdrawnWorkIsNotHandedBack(t *testing.T) {
 	a, b := twoMachines(t)
-	if err := b.run(); err != nil {
-		t.Fatal(err)
-	}
-	b.backend = probeBackend{b.backend, a.remoteMain(), nil}
-	a.work("bad", "broken", "")
-	a.handOver()
-	stop := b.watch()
-	eventually(t, "it is set aside", func() bool { return a.request("bad").State == QueueStateHeld })
-	a.git("rm", "-q", "broken")
-	a.git("commit", "-q", "-m", "mend it")
-	if err := a.land(); err != nil {
-		t.Errorf("%v\n%s", err, b.out)
-	}
-	stop()
-	if strings.Contains(b.out.String(), "handed back") {
-		t.Errorf("got:\n%s", b.out)
-	}
+	onFakeClock(t, func(t *testing.T) {
+		if err := b.run(); err != nil {
+			t.Fatal(err)
+		}
+		b.backend = probeBackend{b.backend, a.remoteMain(), nil}
+		a.work("bad", "broken", "")
+		a.handOver()
+		stop := b.watch()
+		eventually(t, "it is set aside", func() bool { return a.request("bad").State == QueueStateHeld })
+		a.git("rm", "-q", "broken")
+		a.git("commit", "-q", "-m", "mend it")
+		if err := a.land(); err != nil {
+			t.Errorf("%v\n%s", err, b.out)
+		}
+		stop()
+		if strings.Contains(b.out.String(), "handed back") {
+			t.Errorf("got:\n%s", b.out)
+		}
+	}, a, b)
 }
 
 const quickAndSlow = `checks:
@@ -252,24 +258,26 @@ stages:
 
 func TestWorkOnTopOfWhatFailedWaitsWithIt(t *testing.T) {
 	a, b := twoMachines(t)
-	if err := b.run(); err != nil {
-		t.Fatal(err)
-	}
-	b.backend = probeBackend{b.backend, a.remoteMain(), nil}
-	a.work("parent", "broken", "")
-	a.handOver()
-	stop := b.watch()
-	eventually(t, "it is set aside", func() bool { return a.request("parent").State == QueueStateHeld })
-	a.git("switch", "-q", "-c", "child", "parent")
-	a.write("fine", "")
-	a.git("rm", "-q", "broken") // so it would pass, and bring its parent along
-	a.git("commit", "-q", "-m", "mend it")
-	a.handOver()
-	eventually(t, "the child waits", func() bool { return a.request("child").State == QueueStateHeld })
-	stop()
-	if strings.Contains(a.files(), "fine") {
-		t.Errorf("the child landed:\n%s", b.out)
-	}
+	onFakeClock(t, func(t *testing.T) {
+		if err := b.run(); err != nil {
+			t.Fatal(err)
+		}
+		b.backend = probeBackend{b.backend, a.remoteMain(), nil}
+		a.work("parent", "broken", "")
+		a.handOver()
+		stop := b.watch()
+		eventually(t, "it is set aside", func() bool { return a.request("parent").State == QueueStateHeld })
+		a.git("switch", "-q", "-c", "child", "parent")
+		a.write("fine", "")
+		a.git("rm", "-q", "broken") // so it would pass, and bring its parent along
+		a.git("commit", "-q", "-m", "mend it")
+		a.handOver()
+		eventually(t, "the child waits", func() bool { return a.request("child").State == QueueStateHeld })
+		stop()
+		if strings.Contains(a.files(), "fine") {
+			t.Errorf("the child landed:\n%s", b.out)
+		}
+	}, a, b)
 }
 
 // recoverBackend has the environment recover once a commit has failed because of it.
@@ -289,17 +297,19 @@ func (b recoverBackend) Run(ctx context.Context, job Job, out io.Writer) (Result
 
 func TestWorkIsNotBlamedForAnOutageThatJustEnded(t *testing.T) {
 	a, b, down := dependent(t)
-	a.work("one", "one", "")
-	a.handOver()
-	down(true)
-	b.backend = recoverBackend{b.backend, a.remoteMain(), func() { down(false) }}
-	stop := b.watch()
-	eventually(t, "the work lands", func() bool { return a.files() == "one trib.yaml" })
-	stop()
-	unharmed(t, b)
-	if !strings.Contains(b.out.String(), "tried again") {
-		t.Errorf("got:\n%s", b.out)
-	}
+	onFakeClock(t, func(t *testing.T) {
+		a.work("one", "one", "")
+		a.handOver()
+		down(true)
+		b.backend = recoverBackend{b.backend, a.remoteMain(), func() { down(false) }}
+		stop := b.watch()
+		eventually(t, "the work lands", func() bool { return a.files() == "one trib.yaml" })
+		stop()
+		unharmed(t, b)
+		if !strings.Contains(b.out.String(), "tried again") {
+			t.Errorf("got:\n%s", b.out)
+		}
+	}, a, b)
 }
 
 func TestMatchingFailuresWhenTheOutageEndsBeforeTheProbe(t *testing.T) {
