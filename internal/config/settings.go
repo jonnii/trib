@@ -28,6 +28,7 @@ var settings = map[string]bool{
 	"stages.environment":   false,
 	"stages.deploy":        true,
 	"stages.notice":        true,
+	"stages.lands":         false, // it would pass before that
 	"stages.hotfix":        false, // nobody would have to answer its questions
 	"stages.hotfix.checks": false,
 	"stages.hotfix.attest": false,

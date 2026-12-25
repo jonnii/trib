@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"time"
 )
@@ -75,9 +76,14 @@ func (l *lander) recoverChecks(a *attempt, checks []plannedCheck) {
 	if age := time.Since(saved.At); age < 0 || age > 30*time.Minute {
 		return
 	}
+	l.recovered = maps.Clone(l.recovered) // copies of the lander share the old one
+	if l.recovered == nil {
+		l.recovered = map[EvidenceKey]bool{}
+	}
 	for _, c := range checks {
 		if took, ok := saved.Passed[c.key]; ok && took >= 0 && !l.doubts(c) {
 			l.history.recordPass(c.key, took)
+			l.recovered[c.key] = true
 		}
 	}
 }

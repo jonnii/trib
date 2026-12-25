@@ -38,6 +38,7 @@ type Trib struct {
 	backend   Backend
 	out       io.Writer
 	logger    *slog.Logger
+	version   string // of trib itself, see Version
 	by        Makers // who runs this, for what it commits and hands over
 	// local keeps to this repository. Otherwise, a repository with an origin
 	// verifies origin's branch, and its tags are the ones that count.
@@ -100,7 +101,7 @@ func newTrib(repo Repo, backend Backend, out io.Writer) *Trib {
 	}
 	return &Trib{
 		grace: failGrace, patience: waitsForSecond, overtakeEvery: 3 * time.Second,
-		limits: watchLimits, repo: repo, inputs: &inputCache{}, usual: &usualCache{}, backend: backend, out: w, logger: logger,
+		limits: watchLimits, repo: repo, version: Version(), inputs: &inputCache{}, usual: &usualCache{}, backend: backend, out: w, logger: logger,
 	}
 }
 
@@ -160,7 +161,8 @@ type plan struct {
 	tagged   string // the commit it leads to
 	pending  int    // commits from the tag to the target, or one for an unchecked rollback
 	rollback bool
-	early    bool // whether the stage before hasn't passed target yet, so this can't either
+	early    bool   // whether something else has to happen before target can pass
+	lacks    string // what that is
 	checks   []plannedCheck
 	timings  []Timing // from the evidence in history
 }
@@ -498,7 +500,7 @@ func (t *Trib) look(ctx context.Context, branch, ref, stageName string, shared b
 		fmt.Fprintln(t.out, saySkipped("this version of trib", config.Skipped))
 	}
 	if stage.Environment != "" {
-		if err := t.countEarly(ctx, branch, config, stage, shared); err != nil {
+		if err := t.countEarly(ctx, branch, ref, config, stage, shared); err != nil {
 			return nil, err
 		}
 		if err := t.observe(ctx, ref, stage, shared); err != nil {
@@ -564,7 +566,7 @@ func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) 
 	t.live.mended(p.target)
 	if p.early {
 		t.live.passedEarly(p)
-		fmt.Fprintf(t.out, "%s passed %s early, which counts once the stage before passes it too\n", short(p.target), p.stage.Name)
+		fmt.Fprintf(t.out, "%s passed %s early, which counts once it has %s\n", short(p.target), p.stage.Name, p.lacks)
 	} else if err := t.pass(ctx, branch, p, shared); err != nil {
 		return err
 	}

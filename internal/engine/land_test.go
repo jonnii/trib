@@ -40,7 +40,9 @@ func (f *fixture) work(branch, file, content string) {
 // tick is one round of landing, by a machine that knows only what was published.
 func (f *fixture) tick() error {
 	f.t.Helper()
-	return tickWith(newTrib(f.repo, f.backend, f.out))
+	t := newTrib(f.repo, f.backend, f.out)
+	t.version = f.version
+	return tickWith(t)
 }
 
 func tickWith(t *Trib) error {

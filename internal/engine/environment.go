@@ -90,8 +90,8 @@ func (t *Trib) observe(ctx context.Context, ref string, stage Stage, shared bool
 // the one before it, and if it has an environment, only the one running there or one
 // that would be the same there. If there is no such commit, it returns why.
 //
-// It is early if what runs there can still pass the stage before. The stage may check that
-// commit already, but not pass it. See EarlyPass.
+// It is early if what runs there can't pass yet but may later, and then why is what it
+// hasn't done. The stage may check that commit already. See EarlyPass.
 func (t *Trib) reached(config *Config, stage Stage, head string) (commit, why string, early bool, err error) {
 	before, ok := config.Before(stage)
 	if !ok {
@@ -114,17 +114,45 @@ func (t *Trib) reached(config *Config, stage Stage, head string) (commit, why st
 	if running == "" {
 		return "", "nobody has asked it what it is running yet", false, nil
 	}
-	if fix, err := t.runsHotfix(head, stage.Name, running); err != nil || fix {
-		return running, "", false, err
-	}
-	commit, early, err = t.passedBefore(config, passes, running)
+	commit, lacks, err := t.eligible(config, stage, head, passes, running)
 	switch {
 	case err != nil || commit != "":
 		return commit, "", false, err
-	case early:
-		return running, fmt.Sprintf("it is running %s, which hasn't passed %s", short(running), before.Name), true, nil
+	case lacks != "":
+		return running, lacks, true, nil
 	}
 	return "", fmt.Sprintf("it is running %s, which has no recorded pass for %s", short(running), before.Name), false, nil
+}
+
+// eligible returns the commit that a stage can pass because of what its environment runs or
+// ran. If there is none yet, lacks is what has to happen first.
+func (t *Trib) eligible(config *Config, stage Stage, head string, passes stagePasses, ran string) (commit, lacks string, err error) {
+	commit, early, err := t.passedBefore(config, passes, ran)
+	if err != nil {
+		return "", "", err
+	}
+	if commit == "" {
+		if fix, err := t.runsHotfix(head, stage.Name, ran); err != nil {
+			return "", "", err
+		} else if fix {
+			commit = ran
+		} else if early {
+			before, _ := config.Before(stage)
+			return "", "passed " + before.Name, nil
+		}
+	}
+	if commit == "" || !stage.Lands {
+		return commit, "", nil
+	}
+	p, err := t.place(commit, stage)
+	if err != nil || p.pending == 0 {
+		return commit, "", err
+	}
+	landed, err := t.repo.landedWork(ran, head)
+	if err != nil || landed {
+		return commit, "", err
+	}
+	return "", "landed work that it had to check", nil
 }
 
 // passedBefore returns the commit that passed an earlier stage and is, or would be the same
