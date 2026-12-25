@@ -449,7 +449,7 @@ func (g *groups) end(r *group, state, why string) {
 
 // start runs the checks of a group.
 func (g *groups) start(m merging) error {
-	return g.begin(m, nil, newRun(g.source(m.work), m.head))
+	return g.begin(m, nil, g.newRun(g.source(m.work), m.head))
 }
 
 // begin does that in a run. If why is set, it is one piece of work that failed for that, and
