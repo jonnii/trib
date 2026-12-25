@@ -100,12 +100,17 @@ func writeReleased(out io.Writer, what string, changes []engine.Change) {
 	}
 	fmt.Fprintf(out, "  %s %s:\n", what, plural(len(changes), "change"))
 	for _, c := range changes {
-		note := ""
-		if c.Had {
-			note = "; ran there already as a hotfix"
-		} else if c.Gone != "" {
-			note = "; " + c.Gone
+		note := changeNote(c)
+		if note != "" {
+			note = "; " + note
 		}
 		fmt.Fprintf(out, "    %s %s (%s%s)\n", short(c.SHA), c.Title, strings.Join(c.Made, " with "), note)
 	}
+}
+
+func changeNote(c engine.Change) string {
+	if c.Had {
+		return "ran there already as a hotfix"
+	}
+	return c.Gone
 }
