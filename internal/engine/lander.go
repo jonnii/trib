@@ -857,7 +857,7 @@ func (l *lander) noteRun(run Run, work []Request, p *plan, progress func([]Check
 	// If none has to run, the stage says the same about the commit that lands.
 	some := slices.ContainsFunc(p.checks, func(c plannedCheck) bool { return c.evidence == "" })
 	for i := range checks {
-		checks[i].TypicalSeconds = typicalDuration(checks[i].Name, p.timings)
+		checks[i].TypicalSeconds = p.checks[i].typical
 		if some {
 			record(CheckStatus{}, checks[i])
 		}
