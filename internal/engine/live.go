@@ -68,8 +68,11 @@ type CheckStatus struct {
 	Name           string     `json:"name"`
 	State          CheckState `json:"state"`              // waiting, running, passed or failed
 	Evidence       string     `json:"evidence,omitempty"` // the commit that proves it, if it didn't have to run
-	Started        *time.Time `json:"started,omitempty"`
-	Seconds        float64    `json:"seconds,omitempty"`
+	// Reused says that it passed on the same files before and didn't run again, though there is
+	// no commit yet that proves it.
+	Reused  bool       `json:"reused,omitempty"`
+	Started *time.Time `json:"started,omitempty"`
+	Seconds float64    `json:"seconds,omitempty"`
 	// Tape is what the page can ask trib watch for, to see what the check printed so far.
 	Tape string `json:"tape,omitempty"`
 }

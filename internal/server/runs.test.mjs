@@ -44,6 +44,16 @@ test("a run that landed keeps how its checks went, whatever the stage says after
   assert.deepEqual(run.checks.map(noteOf), ["failed, then passed in 2.0s"]);
 });
 
+test("a check that passed on the same files before didn't run again", () => {
+  const steps = [
+    event("work-checking", "5", { branch: "d", title: "D" }),
+    event("check-skipped", "5", { check: "vet", branch: "d" }),
+    event("check-started", "5", { check: "test", branch: "d" }),
+    event("check-skipped", "5", { check: "test", branch: "d" }),
+  ].reverse();
+  assert.deepEqual(runOf("5", steps).checks.map(c => `${c.name} ${c.state}, ${noteOf(c)}`), ["vet passed, had passed already", "test passed, had passed already"]);
+});
+
 test("a run that is under way or handed work back says so", () => {
   assert.equal(headlineOf(of("4")), "Checking C");
   assert.equal(headlineOf(of("3")), "B: test failed");

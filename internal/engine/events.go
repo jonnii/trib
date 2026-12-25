@@ -34,7 +34,7 @@ type Event struct {
 	Stage    string   `json:"stage,omitempty"`
 	Check    string   `json:"check,omitempty"`
 	Checks   []string `json:"checks,omitempty"`
-	Evidence string   `json:"evidence,omitempty"` // the commit that proves a skipped check
+	Evidence string   `json:"evidence,omitempty"` // the commit that proves a skipped check, if one does yet
 	Why      string   `json:"why,omitempty"`
 	Seconds  float64  `json:"seconds,omitempty"`
 	Among    int      `json:"among,omitempty"`   // how many commits, or pieces of work, it is one of
