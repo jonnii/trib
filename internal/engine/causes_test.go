@@ -25,8 +25,8 @@ func crowd(m float64) *Snapshot {
 	return s
 }
 
-// crowded is the events for that.
-func crowded(m float64) *day {
+// jammed is the events for that.
+func jammed(m float64) *day {
 	d := humming()
 	for i := range 5 {
 		d.hand(m-13, fmt.Sprint("crowd", i))
@@ -88,14 +88,14 @@ func TestCausesOfWorkThatWaits(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := crowd(316)
 			c.change(s, s.Queue.Worker.Pool)
-			wantCauses(t, crowded(316).seen(s)[DialWait], c.want...)
+			wantCauses(t, jammed(316).seen(s)[DialWait], c.want...)
 		})
 	}
 }
 
 func TestCausesOfAStageThatIsLate(t *testing.T) {
 	late := func(change func(*Snapshot)) Dial {
-		d, s := crowded(330), crowd(330)
+		d, s := jammed(330), crowd(330)
 		d.land(312, 3, "late")
 		change(s)
 		return d.seen(s)[DialReady]
