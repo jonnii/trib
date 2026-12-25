@@ -31,6 +31,7 @@ export function dialsOf(data) {
     return {
       key: d.name, name: k.name, short: k.short, about: k.about, value: v == null ? "nothing lately" : k.says(v, d.of), brief: v == null ? "–" : (k.brief ?? k.says)(v, d.of), none: v == null, off: Boolean(d.off), normal, because: !normal ? "" : d.set ? "That is set in trib.yaml." : k.because ?? "",
       at: v == null || !most ? null : Math.min(1, v / most), from: d.of ? d.limit / d.of : 0, to: !d.limit ? 0 : d.of ? 1 : 1 / 2.5,
+      known: Boolean(d.off && d.why),
       why: d.off ? [`Normal is ${normal}.`, d.why ? `Likely why: ${d.why}` : ""].filter(Boolean).join(" ") : "",
       last: Boolean(k.last),
     };

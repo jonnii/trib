@@ -148,6 +148,25 @@ export function pageFaults() {
   return found;
 }
 
+// styleFaults looks at the style sheets themselves. Colors and gaps have names, so that the same
+// thing looks the same everywhere. Up to 5px is for what only the eye can place, like a dot
+// beside its text, and a negative gap takes back one that is there already.
+export function styleFaults(sheets) {
+  const found = [], finest = 5;
+  for (const text of sheets) {
+    const rules = text.replace(/\/\*[^]*?\*\//g, "").replace(/:root \{[^}]*\}/g, "");
+    for (const [, rule, body] of rules.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const color = body.match(/#[\da-f]{3,8}\b|light-dark\(/i);
+      if (color) found.push(`Repetition: “${rule.trim()}” has a color without a name. Those are at the top of page.css`);
+      for (const [, name, value] of body.matchAll(/(?:^|[;\s])((?:margin|(?:row-|column-)?gap)[a-z-]*):([^;]+)/g)) {
+        const odd = [...value.matchAll(/(?<![\w.-])(\d*\.?\d+)(rem|px)/g)].find(([, n, unit]) => n * (unit === "rem" ? 16 : 1) > finest);
+        if (odd) found.push(`Positioning: ${name} of “${rule.trim()}” is ${odd[0]}. Use one of the gaps at the top of page.css`);
+      }
+    }
+  }
+  return found;
+}
+
 // report puts what was found on the page, where the test in internal/server/design and people read it.
 export function report(faults) {
   const list = el("ul", "", ...faults.map(f => el("li", "", f)));

@@ -133,7 +133,7 @@ function stack(key, group, here) {
   if (!here.includes(first)) return el("section", "", ...here.map(p => work(p, { by: `step ${stepOf(p)} of ${n}` })));
   const held = holder(group)?.piece, rest = group.filter(p => !here.includes(p)), folds = n > longStack && rest.length;
   const parts = group.flatMap(p => p.stack?.members.length ? p.stack.members.map(() => p) : [p]);
-  const bar = el("span", "steps", ...parts.map(p => el("i", `${p.state}${p === held ? " holds" : ""}${p.trouble ? " trouble" : ""}`)));
+  const bar = el("span", "progress", ...parts.map(p => el("i", `${p.state}${p === held ? " holds" : ""}${p.trouble ? " trouble" : ""}`)));
   bar.setAttribute("aria-hidden", "true");
   const draw = p => [...others(p).map(m => member(p, m)), work(p, { step: stepOf(p) + others(p).length, end: whereIs(p, p === held), elsewhere: !here.includes(p), holds: p === held })];
   return el("section", "stack", line("div", { sign: dot(first.state), title: `Stack of ${n}`, by: [...new Set(group.map(p => p.author)), apart(group) ? "not handed over" : countsOf(group)].join(" · "), loud: true }), bar,

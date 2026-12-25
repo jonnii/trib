@@ -1,9 +1,9 @@
 /* What happened while somebody was away, under the headline. */
-#away { margin-top: 1rem; padding-top: .75rem; border-top: 1px solid var(--line); }
+#away { margin-top: var(--around); padding-top: .75rem; border-top: 1px solid var(--line); }
 #away:empty { display: none; }
-#away .top { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
+#away .top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--beside); }
 #away h2 { font-size: var(--text); }
 #away h2 .detail { white-space: nowrap; }
-#away .acts { display: flex; flex: none; gap: .75rem; }
+#away .acts { display: flex; flex: none; gap: var(--between); }
 #away .facts { margin-top: var(--near); }
 #away dd { white-space: normal; }

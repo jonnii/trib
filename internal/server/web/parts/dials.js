@@ -14,6 +14,12 @@ function gauge({ at, from, to, off }) {
   return all;
 }
 
+// causes leaves out what is off without a known reason if another has one, since that is more of the same.
+function causes(all) {
+  const off = all.filter(d => d.why), known = off.filter(d => d.known);
+  return known.length ? known : off;
+}
+
 // dials takes measures with a name, a value in words, where that is in its range, and why if
 // it is off. On a phone they are called by their short name and value, so that all fit beside
 // each other. Each leads to what is behind it, and picked is the one that is open.
@@ -26,4 +32,4 @@ export const dials = (all, picked = "") => all.length ? [el("ul", "dials", ...al
   item.setAttribute("aria-label", `${d.name}: ${d.value}`);
   item.setAttribute("aria-pressed", String(d.key === picked));
   return el("li", "", item);
-})), ...all.filter(d => d.why).map(d => el("p", "cause", el("b", "", `${d.name}: ${d.value}.`), ` ${d.why}`))] : [];
+})), ...causes(all).map(d => el("p", "cause", el("b", "", `${d.name}.`), ` ${d.why}`))] : [];

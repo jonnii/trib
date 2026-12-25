@@ -24,7 +24,7 @@ import { view } from "../view.js";
 import { needs, piecesOf } from "../work.js";
 import { el } from "../words.js";
 import { places, view as workers } from "../workers.js";
-import { faultsOf, report } from "./design.js";
+import { faultsOf, report, styleFaults } from "./design.js";
 import { answered, ago, busy, diff, events as happened, manifest, marks, landedBefore, missed, pool, pooled, snapshot, states, toReview } from "./samples.js";
 
 const text = async path => (await fetch(path)).text();
@@ -36,6 +36,8 @@ const sheets = [...imported, css.replace(/^@import .*$/gm, "")].map(rules => {
   made.replaceSync(rules);
   return made;
 }), sheet = sheets.at(-1);
+const alone = new CSSStyleSheet();
+alone.replaceSync(".alone > :first-child:not(#output) { margin-top: 0; } .alone > :is(#state:not(.bad), #away) { padding-top: 0; border-top: 0; } .alone > #pane > #list > :first-child > :first-child { margin-top: 0; }");
 const page = new DOMParser().parseFromString(html, "text/html");
 for (const image of page.images) image.setAttribute("src", `../${image.getAttribute("src")}`);
 
@@ -225,7 +227,7 @@ const components = [
     { name: "History", about: "What happened on the branch, a line for each commit.", code: "parts.js row, river.js", examples: [
       ["Healthy", past(quiet)], ["A commit is picked", past(quiet, `commit ${quiet().commits[1].sha}`)], ["A stage is picked", past(quiet, "stage production")], ["Being checked", past(states.waiting)], ["Broken", past(states.broken)], ["The cause is known", past(states.found)],
       ["Repaired", past(states.repaired)], ["In quarantine", past(states.quarantine)], ["Production runs a hotfix", past(states.hotfix)]] },
-    { name: "Events", about: "What happened, newest first. Blue landed or passed, red failed.", code: "events.js draw", examples: [
+    { name: "Events", about: "What happened, newest first. A red dot is something that failed. Its words are like all others, because it is over.", code: "events.js draw", examples: [
       ["Single ones, one picked", list(happened.single, { spot: { n: happened.single[2].n, found: true } })], ["Something with steps", list(happened.steps)], ["Its steps", list(happened.steps, { open: "details" })],
       ["Landing runs", list(happened.runs)], ["A run that failed, opened", list(happened.runs, { open: `[data-key="event run 1"]` })], ["There are older ones", list(happened.single.slice(0, 2), { more: true })],
       ["None yet", list([])], ["A search without matches", list([], { find: "x" })], ["More can’t be loaded", list(happened.single.slice(0, 2), { more: true, breaks: true })]] },
@@ -266,8 +268,9 @@ function worker(data) {
 
 // What each variable is for. One that is missing here still shows up, without a text.
 const uses = { ground: "Behind everything", ink: "Text", quiet: "Text that says more about something", line: "Lines between things", edge: "Around what people can press or type in", bed: "The line of events, empty bars and places", shoal: "The river, and notices", hollow: "Work that isn’t handed over",
-  picked: "Behind what is picked or pointed at", new: "Commits that no stage has passed", water: "What is running or queued, and what is picked", done: "What has landed or passed", tag: "Behind the name of a stage", link: "Links", good: "Added lines in a diff, and only those",
-  first: "Work that was put first", hotfix: "Hotfixes", bad: "Failed", "bad-ground": "Behind what failed", press: "The filled button" };
+  picked: "Behind what is picked or pointed at", new: "Commits that no stage has passed", water: "What is running or queued", done: "What has landed or passed", tag: "Behind the name of a stage", link: "Links", good: "Added lines in a diff, and only those",
+  first: "Work that was put first", hotfix: "Hotfixes", bad: "Failed", "bad-ground": "Behind what failed", press: "The filled button", "on-press": "The words on it",
+  "hotfix-fill": "Behind the name of a hotfix", "bad-fill": "Behind the name of a stage that failed", rim: "The ring of a dot, where checks haven’t passed yet", used: "What people use now, in the history" };
 
 function colors(box) {
   const root = sheet.cssRules[0].style, names = [...root].filter(n => n.startsWith("--") && root.getPropertyValue(n).includes("light-dark("));
@@ -280,7 +283,7 @@ function colors(box) {
 }
 
 function gaps(box) {
-  const lines = [["--near", "Within a line, or from a heading to its list"], ["--beside", "Above and below each line of a list"], ["--apart", "Between groups"], ["--far", "Between sections"], ["--indent", "From the edge to the text, with the dot in between"]].map(([name, use]) => {
+  const lines = [["--near", "Within a line, or from a heading to its list"], ["--beside", "Above and below each line of a list"], ["--between", "Between things in a row"], ["--around", "Around and between boxes"], ["--apart", "Between groups"], ["--far", "Between sections"], ["--indent", "From the edge to the text, with the dot in between"]].map(([name, use]) => {
     const bar = el("i", ""), li = el("li", "", el("code", "", name), bar, el("span", "detail", use));
     Object.assign(li.style, { display: "grid", gridTemplateColumns: "9rem 3.5rem 1fr", alignItems: "center", padding: "var(--beside) 0" });
     Object.assign(bar.style, { width: `var(${name})`, height: "1rem", background: "var(--water)" });
@@ -312,8 +315,10 @@ function example([name, make]) {
   return [node, async () => {
     for (const theme of chosen.theme === "both" ? ["light", "dark"] : [chosen.theme]) {
       const frame = el("div", `frame ${theme}`.trim()), root = frame.attachShadow({ mode: "open" }), box = el("div", "");
-      root.adoptedStyleSheets = sheets;
+      root.adoptedStyleSheets = [...sheets, alone];
       root.append(box);
+      // What is above a part on the page isn’t here, so neither is the gap to it.
+      box.className = "alone";
       frames.append(frame);
       try {
         const made = await make(box);
@@ -328,13 +333,20 @@ function example([name, make]) {
   }];
 }
 
+// People look at one part at a time. The check, and whoever picks Everything, get all of them.
+function shown() {
+  const all = components.flatMap(([, of]) => of), asked = decodeURIComponent(location.hash.slice(1));
+  if (checking || asked === "everything") return all;
+  return [all.find(c => idOf(c.name) === asked) ?? all[0]];
+}
+
 let drawing = 0;
 async function draw() {
   const mine = ++drawing, main = document.querySelector("main");
   document.documentElement.className = [chosen.theme, chosen.width].join(" ").trim();
   for (const b of document.querySelectorAll(".choices button")) b.setAttribute("aria-pressed", String(chosen[b.parentElement.dataset.choice] === b.value));
   const later = [], sections = [];
-  for (const c of components.flatMap(([, of]) => of)) {
+  for (const c of shown()) {
     const node = el("section", "component", el("h2", "", c.name), el("p", "", c.about ?? "", c.about && c.code ? " " : "", c.code ? el("code", "", c.code) : null));
     node.id = idOf(c.name);
     const examples = el("div", c.narrow ? "examples narrow" : "examples");
@@ -348,6 +360,7 @@ async function draw() {
     sections.push(node);
   }
   main.replaceChildren(...sections);
+  for (const a of document.querySelectorAll("nav a[href^='#']")) a.setAttribute("aria-current", String(decodeURIComponent(a.hash) === location.hash || !location.hash && a.hash === `#${sections[0].id}`));
   // One after the other, because the parts of the page share what people look at.
   for (const fill of later) {
     if (mine !== drawing) return;
@@ -358,7 +371,7 @@ async function draw() {
 
 colorLevels(document.documentElement, snapshot().stages);
 const called = name => name.replace(/[A-Z]/g, c => ` ${c.toLowerCase()}`);
-document.querySelector("nav").append(...components.flatMap(([title, of]) => [el("h2", "", title), ...of.map(c => Object.assign(el("a", "", c.name), { href: `#${idOf(c.name)}` }))]),
+document.querySelector("nav").append(Object.assign(el("a", "", "Everything"), { href: "#everything" }), ...components.flatMap(([title, of]) => [el("h2", "", title), ...of.map(c => Object.assign(el("a", "", c.name), { href: `#${idOf(c.name)}` }))]),
   el("h2", "", "Whole page"), ...Object.keys(states).map(name => Object.assign(el("a", "", called(name).replace(/^./, c => c.toUpperCase())), { href: `whole.html?state=${name}` })));
 document.querySelector("header").addEventListener("click", e => {
   const b = e.target.closest(".choices button");
@@ -368,7 +381,15 @@ document.querySelector("header").addEventListener("click", e => {
   history.replaceState(null, "", `${location.pathname}${said && `?${said}`}${location.hash}`);
   draw();
 });
+// On a phone the list of parts is above the one that was picked.
+const toPart = () => { if (location.hash) document.querySelector("main").scrollIntoView(); };
 await draw();
-if (checking) report(faults);
-// The places that links lead to weren't there yet when the page opened.
-if (location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
+toPart();
+if (checking) {
+  const root = sheet.cssRules[0].style, unnamed = [...root].filter(n => n.startsWith("--") && root.getPropertyValue(n).includes("light-dark(") && !uses[n.slice(2)]);
+  report([...faults, ...styleFaults([...imported, css]), ...unnamed.map(n => `Repetition: ${n} is a color, and Colors on this page doesn’t say what for`)]);
+}
+addEventListener("hashchange", async () => {
+  await draw();
+  toPart();
+});

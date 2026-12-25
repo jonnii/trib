@@ -1,7 +1,7 @@
 // Draws the branch beside its rows. See rows.js for what a row says about that.
 import { isLive } from "./rows.js";
 
-const branchAt = 14, sideAt = 38, wide = 8, thin = 4;
+const branchAt = 9.5, sideAt = 33.5, wide = 8, thin = 4;
 
 function shape(tag, attributes, text) {
   const node = document.createElementNS("http://www.w3.org/2000/svg", tag);

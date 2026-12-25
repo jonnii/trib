@@ -75,10 +75,10 @@ test("a stack is whole where the first of it is, and elsewhere only what is ther
   const steps = nodes => nodes.flatMap(n => all(n, c => /^(piece|step) /.test(c.dataset.key))).map(n => n.dataset.key);
   const first = section(spread, "checking");
   assert.deepEqual(steps(first), ["piece a", "piece b", "step c", "step d", "step e", "step f"]);
-  assert.deepEqual(find(first, "steps")[0].children.map(n => n.className), ["checking", "checking", "ready", "ready", "held holds", "back trouble"]);
+  assert.deepEqual(find(first, "progress")[0].children.map(n => n.className), ["checking", "checking", "ready", "ready", "held holds", "back trouble"]);
   assert.deepEqual(folded(first), []);
   const line = section(spread, "line");
-  assert.equal(find(line, "steps").length, 0);
+  assert.equal(find(line, "progress").length, 0);
   assert.match(find(line, "by").map(n => n.textContent).join("|"), /step 3 of 6/);
 });
 

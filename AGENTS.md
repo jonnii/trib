@@ -121,14 +121,15 @@ use those instead of new numbers.
 
 - **Contrast.** What people look for is large, bold or black, and what is said about it is small
   and gray. Color has a meaning: blue is what is queued or running, or can be pressed. What is
-  done is gray, and what people use is black. Only the words that say what failed are red. Text
-  has a contrast of at least 4.5:1, and what people can press or type in at least 3:1.
+  done is gray, and what people use is black. Words are red only for what is
+  broken now. What failed and is over has a red dot and plain words. Text has a contrast of at
+  least 4.5:1, and what people can press or type in at least 3:1.
 - **Repetition.** A line is a dot, a title, and below or beside it who and what happened, in
   every list. It takes one row where there is room, and two if somebody should read what it says.
   Draw it with `parts/line.js`. Only a promotion is a filled button.
 - **Alignment.** Dots, text and times are at the same places in every list.
 - **Positioning.** What belongs together is closer than what doesn't: `--near`, `--beside`,
-  `--apart` and `--far`.
+  `--between`, `--around`, `--apart` and `--far`. The check finds gaps and colors without a name.
 
 ## Add a setting to trib.yaml
 
