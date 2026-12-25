@@ -142,6 +142,25 @@ func (f *fixture) git(args ...string) string {
 	return out
 }
 
+// fixtureHistory builds many related commits without changing the checkout.
+// Parents can be existing commits or refs created earlier in the same import.
+type fixtureHistory struct{ strings.Builder }
+
+func (h *fixtureHistory) commit(ref, parent, title string) {
+	fmt.Fprintf(h, "commit %s\ncommitter t <t@example.com> now\ndata %d\n%s\nfrom %s\n", ref, len(title)+1, title, parent)
+}
+
+func (h *fixtureHistory) write(file, content string) {
+	fmt.Fprintf(h, "M 100644 inline %q\ndata %d\n%s\n", file, len(content), content)
+}
+
+func (h *fixtureHistory) store(f *fixture) {
+	f.t.Helper()
+	if _, err := f.repo.commands().Input(f.t.Context(), h.String(), "fast-import", "--quiet", "--date-format=now"); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
 func (f *fixture) write(name, content string) {
 	f.t.Helper()
 	at := filepath.Join(f.repo.Dir, name)
