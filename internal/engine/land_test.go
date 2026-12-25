@@ -810,6 +810,36 @@ func TestRequestBranchesNeedAWorkerThatKnowsThem(t *testing.T) {
 	}
 }
 
+func TestObserverListsOnlyWatchedRefs(t *testing.T) {
+	a, _ := twoMachines(t)
+	o := observer{Trib: a.Trib, branch: "main"}
+	read := func() string {
+		t.Helper()
+		before := gitRuns(a.repo.Dir)
+		got, err := o.observedRefs()
+		if err != nil || gitRuns(a.repo.Dir) != before {
+			t.Fatalf("listing ran Git or failed: %v", err)
+		}
+		return got
+	}
+	head := a.git("rev-parse", "HEAD")
+	want := head + " refs/remotes/origin/main\n"
+	if got := read(); got != want {
+		t.Fatalf("initial refs = %q, want %q", got, want)
+	}
+	a.git("tag", "ignored")
+	a.git("update-ref", protocol.RequestPrefix("other")+"topic", head)
+	a.git("pack-refs", "--all")
+	if got := read(); got != want {
+		t.Fatalf("unrelated refs changed listing: %q", got)
+	}
+	ref := protocol.RequestPrefix("main") + "topic"
+	a.git("update-ref", ref, head)
+	if got := read(); got != want+head+" "+ref+"\n" {
+		t.Fatalf("missed request: %q", got)
+	}
+}
+
 func TestObserverSeesRequestWithoutBranchMovement(t *testing.T) {
 	a, b := twoMachines(t)
 	a.onTop("work", "origin/main", "x")
