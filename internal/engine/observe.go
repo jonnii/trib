@@ -83,6 +83,13 @@ func (t *Trib) startObserving(ctx context.Context, branch string, every time.Dur
 	})
 }
 
+// The ref names and IDs are the change detector. Use the listing itself
+// instead of building the same listing as a cache key for for-each-ref.
+func (o *observer) observedRefs() (string, error) {
+	return o.repo.listRefs(remoteBranchRef(o.branch), "refs/tags/confidence", "refs/tags/env",
+		protocol.Done, protocol.Branches, protocol.RequestPrefix(o.branch))
+}
+
 // look writes down what is new. Watch does that before it acts on something, so that the
 // events come in the right order.
 func (o *observer) look(ctx context.Context, every time.Duration) error {
@@ -102,8 +109,7 @@ func (o *observer) look(ctx context.Context, every time.Duration) error {
 			return err
 		}
 	}
-	refs, err := o.repo.git("for-each-ref", "--format=%(objectname) %(refname)", "refs/remotes/"+remoteName+"/"+o.branch,
-		"refs/tags/confidence", "refs/tags/env", protocol.Done, protocol.Branches, protocol.RequestPrefix(o.branch))
+	refs, err := o.observedRefs()
 	if err != nil || refs == o.looked {
 		return err
 	}
