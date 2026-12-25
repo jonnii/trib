@@ -2,6 +2,8 @@ package engine
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,11 +21,11 @@ func TestWorkerMeasurements(t *testing.T) {
 	}
 	f := newFixture(t)
 	w := &workshop{Trib: f.Trib}
-	first := w.measure(&SentJob{})
-	second := w.measure(&SentJob{})
+	first := w.measure(&SentJob{}, nil)
+	second := w.measure(&SentJob{}, nil)
 	second()
 	first()
-	w.measure(&SentJob{})()
+	w.measure(&SentJob{}, nil)()
 	if got := f.said(); strings.Count(got, "peak jobs 2") != 2 || strings.Count(got, "peak jobs 1") != 1 {
 		t.Fatal(got)
 	}
@@ -91,4 +93,69 @@ stages: [{name: fast, checks: [web, broken]}]`))
 	p, address := pooled(t, f)
 	worker(t, f, address, "fast=1", 1)
 	run(p, "web", "web:install\ncheck:web\n", true)
+}
+
+func TestWorkerJobLogs(t *testing.T) {
+	a, b := twoMachines(t)
+	p, address := pooled(t, b)
+	a.logger = serviceLogger(a.Trib.out, "worker")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- a.Work(ctx, ctx, address, testPassword, map[string]int{"fast": 1}, 1) }()
+	job := b.unpushed("echo private-output; exit 1", "fast")
+	var out bytes.Buffer
+	res, err := p.Run(ctx, job, &out)
+	cancel()
+	if workErr := <-done; workErr != nil {
+		t.Fatal(workErr)
+	}
+	if err != nil || res.Passed || out.String() != "private-output\n" {
+		t.Fatalf("%+v, %v: %q", res, err, &out)
+	}
+
+	logs := a.said()
+	if strings.Contains(logs, "private-output") || strings.Contains(logs, testPassword) {
+		t.Fatal("worker logged check output or credentials")
+	}
+	var worker, id string
+	events := []string{"worker.started", "worker.job.started", "check.completed", "worker.job.resources"}
+	lines := strings.Split(strings.TrimSpace(logs), "\n")
+	if len(lines) != len(events) {
+		t.Fatal(logs)
+	}
+	for i, line := range lines {
+		var record map[string]any
+		if err := json.Unmarshal([]byte(line), &record); err != nil || record["event"] != events[i] {
+			t.Fatalf("%v: %s", err, line)
+		}
+		switch events[i] {
+		case "worker.started":
+			worker, _ = record["worker"].(string)
+			if worker == "" || record["max_jobs"] != float64(1) {
+				t.Fatal(line)
+			}
+			continue
+		case "worker.job.started":
+			id, _ = record["job_id"].(string)
+		case "check.completed":
+			if record["result"] != "failed" || record["level"] != "error" {
+				t.Fatal(line)
+			}
+		case "worker.job.resources":
+			if _, ok := record["elapsed_ms"].(float64); !ok || record["peak_jobs"] != float64(1) {
+				t.Fatal(line)
+			}
+		}
+		if id == "" || record["job_id"] != id || record["worker"] != worker || record["check"] != string(job.Check) || record["stage"] != "fast" || record["commit"] != job.Commit {
+			t.Fatal(line)
+		}
+	}
+
+	var watcher bytes.Buffer
+	logCheckResult(jobLogger(serviceLogger(&watcher, "watcher"), job), res)
+	var event map[string]any
+	if err := json.Unmarshal(watcher.Bytes(), &event); err != nil || event["worker"] != worker || event["job_id"] != id {
+		t.Fatalf("watcher did not identify the same attempt: %s", &watcher)
+	}
 }
