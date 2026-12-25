@@ -20,6 +20,8 @@ type failure struct {
 	twice  bool // each of them failed two runs in a row
 	// unfinished are the checks that didn't get to an answer, because these had failed.
 	unfinished []string
+	// before are the checks that trib commit found to fail without the change too.
+	before []string
 }
 
 func (f *failure) Error() string { return ErrChecksFailed.Error() }
@@ -178,7 +180,7 @@ type plannedCheck struct {
 	note     string          // why it gets all files, if that isn't what trib.yaml says
 	evidence string          // commit holding passing evidence, or empty
 	keep     bool            // whether it may start from what earlier runs left
-	alone    bool            // whether it is for one piece of work, which its failure can be blamed on
+	telling  bool            // whether it can soon show which work is to blame for a failure
 	once     bool            // whether to believe it if that fails
 	second   bool            // whether it runs to make sure that it fails
 	late     time.Duration   // when it was stopped, if it failed by going on for too long

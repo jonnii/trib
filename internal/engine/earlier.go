@@ -42,7 +42,7 @@ func (scan *queueScan) includeEarlier(r Repo, target, head string, markers []mar
 		if err := scan.readWork(r, target, head); err != nil {
 			return err
 		}
-		if keeps, err := scan.wentOn(r, m.branch, m.head, on.sha, head); err != nil {
+		if keeps, err := scan.wentOn(r, m.branch, m.head, on.sha); err != nil {
 			return err
 		} else if keeps {
 			earlier = append(earlier, tip{sha: m.head, branch: earlierName(m.branch, m.head), of: m.branch,
@@ -53,22 +53,43 @@ func (scan *queueScan) includeEarlier(r Repo, target, head string, markers []mar
 	return nil
 }
 
-// A linear walk stops at the target boundary. At a merge Git must check
-// both sides, including drops on a side already reachable from the target.
-func (scan *queueScan) wentOn(r Repo, branch, handed, tip, target string) (bool, error) {
-	for sha := tip; ; {
-		c, ok := scan.commits[sha]
-		if !ok || sha == handed {
-			return ok, nil
-		}
-		if c.drops == branch || len(c.parents) == 0 {
-			return false, nil
-		}
-		if len(c.parents) > 1 {
-			return r.wentOn(branch, handed, tip, target)
-		}
-		sha = c.parents[0]
+// Only unlanded commits are in the scan. On a linear path we can also
+// check drops as we go. Across a merge Git must check the exact range,
+// including any drops on a side already reachable from the target.
+func (scan *queueScan) wentOn(r Repo, branch, handed, tip string) (bool, error) {
+	want, ok := scan.commits[handed]
+	if !ok {
+		return false, nil
 	}
+	var seen map[string]bool
+	next := []string{tip}
+	for len(next) > 0 {
+		sha := next[len(next)-1]
+		next = next[:len(next)-1]
+		if sha == handed {
+			if seen != nil {
+				return r.keptSince(branch, handed, tip)
+			}
+			return true, nil
+		}
+		c, ok := scan.commits[sha]
+		if !ok || c.at >= want.at || seen[sha] {
+			continue
+		} // parents come later
+		if seen == nil {
+			if c.drops == branch {
+				return false, nil
+			}
+			if len(c.parents) > 1 {
+				seen = map[string]bool{}
+			}
+		}
+		if seen != nil {
+			seen[sha] = true
+		}
+		next = append(next, c.parents...)
+	}
+	return false, nil
 }
 
 // wentOn says whether a branch only got more commits since it was handed over, and none of
@@ -80,6 +101,10 @@ func (r Repo) wentOn(branch, handed, tip, target string) (bool, error) {
 	if landed, err := r.contains(target, handed); err != nil || landed {
 		return false, err
 	}
+	return r.keptSince(branch, handed, tip)
+}
+
+func (r Repo) keptSince(branch, handed, tip string) (bool, error) {
 	newer, err := r.work(handed, tip)
 	return err == nil && !slices.ContainsFunc(newer, func(c workCommit) bool { return c.drops == branch }), err
 }

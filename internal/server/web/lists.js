@@ -115,18 +115,19 @@ function work(p, { step, end, elsewhere, holds, by } = {}) {
   return d;
 }
 
+const placeOf = p => p.ahead ? "checking ahead" : p.among ? "checking in parallel" : places[p.state];
 const places = { draft: "in progress", back: "handed back", review: "to approve", held: "held", ready: "queued", aside: "set aside", checking: "being checked" };
 
 // elsewhere says where the rest of a stack is.
 export function elsewhere(rest) {
   const n = sizeOf(rest), counts = countsOf(rest);
-  return `${n} more of this stack${counts.includes(",") ? `: ${counts}` : ` ${n > 1 ? "are" : "is"} ${places[rest[0].state]}`}`;
+  return `${n} more of this stack${counts.includes(",") ? `: ${counts}` : ` ${n > 1 ? "are" : "is"} ${placeOf(rest[0])}`}`;
 }
 
 // countsOf says how many of these are where.
 function countsOf(pieces) {
   const counts = new Map();
-  for (const p of pieces) counts.set(places[p.state], (counts.get(places[p.state]) ?? 0) + sizeOf([p]));
+  for (const p of pieces) counts.set(placeOf(p), (counts.get(placeOf(p)) ?? 0) + sizeOf([p]));
   return [...counts].map(([where, m]) => `${m} ${where}`).join(", ");
 }
 
@@ -155,7 +156,7 @@ const stepOf = p => p.group ? sizeOf(p.group.slice(0, p.group.indexOf(p))) + 1 :
 // whereIs says at the end of a step where that is. The one that everything waits for has a link
 // if a person can approve it.
 function whereIs(p, holds) {
-  if (!holds || p.state !== "review" || !isWeb(p.pull?.url)) return el("span", "time", p.state === "draft" && p.pull ? "a draft" : places[p.state] ?? standing(p));
+  if (!holds || p.state !== "review" || !isWeb(p.pull?.url)) return el("span", "time", p.state === "draft" && p.pull ? "a draft" : placeOf(p) ?? standing(p));
   const a = el("a", "time", `approve #${p.pull.number}`);
   a.href = p.pull.url;
   return a;
@@ -219,6 +220,13 @@ export function listStretch(data, stretch, pieces, by) {
   const left = stretch.key === "drafts" ? closed(pieces) : [];
   if (!of.length) return [title, none("Nothing here right now."), ...left];
   if (by) return [title, ...grouped(of, by)];
+  if (stretch.batches) {
+    const ahead = of[0].ahead;
+    const why = ahead ? `Tested on top of ${plural(ahead, "change")} still waiting to land. If the result on the branch differs, these checks start over.`
+      : "Batches run separately. Before landing, their changes are checked together.";
+    return [title, el("p", "detail", why), ...stretch.blocks.flatMap((block, i) => [
+      heading(`Batch ${i + 1}`, stretch.batches[i].text), ...lines(`batch ${block[0].run}`, block)])];
+  }
   if (stretch.key === "line") {
     const held = of.filter(p => p.state === "held");
     return [title, ...runsOf(data, pieces).runs.flatMap((r, i) => [

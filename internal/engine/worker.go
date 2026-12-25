@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"reflect"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -89,6 +90,19 @@ func (l *lander) reportWorker(ctx context.Context, lands bool) func() {
 		timer := time.NewTimer(0)
 		defer timer.Stop()
 		var sent time.Time
+		var last Worker
+		// Coalesce a burst from the first wake, without delaying the next beat.
+		scheduled := false
+		wake := func() {
+			if !scheduled {
+				delay := max(settle, between-time.Since(sent))
+				if !sent.IsZero() {
+					delay = min(delay, beat-time.Since(sent))
+				}
+				timer.Reset(delay)
+				scheduled = true
+			}
+		}
 		var jobs <-chan struct{}
 		pool, _ := l.backend.(poolReporter)
 		if pool != nil {
@@ -100,20 +114,23 @@ func (l *lander) reportWorker(ctx context.Context, lands bool) func() {
 			case <-ctx.Done():
 				return
 			case <-w.wake:
-				timer.Reset(max(settle, between-time.Since(sent)))
+				wake()
 				continue
 			case <-jobs:
-				timer.Reset(max(settle, between-time.Since(sent)))
+				wake()
 				continue
 			case <-timer.C:
+				scheduled = false
 			}
 			name := strings.TrimPrefix(protocol.Workers, protocol.Root) + l.branch
 			if claimed && l.events.takenOver(name) {
+				last = Worker{}
+				sent = time.Now()
 				timer.Reset(beat)
 				continue
 			}
 			w.mu.Lock()
-			report := Worker{Version: Version(), Updated: time.Now(), Capabilities: []string{"progressive-stacks", goesOn, "hotfixes", "combined-stacks", "priorities"}, Request: w.request, Checks: w.checks}
+			report := Worker{Version: Version(), Updated: last.Updated, Capabilities: []string{"progressive-stacks", goesOn, "hotfixes", "combined-stacks", "priorities"}, Request: w.request, Checks: w.checks}
 			w.mu.Unlock()
 			if !lands {
 				// Requests wait until somebody turns landing on, but nobody does the rest.
@@ -122,12 +139,22 @@ func (l *lander) reportWorker(ctx context.Context, lands bool) func() {
 			if pool != nil {
 				report.Pool = pool.status()
 			}
+			if remaining := beat - time.Since(sent); remaining > 0 && reflect.DeepEqual(report, last) {
+				timer.Reset(remaining)
+				continue
+			}
+			report.Updated = time.Now()
 			data, err := json.Marshal(report)
 			if err == nil && !claimed {
 				err = l.events.claimWorker(ctx, name, data)
 				claimed = err == nil
 			} else if err == nil {
 				err = l.repo.publish(ctx, protocol.Workers+l.branch, string(data), true)
+			}
+			if err == nil {
+				last = report
+			} else {
+				last = Worker{} // A failed push may have reached the remote.
 			}
 			if err != nil && ctx.Err() == nil {
 				fmt.Fprintf(l.out, "couldn't report worker status: %v\n", err)

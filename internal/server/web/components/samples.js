@@ -124,6 +124,18 @@ const fix = (d, stage, fixes, more) => {
 export const states = {
   healthy: () => snapshot(),
   busy: () => busy(),
+  batches: () => snapshot((d, { queue: q }) => {
+    q.requests = [
+      request("cart/total", "Round totals in the cart", "sam", "checking", { run: "land", since: minutes(12) }),
+      request("stock/api", "Read stock from the new API", "lee", "checking", { run: "stock", among: 2, since: minutes(4) }),
+      request("search/index", "Index products by name", "ann", "checking", { run: "search", among: 1 }),
+      request("stock/count", "Count items in the basket", "lee", "checking", { run: "stock", among: 2, since: minutes(4) }),
+      request("mail/queue", "Send receipts from a queue", "kim", "checking", { run: "mail", among: 1, ahead: 1, on: "cart/total", since: ago(16) }),
+      request("mail/plain", "Send plain text receipts", "kim", "waiting", { on: "mail/queue" })];
+    q.worker.checks = [...all(["format", "vet"]), running("test", 60)];
+    q.worker.pool = pool();
+    d.batchChecks = { stock: [...all(["format"]), running("test", 30)], search: [...all(["format", "vet"]), running("test", 20)], mail: [running("format", 6)] };
+  }),
   slow: () => busy(d => { d.dials = dials({ wait: { value: 1053, off: true, since: minutes(42), why: "The last 6 runs landed at most 3 pieces each, while up to 16 waited." } }); }),
   outage: () => busy(d => {
     d.dials = dials({ landing: { value: 187200, off: true, since: minutes(3120), why: "trib keeps trying the same work and stops each time, 28 times so far. It says “context canceled”." },
@@ -192,6 +204,9 @@ export const states = {
   nothingReady: () => snapshot((d, { soak, production, at }) => { back(soak, 5, at(5)); checking(soak, at(0), running("soak", 74)); Object.assign(production.environment, { ready: "", newer: 0 }); }),
   deploying: () => snapshot((d, { production, at }) => { production.environment.promotions.unshift({ commit: at(0), from: at(5), by: "ann on the page", time: ago(42), accepted: ago(40), started: true, state: "deploying" }); }),
   deployFailed: () => snapshot((d, { production, at }) => { production.environment.promotions.unshift({ commit: at(0), from: at(5), by: "ann on the page", time: minutes(8), accepted: minutes(8), started: true, ended: minutes(6), state: "failed", why: "the new version never answered" }); }),
+  flaky: () => busy(d => {
+    d.stages[0].flaky = [70, 300, 2000].map((n, i) => ({ check: "test", by: i ? "commit" : "land", branch: i ? "" : "cart/total", commit: d.commits[i].sha, time: minutes(n), failed: 1, output: i ? "" : "--- FAIL: TestCartKeepsItsPrices (5.01s)\n    cart_test.go:88: timed out waiting until the cart is saved" }));
+  }),
   times: () => snapshot((d, { fast, at, queue }) => {
     fast.outages = [{ commit: at(2), culprit: at(3), checks: ["test"], began: minutes(400), ended: minutes(380), fixed: at(1), why: "the cache kept old prices" }];
     fast.flaky = [{ check: "test", by: "land", branch: "cart/total", commit: at(1), time: minutes(70) }, { check: "test", by: "commit", commit: at(4), time: minutes(300) }];

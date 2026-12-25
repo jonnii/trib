@@ -153,6 +153,12 @@ function bars(title, className, times) {
   })));
 }
 
+// printed is what a flaky check said when it failed, as far as trib still knows.
+function printed(s, all) {
+  const f = all.find(f => f.output);
+  return f ? more(`flaky ${s.name} ${f.check}`, `What it printed ${age(since(f.time))} ago`, el("pre", "", f.output)) : null;
+}
+
 // flakes lists the checks of a stage that failed and then passed on the same files, the ones
 // that do that most first.
 export function flakes(s) {
@@ -161,7 +167,7 @@ export function flakes(s) {
   const where = f => ({ land: `landing ${f.branch}`, commit: `before ${short(f.commit)} was committed`, clean: `${short(f.commit)} from nothing` })[f.by] ?? short(f.commit);
   return el("section", "timings", el("h2", "", `What failed in ${s.name}, then passed`), el("ul", "", ...by.map(all => el("li", "",
     el("span", "", `${all[0].check} · ${all.length === 1 ? "once" : `${all.length} times`}`),
-    el("span", "detail", `last ${age(since(all[0].time))} ago, ${where(all[0])}`)))));
+    el("span", "detail", `last ${age(since(all[0].time))} ago, ${where(all[0])}`), printed(s, all)))));
 }
 
 function ending(o) {

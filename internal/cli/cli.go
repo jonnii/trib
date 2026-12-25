@@ -66,7 +66,7 @@ func (c command) usage() string {
 		return c.help + ref
 	case "promote", "releases", "serve", "adapter":
 		return c.help + ref + local
-	case "reconcile", "status", "conflicts", "explain", "times", "events", "evidence":
+	case "reconcile", "status", "conflicts", "explain", "times", "bottlenecks", "events", "evidence":
 		return c.help + local
 	}
 	return c.help
@@ -218,6 +218,17 @@ var commands = []command{
 	{"times", `  trib times [-ref main]                 show how long recent checks took, how long work
                                          waited to land and what was broken
 `, inspectCommand},
+	{"bottlenecks", `  trib bottlenecks [-ref main]           show where the time goes that work takes to land,
+                                         and what would make it land sooner, by going
+                                         through the last landing runs again
+      -n 100                             how many runs to look at, so that it stays quick
+                                         however busy the branch is
+      -since 2h                          only runs that began in this time, such as after
+                                         a change to the checks
+      -if test=30s, -if 'test*=50%'      how long runs would take if checks took that long,
+                                         or that part of their time; can be repeated
+      -json                              show it for programs
+`, bottlenecksCommand},
 	{"adapter", `  trib adapter check forge github        run trib-forge-github the way that trib does, and
                                          say which rules for adapters it keeps to; this
                                          only asks, and also goes for stacks, deploy and

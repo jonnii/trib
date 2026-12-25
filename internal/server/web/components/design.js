@@ -86,10 +86,16 @@ const edges = [
   ["times", ".line > .time, #rows .time", box => box.right],
 ];
 
+// With room for a third column the events are in that, apart from the lists beside them.
+function thirdColumn() {
+  const [events, find] = ["events", "find"].map(id => document.getElementById(id));
+  return events && find && shown(events) && events.getBoundingClientRect().left > find.getBoundingClientRect().right ? events : null;
+}
+
 function alignment(root) {
-  const found = [];
-  for (const [what, where, edge] of edges) {
-    const at = [...root.querySelectorAll(where)].filter(shown).map(node => [edge(node.getBoundingClientRect()), node]);
+  const found = [], third = thirdColumn();
+  for (const [what, where, edge] of edges) for (const inThird of third ? [false, true] : [false]) {
+    const at = [...root.querySelectorAll(where)].filter(n => shown(n) && Boolean(third?.contains(n)) === inThird).map(node => [edge(node.getBoundingClientRect()), node]);
     const odd = at.find(([x]) => Math.abs(x - at[0][0]) > near);
     if (odd) found.push(`Alignment: the ${what} of ${called(at[0][1].closest("li, details, .piece, .row") ?? at[0][1])} and ${called(odd[1].closest("li, details, .piece, .row") ?? odd[1])} are ${px(Math.abs(odd[0] - at[0][0]))} apart`);
   }
@@ -136,12 +142,13 @@ export function calmFaults(root) {
   return [...new Set(texts(root))].filter(n => String(paint(getComputedStyle(n).color)) === red).map(n => `Contrast: ${called(n)} is red, and nothing is broken now`);
 }
 
-// pageFaults is about what only the whole page has: its sections and its two columns.
+// pageFaults is about what only the whole page has: its sections and its columns.
 export function pageFaults() {
   const $ = id => document.getElementById(id), found = [], style = getComputedStyle(document.documentElement);
   const gap = name => parseFloat(style.getPropertyValue(name)) * 16, box = node => node.getBoundingClientRect();
   const wide = matchMedia("(min-width: 900px)").matches;
-  const sections = (wide ? ["offers", "asks", "find", "pane", "events"] : []).map($).filter(n => shown(n) && box(n).height > 0);
+  const third = thirdColumn();
+  const sections = (wide ? ["offers", "asks", "find", "pane", ...third ? [] : ["events"]] : []).map($).filter(n => shown(n) && box(n).height > 0);
   sections.slice(1).forEach((node, i) => {
     const is = box(node).top + parseFloat(getComputedStyle(node).paddingTop) - box(sections[i]).bottom, should = gap(node.id === "pane" ? "--apart" : "--far");
     if (Math.abs(is - should) > near) found.push(`Positioning: #${node.id} is ${px(is)} below #${sections[i].id}, and that is ${px(should)}`);
@@ -151,8 +158,10 @@ export function pageFaults() {
   if (!wide && shown(river) && box(river).top + scrollY > lowest * innerHeight) found.push(`Positioning: the river starts ${px(box(river).top + scrollY)} down, and has to within ${px(lowest * innerHeight)}`);
   const first = document.querySelector(".band b"), beside = sections[0]?.querySelector("h2");
   if (wide && first && beside) {
-    const off = Math.abs((box(first).top + box(first).bottom) / 2 - (box(beside).top + box(beside).bottom) / 2);
-    if (off > 2) found.push(`Alignment: the two columns start ${px(off)} apart`);
+    const firstLine = node => { const range = document.createRange(); range.selectNodeContents(node); return range.getClientRects()[0]; };
+    const middle = node => (firstLine(node).top + firstLine(node).bottom) / 2, heads = [first, beside, ...third ? [$("happened-title")] : []].map(middle);
+    const off = Math.max(...heads) - Math.min(...heads);
+    if (off > 2) found.push(`Alignment: the columns start ${px(off)} apart`);
   }
   return found;
 }

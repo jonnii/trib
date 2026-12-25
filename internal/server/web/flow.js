@@ -45,40 +45,54 @@ function rowsOf(pieces, per) {
 }
 
 // tiesOf joins each dot to the one that it builds on, wherever that is.
-function tiesOf(dots) {
+function tiesOf(dots, batches) {
   const at = new Map(dots.map(d => [d.name, d]));
   return dots.flatMap(b => {
     const a = at.get(b.below);
     if (!a || a === b) return [];
     const beside = a.y === b.y && Math.abs(a.x - b.x) <= step, mid = (a.y + b.y) / 2;
-    const d = a.y === b.y ? beside ? `M${a.x} ${a.y}H${b.x}` : `M${a.x} ${a.y}Q${(a.x + b.x) / 2} ${a.y - 15} ${b.x} ${b.y}` : `M${a.x} ${a.y}C${a.x} ${mid} ${b.x} ${mid} ${b.x} ${b.y}`;
+    let d = a.y === b.y ? beside ? `M${a.x} ${a.y}H${b.x}` : `M${a.x} ${a.y}Q${(a.x + b.x) / 2} ${a.y - 15} ${b.x} ${b.y}` : `M${a.x} ${a.y}C${a.x} ${mid} ${b.x} ${mid} ${b.x} ${b.y}`;
+    // A stack can skip entire batches. Route its line around those dots,
+    // or an unrelated batch in the middle looks like part of the stack.
+    const between = batches.filter(row => row.y > Math.min(a.y, b.y) && row.y < Math.max(a.y, b.y));
+    if (between.length) {
+      const x = Math.max(...between.map(row => row.right)) + gap;
+      const [top, bottom] = a.y < b.y ? [a, b] : [b, a];
+      const enter = between[0].y - step / 2, leave = between.at(-1).y + step / 2;
+      d = `M${top.x} ${top.y}C${top.x} ${enter} ${x} ${top.y} ${x} ${enter}V${leave}C${x} ${bottom.y} ${bottom.x} ${leave} ${bottom.x} ${bottom.y}`;
+    }
     return [{ d, a: a.piece, b: b.piece, far: a.band !== b.band }];
   });
 }
 
 // layout says how high each stretch is and where its dots go, in a river of this width.
 export function layout(width, bands) {
-  const label = width > 400 ? 156 : 134, room = width - label - 8, middle = label + room / 2, dots = [];
+  const label = width > 400 ? 156 : 134, room = width - label - 8, middle = label + room / 2, dots = [], batches = [];
   let y = 0;
   const placed = bands.map(b => {
     const left = b.side ? middle + 26 : label + 10, per = Math.max(1, Math.floor((b.side ? label + room - left - 2 : room - 20) / step));
     const blocks = b.blocks.map(block => rowsOf(block, per)), lines = blocks.reduce((n, rows) => n + rows.length, 0);
-    const tall = Math.max(0, lines * step + (b.blocks.length - 1) * gap), height = b.folded ? folded : Math.max(b.least ?? 56, tall + 26);
-    let at = y + (height - tall) / 2 + step / 2, widest = 0;
+    // Leave room for the heading above a column of batch labels.
+    const heading = b.heading ?? 0;
+    const tall = Math.max(0, lines * step + (b.blocks.length - 1) * gap), height = b.folded ? folded : Math.max(b.least ?? 56, heading + tall + 26);
+    let at = y + (height + heading - tall) / 2 + step / 2, widest = 0;
+    const centers = [];
     for (const rows of blocks) {
+      centers.push(at - y + (rows.length - 1) * step / 2);
       for (const line of rows) {
         const start = b.side ? left + step / 2 : middle - (line.length - 1) * step / 2;
+        if (b.batches) batches.push({ y: at, right: start + (line.length - .5) * step });
         widest = Math.max(widest, line.length * step);
         line.forEach((dot, j) => dots.push({ ...dot, band: b.key, x: start + j * step, y: at, pool: b.bad ? "--bad-ground" : "--shoal" }));
         at += step;
       }
       at += gap;
     }
-    const band = { ...b, y, height, left, tall, widest, half: b.folded ? 6 : b.side ? 11 : Math.max(11, widest / 2 + 9) };
+    const band = { ...b, y, height, left, tall, widest, centers, half: b.folded ? 6 : b.side ? 11 : Math.max(11, widest / 2 + 9) };
     y += height;
     return band;
   });
-  return { bands: placed, dots, ties: tiesOf(dots), middle, height: y };
+  return { bands: placed, dots, ties: tiesOf(dots, batches), middle, height: y };
 }
 
 // banks draws the water, as wide as the dots on it.
