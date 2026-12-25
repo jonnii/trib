@@ -101,6 +101,11 @@ func simulate(t *testing.T, o simOptions) (w *world) {
 			from := time.Minute + time.Duration(pick(o.seed, "outage", i)%uint64(12*time.Minute))
 			w.outage = append(w.outage, outage{from, from + 30*time.Second + time.Duration(pick(o.seed, "lasts", i)%uint64(12*time.Minute))})
 		}
+		if *simReport != "" {
+			w.gitCosts = costTable{}
+			seedCosts.Store(dir, w.gitCosts)
+			defer seedCosts.Delete(dir)
+		}
 		if o.production {
 			w.staging, w.live = w.site("staging"), w.site("production")
 			defer w.staging.close()
@@ -542,22 +547,25 @@ func TestSimulation(t *testing.T) {
 		})
 		report = json.NewEncoder(f)
 	}
-	record := func(w *world) {
+	record := func(w *world, elapsed time.Duration) {
 		if report == nil {
 			return
 		}
 		err := report.Encode(struct {
 			Seed     uint64         `json:"seed"`
 			Counts   map[string]int `json:"counts"`
+			Elapsed  time.Duration  `json:"elapsed_ns"`
+			Git      costTable      `json:"git"`
 			Failures []string       `json:"failures,omitempty"`
-		}{w.seed, w.seen, w.wrong})
+		}{w.seed, w.seen, elapsed, w.gitCosts, w.wrong})
 		if err != nil {
 			t.Error(err)
 		}
 	}
 	if *simSeed != 0 {
+		began := time.Now()
 		w := simulate(t, simulation(*simSeed))
-		record(w)
+		record(w, time.Since(began))
 		fmt.Printf("%+v\n%v\n", w.simOptions, w.seen)
 		for _, wrong := range w.wrong {
 			t.Error(wrong)
@@ -593,9 +601,10 @@ func TestSimulation(t *testing.T) {
 			for seed, ok := next(); ok; seed, ok = next() {
 				began := time.Now()
 				w := simulate(t, simulation(seed))
-				t.Logf("seed %d took %s: %v", seed, time.Since(began).Round(time.Second/10), w.seen)
+				elapsed := time.Since(began)
+				t.Logf("seed %d took %s: %v", seed, elapsed.Round(time.Second/10), w.seen)
 				mu.Lock()
-				record(w)
+				record(w, elapsed)
 				if !w.cut {
 					simThrough.Store(true)
 					total["simulations"]++
