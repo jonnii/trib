@@ -12,7 +12,7 @@ const step = 18, sizes = [3, 4.25, 5.5], ring = 2.25, thick = 1.5, gap = 8, trun
 // Changes of up to this many lines are small, and up to that many middling.
 const small = 50, middling = 400;
 const mostFar = 8;
-const inks = { draft: ["--hollow"], review: ["--ink", true], back: ["--ink", true], aside: ["--ink", true], held: ["--water"], ready: ["--water", true], checking: ["--deep", true] };
+const inks = { draft: ["--hollow"], review: ["--ink", true], back: ["--ink", true], aside: ["--ink", true], held: ["--water"], ready: ["--water", true], checking: ["--water", true] };
 
 const svgNode = (tag, attributes) => {
   const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
@@ -204,7 +204,7 @@ export function drawFlow(svg, plan, lit, track, me) {
 // stop beside the commit that it is on its way to. Only what is running now is hatched,
 // and the hatching moves the way that the stage does.
 function laneNodes({ level, from, to, how, down }, x, branchAt, commits, spot) {
-  const at = i => spot(commits.find(l => i >= l.from && i <= l.to)), end = at(to) + stacked * down, color = how === "failed" ? "var(--bad)" : `var(--level-${level})`;
+  const at = i => spot(commits.find(l => i >= l.from && i <= l.to)), end = at(to) + stacked * down, color = how === "failed" ? "var(--bad)" : "var(--water)";
   const start = from == null ? end + 24 : at(from), up = Math.sign(end - start);
   const d = from == null ? `M${x} ${start}V${end}` : `M${branchAt} ${start}C${branchAt} ${start + 13 * up} ${x} ${start + 9 * up} ${x} ${start + 24 * up}V${end}`;
   const line = (stroke, width, more) => svgNode("path", { d, fill: "none", stroke, "stroke-width": width, ...more });

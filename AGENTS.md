@@ -109,6 +109,9 @@ of the states of `samples.js`. It also presses its way through that, see `compon
 The page of trib host has the same styles, so it opens that too, with what is in
 `internal/server/design/testdata`.
 
+What the page works out has small tests in `internal/server/*.test.mjs`. `node --test
+internal/server/*.test.mjs` is the quickest way to run them. `test:page` runs them in the browser.
+
 What several views draw goes in `internal/server/web/parts/`, a file for each part with its
 styles beside it. A part draws what it is given and knows nothing about queues or promotions.
 
@@ -116,8 +119,9 @@ The design rests on four things. Sizes, gaps and colors are variables at the top
 use those instead of new numbers.
 
 - **Contrast.** What people look for is large, bold or black, and what is said about it is small
-  and gray. Color has a meaning, so only the words that say what failed are red. Text has a
-  contrast of at least 4.5:1, and what people can press or type in at least 3:1.
+  and gray. Color has a meaning: blue is what is queued or running, or can be pressed. What is
+  done is gray, and what people use is black. Only the words that say what failed are red. Text
+  has a contrast of at least 4.5:1, and what people can press or type in at least 3:1.
 - **Repetition.** A line is a dot, a title, and below or beside it who and what happened, in
   every list. It takes one row where there is room, and two if somebody should read what it says.
   Draw it with `parts/line.js`. Only a promotion is a filled button.

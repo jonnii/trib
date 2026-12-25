@@ -189,7 +189,7 @@ const named = s => why(s)?.startsWith(`${s.name}: `) ? why(s) : why(s) && `${s.n
 function tagOf(s, n, data) {
   const e = s.environment, gate = s.name === gateOf(data).name;
   const clean = s.clean && !s.clean.failed?.length ? `${short(s.clean.commit)} also passed from nothing, ${age(since(s.clean.time))} ago.` : "";
-  const tag = (i, text, more) => ({ name: s.name, level: n, i, bad: troubled(s) && !gate, checks: s.checks, clean, ...more,
+  const tag = (i, text, more) => ({ name: s.name, level: n, live: isLive(data.stages, n), i, bad: troubled(s) && !gate, checks: s.checks, clean, ...more,
     text: text + (i >= data.commits.length && (e ? e.running : s.tagged) ? `, ${plural(i)} back` : "") });
   if (!e) {
     if (!s.tagged) return tag(Infinity, "nothing has passed yet");
@@ -351,3 +351,6 @@ function foldQuiet(rows, stages) {
   flush();
   return folded;
 }
+
+// isLive says whether a stage is the last one and runs somewhere, so that people use it.
+export const isLive = (stages, level) => level === stages.length - 1 && Boolean(stages[level].environment);

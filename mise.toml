@@ -69,8 +69,8 @@ description = "Run all Go tests"
 depends = ["test:engine", "test:packages"]
 
 [tasks."test:page"]
-description = "Open the page in Chromium and measure its contrast, sizes, edges and gaps"
-run = "go test -vet=off -count=1 -run '^TestPageDesign$' ./internal/server/design"
+description = "Run the page's own tests in Chromium, and measure its contrast, sizes, edges and gaps"
+run = "go test -vet=off -count=1 -run '^TestPage' ./internal/server/design"
 env = {TRIB_BROWSER = "find"}
 
 [tasks."test:scripts"]

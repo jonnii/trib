@@ -9,14 +9,9 @@ const poolOf = data => data.queue?.worker?.pool ?? null;
 // More than this at once is a number instead of a place for each job.
 const mostPlaces = 6;
 
-const levelOf = (data, kind) => data.stages.findIndex(s => s.name === kind);
 const waitingOf = pool => Object.values(pool.waiting ?? {}).reduce((a, b) => a + b, 0);
 
-function place(data, job) {
-  const n = el("i", job ? "place busy" : "place"), level = job ? levelOf(data, job.kind) : -1;
-  if (level >= 0) n.style.setProperty("--level", `var(--level-${level})`);
-  return n;
-}
+const place = job => el("i", job ? "place busy" : "place");
 
 // places says how busy the workers are, or nothing if the checks run where trib watch does.
 export function places(data) {
@@ -28,7 +23,7 @@ export function places(data) {
   const none = !more && !pool.workers.length && (pool.wanted == null || waiting), nobody = pool.workers.length && pool.no_taker?.length;
   const news = none ? "no workers" : nobody ? `none takes ${list(pool.no_taker)}` : waiting ? `${plural(waiting, "check")} waiting` : more ? `${more} starting` : "";
   const boxes = el("span", "places", ...room > mostPlaces ? [el("span", "detail", `${busy} of ${room} busy`)]
-    : pool.workers.map(w => el("span", "worker", ...Array.from({ length: w.most }, (_, i) => place(data, w.jobs?.[i])))));
+    : pool.workers.map(w => el("span", "worker", ...Array.from({ length: w.most }, (_, i) => place(w.jobs?.[i])))));
   boxes.setAttribute("role", "img");
   boxes.setAttribute("aria-label", `${plural(pool.workers.length, "worker")}, ${busy} of ${room} places busy`);
   return [pool.workers.length ? boxes : null, news ? el("span", none || nobody ? "detail trouble" : "detail", news) : null];
@@ -43,7 +38,7 @@ function what(data, job) {
 }
 
 function jobLine(data, job, runs) {
-  return line("li", { sign: place(data, runs ? job : null), title: [printedBy(job.check, job.tape), job.kind !== job.check ? el("span", "detail", ` for ${job.kind}`) : null],
+  return line("li", { sign: place(runs ? job : null), title: [printedBy(job.check, job.tape), job.kind !== job.check ? el("span", "detail", ` for ${job.kind}`) : null],
     by: what(data, job), time: length(Math.max(1, Math.floor(since(job.since)))), loud: true });
 }
 
