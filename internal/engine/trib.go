@@ -375,6 +375,9 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 	if land && (t.together > 1 || t.ahead) {
 		queue.groups = &groups{lander: queue, most: max(t.together, 1), ahead: t.ahead, ctx: ctx, done: make(bell, 1)}
 		defer queue.groups.drop()
+		if p, ok := t.backend.(*Pool); ok {
+			p.tries(queue.groups.most)
+		}
 	}
 	// Without landing, whoever sets up workers still has to see whether they are there.
 	if _, pool := t.backend.(*Pool); remote && (land || pool) {
