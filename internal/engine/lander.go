@@ -69,6 +69,23 @@ type lander struct {
 	clashes map[string][]string // where two pieces of work conflict, by both
 }
 
+// restoreQueue claims the queue before reading it so a retiring watcher
+// cannot add another verdict. Missing or unreadable reports leave work
+// eligible for another try. Even an empty queue needs its first publication.
+func (l *lander) restoreQueue(ctx context.Context) error {
+	ref := protocol.Queue + l.branch
+	if err := l.events.claim(ctx, strings.TrimPrefix(ref, protocol.Root)); err != nil {
+		return err
+	}
+	var previous *QueueReport
+	if err := l.events.readClaimed(l.repo, ref, &previous); err == nil && previous != nil {
+		l.report = *previous
+		data, _ := json.Marshal(l.report)
+		l.published = string(data)
+	}
+	return nil
+}
+
 // next lands the oldest work in the queue, or hands it back. It reports whether
 // it dealt with any, in which case there may be more.
 func (l *lander) next(ctx context.Context, ref string) (busy bool, err error) {
@@ -79,17 +96,10 @@ func (l *lander) next(ctx context.Context, ref string) (busy bool, err error) {
 				l.live.open(l.repo, stage.Name, true)
 			}
 		}
-		// Remember what an earlier process handed back. If its report can't be
-		// read, the worst that happens is that the work is tried again.
-		// Claim it first, so that an earlier process that is still about to end can't add to
-		// it once this has read it.
-		if err := l.events.claim(ctx, strings.TrimPrefix(protocol.Queue, protocol.Root)+l.branch); err != nil {
+		if err := l.restoreQueue(ctx); err != nil {
 			return false, err
 		}
-		l.events.takeOver(ctx, l.repo, protocol.Queue+l.branch, &l.report)
-		data, _ := json.Marshal(l.report)
-		l.published = string(data)
-		l.report.RequestRefs, l.report.RequestBranches, l.report.Groups = true, true, nil
+		l.report.Groups = nil
 		if s := l.report.Stopped; s != nil {
 			s.Next, s.Tries = time.Now(), 0 // this may be another machine
 		}

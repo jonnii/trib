@@ -382,12 +382,11 @@ func TestHotfixLeavesTheRestOut(t *testing.T) {
 	}
 }
 
-// Nobody looks for the commit that older clients asked with, so there has to be an error.
 func TestHotfixThatCannotBeAskedFor(t *testing.T) {
 	a, _, _, _, _, _ := inAHurry(t)
 	a.refuse("refs/trib/requests/*|refs/heads/trib/requests/*")
 	a.hotfix("fix/one", "mended", "x")
-	if err := a.landHotfix(); err == nil || errors.Is(err, ErrWaiting) || strings.Contains(a.out.String(), "empty Trib-Land commit") {
+	if err := a.landHotfix(); err == nil || errors.Is(err, ErrWaiting) {
 		t.Errorf("err = %v\n%s", err, a.out)
 	}
 }

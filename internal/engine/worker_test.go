@@ -27,7 +27,7 @@ func TestWorkerHeartbeat(t *testing.T) {
 	defer stop()
 	eventually(t, "idle heartbeat", func() bool {
 		w := a.queued().Worker
-		return w != nil && w.State == "online" && strings.Contains(w.Summary(), "request-refs, request-branches")
+		return w != nil && w.State == "online" && strings.Contains(w.Summary(), "progressive-stacks, branches-go-on")
 	})
 	now := time.Now()
 	checks := []CheckStatus{{Name: "test", State: "running", Started: &now, TypicalSeconds: 12}}

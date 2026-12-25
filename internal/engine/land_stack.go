@@ -281,18 +281,9 @@ func (t *Trib) stackMayLand(ref, target string, plan adapter.StackPlan) error {
 // handOverMembers hands over the top of a stack, unless it is in line already.
 func (t *Trib) handOverMembers(ctx context.Context, ref, target, title string, members []adapter.StackMember) error {
 	top := members[len(members)-1]
-	markers, err := t.repo.markers(target)
-	if err != nil {
+	m, returned, err := t.repo.requestStatus(target, top.Branch, top.Commit)
+	if err != nil || m.id != "" && !returned {
 		return err
-	}
-	if m, ok := requestFor(markers, top.Branch, top.Commit); ok {
-		var rep QueueReport
-		if err := t.repo.readReport(protocol.Queue+target, &rep); err != nil {
-			return err
-		}
-		if verdict(rep.Returned, RequestID(m.id)) == nil {
-			return nil
-		}
 	}
 	if title == "" {
 		title = fmt.Sprintf("Land %s (%d pull requests)", top.Branch, len(members))
@@ -360,19 +351,9 @@ func (t *Trib) handOverCombined(ctx context.Context, ref, target, title string, 
 	} else if remote != c.Commit {
 		return errors.New("the branch of the combined pull request has changed or disappeared")
 	}
-	markers, err := t.repo.markers(target)
-	if err != nil {
+	m, returned, err := t.repo.requestStatus(target, c.Branch, c.Commit)
+	if err != nil || m.id != "" && !returned {
 		return err
-	}
-	m, ok := requestFor(markers, c.Branch, c.Commit)
-	if ok {
-		var rep QueueReport
-		if err := t.repo.readReport(protocol.Queue+target, &rep); err != nil {
-			return err
-		}
-		if verdict(rep.Returned, RequestID(m.id)) == nil {
-			return nil
-		}
 	}
 	if title == "" {
 		title = fmt.Sprintf("Land #%d (%d pull requests)", c.Number, len(plan.Members))

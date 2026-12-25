@@ -438,11 +438,7 @@ func (t *Trib) Prioritize(ctx context.Context, target, branch string, p Priority
 		fmt.Fprintf(t.out, "%s is already on %s\n", branch, target)
 		return nil
 	}
-	work, err := t.repo.work(ref, head)
-	if err != nil {
-		return err
-	}
-	m, _, err := t.repo.pending(target, branch, work)
+	m, _, err := t.repo.requestStatus(target, branch, head)
 	if err != nil {
 		return err
 	}

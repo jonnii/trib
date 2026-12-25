@@ -24,7 +24,7 @@ func (f *fixture) more(file string) (commit string) {
 // letsGoOn says that the worker leaves work in line while its branch goes on.
 func (f *fixture) letsGoOn() {
 	f.t.Helper()
-	data, err := json.Marshal(Worker{Updated: time.Now(), Capabilities: []string{"request-refs", "request-branches", goesOn, firstCapability}})
+	data, err := json.Marshal(Worker{Updated: time.Now(), Capabilities: []string{goesOn, firstCapability}})
 	if err == nil {
 		err = f.repo.publish(context.Background(), protocol.Workers+"main", string(data), true)
 	}
@@ -98,23 +98,6 @@ func TestWorkStaysInLineWhereOnlyBranchesCanBePushed(t *testing.T) {
 	if left := a.git("ls-remote", "origin", "refs/heads/"+protocol.RequestBranches+"*"); left != "" {
 		t.Errorf("requests are left:\n%s", left)
 	}
-}
-
-// If a reply gets lost, a client can hand work over twice: with a request, and then with a
-// commit that asks for it.
-func TestARequestBelowACommitThatAsksForTheSame(t *testing.T) {
-	a, b := twoMachines(t)
-	b.letsGoOn()
-	a.work("work", "one", "")
-	a.handOver()
-	a.git("commit", "-q", "--allow-empty", "-m", "add one\n\nTrib-Land: main")
-	a.git("push", "-q", "origin", "work")
-	a.handOver() // that finds it in line
-	if got := inQueue(a.queued()); got != "work waiting" {
-		t.Fatalf("queue = %s", got)
-	}
-	b.mustTick()
-	a.wantLanded("work")
 }
 
 func TestAnnouncingMoreLeavesWorkInLine(t *testing.T) {

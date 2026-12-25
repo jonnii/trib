@@ -53,7 +53,7 @@ func (t *Trib) Land(ctx context.Context, target string, opts LandOptions) error 
 	}
 	t.tellCameBack(t.out, target, branch)
 	if !opts.Again && opts.Title == "" {
-		if back, err := t.repo.returned(target, branch, head); err != nil {
+		if _, back, err := t.repo.requestStatus(target, branch, head); err != nil {
 			return err
 		} else if back {
 			_, err := t.answer(ctx, target, branch, head, newLandProgress(io.Discard), true)
