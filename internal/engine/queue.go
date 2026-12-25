@@ -248,11 +248,12 @@ func (t *Trib) queue(branch, head string) (*Queue, error) {
 // A waiting client needs the same order, verdicts and instructions as status,
 // but never displays past landings or a catalogue of unfinished branches.
 func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
-	requests, err := t.repo.requests(branch, head)
+	scan, err := t.repo.scan(branch, head)
 	if err != nil {
 		return nil, err
 	}
-	u, err := t.repo.unlanded(branch, head, requests)
+	requests := scan.requests
+	u, err := t.repo.indexTips(branch, head, scan)
 	if err != nil {
 		return nil, err
 	}

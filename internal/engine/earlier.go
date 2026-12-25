@@ -38,6 +38,10 @@ func (r Repo) tipsFor(target, head string) ([]tip, error) {
 	if err != nil {
 		return nil, err
 	}
+	return r.includeEarlier(target, head, tips, markers)
+}
+
+func (r Repo) includeEarlier(target, head string, tips []tip, markers []marker) ([]tip, error) {
 	now := map[string]tip{}
 	for _, t := range tips {
 		now[t.branch] = t

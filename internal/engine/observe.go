@@ -247,15 +247,12 @@ func (o *observer) arrived(from, to string) (events []Event, err error) {
 
 // changed says what happened on branches with work, going by what was on them before.
 func (o *observer) changed(before, handed map[string]string, head string, first bool) (events []Event, err error) {
-	tips, err := o.repo.tips(head)
+	scan, err := o.repo.scan(o.branch, head)
 	if err != nil {
 		return nil, err
 	}
-	requests, err := o.repo.requests(o.branch, head)
-	if err != nil {
-		return nil, err
-	}
-	u, err := o.repo.unlanded(o.branch, head, requests)
+	requests := scan.requests
+	u, err := o.repo.indexTips(o.branch, head, scan)
 	if err != nil {
 		return nil, err
 	}
@@ -264,8 +261,8 @@ func (o *observer) changed(before, handed map[string]string, head string, first 
 		asks[q.Branch+" "+q.SHA] = q
 	}
 	gone := maps.Clone(before)
-	for _, tip := range tips {
-		if tip.branch == o.branch {
+	for _, tip := range scan.tips {
+		if tip.of != "" || tip.branch == o.branch {
 			continue
 		}
 		delete(gone, tip.branch)
