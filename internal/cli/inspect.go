@@ -80,6 +80,9 @@ func inspectCommand(ctx context.Context, flags *flag.FlagSet, args []string) err
 			return writeTimes(os.Stdout, snapshot)
 		}
 		if asJSON {
+			if err := t.MeasureDials(ref, snapshot); err != nil {
+				return err
+			}
 			return writeJSON(os.Stdout, snapshot)
 		}
 		if local := engine.LocalChecks(); local != "" {

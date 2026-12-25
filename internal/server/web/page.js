@@ -6,6 +6,8 @@ import { act, offers, open as openPromotion, shownCommit, view as viewPromotion 
 import { strandedFixes } from "./hotfixes.js";
 import { logOf, shows } from "./log.js";
 import * as output from "./output.js";
+import { dialsOf } from "./dials.js";
+import { dials as drawDials } from "./parts/dials.js";
 import { headline as drawHeadline } from "./parts/headline.js";
 import { askedShort, asks, offered, offeredShort, put, row, times } from "./parts.js";
 import { drawStream, tipOf, upperOf } from "./stream.js";
@@ -205,8 +207,10 @@ function draw() {
   const h = headline(data);
   $("state").className = h.bad ? "bad" : "";
   put($("state"), drawHeadline(h));
+  const measures = drawDials(dialsOf(data));
+  put($("dials"), measures.length ? [el("ul", "dials", ...measures)] : []);
   colorLevels($("work"), data.stages);
-  drawWork(h.bad);
+  drawWork(h.bad && !h.slow);
   put($("times"), times(data));
   $("more").hidden = !$("times").children.length;
   if (arrived) return;

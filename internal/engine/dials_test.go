@@ -1,0 +1,246 @@
+package engine
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// day makes up the events of a branch, by the minute.
+type day struct {
+	events []Event
+	runs   int
+}
+
+var midnight = time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
+
+func minute(m float64) time.Time { return midnight.Add(time.Duration(m * float64(time.Minute))) }
+
+func (d *day) add(m float64, e Event) {
+	e.Time = minute(m)
+	d.events = append(d.events, e)
+}
+
+func (d *day) hand(m float64, name string) {
+	d.add(m, Event{Kind: WorkHandedOver, Branch: name, Commit: name + "-sha"})
+}
+
+// land has work land together, after checks that took so long, in minutes.
+func (d *day) land(m, checks float64, names ...string) {
+	d.runs++
+	run := fmt.Sprint("run", d.runs)
+	if checks > 0 {
+		d.add(m, Event{Kind: CheckPassed, Run: run, Check: "test", Branch: names[0], Seconds: checks * 60})
+	}
+	for _, name := range names {
+		d.add(m, Event{Kind: WorkLanded, Run: run, Branch: name, Commit: "landing-" + name})
+	}
+}
+
+func (d *day) fail(m float64, checks ...string) {
+	d.add(m, Event{Kind: RunEnded, State: "failed", Checks: checks})
+}
+
+func (d *day) ready(m float64) {
+	for _, stage := range []string{"soak", "staging"} {
+		d.add(m, Event{Kind: StagePassed, Stage: stage, Commit: fmt.Sprint("at", m)})
+	}
+}
+
+// humming is five hours in which work lands every 10 minutes, 5 after it was handed over.
+func humming() *day {
+	d := &day{}
+	for m := 0.0; m < 300; m += 10 {
+		name := fmt.Sprint("work", m)
+		d.hand(m, name)
+		d.land(m+5, 3, name)
+		d.ready(m + 8)
+	}
+	return d
+}
+
+func (d *day) at(m float64, requests ...Request) map[DialName]Dial {
+	slices.SortStableFunc(d.events, func(a, b Event) int { return a.Time.Compare(b.Time) })
+	f := flowOf(d.events, []string{"soak", "staging"})
+	f.settle(requests)
+	all := map[DialName]Dial{}
+	for _, dial := range f.dials(minute(m), true) {
+		all[dial.Name] = dial
+	}
+	return all
+}
+
+func waits(m float64, name string) Request {
+	return Request{Branch: name, SHA: name + "-sha", State: QueueStateWaiting, Time: minute(m)}
+}
+
+func wantDial(t *testing.T, d Dial, value, limit float64, since float64, why string) {
+	t.Helper()
+	if d.Value == nil || *d.Value != value || d.Limit != limit || d.Off != (since >= 0) || d.Off && !d.Since.Equal(minute(since)) || !strings.Contains(d.Why, why) || why == "" && d.Why != "" {
+		got := "nothing"
+		if d.Value != nil {
+			got = fmt.Sprint(*d.Value)
+		}
+		t.Errorf("%s: %s of %v, off %v since %v, because %q; want %v of %v since minute %v", d.Name, got, d.Limit, d.Off, d.Since, d.Why, value, limit, since)
+	}
+}
+
+const fine = -1
+
+func TestDialsAreQuietWhenAllIsWell(t *testing.T) {
+	all := humming().at(300)
+	wantDial(t, all[DialLanding], 0, 900, fine, "")
+	wantDial(t, all[DialWait], 300, 450, fine, "")
+	wantDial(t, all[DialChecks], 180, 270, fine, "")
+	wantDial(t, all[DialFirst], 6, 5, fine, "")
+	wantDial(t, all[DialReady], 0, 1800, fine, "")
+}
+
+func TestDialsAreQuietWhenNothingHappens(t *testing.T) {
+	all := humming().at(700)
+	for name, d := range all {
+		if d.Off {
+			t.Errorf("%s is off", name)
+		}
+	}
+	if all[DialWait].Value != nil || all[DialChecks].Value != nil || all[DialFirst].Value != nil {
+		t.Errorf("measured what didn't happen: %+v", all)
+	}
+}
+
+func TestDialsShowThatNothingLands(t *testing.T) {
+	d := humming()
+	d.hand(296, "stuck")
+	for m := 300.0; m < 320; m += 2 {
+		d.add(m, Event{Kind: LandingStuck, Why: "context canceled"})
+		d.fail(m, "test", "vet")
+	}
+	// Set aside because of its checks, it still waits to land.
+	d.add(318, Event{Kind: WorkHeld, Branch: "stuck", Commit: "stuck-sha", Checks: []string{"test"}})
+	q := waits(296, "stuck")
+	q.State, q.Checks = QueueStateHeld, []string{"test"}
+	all := d.at(320, q)
+	wantDial(t, all[DialLanding], 24*60, 900, 296, "10 times so far. It says “context canceled”")
+	wantDial(t, all[DialWait], 24*60, 450, 304, "10 of the last 10 runs failed")
+	wantDial(t, all[DialFirst], 0, 7, 304, "test failed in 10 of the 10")
+}
+
+func TestDialsShowALongQueue(t *testing.T) {
+	d := humming()
+	var line []Request
+	for i := range 12 {
+		name := fmt.Sprint("late", i)
+		d.hand(300, name)
+		if i < 4 {
+			d.land(305+5*float64(i), 3, name)
+		} else {
+			line = append(line, waits(300, name))
+		}
+	}
+	all := d.at(321, line...)
+	wantDial(t, all[DialLanding], 60, 900, fine, "")
+	wantDial(t, all[DialWait], 21*60, 450, 308, "landed one piece each, while up to 12 waited")
+}
+
+func TestDialsShowSlowChecks(t *testing.T) {
+	d := humming()
+	for m := 300.0; m < 360; m += 10 {
+		name := fmt.Sprint("work", m)
+		d.hand(m, name)
+		d.land(m+6, 5, name)
+	}
+	wantDial(t, d.at(360)[DialChecks], 300, 270, 335, "test takes 5m0s, and usually 3m0s")
+}
+
+func TestDialsShowThatNoVersionIsReady(t *testing.T) {
+	d := humming()
+	for m := 300.0; m < 340; m += 10 {
+		name := fmt.Sprint("work", m)
+		d.hand(m, name)
+		d.land(m+5, 3, name)
+		d.add(m+7, Event{Kind: StageFailed, Stage: "soak"})
+	}
+	wantDial(t, d.at(340)[DialReady], 42*60, 1800, 298, "soak failed 4 times")
+	// After a quiet night it counts from the first that landed.
+	d = humming()
+	d.hand(700, "morning")
+	d.land(705, 3, "morning")
+	wantDial(t, d.at(710)[DialReady], 5*60, 1800, fine, "")
+}
+
+func TestDialsDontCountHeldWork(t *testing.T) {
+	d := humming()
+	d.hand(300, "asks")
+	d.add(301, Event{Kind: WorkHeld, Branch: "asks", Commit: "asks-sha", Why: "needs a person's approval"})
+	held := waits(300, "asks")
+	held.State = QueueStateHeld
+	wantDial(t, d.at(340, held)[DialLanding], 0, 900, fine, "")
+	d.add(340, Event{Kind: WorkReleased, Branch: "asks", Commit: "asks-sha"})
+	d.land(342, 0, "asks")
+	if landed := flowOf(d.events, nil).landed; landed[len(landed)-1].takes != 3*time.Minute {
+		t.Errorf("waited %v", landed[len(landed)-1].takes)
+	}
+}
+
+func TestDialsFollowABranchThatGoesOn(t *testing.T) {
+	d := humming()
+	d.add(300, Event{Kind: WorkHandedOver, Branch: "on", Commit: "0123456789"})
+	d.add(302, Event{Kind: WorkHandedOver, Branch: "on", Commit: "abcdef0123"})
+	d.land(303, 3, "on@01234567")
+	f := flowOf(d.events, nil)
+	if w := f.waiting(minute(304)); len(w) != 1 || w[0] != 2*time.Minute {
+		t.Errorf("in line: %v", w)
+	}
+	// Landing the newest takes all that it is made of along.
+	d.add(305, Event{Kind: WorkHandedOver, Branch: "on", Commit: "ffffff0123"})
+	d.land(306, 3, "on")
+	if w := flowOf(d.events, nil).waiting(minute(307)); len(w) != 0 {
+		t.Errorf("in line: %v", w)
+	}
+}
+
+func TestDialsNeedToKnowWhatIsUsual(t *testing.T) {
+	d := &day{}
+	d.hand(0, "first")
+	d.land(50, 40, "first")
+	all := d.at(55)
+	for _, name := range []DialName{DialWait, DialChecks} {
+		if all[name].Limit != 0 || all[name].Off || all[name].Value == nil {
+			t.Errorf("%+v", all[name])
+		}
+	}
+}
+
+func TestStagesBeforePeople(t *testing.T) {
+	c := &Config{Stages: []Stage{{Name: "fast"}, {Name: "soak"}, {Name: "staging", Environment: "s"}, {Name: "production", Environment: "p"}}}
+	if got := beforePeople(c); !slices.Equal(got, []string{"soak", "staging"}) {
+		t.Error(got)
+	}
+	c.Stages = c.Stages[:2]
+	if got := beforePeople(c); got != nil {
+		t.Error(got)
+	}
+}
+
+func TestMeasureDials(t *testing.T) {
+	a, b := twoMachines(t)
+	s, err := a.Snapshot(t.Context(), "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.MeasureDials("main", s) != nil || s.Dials != nil {
+		t.Fatalf("%+v", s.Dials)
+	}
+	a.onTop("work", "origin/main", "one")
+	a.handOver()
+	b.watch()
+	eventually(t, "it is written down", func() bool { return slices.Contains(a.happened(), WorkLanded+" work") })
+	if s, err = a.Snapshot(t.Context(), "main"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.MeasureDials("main", s); err != nil || len(s.Dials) != 4 || s.Dials[0].Off || s.Dials[1].Value == nil {
+		t.Fatalf("%+v %v", s.Dials, err)
+	}
+}

@@ -1,3 +1,4 @@
+@import "parts/dials.css";
 @import "parts/headline.css";
 @import "parts/line.css";
 :root {
@@ -66,6 +67,9 @@ h1 { flex: 1; font-size: var(--body); }
 #state.bad h2 { color: var(--bad); }
 a { color: var(--link); }
 :focus-visible { outline: 2px solid var(--water); outline-offset: 2px; }
+
+#dials { container-type: inline-size; margin-top: 1rem; }
+#dials:empty { display: none; }
 
 /* What can be promoted, and from where. */
 #offers { margin-top: var(--apart); }

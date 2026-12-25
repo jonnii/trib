@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {} });
+const { dialsOf, took, verdict } = await import("./web/dials.js");
+const { headline } = await import("./web/rows.js");
+const { states } = await import("./web/components/samples.js");
+const named = (data, name) => dialsOf(data).find(d => d.name === name);
+
+test("times are as exact as somebody needs them", () => {
+  assert.deepEqual([0, 42, 60, 287, 1053, 3600, 5000, 187200].map(took), ["0s", "42s", "1m", "4m 47s", "17m", "1h", "1h 23m", "2d"]);
+});
+
+test("a dial has its normal range, and says more only if it is off", () => {
+  const d = named(states.healthy(), "Time to land");
+  assert.deepEqual([d.value, d.off, d.normal, d.from, d.to, d.why], ["4m 47s", false, "up to 8m", 0, .4, ""]);
+  assert.ok(d.at < d.to);
+  const slow = named(states.slow(), "Time to land");
+  assert.ok(slow.off && slow.at > slow.to);
+  assert.match(slow.why, /^Normal is up to 8m\. Likely why: The last 6 runs/);
+});
+
+test("a count has its normal range at the upper end", () => {
+  const d = named(states.healthy(), "Landed on the first try");
+  assert.deepEqual([d.value, d.normal, d.from, d.to, d.at], ["9 of 10", "7 of 10 or more", .7, 1, .9]);
+});
+
+test("what wasn’t measured has no needle, and what isn’t known yet no range", () => {
+  const idle = named(states.idle(), "Time to land"), young = named(states.young(), "Time to land");
+  assert.deepEqual([idle.value, idle.at], ["nothing lately", null]);
+  assert.deepEqual([young.value, young.at, young.to, young.normal], ["1m 35s", null, 0, ""]);
+});
+
+test("the headline names the worst of them, unless main is broken", () => {
+  assert.equal(headline(states.healthy()).title, "Everything is running as it should");
+  const slow = headline(states.slow()), out = headline(states.outage());
+  assert.deepEqual([slow.title, slow.bad, slow.slow], ["Work waits longer than usual", true, true]);
+  assert.match(slow.text, /^Since /);
+  assert.equal(out.title, "Nothing is landing");
+  const broken = states.broken();
+  broken.dials = states.outage().dials;
+  assert.equal(headline(broken).title, "test failed on main");
+});
+
+test("without measures the page is as before", () => {
+  const data = { ...states.healthy(), dials: undefined };
+  assert.equal(verdict(data), null);
+  assert.deepEqual(dialsOf(data), []);
+  assert.equal(headline(data).title, "main is healthy");
+  assert.deepEqual(dialsOf({ dials: [{ name: "newer", value: 1 }] }), []);
+});

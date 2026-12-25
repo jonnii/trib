@@ -20,6 +20,8 @@ type Snapshot struct {
 	// Skipped has the settings in trib.yaml that trib watch is too old for and goes
 	// without. Whoever reads this can have a newer version that knows them.
 	Skipped []string `json:"skipped,omitempty"`
+	// Dials say whether work goes through as it should, once MeasureDials was asked.
+	Dials []Dial `json:"dials,omitempty"`
 }
 
 type Commit struct {

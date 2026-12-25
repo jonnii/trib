@@ -1272,7 +1272,24 @@ far each stage has got, what is being checked now, and what broke, and `trib sta
 Every part of the page is at http://127.0.0.1:7337/components/ too, drawn with made-up data, for
 people who change how it looks.
 
-The top of the page says how the branch is. Below that, the page lists what needs a person: pull requests to approve, commits left in
+The top of the page says how the branch is, with a dial for each thing that shows whether work
+goes through as it should. The thick part of a dial is its normal range. If all are in it, there is
+nothing to look at. One that isn't is red, and says since when and, if the events show it, why:
+
+- **Waiting for a landing:** nothing landed or was handed back for this long while work is in line.
+  Normal is up to 15 minutes, or three times what the checks usually take if that is longer.
+- **Time to land:** the median of the last hour, or of the work still in line if that waits longer.
+- **Checks take:** the longest check of a run that landed, as the median of the last hour.
+- **Landed on the first try:** of the last 10 runs in the last hour. Normal is 7 or more.
+- **Newest version:** how long work has landed since a commit last passed all that comes before the
+  last environment. Normal is up to 30 minutes.
+
+For the second and third, normal is up to one and a half times the usual of the last day, and at
+least a minute more than that. trib needs three hours with landings to know what is usual. Work that is held for
+an approval or for other work doesn't count, and nothing is off just because nobody hands over work.
+`trib status -json` has them as `dials`.
+
+Below that, the page lists what needs a person: pull requests to approve, commits left in
 quarantine, and work that was handed back and that nobody touched for three hours. What holds
 up the most other work comes first.
 
