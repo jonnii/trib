@@ -52,14 +52,14 @@ func TestLandingACombinedStack(t *testing.T) {
 			ctx := context.Background()
 			c, base := p.Combined, a.remoteMain()
 			a.plans(adapter.StackPlan{Combines: true, Members: p.Members}, p)
-			if err := a.landStack(StackSubmit); err == nil || !strings.Contains(err.Error(), combinedStacks) {
-				t.Fatalf("missing capability: %v", err)
+			if err := a.landStack(StackSubmit); err == nil || !strings.Contains(err.Error(), "needs an active trib watch -land") {
+				t.Fatalf("missing worker: %v", err)
 			}
-			if err := a.landStack(StackPreview); err != nil || !strings.Contains(a.out.String(), "not ready: update trib watch") {
+			if err := a.landStack(StackPreview); err != nil || !strings.Contains(a.out.String(), "not ready: stack landing needs an active trib watch -land") {
 				t.Fatalf("%v\n%s", err, a.out)
 			}
-			data, _ := json.Marshal(Worker{Capabilities: []string{combinedStacks}, Updated: time.Now()})
-			if err := b.repo.publish(ctx, protocol.Workers+"main", string(data), true); err != nil {
+			data := asJSON(t, Worker{Updated: time.Now()})
+			if err := b.repo.publish(ctx, protocol.Workers+"main", data, true); err != nil {
 				t.Fatal(err)
 			}
 			for range 2 {
@@ -125,7 +125,18 @@ func TestCombinedStackWhereOnlyBranchesCanBePushed(t *testing.T) {
 	a, b, plan, pulls := preparedStack(t)
 	c := plan.Combined
 	a.plans(adapter.StackPlan{Combines: true, Members: plan.Members}, plan)
-	data := asJSON(t, Worker{Capabilities: []string{combinedStacks}, Updated: time.Now()})
+	for _, worker := range []Worker{
+		{Updated: time.Now().Add(-quietAfter)},
+		{Updated: time.Now(), OnlyChecks: true},
+	} {
+		if err := b.repo.publish(t.Context(), protocol.Workers+"main", asJSON(t, worker), true); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.landStack(StackSubmit); err == nil || !strings.Contains(err.Error(), "needs an active trib watch -land") {
+			t.Fatalf("worker %+v: %v", worker, err)
+		}
+	}
+	data := asJSON(t, Worker{Updated: time.Now()})
 	if err := b.repo.publish(t.Context(), protocol.Workers+"main", data, true); err != nil {
 		t.Fatal(err)
 	}

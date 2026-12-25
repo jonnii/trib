@@ -225,10 +225,11 @@ func TestPuttingWorkFirstCanBeTakenBack(t *testing.T) {
 		if err := a.Prioritize(t.Context(), "main", "three", Priority{By: "Ann"}); err == nil || !strings.Contains(err.Error(), "isn't handed over") {
 			t.Errorf("err = %v", err)
 		}
-		if err := b.repo.publish(t.Context(), protocol.Workers+"main", `{"capabilities": [], "updated": "2026-01-01T00:00:00Z"}`, true); err != nil {
+		report := asJSON(t, Worker{Updated: time.Now(), OnlyChecks: true})
+		if err := b.repo.publish(t.Context(), protocol.Workers+"main", report, true); err != nil {
 			t.Fatal(err)
 		}
-		if err := a.Prioritize(t.Context(), "main", "one", Priority{By: "Ann"}); err == nil || !strings.Contains(err.Error(), "doesn't know priorities") {
+		if err := a.Prioritize(t.Context(), "main", "one", Priority{By: "Ann"}); err == nil || !strings.Contains(err.Error(), "needs trib watch -land") {
 			t.Errorf("err = %v", err)
 		}
 	}, a, b)

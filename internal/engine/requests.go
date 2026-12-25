@@ -102,7 +102,7 @@ type submissionState struct {
 	target  git.BranchName
 	markers func() ([]marker, error)
 	report  func() (*QueueReport, error)
-	worker  func() (*Worker, error)
+	worker  func() (Worker, error)
 }
 
 func (r Repo) submissionState(target string) *submissionState {
@@ -113,10 +113,7 @@ func (r Repo) submissionState(target string) *submissionState {
 			var rep QueueReport
 			return &rep, r.readReport(protocol.Queue+target, &rep)
 		}),
-		worker: sync.OnceValues(func() (*Worker, error) {
-			var w Worker
-			return &w, r.readReport(protocol.Workers+target, &w)
-		}),
+		worker: sync.OnceValues(func() (Worker, error) { return r.readWorker(target) }),
 	}
 }
 

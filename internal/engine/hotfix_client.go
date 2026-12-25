@@ -4,11 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/jonnii/trib/internal/git"
-	"github.com/jonnii/trib/internal/protocol"
 )
 
 // HotfixOptions says how to hand a hotfix over.
@@ -29,12 +27,12 @@ func (t *Trib) LandHotfix(ctx context.Context, main, stage string, opts HotfixOp
 	if err != nil {
 		return err
 	}
-	var w Worker
-	if err := t.repo.readReport(protocol.Workers+main, &w); err != nil {
+	w, err := t.repo.readWorker(main)
+	if err != nil {
 		return err
 	}
-	if !slices.Contains(w.Capabilities, hotfixCapability) {
-		return errors.New("the trib watch that lands work here doesn't know hotfixes yet, so update that first")
+	if w.Updated.IsZero() || w.OnlyChecks {
+		return fmt.Errorf("hotfix landing needs a report from trib watch -land for %s", main)
 	}
 	head, err := t.repo.commit("HEAD")
 	if err != nil {

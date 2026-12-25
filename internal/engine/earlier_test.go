@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"strings"
 	"testing"
@@ -24,11 +23,8 @@ func (f *fixture) more(file string) (commit string) {
 // letsGoOn says that the worker leaves work in line while its branch goes on.
 func (f *fixture) letsGoOn() {
 	f.t.Helper()
-	data, err := json.Marshal(Worker{Updated: time.Now(), Capabilities: []string{goesOn, firstCapability}})
-	if err == nil {
-		err = f.repo.publish(context.Background(), protocol.Workers+"main", string(data), true)
-	}
-	if err != nil {
+	report := asJSON(f.t, Worker{Updated: time.Now(), Capabilities: []string{goesOn}})
+	if err := f.repo.publish(f.t.Context(), protocol.Workers+"main", report, true); err != nil {
 		f.t.Fatal(err)
 	}
 }

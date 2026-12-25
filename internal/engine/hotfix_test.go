@@ -391,6 +391,31 @@ func TestHotfixThatCannotBeAskedFor(t *testing.T) {
 	}
 }
 
+func TestHotfixNeedsAWatcherThatLands(t *testing.T) {
+	a, b, _, _, first := withDeploys(t)
+	a.git("push", "-q", "origin", first+":refs/tags/env/production")
+	a.hotfix("fix/one", "mended", "x")
+	opts := HotfixOptions{Wait: WaitOptions{NoWait: true}}
+	submit := func() error { return a.LandHotfix(t.Context(), "main", "production", opts) }
+	if err := submit(); err == nil || !strings.Contains(err.Error(), "needs a report from trib watch -land") {
+		t.Fatalf("missing worker: %v", err)
+	}
+	checksOnly := asJSON(t, Worker{Updated: time.Now(), OnlyChecks: true})
+	if err := b.repo.publish(t.Context(), protocol.Workers+"main", checksOnly, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := submit(); err == nil || !strings.Contains(err.Error(), "needs a report from trib watch -land") {
+		t.Fatalf("checks-only worker: %v", err)
+	}
+	quiet := asJSON(t, Worker{Updated: time.Now().Add(-quietAfter)})
+	if err := b.repo.publish(t.Context(), protocol.Workers+"main", quiet, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := submit(); err != nil {
+		t.Fatalf("quiet landing worker: %v", err)
+	}
+}
+
 func TestGoingBackDropsAHotfix(t *testing.T) {
 	a, _, _, production, first, _ := inAHurry(t)
 	a.hotfix("fix/one", "mended", "x")

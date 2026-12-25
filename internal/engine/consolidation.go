@@ -11,9 +11,6 @@ import (
 	"github.com/jonnii/trib/adapter"
 )
 
-// combinedStacks is what a worker says that can land one pull request with a whole stack.
-const combinedStacks = "combined-stacks"
-
 // checkCombined makes sure that a pull request with a whole stack in it is only that: a clean
 // merge of the top member into a commit of the target, where each member has the work of the
 // one below. What the request says about it is only a claim.

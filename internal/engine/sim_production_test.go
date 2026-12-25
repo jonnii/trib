@@ -286,7 +286,7 @@ func (c *client) hotfix(id string) {
 			if !c.redoFix(w) {
 				c.sleep(time.Minute, c.name)
 			}
-		case errors.Is(err, errNet), strings.Contains(said, errNet.Error()), strings.Contains(said, "doesn't know hotfixes yet"), strings.Contains(said, "once trib status says"):
+		case errors.Is(err, errNet), strings.Contains(said, errNet.Error()), strings.Contains(said, "hotfix landing needs a report"), strings.Contains(said, "once trib status says"):
 			c.sleep(time.Minute, c.name)
 		default:
 			c.fail("%s can't tell what to do about %s: %s", c.name, id, said)
