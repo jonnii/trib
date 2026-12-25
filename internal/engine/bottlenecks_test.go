@@ -124,6 +124,22 @@ func TestBottlenecksSplitTheWait(t *testing.T) {
 	}
 }
 
+func TestBottlenecksShowWorkThatPassedAndDidNotLand(t *testing.T) {
+	d := &day{}
+	d.hand(0, "a")
+	d.checked(0, "", []string{"a"}, []checkJob{job("test", 3)}) // passes beside another landing,
+	for i := range d.events {
+		if d.events[i].Kind == RunEnded { // which goes on for two more minutes
+			d.events[i].Time, d.events[i].State = minute(5), RunPassed
+		}
+	}
+	d.checked(6, runLanded, []string{"a"}, []checkJob{job("test", 4)})
+	b := d.bottlenecks(t, nil, BottleneckOptions{})
+	if l := b.Landing; l == nil || !near(l.Mean, 600) || !near(l.Checks, 180) || !near(l.Idle, 120) || !near(l.Line, 60) || !near(l.Again, 240) {
+		t.Errorf("%+v", l)
+	}
+}
+
 func TestBottlenecksLookAtTheNewestRuns(t *testing.T) {
 	d := &day{}
 	d.add(0, Event{Kind: CheckPassed, Run: "half gone", Check: "test", Stage: "fast", Seconds: 6000})
