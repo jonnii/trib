@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 func TestLikelyFiles(t *testing.T) {
@@ -44,10 +46,20 @@ func grouping(t *testing.T, settings string, files ...string) (a, b *fixture, g 
 	if err := b.run(); err != nil {
 		t.Fatal(err)
 	}
+	// The watcher starts with the whole queue already waiting. Publish
+	// its branches and request commits together so setup doesn't have
+	// to fetch and compare every new branch with all the earlier ones.
+	push := []string{"push", "-q", "--atomic", "origin"}
 	for i, file := range files {
-		a.work(fmt.Sprintf("work-%d", i), file, fmt.Sprint(i))
-		a.handOver()
+		branch := fmt.Sprintf("work-%d", i)
+		a.work(branch, file, fmt.Sprint(i))
+		id, err := a.repo.emptyCommit(t.Context(), branch, "add "+file+"\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		push = append(push, branch, id+":"+protocol.RequestPrefix("main")+branch)
 	}
+	a.git(push...)
 	b.git("fetch", "-q", "origin")
 	if err := b.repo.fetch(t.Context(), "main"); err != nil {
 		t.Fatal(err)
@@ -56,6 +68,9 @@ func grouping(t *testing.T, settings string, files ...string) (a, b *fixture, g 
 	waiting, err := b.repo.requests("main", b.git("rev-parse", "origin/main"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(waiting) != len(files) {
+		t.Fatalf("found %d requests, want %d", len(waiting), len(files))
 	}
 	return a, b, g, waiting
 }
