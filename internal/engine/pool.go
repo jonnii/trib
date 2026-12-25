@@ -44,6 +44,8 @@ type Pool struct {
 	warm      map[CheckName]string   // the worker that last ran a check
 	news      chan struct{}          // has something when status says something else than before
 	wanted    *int                   // how many workers there should be, if that changes
+	most      int                    // how many there can be, if that changes
+	batches   int                    // how many batches of work are tried at once
 }
 
 // An attemptID belongs to one assignment. Retrying a task gives it a new ID.

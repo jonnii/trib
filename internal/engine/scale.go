@@ -110,6 +110,7 @@ func (t *Trib) Scale(name string, scale Scale) error {
 	if !cfg.ValidName(name) {
 		return fmt.Errorf("-scale-with needs the name of an adapter, in lowercase letters, digits, - or _, and not %q", name)
 	}
+	pool.most = scale.Max
 	pool.scale = func(ctx context.Context) {
 		pool.keep(ctx, scale, func(want int) (adapter.WorkersAnswer, error) {
 			var answer adapter.WorkersAnswer

@@ -77,17 +77,17 @@ function progress(p) {
     p.quiet || p.dormant ? `no activity for ${age(since(p.at))}` : p.commits || !p.started ? `last active ${age(since(p.at))} ago` : ""].filter(Boolean).join(" · ");
 }
 
-const folderName = f => f === "." ? "top of the repository" : `${f}/`;
+export const folderName = f => f === "." ? "top of the repository" : `${f}/`;
 
 const approvalOf = stack => ({
   pending: "awaiting approval", consolidated: "approved together", individual: "approved individually",
 })[stack.approval];
 
-const sessionName = a => a.session ? `${a.name} · ${a.session}` : `${a.name} (session unknown)`;
+export const sessionName = a => a.session ? `${a.name} · ${a.session}` : `${a.name} (session unknown)`;
 
 // work draws a piece of work. As a step of a stack it has its number for a sign and says at the end
 // where it is, and its key is another one if it is listed as work elsewhere.
-function work(p, { step, end, elsewhere, holds, by } = {}) {
+export function work(p, { step, end, elsewhere, holds, by } = {}) {
   const track = el("button", "fold", view.track === p.name ? "Stop following" : "Follow branch");
   track.type = "button";
   track.dataset.track = p.name;
@@ -117,7 +117,7 @@ function work(p, { step, end, elsewhere, holds, by } = {}) {
 }
 
 const placeOf = p => p.ahead ? "checking ahead" : p.among ? "checking in parallel" : places[p.state];
-const places = { draft: "in progress", back: "handed back", review: "to approve", held: "held", ready: "queued", aside: "set aside", checking: "being checked" };
+export const places = { draft: "in progress", back: "handed back", review: "to approve", held: "held", ready: "queued", aside: "set aside", checking: "being checked" };
 
 // elsewhere says where the rest of a stack is.
 export function elsewhere(rest) {
@@ -260,7 +260,6 @@ export function matcher(text) {
 // the work that is listed under what needs a person.
 export function overview(upper, pieces, asked) {
   const of = closedOf(pieces);
-  if (view.by && pieces.length) return [el("h2", "", "Work"), ...grouped(pieces, view.by)];
   const rest = upper.toReversed().map(s => [s, lines(s.key, s.pieces.filter(p => p.group || !asked.has(p)), 3).filter(Boolean)]).filter(([, listed]) => listed.length);
   if (!of.length && !rest.length) return [];
   return [el("h2", "", "Work"),

@@ -184,6 +184,7 @@ export function view(data) {
       : el("p", pool.wanted == null || waiting ? "why trouble" : "none", "No workers are connected, so no checks run until one is."),
     waiting ? el("h3", "part", "Waiting for a worker", el("span", "detail", ` ${waiting}`)) : null,
     pool.no_taker?.length && pool.workers.length ? el("p", "why trouble", `No worker takes ${list(pool.no_taker)}, so ${pool.no_taker.length > 1 ? "those wait" : "that waits"} until one does.`) : null,
+    pool.crowded ? el("p", "why trouble", `trib tries up to ${pool.crowded} batches of work at once, but there can be only ${plural(pool.room, "worker")}, so they slow each other down. Lower -groups or allow more workers.`) : null,
     waiting ? el("ul", "jobs", ...named.map(j => jobLine(data, j, false))) : null,
     waiting > named.length ? el("p", "detail", `and ${waiting - named.length} more`) : null,
     working.length && pool.workers.length > mostApart ? el("h3", "part", "Running", el("span", "detail", ` ${busy}`)) : null,

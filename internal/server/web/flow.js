@@ -54,9 +54,10 @@ function tiesOf(dots, batches) {
     let d = a.y === b.y ? beside ? `M${a.x} ${a.y}H${b.x}` : `M${a.x} ${a.y}Q${(a.x + b.x) / 2} ${a.y - 15} ${b.x} ${b.y}` : `M${a.x} ${a.y}C${a.x} ${mid} ${b.x} ${mid} ${b.x} ${b.y}`;
     // A stack can skip entire batches. Route its line around those dots,
     // or an unrelated batch in the middle looks like part of the stack.
-    const between = batches.filter(row => row.y > Math.min(a.y, b.y) && row.y < Math.max(a.y, b.y));
+    // In a lane, only what is in that lane is in the way.
+    const between = batches.filter(row => (row.lane == null || row.lane === a.lane && row.lane === b.lane) && row.y > Math.min(a.y, b.y) && row.y < Math.max(a.y, b.y));
     if (between.length) {
-      const x = Math.max(...between.map(row => row.right)) + gap;
+      const x = Math.min(Math.max(...between.map(row => row.right)) + gap, ...between.map(row => row.most ?? Infinity));
       const [top, bottom] = a.y < b.y ? [a, b] : [b, a];
       const enter = between[0].y - step / 2, leave = between.at(-1).y + step / 2;
       d = `M${top.x} ${top.y}C${top.x} ${enter} ${x} ${top.y} ${x} ${enter}V${leave}C${x} ${bottom.y} ${bottom.x} ${leave} ${bottom.x} ${bottom.y}`;
@@ -65,11 +66,24 @@ function tiesOf(dots, batches) {
   });
 }
 
-// layout says how high each stretch is and where its dots go, in a river of this width.
-export function layout(width, bands) {
+// Lanes are at least this wide, and end this far above where the river narrows into the branch.
+const narrowest = 26, mouth = 30;
+
+// columnsOf gives each lane its part of the river. If there are more than fit, the last ones share one.
+function columnsOf(lanes, left, room) {
+  const most = Math.max(1, Math.floor(room / narrowest)), rest = lanes.slice(most - 1);
+  const shown = lanes.length <= most ? lanes : [...lanes.slice(0, most - 1), { rest, key: "", name: `${rest.length} more`, of: rest.flatMap(l => l.of) }];
+  return shown.map((l, i) => ({ ...l, left: left + i * room / shown.length, width: room / shown.length }));
+}
+
+// layout says how high each stretch is and where its dots go, in a river of this width that starts
+// this far down. With lanes, the river is as wide as it can be, and each dot is in its lane.
+export function layout(width, bands, { top = 0, lanes = [] } = {}) {
   const label = width > 400 ? 156 : 134, room = width - label - 8, middle = label + room / 2, dots = [], batches = [];
-  let y = 0;
+  const columns = lanes.length ? columnsOf(lanes, label, room) : [];
+  let y = top;
   const placed = bands.map(b => {
+    if (columns.length) return inLanes(b);
     const left = b.side ? middle + 26 : label + 10, per = Math.max(1, Math.floor((b.side ? label + room - left - 2 : room - 20) / step));
     const blocks = b.blocks.map(block => rowsOf(block, per)), lines = blocks.reduce((n, rows) => n + rows.length, 0);
     // Leave room for the heading above a column of batch labels.
@@ -92,12 +106,35 @@ export function layout(width, bands) {
     y += height;
     return band;
   });
-  return { bands: placed, dots, ties: tiesOf(dots, batches), middle, height: y };
+  if (columns.length) y += mouth;
+  return { bands: placed, columns, dots, ties: tiesOf(dots, batches), middle, height: y, mouth: columns.length ? mouth : 0 };
+
+  // inLanes places the dots of a stretch. Blocks stay apart from each other, across all lanes.
+  function inLanes(b) {
+    const per = Math.max(1, Math.floor((columns[0].width - 4) / step)), heading = b.heading ?? 0;
+    const blocks = b.blocks.map(block => columns.map(c => rowsOf(block.filter(p => c.of.includes(p)), per))), high = blocks.map(block => Math.max(1, ...block.map(rows => rows.length)));
+    const tall = blocks.length ? high.reduce((n, h) => n + h, 0) * step + (blocks.length - 1) * gap : 0, height = b.folded ? folded : Math.max(b.least ?? 56, heading + tall + 26);
+    let at = y + (height + heading - tall) / 2 + step / 2;
+    const centers = [];
+    blocks.forEach((block, n) => {
+      centers.push(at - y + (high[n] - 1) * step / 2);
+      block.forEach((rows, i) => rows.forEach((line, k) => {
+        batches.push({ lane: i, y: at + k * step, right: columns[i].left + (columns[i].width + line.length * step) / 2, most: columns[i].left + columns[i].width - 3 });
+        const start = columns[i].left + (columns[i].width - (line.length - 1) * step) / 2;
+        line.forEach((dot, j) => dots.push({ ...dot, lane: i, band: b.key, x: start + j * step, y: at + k * step, pool: b.bad ? "--bad-ground" : "--shoal" }));
+      }));
+      at += high[n] * step + gap;
+    });
+    const band = { ...b, side: false, y, height, tall, centers, half: room / 2 };
+    y += height;
+    return band;
+  }
 }
 
 // banks draws the water, as wide as the dots on it.
-function banks({ bands, middle: x, height }) {
+function banks({ bands, middle: x, height, mouth }) {
   const inset = b => b.folded ? 4 : 8, edge = [...bands.map(b => [b.y + inset(b), b.y + b.height - inset(b), b.half]), [height, height, trunk]];
+  if (mouth) edge.at(-2)[1] = height - mouth;
   const bend = (from, to, y1, y2) => `C${from} ${(y1 + y2) / 2} ${to} ${(y1 + y2) / 2} ${to} ${y2}`;
   let right = "", left = "";
   edge.forEach(([top, bottom, half], i) => {
@@ -135,8 +172,15 @@ export function drawFlow(svg, plan, lit, track, me) {
   const { bands, dots, ties, middle, log } = plan, branchAt = branchOf(plan), sideAt = branchAt + 16, water = [], commits = log.filter(l => !l.nowhere && !l.side);
   const spot = l => l.y + (l.labels ? 22 : 13), head = spot(commits[0]);
   const flow = (d, stroke, width, more) => water.push(svgNode("path", { d, fill: "none", stroke, "stroke-width": width, ...more }));
-  if (bands.length) {
+  if (bands.length && !plan.compact) {
     water.push(svgNode("path", { d: banks(plan), fill: "var(--shoal)" }));
+    if (plan.columns.length) {
+      const left = plan.columns[0].left, right = 2 * middle - left, end = plan.height - plan.mouth;
+      for (const b of bands.filter(b => b.bad)) for (const c of plan.columns.filter((_, i) => dots.some(d => d.band === b.key && d.lane === i)))
+        water.push(svgNode("rect", { x: c.left + 4, y: b.y + 6, width: c.width - 8, height: b.height - 12, rx: 8, fill: "var(--bad-ground)" }));
+      for (const c of plan.columns.slice(1)) flow(`M${c.left} ${bands[0].y}V${end}`, "var(--ground)", 2);
+      for (const b of bands.slice(1)) flow(`M${left} ${b.y}H${right}`, "var(--ground)", 2, { "stroke-dasharray": "2 4" });
+    }
     // It is level above the first labels, not behind them.
     const y = plan.height - 1, end = spot(log[0]) - 12, half = (y + end) / 2;
     flow(`M${middle} ${y}C${middle} ${half + 4} ${branchAt} ${half - 8} ${branchAt} ${end}V${head}`, "var(--shoal)", 2 * trunk);

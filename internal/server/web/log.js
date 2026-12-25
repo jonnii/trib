@@ -15,7 +15,8 @@ const doing = { stuck: "can’t be checked", quiet: "gone quiet" };
 // last stage that its commit has passed, or -1. Water is "bad" where the branch is broken.
 // Say is what being there means, for people who don't know the stages.
 // Labels with a next are where a stage is on its way to, as in lanes.js.
-export function logOf(data, me) {
+// What stands out is the commits of picked, or else those of the person me.
+export function logOf(data, me, picked) {
   const { commits, stages } = data, gate = gateOf(data), lanes = lanesOf(data), lines = [], at = new Map(), unknown = [];
   const label = (i, l) => at.set(i, [...at.get(i) ?? [], l]);
   const broken = gate && (gate.state === "failed" || outage(gate) != null && gate.behind > 0);
@@ -62,9 +63,10 @@ export function logOf(data, me) {
     at.set(h.base, at.get(h.base) ?? []);
     for (const f of h.fixes) if (f.in && place(f.in) >= 0) at.set(place(f.in), at.get(place(f.in)) ?? []);
   }
+  const owns = c => picked ? picked.includes(c) : Boolean(me) && personOf(c) === me;
   const mine = (from, to) => {
-    const n = me ? commits.slice(from, to + 1).filter(c => personOf(c) === me).length : 0;
-    return n ? `, ${n} by ${me}` : "";
+    const n = commits.slice(from, to + 1).filter(owns).length;
+    return n ? `, ${n} ${picked ? "of this session" : `by ${me}`}` : "";
   };
   const places = [...at.keys()].sort((a, b) => a - b), quarantine = openQuarantine(data);
   const left = quarantine ? quarantine.suspects.length : quarantineOf(data)?.out?.length ?? 0;
@@ -81,7 +83,7 @@ export function logOf(data, me) {
     for (let j = i + 1; j <= i + show; j++) lines.push({ key: `commit ${j}`, fixes: commits[j]?.hotfixes, sha: commits[j]?.sha, from: j, to: j, title: commits[j]?.title ?? "", level: level(j), water: water(j) });
     if (between > show) lines.push({ key: `more ${i}`, more: true, from: i + show + 1, to: i + between, title: `${between - show} more commits${mine(i + show + 1, i + between)}`, level: level(i + show + 1), water: water(i + show + 1) });
   });
-  for (const l of lines) l.mine = Boolean(me) && !l.more && Boolean(commits[l.from] ?? l.fix) && personOf(commits[l.from] ?? l.fix) === me;
+  for (const l of lines) l.mine = !l.more && Boolean(commits[l.from] ?? l.fix) && owns(commits[l.from] ?? l.fix);
   if (unknown.length) lines.push({ key: "nowhere", labels: unknown, title: "", nowhere: true });
   return lines;
 }
