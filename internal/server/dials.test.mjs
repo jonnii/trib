@@ -28,7 +28,7 @@ test("it says where the end of the range comes from", () => {
 });
 
 test("a count has its normal range at the upper end", () => {
-  const d = named(states.healthy(), "Landed on the first try");
+  const d = named(states.healthy(), "Runs that landed");
   assert.deepEqual([d.value, d.normal, d.from, d.to, d.at], ["9 of 10", "7 of 10 or more", .7, 1, .9]);
 });
 
@@ -58,6 +58,6 @@ test("without measures the page is as before", () => {
 });
 
 test("on a phone each has a short name and value, and the newest version is on time and not promoted", () => {
-  assert.deepEqual(dialsOf(states.healthy()).map(d => `${d.short} ${d.brief}`), ["Waiting 3m 14s", "To land 4m 47s", "Checks 3m 26s", "First try 9 of 10", "Version on time"]);
+  assert.deepEqual(dialsOf(states.healthy()).map(d => `${d.short} ${d.brief}`), ["Quiet 3m 14s", "To land 4m 47s", "Checks 3m 26s", "Landed 9 of 10", "Version on time"]);
   assert.deepEqual(dialsOf(states.idle()).map(d => d.brief).slice(0, 2), ["none", "–"]);
 });
