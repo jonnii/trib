@@ -399,9 +399,15 @@ last merge carries the evidence.
 
 If the work conflicts or a check fails, it is handed back: `trib land` prints why
 and exits with status 1, and the rest goes ahead. Fix the branch and run
-`trib land` again. To have another go with the same commits, for example because main was
-broken, run `trib land -again`. A check has to fail twice before trib hands work back for it, so
+`trib land` again: the branch keeps the place in line that it had. To have another go with
+the same commits, for example because main was broken, run `trib land -again`. A check has
+to fail twice before trib hands work back for it, so
 that a flaky one rarely does.
+
+Once a check has failed, nothing can land with it, so trib doesn't wait for the slow ones.
+The others get 10 more seconds, or as long as it took until then if that is more, so that
+you hear about whatever else fails as quickly. trib says which checks it stopped, since
+those may fail too.
 
 A [merge tool](ADAPTERS.md#merging) can settle some of the conflicts that git can't, before
 work is handed back for them. There is none unless `trib.yaml` names one.
@@ -501,6 +507,30 @@ an answer after 10 seconds or if the remote can't be reached. `trib commit` comp
 `main` unless you give it `-ref`. It leaves out branches begun with `trib hotfix`, and
 `trib land` doesn't warn about a hotfix or with `--stack`.
 
+### Putting a change first
+
+A change that keeps running into others, or that others wait for, can go before all of them:
+
+```
+$ trib prioritize -by "Ann" -why "a refactor keeps getting in its way" feat/batching
+```
+
+Without a branch it is about the current one, and hands that over if it wasn't yet. For any
+other, the work has to be handed over already. This only changes the order: the change still
+needs its checks and approvals.
+
+- It is tried next, with what it builds on and without the rest. If several were put first, they
+  go in the order in which that was asked.
+- Work that conflicts with it is held until it has landed, and handed back then if it still
+  conflicts. If such work is being checked at the time, trib stops that. Other work that is
+  being checked goes on and can land before it.
+- It stays first until it lands, also if it is handed back or changes. Conflicting work waits
+  an hour at most for a change that can't be tried, such as one that needs a fix or an approval.
+- `trib prioritize -undo feat/batching` gives it its old place back, and `trib drop` ends it too.
+
+`trib status` says what was put first, by whom, and what made way for it. `trib events` has it
+as well. Leave it to people to ask for this, since it costs everybody else.
+
 ### Previewing conflicts
 
 To look at any other time, and at all other work, commit and run `trib conflicts`. It compares
@@ -598,6 +628,40 @@ report, status shows `quiet`. A network outage can also interrupt reports.
 During landing, `trib land` and `trib status` show elapsed check times and the median
 of recent successful runs when at least three timings are available.
 
+### Testing several groups at once
+
+By default trib tries one batch at a time. `trib watch -land -groups 8` tries up to eight
+at once, the one that is landing included:
+
+- Work that changes the same files, or files that the same check declares, goes into one
+  group. Work that has nothing to do with each other is kept apart, unless all of it fits.
+- A group is filled oldest first with what merges cleanly. What doesn't waits for the next
+  round. The size of a change doesn't matter.
+- Nothing lands because a group passed. All the work that did is put together, and the
+  checks run on that before it lands. Those that saw the same files before don't run again.
+- A group that fails is split among the work that can be to blame, and the parts are
+  tried at once too. Groups get smaller while much of the work fails.
+- Work that fails by itself twice is handed back only if the same checks pass without it.
+  While the branch itself is broken, trib goes one step at a time, as it does without this.
+
+This needs machines: every group runs its own checks, so without more workers (or a
+higher `-jobs`) they only wait for each other. The batch that is landing goes first. In
+a test with 400 branches in line, 5% of them broken, and one check of 5 seconds, 11 landed
+in a minute with one batch at a time and 108 with eight groups, on four checks at once.
+
+### Testing the next batch before its turn
+
+`trib watch -land -workers ADDR -ahead` puts the next batch together while one is still
+being checked, and tests it on top of that one, as if it had landed already. If it does
+land, the next batch has a head start, or lands at once. If it doesn't, what was tried on
+top of it is given up, and that work starts again.
+
+So this only uses workers that landing leaves idle, and gives them back when something
+urgent comes. While more than a quarter of the last eight batches failed, trib doesn't do
+it. Nothing lands on a guess: the evidence only counts if main has exactly the files that
+the batch was tested on. It goes with `-groups` too, where one more group is tried on top of
+the batch that is landing.
+
 ### Trying a check ahead of time
 
 With a worker pool, `trib watch -land -workers ADDR -lookahead` can try one
@@ -682,9 +746,14 @@ Check `trib status` if a worker was already finishing the landing.
 ### Landing each branch separately
 
 Submit each branch of a stack with `trib land`. When the queue can see
-both requests, the parent lands first and the child waits for the next run. A child
-can't hide a failing parent by fixing it in the same batch. Independent branches
-can still land together. If a parent is handed back, fix it and resubmit it.
+both requests, it tests them in the same run, so a stack that passes lands in one go, each
+branch with a merge of its own and the parent first. If the checks fail, trib works its
+way up from the bottom: a child never lands without its parent, and waits while that is
+handed back or needs an approval. If a parent is handed back, fix it and resubmit it.
+
+As with any work that lands together, only the end result is tested. So a parent that would
+fail by itself can land if its child, in the same run, repairs it.
+
 If you rewrite or remove a parent that the worker saw in a waiting child,
 the child stays held while it includes the superseded commit. Restack the
 child and submit its new tip. In `trib status -json`, `blockedBy` names the
@@ -886,6 +955,10 @@ which never run a hotfix. An open pull request holds a hotfix like any other wor
 `trib promote production` then proposes the newest hotfix, and a person still decides. The page
 lists it beside what is ready from main.
 
+To show a hotfix on the page before there is anything to push, run `trib start` on its branch.
+That and `trib commit` put a `Trib-Hotfix-For: production` trailer in the commits of a branch that
+`trib hotfix` made. It only says what the work is, and changes nothing about how it lands.
+
 If there is no time for a check, a hotfix can skip it, with the reason:
 
 ```
@@ -999,7 +1072,8 @@ each worker runs, for how long, and what waits for one.
 
 A [hotfix](#hotfixes) is orange, on a line of its own beside the branch that starts at the
 commit that the environment had. The line joins the branch at the commit that brought the
-hotfix there, and is dotted while that is on its way. It is red if a person has to help.
+hotfix there, and is dotted while that is on its way. It is red if a person has to help. Work
+begun with `trib hotfix` is orange from the start, and so is its way through the queue to the branch.
 
 On wide screens the work is listed beside the river until you select something.
 On a phone, details open full screen with matching events below them.
@@ -1053,6 +1127,13 @@ don't know. `trib run` and `trib watch` write these down under `refs/trib/events
 and keep at least the last 5,000. A watcher that starts again finds out what others did in
 the meantime, but not what happened to checks while it wasn't there. The page shows the same
 beside the river.
+
+One go at landing some work is a run: the work goes on top of the branch, is checked once,
+and then it lands or it doesn't. Every event of a run has its id in `run`, and `base` has the
+commit it started on. If a run fails with several pieces of work, the ones it is split into
+name it in `from`. A run that lands nothing ends with `run-ended`, whose `state` says why.
+The merges that a run lands have its id in their `Trib-Landed` trailer. The page shows a run
+as one event, which opens to its work, its checks and what became of them.
 
 The events are where trib's state comes from. Each one also has what it changed about the
 queue, a stage or its promotions, so all of them together say how things are now. What is
@@ -1549,6 +1630,41 @@ flaky: trib-hook-tell-us is done
 What it runs is up to you. trib doesn't know or care whether that is a script, a service or
 an agent.
 
+### Saying how risky work is
+
+What makes a change risky is different for every team, so trib doesn't judge that. A program
+of yours can:
+
+```yaml
+hooks:
+  risk: rubric
+```
+
+trib then asks `trib-hook-rubric` about work that is handed over, once for each commit. Unlike
+the other hooks, this one has to answer. It gets one JSON object on its standard input, with
+up to 100 pieces of work, and starts in a clone that has the commits:
+
+```json
+{"version": 1, "event": "risk", "repo": "shop", "branch": "main", "head": "4f1c…",
+ "work": [{"commit": "9ab2…", "branch": "faster-checkout", "title": "Retry failed payments",
+           "author": "Kim", "files": ["payments/retry.go"]}]}
+```
+
+It prints what it makes of them:
+
+```json
+{"work": [{"commit": "9ab2…", "level": "high", "reason": "changes payments", "alone": true}]}
+```
+
+- `level` can be any short text, and `reason` is optional. `trib status` and the page show
+  them, and nothing else depends on them.
+- With `alone`, the work is tested by itself, so that it can't sink a batch of safer work if
+  it fails. It still lands by the same rules, and at the same place in line. With `-groups`
+  it can land along with others that passed, after the checks ran on all of that.
+- Work waits up to 10 seconds for its answer, and is then tested as usual. If the program
+  fails, isn't installed, takes over 2 minutes or leaves a commit out, that is what happens
+  too. After a failure trib says so in the log and asks again 5 minutes later.
+
 ## Fixing what broke
 
 With `trib watch -land -revert`, trib also takes the culprit out again:
@@ -1639,7 +1755,14 @@ whoever fixed it. The time starts when trib first sees a check fail.
 A check can fail because a disk is full or a service is down. Then every commit fails, and
 none of them is to blame. So before trib quarantines a commit, or hands work back for a
 failing check, it runs that check on a commit that passed before. If that fails too, twice,
-the line stops:
+the line stops.
+
+Work waits for that answer beside the line, and what is behind it gets checked meanwhile.
+`trib land` prints what failed right away. If several checks failed, trib only runs the one
+that is usually the quickest: if it passes, the work is to blame for that at least. It is
+also handed back once the same check passes for other work.
+
+When the line stops, `trib status` says so:
 
 ```
 $ trib status
@@ -1732,6 +1855,25 @@ tries. The log of the one that failed is kept.
 
 ## Developing trib
 
+Install [mise](https://mise.jdx.dev), review and trust this checkout with
+`mise trust`, then run `mise install` for the pinned Go and golangci-lint.
+Run `mise tasks` to list the tasks. Use `mise run check` to check your working
+tree before staging. Keep using `script/trib commit` to verify the staged files
+and record evidence.
+
+| Command | What it does |
+| --- | --- |
+| `mise run build` | Build the CLI and adapters in `.bin/` |
+| `mise run compile` | Compile all packages without writing binaries |
+| `mise run fmt` / `mise run fmt:check` | Format Go files or list those that need formatting |
+| `mise run vet` / `mise run lint` | Vet or lint the full tree |
+| `mise run lint:changed` | Lint changes since the branch split from `origin/main` |
+| `mise run test` | Run all Go tests |
+| `mise run test:engine:2` | Run just the second engine shard (1 through 4) |
+| `mise run test:packages` | Run Go tests outside the engine package |
+| `mise run test:scripts` | Run the Python tests for repository scripts |
+| `mise run soak` | Run a minute of simulations with the current hour's seed |
+
 Run `script/lint` to check Go changes since the branch split from
 `origin/main`. Pass a different base to check just one part of a stack,
 or `--all` to check the full tree without Git history. The script uses
@@ -1740,9 +1882,10 @@ The fast stage runs `script/lint --all` on every candidate tree.
 
 For the documentation site, see [Building the docs](doc/README.md).
 
-Install [mise](https://mise.jdx.dev) and run `mise install` to get the right
-version of Go. To change it, edit `mise.toml`, `go.mod` and `deploy/Dockerfile`
-together. A test fails if they differ.
+TRIB's worker image links its bundled tools into mise for the `checks` user.
+When updating Go, change `mise.toml`, `go.mod` and both Dockerfiles under
+`deploy/` together. Keep golangci-lint in sync in `mise.toml`, `script/lint`
+and `deploy/Dockerfile` so workers can start without downloading tools.
 
 Build the current checkout with `go build ./apps/trib`. The module root also
 runs the same CLI so existing install commands keep working. Command parsing

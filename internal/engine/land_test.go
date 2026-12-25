@@ -48,7 +48,16 @@ func tickWith(t *Trib) error {
 	if err != nil {
 		return err
 	}
-	_, err = (&lander{Trib: t, branch: "main"}).next(ctx, ref)
+	return (&lander{Trib: t, branch: "main"}).nextSettled(ctx, ref)
+}
+
+// nextSettled also waits until it is clear whether the environment made work fail.
+func (l *lander) nextSettled(ctx context.Context, ref string) error {
+	_, err := l.next(ctx, ref)
+	for err == nil && len(l.probes) > 0 {
+		<-l.probes[0].done
+		_, err = l.next(ctx, ref)
+	}
 	return err
 }
 
@@ -849,4 +858,57 @@ func TestWaitingQueueSkipsBranchDetails(t *testing.T) {
 			t.Fatalf("waiting for %+v, status says %+v", r, want)
 		}
 	}
+}
+
+func TestWorkThatWasHandedBackKeepsItsPlace(t *testing.T) {
+	a, b := twoMachines(t)
+	tick := func() {
+		t.Helper()
+		if err := b.tick(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	line := func(want string) {
+		t.Helper()
+		var got []string
+		for _, q := range a.queued().Requests {
+			got = append(got, q.Branch)
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("%v are in line, want %s", got, want)
+		}
+	}
+	a.work("one", "same", "1\n")
+	a.handOver()
+	a.git("switch", "-q", "main")
+	a.work("two", "same", "2\n")
+	tick()
+	a.handOver()
+	tick()
+	a.wantState("returned", "conflicts with main")
+
+	a.git("switch", "-q", "main")
+	a.work("three", "other", "3\n")
+	a.handOver()
+	a.git("switch", "-q", "two")
+	a.repo.git("merge", "-q", "origin/main") // conflicts
+	a.write("same", "2\n")
+	a.git("add", "same")
+	a.git("commit", "-q", "-m", "merge main")
+	a.handOver()
+	line("two three")
+
+	tick()
+	line("")
+	a.write("more", "2\n")
+	a.git("add", "more")
+	a.git("commit", "-q", "-m", "go on")
+	a.git("switch", "-q", "-c", "four", "origin/main")
+	a.write("last", "4\n")
+	a.git("add", "last")
+	a.git("commit", "-q", "-m", "last")
+	a.handOver()
+	a.git("switch", "-q", "two")
+	a.handOver()
+	line("four two")
 }

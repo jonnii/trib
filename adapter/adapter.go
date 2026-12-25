@@ -317,3 +317,37 @@ func serve[Q, A any](ctx context.Context, in io.Reader, out io.Writer, ask strin
 	}
 	return json.NewEncoder(out).Encode(a)
 }
+
+// RiskRequest is what the hook for risk gets. It runs in a clone that has the commits.
+type RiskRequest struct {
+	Version int        `json:"version"`
+	Event   string     `json:"event"` // risk
+	Repo    string     `json:"repo"`
+	Branch  string     `json:"branch"` // where the work is to land
+	Head    string     `json:"head"`   // its newest commit
+	Work    []RiskWork `json:"work"`
+}
+
+// RiskWork is something that waits to land.
+type RiskWork struct {
+	Commit string   `json:"commit"`
+	Branch string   `json:"branch"`
+	Title  string   `json:"title"`
+	Author string   `json:"author"`
+	Files  []string `json:"files"` // what it changes
+}
+
+// RiskAnswer says how risky each piece of work is, by a team's own measure. Work that
+// isn't in it is treated as if nobody had asked.
+type RiskAnswer struct {
+	Work []Risk `json:"work"`
+}
+
+// Risk is what a team makes of a piece of work. Level can be any short text: trib only
+// shows it. Alone is what makes a difference: the work is then tested by itself.
+type Risk struct {
+	Commit string `json:"commit"`
+	Level  string `json:"level"`
+	Reason string `json:"reason,omitempty"`
+	Alone  bool   `json:"alone,omitempty"`
+}

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -26,6 +27,9 @@ const (
 	reasonTrailer = "Trib-Skip-Reason"
 	// hotfixTrailer is in what brings a hotfix to the main branch in another form, and names it.
 	hotfixTrailer = "Trib-Hotfix"
+	// hotfixForTrailer is in the commits of a branch that trib hotfix made, and names the stage
+	// that they are for. It only tells people what the branch is.
+	hotfixForTrailer = "Trib-Hotfix-For"
 )
 
 func hotfixBranch(stage string) string { return protocol.HotfixBranches + stage }
@@ -79,6 +83,15 @@ func (rep hotfixReport) run(commit string) *hotfixRun {
 		return &rep.Runs[i]
 	}
 	return nil
+}
+
+// hotfixFor returns the stage that a branch was made for with trib hotfix, if it was.
+func (r Repo) hotfixFor(ctx context.Context, branch string) string {
+	stage, err := r.commands().Run(ctx, "config", "--get", "branch."+branch+"."+hotfixSetting)
+	if err != nil {
+		return "" // git says so too if there is no such setting
+	}
+	return stage
 }
 
 // at returns the ref that has a branch as the remote had it last.

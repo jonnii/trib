@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -187,6 +188,12 @@ func (c *client) land(w *work, wait bool, limit time.Duration) (said string, err
 	if err != nil {
 		c.say(c.name, err.Error())
 		return err.Error(), err
+	}
+	// Which ones go first doesn't depend on the seed's other choices, so those stay the same.
+	if !wait && sha256.Sum256([]byte(w.id))[0] < 64 {
+		if err := t.Prioritize(c.ctx, "main", "", Priority{By: c.name}); err == nil {
+			c.count("put first")
+		}
 	}
 	return c.out.all.String(), nil
 }

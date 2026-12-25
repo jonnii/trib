@@ -74,7 +74,7 @@ func TestWorkersComeAndGo(t *testing.T) {
 				return adapter.WorkersAnswer{Have: want}, nil
 			})
 		}()
-		time.Sleep(time.Minute)
+		time.Sleep(2 * time.Minute)
 		p.mu.Lock()
 		for range 2 {
 			p.put(&task{job: Job{Check: "c", Kind: "fast"}, ctx: ctx, queued: time.Now()})
@@ -97,6 +97,38 @@ func TestWorkersComeAndGo(t *testing.T) {
 			t.Errorf("it asked for %v", asked)
 		}
 	})
+}
+
+// After a restart, workers stay with the last trib watch until that is gone.
+func TestWorkersFromBeforeStay(t *testing.T) {
+	for _, late := range []time.Duration{time.Second, 14 * time.Second, 25 * time.Second, 50 * time.Second} {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			p := newPool(Repo{}, testPassword, &bytes.Buffer{})
+			var asked []int
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				p.keep(ctx, Scale{1, 3}, func(want int) (adapter.WorkersAnswer, error) {
+					asked = append(asked, want)
+					return adapter.WorkersAnswer{Have: want}, nil
+				})
+			}()
+			for i, name := range []string{"a", "b"} {
+				time.Sleep(late - time.Duration(i)*(late-time.Second)) // the second one a second later
+				p.mu.Lock()
+				p.workers[name] = &poolWorker{Name: name, Take: map[string]int{Other: 1}, Most: 1,
+					seen: time.Now().Add(24 * time.Hour), running: map[string]int{}}
+				p.mu.Unlock()
+			}
+			time.Sleep(3 * time.Minute)
+			cancel()
+			<-done
+			if len(asked) == 0 || slices.Min(asked) != 2 || slices.Max(asked) != 2 {
+				t.Errorf("after %v it asked for %v, and not only 2", late, asked)
+			}
+		})
+	}
 }
 
 func TestParseScale(t *testing.T) {

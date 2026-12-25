@@ -226,7 +226,7 @@ function pickedOf(matches) {
   if (piece) return { work: piece.slice(6) };
   if (matches) return {};
   if (view.show === "promote") return { stage: view.stage };
-  const [, kind, name] = view.show.match(/^(stage|commit) (.*)/) ?? [];
+  const [, kind, name] = view.show.match(/^(stage|commit|run) (.*)/) ?? [];
   return kind ? { [kind]: name } : {};
 }
 
@@ -316,7 +316,8 @@ function drawWork(bad) {
   // What people look at stays, whatever happens in it.
   if (!view.show) start(bad ? "main" : "events");
   follow(upper);
-  if (!["promote", "events"].includes(view.show) && !upper.some(b => b.key === view.show) && !shows(log, view.show) && !data.commits.some(c => view.show === `commit ${c.sha}`) && !data.stages.some(s => view.show === `stage ${s.name}`)) view.show = "main";
+  const running = view.show.startsWith("run "); // a landing run is one of the events
+  if (!["promote", "events"].includes(view.show) && !running && !upper.some(b => b.key === view.show) && !shows(log, view.show) && !data.commits.some(c => view.show === `commit ${c.sha}`) && !data.stages.some(s => view.show === `stage ${s.name}`)) view.show = "main";
   put($("tracking"), tracking(upper));
   $("work").hidden = false;
   const stranded = strandedFixes(data);
@@ -328,7 +329,7 @@ function drawWork(bad) {
   const about = pickedOf(matches);
   events.look(about, draw);
   $("about").textContent = about.work ? `about “${pieces.find(p => p.name === about.work)?.title ?? about.work}”`
-    : about.commit ? `about ${short(about.commit)}` : about.stage ? `of ${about.stage}` : view.find.trim() ? `with “${view.find.trim()}”` : "";
+    : about.commit ? `about ${short(about.commit)}` : about.run ? "about one landing run" : about.stage ? `of ${about.stage}` : view.find.trim() ? `with “${view.find.trim()}”` : "";
   const spot = spotOf(log, pieces);
   plan = layout($("flow").clientWidth, upper);
   put($("bands"), plan.bands.map(band));
@@ -347,9 +348,9 @@ function drawWork(bad) {
   else if (!$("tip").hidden && !$("flow").matches(":hover")) tip();
 
   const promoting = !matches && view.show === "promote";
-  const nothing = !matches && view.show === "events";
+  const nothing = !matches && (view.show === "events" || running);
   $("work").classList.toggle("picked", !nothing);
-  const all = nothing && !mobile.matches ? overview(upper, pieces, new Set(wanted.map(n => n.piece))) : [];
+  const all = nothing && !running && !mobile.matches ? overview(upper, pieces, new Set(wanted.map(n => n.piece))) : [];
   $("pane").hidden = nothing && !all.length;
   $("tools").hidden = nothing;
   sheet(mobile.matches && !nothing && !matches);
@@ -473,6 +474,10 @@ function revealRow() {
 function show(key, name, stage) {
   spotted = 0;
   go(key, stage);
+  if (key.startsWith("run ")) { // the rest of the events makes way for it
+    view.open.add(`event ${key}`).add("events");
+    save();
+  }
   fill();
   draw();
   $("pane").scrollTop = 0;
@@ -533,7 +538,7 @@ function tip(dot) {
   dot.node?.classList.add("pointed");
   for (const t of plan.ties) if (t.a === dot.piece || t.a.group && t.a.group === dot.piece.group) t.node?.classList.add("pointed");
   const p = dot.piece, held = holder(p.group ?? [p]), band = plan.bands.find(b => b.key === dot.band);
-  tip.replaceChildren(el("b", "", p.title), el("span", "", [`${p.author}, ${age(since(p.at))} ago`, p.putFirst, p.madeWay, p.trouble, p.group || p.stack ? `stack of ${sizeOf(p.group ?? [p])}${held ? `, ${held.why}` : ""}` : "", checksText(p), p.lines ? `${plural(p.lines, "line")} changed` : "", band.name, band.note].filter(Boolean).join(" · ")));
+  tip.replaceChildren(el("b", "", p.title), el("span", "", [`${p.author}, ${age(since(p.at))} ago`, p.mends, p.putFirst, p.madeWay, p.trouble, p.group || p.stack ? `stack of ${sizeOf(p.group ?? [p])}${held ? `, ${held.why}` : ""}` : "", checksText(p), p.lines ? `${plural(p.lines, "line")} changed` : "", band.name, band.note].filter(Boolean).join(" · ")));
   tip.style.left = `${Math.max(0, Math.min(dot.x + 10, $("flow").clientWidth - tip.offsetWidth))}px`;
   tip.style.top = `${dot.y + 12}px`;
 }
@@ -630,7 +635,7 @@ $("raise").addEventListener("click", () => {
 $("happened").addEventListener("click", e => {
   const act = e.target.closest("[data-events]")?.dataset.events, n = Number(e.target.closest("[data-event]")?.dataset.event);
   if (act) return void events[act](draw);
-  if (!n || e.target.closest("ol")) return;
+  if (!n || e.target.closest("ol, .what")) return;
   // Something with steps opens and closes with it.
   const entry = e.target.closest("details");
   spotted = entry ? entry.open ? 0 : n : spotted === n ? 0 : n;

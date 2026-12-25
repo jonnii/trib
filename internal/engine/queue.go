@@ -39,19 +39,28 @@ type Request struct {
 	Author    string        `json:"author"`
 	Time      time.Time     `json:"time"` // when it was handed over
 	// State is waiting, checking, held or returned. Held work waits for something it
-	// builds on: a branch, or commits that trib hasn't decided about. Returned work is no longer in line.
+	// builds on: a branch, or commits that trib hasn't decided about. Or its checks failed, and
+	// trib makes sure that the environment isn't why. Returned work is no longer in line.
 	State QueueState `json:"state"`
 	Since time.Time  `json:"since"`            // when that state began
 	On    string     `json:"on,omitempty"`     // the branch it is stacked on, if that hasn't landed either
 	Why   string     `json:"why,omitempty"`    // what has to change before it can land
 	Log   string     `json:"output,omitempty"` // the end of what the failing checks printed
-	// Checks are the ones that failed, if it was handed back for that.
+	// Checks are the ones that failed, if it was handed back for that or is about to be.
 	Checks []string `json:"checks,omitempty"`
-	Pull   *Pull    `json:"pull,omitempty"`
+	// Among is how much work it is tried with, if that is beside what is landing.
+	Among int    `json:"among,omitempty"`
+	Ahead int    `json:"ahead,omitempty"` // how much unlanded work it is tried on top of
+	Risk  *Risk  `json:"risk,omitempty"`  // what the project's own hook makes of it
+	Pull  *Pull  `json:"pull,omitempty"`
+	Run   string `json:"run,omitempty"`   // the landing run it is in, while it is being checked
+	First *First `json:"first,omitempty"` // set if it goes before all other work
+	Way   *Way   `json:"way,omitempty"`   // what goes first that it conflicts with
 	Makers
 	Extent
 
 	handedBy          Makers             // who handed it over
+	asksFirst         *First             // what the request says about its priority
 	marker, markerRef string             // request ref object, separate from the work at SHA, and where it is
 	plan              *adapter.StackPlan // the stack that it was handed over with
 	email             string
@@ -74,7 +83,8 @@ type Landing struct {
 	Time    time.Time    `json:"time"`
 	Waited  float64      `json:"waited"` // seconds since it was handed over, checks included
 	// Together is how many pieces of work landed on the same checks, this one included.
-	Together int `json:"together"`
+	Together int    `json:"together"`
+	Run      string `json:"run,omitempty"` // the landing run that they were in
 }
 
 // Queue is the work on its way to a branch.
@@ -106,14 +116,27 @@ type QueueReport struct {
 	RequestBranches bool              `json:"request_branches,omitempty"` // and the ones that are branches
 	Checking        *Verdict          `json:"checking,omitempty"`         // the first of the work being checked
 	With            []RequestID       `json:"with,omitempty"`             // the requests being checked along with it
+	Run             *Run              `json:"run,omitempty"`              // the run that those are in
+	Groups          []Trial           `json:"groups,omitempty"`           // what is tried beside that
 	Returned        []Verdict         `json:"returned,omitempty"`
-	Held            []Verdict         `json:"held,omitempty"`
-	Behind          []Verdict         `json:"behind,omitempty"` // held for a branch below it, or for an approval
-	Pulls           *Pulls            `json:"pulls,omitempty"`
-	Stacks          *Stacks           `json:"stacks,omitempty"`
-	Stopped         *Stop             `json:"stopped,omitempty"`
-	Quarantine      *Quarantine       `json:"quarantine,omitempty"`
-	Error           string            `json:"error,omitempty"`
+	// Places are when branches got in line that were handed back since.
+	Places map[string]time.Time `json:"places,omitempty"`
+	// Risks are what the project's hook made of the work in line, by commit.
+	Risks map[string]Risk `json:"risks,omitempty"`
+	Held  []Verdict       `json:"held,omitempty"`
+	// Probing is work that failed, though the environment may be why.
+	Probing []Verdict `json:"probing,omitempty"`
+	Behind  []Verdict `json:"behind,omitempty"` // held for a branch below it, or for an approval
+	// Joined is work that is tried together with the branch below it. Like what is Behind,
+	// it says what that was, in case the branch changes.
+	Joined     []Verdict        `json:"joined,omitempty"`
+	Pulls      *Pulls           `json:"pulls,omitempty"`
+	Stacks     *Stacks          `json:"stacks,omitempty"`
+	Stopped    *Stop            `json:"stopped,omitempty"`
+	Quarantine *Quarantine      `json:"quarantine,omitempty"`
+	Error      string           `json:"error,omitempty"`
+	First      map[string]First `json:"first,omitempty"`   // the branches that were put first
+	MadeWay    []Verdict        `json:"madeWay,omitempty"` // work that was held for those; Why has their title
 }
 
 type Verdict struct {
@@ -126,6 +149,7 @@ type Verdict struct {
 	Log       string    `json:"output,omitempty"`
 	Checks    []string  `json:"checks,omitempty"`
 	Refused   bool      `json:"refused,omitempty"` // someone asked for changes to it
+	Run       string    `json:"run,omitempty"`     // the landing run that found this out, if one did
 }
 
 // landings lists what recently landed on a branch, newest first. If request isn't
@@ -170,6 +194,8 @@ func (l *Landing) read(trailer string) (timed bool) {
 			waited, err := time.ParseDuration(value)
 			timed = err == nil && waited >= 0
 			l.Waited = waited.Seconds()
+		case name == "run":
+			l.Run = value
 		case name == "together":
 			if n, err := strconv.Atoi(value); err == nil {
 				l.Together = n
@@ -227,13 +253,17 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 	if err != nil {
 		return nil, err
 	}
-	requests = u.inOrder(requests)
 	var rep QueueReport
 	if err := t.repo.readReport(protocol.Queue+branch, &rep); err != nil {
 		return nil, err
 	}
+	requests, first := rep.inLine(u, requests)
 	for i := range requests {
 		rep.applyVerdict(&requests[i])
+		if f, ok := first[requests[i].Branch]; ok {
+			f.Away = nil
+			requests[i].First = &f
+		}
 	}
 	worker := t.repo.workerStatus(branch, rep.Checking, requests...)
 	q := &Queue{Worker: worker, Stopped: rep.Stopped, Requests: requests, Error: rep.Error, Together: maxTogether, unlanded: u}
@@ -310,10 +340,18 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 // Returns and holds take precedence over checks still listed in a batch.
 func (rep *QueueReport) applyVerdict(q *Request) {
 	id := q.id()
+	if r, ok := rep.Risks[q.SHA]; ok {
+		q.Risk = &r
+	}
+	if v := verdict(rep.MadeWay, id); v != nil && rep.blocked(*q) {
+		q.Way = &Way{Branch: v.BlockedBy, Title: v.Why}
+	}
 	if v := verdict(rep.Returned, id); v != nil {
 		q.State, q.Since, q.Why, q.Log, q.Checks = QueueStateReturned, v.Time, v.Why, v.Log, v.Checks
 	} else if v := verdict(rep.Held, id); v != nil {
 		q.State, q.Since, q.Why, q.Log = QueueStateHeld, v.Time, v.Why, v.Log
+	} else if v := verdict(rep.Probing, id); v != nil {
+		q.State, q.Since, q.Why, q.Log, q.Checks = QueueStateHeld, v.Time, v.Why, v.Log, v.Checks
 	} else if v := verdict(rep.Behind, id); v != nil {
 		q.State, q.Since, q.Why = QueueStateHeld, v.Time, v.Why
 		q.BlockedBy, q.Restack = v.BlockedBy, v.Restack
@@ -322,6 +360,12 @@ func (rep *QueueReport) applyVerdict(q *Request) {
 		}
 	} else if rep.Checking != nil && (rep.Checking.Request == id || slices.Contains(rep.With, id)) {
 		q.State, q.Since = QueueStateChecking, rep.Checking.Time
+		if rep.Run != nil {
+			q.Run = rep.Run.ID
+		}
+	} else if i := slices.IndexFunc(rep.Groups, func(t Trial) bool { return slices.Contains(t.Requests, id) }); i >= 0 {
+		q.State, q.Since, q.Among = QueueStateChecking, rep.Groups[i].Since, len(rep.Groups[i].Requests)
+		q.Run, q.Ahead = rep.Groups[i].Run.ID, rep.Groups[i].Ahead
 	}
 }
 
@@ -339,6 +383,7 @@ func (r *QueueReport) reconcile(requests []Request) (current map[RequestID]Reque
 	}
 	r.Returned = slices.DeleteFunc(r.Returned, gone)
 	r.Held = slices.DeleteFunc(r.Held, gone)
+	r.Probing = slices.DeleteFunc(r.Probing, gone)
 	// Behind is rebuilt by holdBack on each scan.
 	return current, slices.DeleteFunc(requests, r.blocked)
 }
@@ -348,7 +393,7 @@ func (r *QueueReport) reconcile(requests []Request) (current map[RequestID]Reque
 // same commit gets its own verdict.
 func (r *QueueReport) blocked(q Request) bool {
 	id := q.id()
-	return verdict(r.Returned, id) != nil || verdict(r.Held, id) != nil || verdict(r.Behind, id) != nil
+	return verdict(r.Returned, id) != nil || verdict(r.Held, id) != nil || verdict(r.Probing, id) != nil || verdict(r.Behind, id) != nil
 }
 
 func verdict(among []Verdict, request RequestID) *Verdict {

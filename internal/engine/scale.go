@@ -136,8 +136,14 @@ func (p *Pool) startScaling(ctx context.Context) func() {
 // keep makes sure that there are as many workers as there should be, until ctx is cancelled.
 // Those that are there then stay, for the next trib watch.
 func (p *Pool) keep(ctx context.Context, scale Scale, ask func(want int) (adapter.WorkersAnswer, error)) {
-	// Workers that are still there from before connect first.
+	// Workers that are still there from before connect first. They may talk to the last trib
+	// watch until that ends, and to ask for fewer meanwhile would replace them all for nothing.
+	began := time.Now()
 	pause(ctx, scaleAfter)
+	for ctx.Err() == nil && p.load().workers == 0 && time.Since(began) < scaleAgain {
+		pause(ctx, scaleEvery)
+	}
+	pause(ctx, scaleEvery) // for the others, which come at about the same time
 	s := scaler{Scale: scale, want: p.load().workers}
 	asked, said, trouble := time.Time{}, -1, ""
 	for ctx.Err() == nil {

@@ -21,7 +21,10 @@ func TestStatusTracesHoldToUnsubmittedThenFailedParent(t *testing.T) {
 		t.Fatalf("pending = %+v", q.Requests)
 	}
 	a.handOverBranch("base")
-	b.mustTick()
+	round := b.lander()
+	for range 4 {
+		round() // the search goes from the bottom up
+	}
 	a.out.Reset()
 	snapshot, err := a.Snapshot(t.Context(), "main")
 	if err != nil {

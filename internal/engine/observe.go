@@ -238,7 +238,7 @@ func (o *observer) arrived(from, to string) (events []Event, err error) {
 		case c.Reverts != "":
 			e.Kind, e.Commits = CommitReverted, []string{c.Reverts}
 		case c.Branch != "":
-			e.Kind, e.Branch, e.Seconds, e.Among = WorkLanded, c.Branch, c.Waited, c.Together
+			e.Kind, e.Branch, e.Seconds, e.Among, e.Run, e.Base = WorkLanded, c.Branch, c.Waited, c.Together, c.Run, c.parent
 		}
 		events = append(events, e)
 	}
@@ -417,17 +417,33 @@ func queueEvents(was, now *QueueReport, about func(kind EventKind, request Reque
 		return append([]RequestID{r.Checking.Request}, r.With...)
 	}
 	trying := checking(now)
-	if !slices.Equal(checking(was), trying) {
+	run := func(r *QueueReport) Run {
+		if r.Run == nil {
+			return Run{} // an older trib said so
+		}
+		return *r.Run
+	}
+	if in := run(now); !slices.Equal(checking(was), trying) || in != run(was) {
 		for _, request := range trying {
 			e := about(WorkChecking, request)
-			e.Among = len(trying)
+			e.Among, e.Run, e.From, e.Base = len(trying), in.ID, in.From, in.Base
+			events = append(events, e)
+		}
+	}
+	for _, t := range now.Groups {
+		if slices.ContainsFunc(was.Groups, func(o Trial) bool { return o.Since.Equal(t.Since) && slices.Equal(o.Requests, t.Requests) }) {
+			continue
+		}
+		for _, request := range t.Requests {
+			e := about(WorkChecking, request)
+			e.Among, e.Run, e.From, e.Base = len(t.Requests), t.Run.ID, t.Run.From, t.Run.Base
 			events = append(events, e)
 		}
 	}
 	for _, v := range now.Returned {
 		if verdict(was.Returned, v.Request) == nil {
 			e := about(WorkReturned, v.Request)
-			e.Why, e.Checks = v.Why, v.Checks
+			e.Why, e.Checks, e.Run = v.Why, v.Checks, v.Run
 			events = append(events, e)
 		}
 	}
@@ -435,23 +451,31 @@ func queueEvents(was, now *QueueReport, about func(kind EventKind, request Reque
 		if v := verdict(r.Held, request); v != nil {
 			return v
 		}
+		if v := verdict(r.Probing, request); v != nil {
+			return v
+		}
 		return verdict(r.Behind, request)
 	}
-	for _, v := range slices.Concat(now.Held, now.Behind) {
+	for _, v := range slices.Concat(now.Held, now.Probing, now.Behind) {
 		if o := waits(was, v.Request); o == nil || o.Why != v.Why {
 			e := about(WorkHeld, v.Request)
-			if e.Why = v.Why; v.Refused {
+			if e.Why, e.Checks, e.Run = v.Why, v.Checks, v.Run; v.Refused {
 				e.Kind = WorkReturned
 			}
 			events = append(events, e)
 		}
 	}
-	for _, v := range slices.Concat(was.Held, was.Behind) {
+	for _, v := range slices.Concat(was.Held, was.Probing, was.Behind) {
 		if waits(now, v.Request) == nil && verdict(now.Returned, v.Request) == nil {
 			// Work that isn't in line any more has other events.
 			if e := about(WorkReleased, v.Request); e.Branch != "" {
 				events = append(events, e)
 			}
+		}
+	}
+	for _, branch := range slices.Sorted(maps.Keys(now.First)) {
+		if f := now.First[branch]; !f.Time.Equal(was.First[branch].Time) {
+			events = append(events, Event{Kind: WorkPrioritized, Branch: branch, Title: f.Title, By: f.By, Why: f.Why})
 		}
 	}
 	switch {

@@ -67,6 +67,11 @@ func simulation(seed uint64) simOptions {
 			o.workers.Min = draw("minimum workers", min(n, 2))
 		}
 	}
+	if seed > 3 && draw("groups", 2) == 0 {
+		o.groups = 2 + draw("how many groups", 5)
+	}
+	o.ahead = o.workers.Max > 0 && draw("ahead", 2) == 0
+	o.risk = seed > 3 && draw("risk", 2) == 0
 	if seed > 3 && draw("production", 2) == 0 {
 		o.production, o.staged = true, draw("staged", 2) == 0
 		o.fixes, o.backs = draw("fixes", 4), draw("backs", 3)

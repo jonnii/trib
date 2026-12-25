@@ -17,6 +17,8 @@ type failure struct {
 	checks []plannedCheck
 	output string
 	twice  bool // each of them failed two runs in a row
+	// unfinished are the checks that didn't get to an answer, because these had failed.
+	unfinished []string
 }
 
 func (f *failure) Error() string        { return ErrChecksFailed.Error() }
@@ -25,6 +27,10 @@ func (f *failure) Is(target error) bool { return target == ErrChecksFailed }
 // Trib ties a repository to a backend and somewhere to print.
 type Trib struct {
 	lookahead bool
+	aside     bool          // nobody waits for what this runs on the side
+	grace     time.Duration // how long other checks of work go on after one failed, at least
+	together  int           // how many batches of work Watch tries at once
+	ahead     bool          // whether it tries the next one on top of those
 	repo      Repo
 	backend   Backend
 	out       io.Writer
@@ -64,7 +70,7 @@ type inputCache struct {
 }
 
 func newTrib(repo Repo, backend Backend, out io.Writer) *Trib {
-	return &Trib{repo: repo, inputs: &inputCache{}, backend: backend, out: &lockedWriter{w: out}}
+	return &Trib{grace: failGrace, repo: repo, inputs: &inputCache{}, backend: backend, out: &lockedWriter{w: out}}
 }
 
 // lockedWriter lets checks and searches print at the same time.
@@ -130,15 +136,17 @@ type plannedCheck struct {
 	typical float64 // median successful run time in seconds, if known
 	name    string
 	Check
-	all      bool   // whether it gets all files, whatever it declares
-	key      string // of its evidence
-	note     string // why it gets all files, if that isn't what trib.yaml says
-	evidence string // commit holding passing evidence, or empty
-	keep     bool   // whether it may start from what earlier runs left
-	once     bool   // whether to believe it if that fails
-	kind     string // the stage it is for
-	outside  bool   // whether it is about an environment, which can change by itself
-	rank     int    // that stage's place
+	all      bool            // whether it gets all files, whatever it declares
+	key      string          // of its evidence
+	note     string          // why it gets all files, if that isn't what trib.yaml says
+	evidence string          // commit holding passing evidence, or empty
+	keep     bool            // whether it may start from what earlier runs left
+	once     bool            // whether to believe it if that fails
+	kind     string          // the stage it is for
+	beside   bool            // whether it runs next to the landing, which goes first
+	turn     <-chan struct{} // if it isn't nil, nobody waits for it until that is closed
+	outside  bool            // whether it is about an environment, which can change by itself
+	rank     int             // that stage's place
 }
 
 // plan looks at the newest commit that has reached a stage. The config on the
@@ -298,8 +306,14 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 	defer t.searches.wg.Wait()
 	schedule := newWatchSchedule(every)
 	later := &followers{by: map[string]*follower{}}
-	queue := &lander{Trib: t, branch: branch, stage: stageName, later: later, every: every}
+	queue := &lander{Trib: t, branch: branch, stage: stageName, later: later, every: every, probed: make(bell, 1)}
 	defer later.close()
+	queue.risk.done = make(bell, 1)
+	defer queue.risk.drop()
+	if land && (t.together > 1 || t.ahead) {
+		queue.groups = &groups{lander: queue, most: max(t.together, 1), ahead: t.ahead, ctx: ctx, done: make(bell, 1)}
+		defer queue.groups.drop()
+	}
 	// Without landing, whoever sets up workers still has to see whether they are there.
 	if _, pool := t.backend.(*Pool); remote && (land || pool) {
 		defer queue.reportWorker(ctx, land)()
@@ -345,6 +359,9 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 		case <-ctx.Done():
 			return nil
 		case <-t.page.nudged():
+		case <-queue.probed:
+		case <-queue.groups.news():
+		case <-queue.risk.done:
 		case <-time.After(wait):
 		}
 	}

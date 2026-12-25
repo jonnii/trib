@@ -67,6 +67,9 @@ func writeQueue(out io.Writer, q *engine.Queue) {
 			}
 			fmt.Fprintln(out)
 		}
+		if r.First != nil {
+			fmt.Fprintf(out, "           %s\n", r.First)
+		}
 		if s := r.Stack; s != nil {
 			fmt.Fprintf(out, "           stack approval %s\n", s.Approval)
 			for _, m := range s.Members {
@@ -74,8 +77,14 @@ func writeQueue(out io.Writer, q *engine.Queue) {
 			}
 		}
 		writeExtent(out, r.Extent, r.On, r.OnSource)
+		if r.Risk != nil {
+			fmt.Fprintf(out, "           %s\n", r.Risk)
+		}
 		if r.Why != "" {
 			fmt.Fprintf(out, "           %s\n", r.Why)
+		}
+		if r.Way != nil && r.State == engine.QueueStateReturned {
+			fmt.Fprintf(out, "           it made way for %s, which was put first\n", r.Way.Branch)
 		}
 		if r.Next != "" {
 			fmt.Fprintln(out, "           "+r.Next)
