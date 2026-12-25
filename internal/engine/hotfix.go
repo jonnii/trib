@@ -282,9 +282,36 @@ func (r Repo) isHotfix(commit string) (bool, error) {
 	return false, nil
 }
 
-// mends returns the hotfixes that some work names, because it takes their place.
-func (r Repo) mends(head, work string) ([]string, error) {
-	out, err := r.git("log", "--format=%B", head+".."+work)
+// batchMends checks the union of the histories once. Most groups name no
+// hotfixes. When one does, keep each replacement on the work that names it.
+func (r Repo) batchMends(head string, work []Request) (map[string][]string, error) {
+	var tips []string
+	for _, q := range work {
+		if len(q.mends) == 0 {
+			tips = append(tips, q.SHA)
+		}
+	}
+	if len(tips) == 0 {
+		return nil, nil
+	}
+	fixes, err := r.mends(head, tips)
+	if err != nil || len(fixes) == 0 {
+		return nil, err
+	}
+	if len(tips) == 1 {
+		return map[string][]string{tips[0]: fixes}, nil
+	}
+	byTip := make(map[string][]string)
+	for _, tip := range tips {
+		if byTip[tip], err = r.mends(head, []string{tip}); err != nil {
+			return nil, err
+		}
+	}
+	return byTip, nil
+}
+
+func (r Repo) mends(head string, tips []string) ([]string, error) {
+	out, err := r.log(head, tips, "--format=%B")
 	if err != nil {
 		return nil, err
 	}
