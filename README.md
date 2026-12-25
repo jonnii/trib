@@ -1706,7 +1706,9 @@ trib work -for http://watcher.internal:7338 -take fast=2,soak=1  # in a clone, o
 runs up to four checks of `fast` and three of `soak`, and never more than five in all. `other=1`
 stands for the stages that it doesn't name. Without `-take`, a worker takes everything, as many
 at once as the machine has cores. When there is a choice, checks that somebody waits for go
-first, and those of earlier stages before later ones. A soak that is under way isn't stopped for
+first, and those of earlier stages before later ones. Within a stage, checks that usually take at
+most a quarter as long as its longest one go first, so a file that isn't formatted shows in
+seconds. The others start with the longest, which gets all of them done soonest. A soak that is under way isn't stopped for
 that, so leave room: with the numbers above, two places are never taken by soaks.
 
 **Slow checks and landing.** While a worker runs checks that work has to pass to land, it gets

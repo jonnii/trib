@@ -2,7 +2,6 @@ package engine
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jonnii/trib/internal/engine/scheduler"
 )
 
 // A queued backend closes queued as soon as it has accepted a job. That
@@ -114,9 +115,25 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 	for i := range order {
 		order[i] = i
 	}
+	longest := 0.0
+	for _, c := range checks {
+		longest = max(longest, c.typical)
+	}
+	place := func(c plannedCheck) scheduler.Priority {
+		return scheduler.Priority{Quick: scheduler.Quick(c.typical, longest), TypicalSeconds: c.typical}
+	}
 	if queue != nil {
 		// Keep progress and trailers in configuration order.
-		slices.SortStableFunc(order, func(i, j int) int { return cmp.Compare(checks[j].typical, checks[i].typical) })
+		slices.SortStableFunc(order, func(i, j int) int {
+			a, b := place(checks[i]), place(checks[j])
+			switch {
+			case a.Before(b):
+				return -1
+			case b.Before(a):
+				return 1
+			}
+			return 0
+		})
 	}
 	for _, i := range order {
 		c := checks[i]
@@ -167,7 +184,7 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 		}
 		turn(!saysTurns(t.backend))
 		// Wait only for submission, never for a result. Launch order alone
-		// cannot ensure that the longest job reaches an idle worker first.
+		// cannot ensure that the first job in it reaches an idle worker first.
 		var queued chan struct{}
 		if queue != nil && c.typical > 0 {
 			queued = make(chan struct{})
@@ -228,7 +245,8 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 			var res Result
 			if err == nil {
 				if queued != nil {
-					job.TypicalSeconds = c.typical
+					first := place(c)
+					job.Quick, job.TypicalSeconds = first.Quick, first.TypicalSeconds
 				}
 				if t.shared != nil && !c.outside && !job.Forget && job.Hurry == nil {
 					res, err = t.shared.run(ctx, t.backend, queue, job, &output, queued)
