@@ -344,6 +344,7 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 	remote = remote && err == nil && !t.local
 	if land {
 		t.repo.settler = newSettler(branch, stageName, t.out) // before anything here copies the repo
+		t.repo.settler.workers, _ = t.backend.(*Pool)
 	}
 	defer t.page.start(ctx)()
 	if p, ok := t.backend.(*Pool); ok {

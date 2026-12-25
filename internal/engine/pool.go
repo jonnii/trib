@@ -35,14 +35,15 @@ type Pool struct {
 	patience time.Duration         // how long a job gives way to what has to pass to land
 	scale    func(context.Context) // starts and stops workers, if something can
 
-	mu      sync.Mutex
-	waiting []*task // in the order they came
-	running map[attemptID]*task
-	workers map[string]*poolWorker
-	since   map[CheckName]string // when what earlier runs of a check left was last given up, by check
-	warm    map[CheckName]string // the worker that last ran a check
-	news    chan struct{}        // has something when status says something else than before
-	wanted  *int                 // how many workers there should be, if that changes
+	mu        sync.Mutex
+	waiting   []*task // in the order they came
+	running   map[attemptID]*task
+	workers   map[string]*poolWorker
+	questions map[attemptID]*enquiry // until they are answered
+	since     map[CheckName]string   // when what earlier runs of a check left was last given up, by check
+	warm      map[CheckName]string   // the worker that last ran a check
+	news      chan struct{}          // has something when status says something else than before
+	wanted    *int                   // how many workers there should be, if that changes
 }
 
 // An attemptID belongs to one assignment. Retrying a task gives it a new ID.
@@ -76,7 +77,7 @@ type outcome struct {
 func newPool(repo Repo, password string, out io.Writer) *Pool {
 	return &Pool{repo: repo, password: password, out: out, quiet: workQuiet, patience: maxBehind,
 		running: map[attemptID]*task{}, workers: map[string]*poolWorker{}, since: map[CheckName]string{},
-		warm: map[CheckName]string{}, news: make(chan struct{}, 1)}
+		warm: map[CheckName]string{}, questions: map[attemptID]*enquiry{}, news: make(chan struct{}, 1)}
 }
 
 // Run waits until a worker has an answer. If a worker goes away, another one gets the job.

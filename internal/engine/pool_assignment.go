@@ -115,9 +115,9 @@ func (p *Pool) put(t *task) {
 	p.give(t, best)
 }
 
-// offer finds a job for a worker that waits for one.
+// offer finds a question or a job for a worker that waits for one.
 func (p *Pool) offer(w *poolWorker) {
-	if w.asks == nil {
+	if w.asks == nil || p.question(w) {
 		return
 	}
 	at := -1

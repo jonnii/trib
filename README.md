@@ -571,7 +571,8 @@ what is behind it goes on. If the second try passes, the work is back in its pla
 its checks once more if something else landed meanwhile.
 
 A [merge tool](ADAPTERS.md#merging) can settle some of the conflicts that git can't, before
-work is handed back for them. There is none unless `trib.yaml` names one.
+work is handed back for them. There is none unless `trib.yaml` names one, and it runs on your
+[workers](#running-checks-on-other-machines) if you have any.
 
 If a check already fails on main without your work, it says so.
 

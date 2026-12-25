@@ -12,6 +12,8 @@ type SentJob struct {
 	Prints bool               `json:"prints,omitempty"` // somebody may want to see what it prints
 	Calls  bool               `json:"calls,omitempty"`  // the worker can say how it goes in several calls
 	Job    protocol.WorkerJob `json:"job"`
+	// Question is there instead of a job, only for workers that offer a merge tool.
+	Question *SentQuestion `json:"question,omitempty"`
 }
 
 func (j Job) wire() protocol.WorkerJob {

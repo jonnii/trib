@@ -64,6 +64,8 @@ func (p *Pool) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "only POST", http.StatusMethodNotAllowed)
 	case r.URL.Path == NextPath:
 		p.next(w, r)
+	case strings.HasPrefix(r.URL.Path, AnswerPath):
+		p.answer(w, r, attemptID(strings.TrimPrefix(r.URL.Path, AnswerPath)))
 	case isJob:
 		p.follow(w, r, attemptID(id))
 	default:

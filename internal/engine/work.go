@@ -65,7 +65,7 @@ func (t *Trib) Work(ctx, closing context.Context, watcher, password string, take
 	// A machine that starts again is another worker, so that trib watch knows that it was gone.
 	host, _ := os.Hostname()
 	w := &workshop{Trib: t, client: workClient, callFor: workCall, beat: workBeat, speak: workSpeak, password: password, base: strings.TrimSuffix(watcher, "/"),
-		offer: Offer{Name: fmt.Sprintf("%s-%s", host, strings.ToLower(rand.Text()[:6])), Take: take, Most: most}}
+		offer: Offer{Name: fmt.Sprintf("%s-%s", host, strings.ToLower(rand.Text()[:6])), Take: take, Most: most, Merge: mergeTools()}}
 	limit, _ := os.ReadFile("/sys/fs/cgroup/cpu.max")
 	cpuMax := strings.TrimSpace(string(limit))
 	w.logger.Info("Worker started", "event", "worker.started", "worker", w.offer.Name,
@@ -88,7 +88,11 @@ func (w *workshop) run(ctx, closing context.Context) {
 		// If this machine is what is wrong, another one should get to try.
 		pause(asking, w.rest())
 		job, err := w.next(asking)
-		if job != nil {
+		switch {
+		case job == nil:
+		case job.Question != nil:
+			w.jobs.Go(func() { w.reply(ctx, job) })
+		default:
 			w.jobs.Go(func() { w.do(ctx, closing, job) })
 		}
 		if asking.Err() != nil {

@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jonnii/trib/adapter"
+	"github.com/jonnii/trib/internal/adapterexec"
 	cfg "github.com/jonnii/trib/internal/config"
 )
 
@@ -36,6 +37,7 @@ const (
 type settler struct {
 	branch, stage string // the only branch it is for, and what work has to pass to land there
 	out           io.Writer
+	workers       *Pool // who has the tool, or nil if that is this machine
 
 	mu     sync.Mutex
 	known  map[[32]byte]string // the merged file for three versions of it, or "" if there is none
@@ -165,10 +167,17 @@ func (s *settler) ask(ctx context.Context, r Repo, tool string, question adapter
 		return s.failed
 	}
 	var answer adapter.MergeAnswer
-	err := r.askAdapter(ctx, "trib-merge-"+tool, question, &answer)
+	var err error
+	if s.workers != nil {
+		err = adapterexec.Ask(mergeProgram+tool, question, &answer, func(input []byte) ([]byte, error) {
+			return s.workers.ask(ctx, adapterTimeout, tool, input)
+		})
+	} else {
+		err = r.askAdapter(ctx, mergeProgram+tool, question, &answer)
+	}
 	for _, f := range answer.Files {
 		if _, ok := asked[f.Path]; err == nil && !ok {
-			err = fmt.Errorf("trib-merge-%s gave an answer that isn't right: nobody asked about %q", tool, f.Path)
+			err = fmt.Errorf("%s%s gave an answer that isn't right: nobody asked about %q", mergeProgram, tool, f.Path)
 		}
 	}
 	if err != nil {
