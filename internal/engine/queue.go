@@ -339,6 +339,48 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 	return q, nil
 }
 
+type holdReason uint8
+
+const (
+	heldDirectly holdReason = iota
+	heldForProbe
+	heldBehind
+)
+
+// hold looks up the reason for a wait in display order.
+func (rep *QueueReport) hold(id RequestID) (*Verdict, holdReason) {
+	if v := verdict(rep.Held, id); v != nil {
+		return v, heldDirectly
+	}
+	if v := verdict(rep.Probing, id); v != nil {
+		return v, heldForProbe
+	}
+	return verdict(rep.Behind, id), heldBehind
+}
+
+func (rep *QueueReport) returned(id RequestID) *Verdict {
+	return verdict(rep.Returned, id)
+}
+
+// needsAttention lists verdicts a client should surface outside of queue status.
+func (rep *QueueReport) needsAttention() map[RequestID]Verdict {
+	actions := map[RequestID]Verdict{}
+	for _, v := range rep.Returned {
+		actions[v.Request] = v
+	}
+	for _, v := range rep.Behind {
+		if v.Refused || v.Restack {
+			actions[v.Request] = v
+		}
+	}
+	return actions
+}
+
+// failed says whether work was handed back, or will be unless its environment is at fault.
+func (rep *QueueReport) failed(q Request) bool {
+	return rep.returned(q.id()) != nil || verdict(rep.Probing, q.id()) != nil
+}
+
 // applyVerdict overlays the watcher's report on a newly scanned request.
 // Returns and holds take precedence over checks still listed in a batch.
 func (rep *QueueReport) applyVerdict(q *Request) {
@@ -346,20 +388,29 @@ func (rep *QueueReport) applyVerdict(q *Request) {
 	if r, ok := rep.Risks[q.SHA]; ok {
 		q.Risk = &r
 	}
-	if v := verdict(rep.MadeWay, id); v != nil && rep.blocked(*q) {
+	returned := rep.returned(id)
+	var wait *Verdict
+	var reason holdReason
+	if returned == nil {
+		wait, reason = rep.hold(id)
+	}
+	if v := verdict(rep.MadeWay, id); v != nil && (returned != nil || wait != nil) {
 		q.Way = &Way{Branch: v.BlockedBy, Title: v.Why}
 	}
-	if v := verdict(rep.Returned, id); v != nil {
-		q.State, q.Since, q.Why, q.Log, q.Checks = QueueStateReturned, v.Time, v.Why, v.Log, v.Checks
-	} else if v := verdict(rep.Held, id); v != nil {
-		q.State, q.Since, q.Why, q.Log = QueueStateHeld, v.Time, v.Why, v.Log
-	} else if v := verdict(rep.Probing, id); v != nil {
-		q.State, q.Since, q.Why, q.Log, q.Checks = QueueStateHeld, v.Time, v.Why, v.Log, v.Checks
-	} else if v := verdict(rep.Behind, id); v != nil {
-		q.State, q.Since, q.Why = QueueStateHeld, v.Time, v.Why
-		q.BlockedBy, q.Restack = v.BlockedBy, v.Restack
-		if v.Refused {
-			q.State = QueueStateReturned
+	if returned != nil {
+		q.State, q.Since, q.Why, q.Log, q.Checks = QueueStateReturned, returned.Time, returned.Why, returned.Log, returned.Checks
+	} else if wait != nil {
+		q.State, q.Since, q.Why = QueueStateHeld, wait.Time, wait.Why
+		switch reason {
+		case heldDirectly:
+			q.Log = wait.Log
+		case heldForProbe:
+			q.Log, q.Checks = wait.Log, wait.Checks
+		case heldBehind:
+			q.BlockedBy, q.Restack = wait.BlockedBy, wait.Restack
+			if wait.Refused {
+				q.State = QueueStateReturned
+			}
 		}
 	} else if rep.Checking != nil && (rep.Checking.Request == id || slices.Contains(rep.With, id)) {
 		q.State, q.Since = QueueStateChecking, rep.Checking.Time
@@ -396,7 +447,11 @@ func (r *QueueReport) reconcile(requests []Request) (current map[RequestID]Reque
 // same commit gets its own verdict.
 func (r *QueueReport) blocked(q Request) bool {
 	id := q.id()
-	return verdict(r.Returned, id) != nil || verdict(r.Held, id) != nil || verdict(r.Probing, id) != nil || verdict(r.Behind, id) != nil
+	if r.returned(id) != nil {
+		return true
+	}
+	wait, _ := r.hold(id)
+	return wait != nil
 }
 
 func verdict(among []Verdict, request RequestID) *Verdict {
