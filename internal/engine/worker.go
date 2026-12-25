@@ -140,8 +140,8 @@ func (l *lander) reportWorker(ctx context.Context, lands bool) func() {
 }
 
 func (r Repo) workerStatus(branch string, checking *Verdict) *Worker {
-	var w Worker
-	if err := r.readReport(protocol.Workers+branch, &w); err != nil || w.Updated.IsZero() {
+	w, err := r.readWorker(branch)
+	if err != nil || w.Updated.IsZero() {
 		return nil
 	}
 	return w.status(time.Now(), checking)
