@@ -5,7 +5,7 @@ import "time"
 
 type Priority struct {
 	Rank           int  // stage order, starting at zero
-	Urgent         bool // a hotfix, which gets the next free worker
+	Urgent         bool // gets the next free worker: a hotfix, or what a hand-back waits for
 	Aside          bool // nobody is waiting for the result
 	Behind         bool // later stage that gives way to landing and environments
 	Beside         bool // a group of work that is tried next to what is landing

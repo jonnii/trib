@@ -155,6 +155,7 @@ type plannedCheck struct {
 	note     string          // why it gets all files, if that isn't what trib.yaml says
 	evidence string          // commit holding passing evidence, or empty
 	keep     bool            // whether it may start from what earlier runs left
+	alone    bool            // whether it is for one piece of work, which its failure can be blamed on
 	once     bool            // whether to believe it if that fails
 	second   bool            // whether it runs to make sure that it fails
 	late     time.Duration   // when it was stopped, if it failed by going on for too long

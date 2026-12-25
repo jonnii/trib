@@ -477,7 +477,9 @@ that a flaky one rarely does.
 Once a check has failed, nothing can land with it, so trib doesn't wait for the slow ones.
 The others get 10 more seconds, or as long as it took until then if that is more, so that
 you hear about whatever else fails as quickly. trib says which checks it stopped, since
-those may fail too.
+those may fail too. For work that is checked by itself, a check that
+usually takes under 30 seconds can go on for that long, if it is quicker than those that
+failed. If it fails too, it is the one that trib runs on main, and it says so sooner.
 
 The second try of work that failed by itself doesn't hold up the others. If the first one took
 more than half a minute, the work waits beside the line, even if somebody put it first, and
