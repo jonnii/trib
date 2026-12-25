@@ -54,7 +54,7 @@ export function offers(data) {
     const lacks = busy ? null : lacking(data, s);
     if (e.ready && !busy && !lacks) {
       const has = fixes.length && fixes.every(f => f.in && ready >= 0 && place(f.in) >= ready);
-      from.push({ name: main, commit: e.ready, title: data.commits[ready]?.title ?? short(e.ready),
+      from.push({ name: main, commit: e.ready, newer: e.newer, passed: `passed ${e.after}`, title: data.commits[ready]?.title ?? short(e.ready),
         note: [e.newer > 1 ? `and ${plural(e.newer - 1, "earlier commit")}` : "", `passed ${e.after}`, has ? `has the ${fixes.length > 1 ? "hotfixes" : "hotfix"} too` : ""].filter(Boolean).join(" · ") });
     }
     const waits = held(data, s), news = going(data, s), checked = from.length ? e.hotfix?.requests?.filter(r => r.state === "checking") ?? [] : [];

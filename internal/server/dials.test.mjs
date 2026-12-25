@@ -56,3 +56,8 @@ test("without measures the page is as before", () => {
   assert.equal(headline(data).title, "main is healthy");
   assert.deepEqual(dialsOf({ dials: [{ name: "newer", value: 1 }] }), []);
 });
+
+test("on a phone each has a short name and value, and the newest version is on time and not promoted", () => {
+  assert.deepEqual(dialsOf(states.healthy()).map(d => `${d.short} ${d.brief}`), ["Waiting 3m 14s", "To land 4m 47s", "Checks 3m 26s", "First try 9 of 10", "Version on time"]);
+  assert.deepEqual(dialsOf(states.idle()).map(d => d.brief).slice(0, 2), ["none", "–"]);
+});

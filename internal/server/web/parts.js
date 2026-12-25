@@ -59,13 +59,16 @@ export function offered(o) {
     o.rest ? el("p", "detail", o.rest) : null);
 }
 
+// shortOf says how much would go out, since that takes less room than what the newest of it is.
+const shortOf = (f, stage) => f.newer ? { title: `${plural(f.newer, "commit")} to promote`, by: `to ${stage} · ${f.passed}` } : { title: f.title, by: `to ${stage} · ${f.note}` };
+
 // offeredShort is a line for each thing that can be promoted, with its button, or one that says
 // why nothing can and leads to the other versions.
 export function offeredShort(o) {
   const why = o.news || o.rest, cut = why.search(/: /), title = cut < 0 ? why.replace(/\.$/, "") : why.slice(0, cut), more = cut < 0 ? "" : why.slice(cut + 2).replace(/\.$/, "");
   return el("section", "offer",
     o.caution ? el("p", "caution", o.caution) : null,
-    ...o.from.map(f => line("div", { sign: dot(f.hotfix ? "hotfix" : "landed"), title: f.title, by: `to ${o.stage} · ${f.note}`, end: promotes(el("button", "go", `Promote ${f.name}`), o, f.commit, f.name), loud: true })),
+    ...o.from.map(f => line("div", { sign: dot(f.hotfix ? "hotfix" : "landed"), ...shortOf(f, o.stage), end: promotes(el("button", "go", `Promote ${f.name}`), o, f.commit, f.name), loud: true })),
     o.from.length ? null : promotes(line("button", { sign: dot(o.moving ? "ready" : o.bad ? "trouble" : "closed"), title, by: [`to ${o.stage}`, more].filter(Boolean).join(" · "), end: chevron(), loud: true }), o, o.runs, "other"),
     o.from.length && o.news ? el("p", o.bad ? "why trouble" : "detail", o.news) : null,
     o.from.length && o.rest ? el("p", "detail", o.rest) : null);

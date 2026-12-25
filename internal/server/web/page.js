@@ -131,7 +131,7 @@ function drawWork(bad, measured) {
   // On a phone both are lines, so that the whole river is on the first screen.
   put($("offers"), offers(data).map(mobile.matches ? offeredShort : offered));
   put($("asks"), mobile.matches ? askedShort(wanted) : asks(wanted));
-  put($("away"), away.summary(data, wanted));
+  put($("away"), away.summary(data));
 
   const matches = upper.length ? matcher(view.find) : null, stretch = upper.find(s => s.key === view.show);
   const about = pickedOf(matches);
@@ -218,7 +218,7 @@ function draw() {
   put($("state"), drawHeadline(h));
   const measured = dialsOf(data);
   colorLevels($("work"), data.stages);
-  put($("dials"), measured.length ? [el("ul", "dials", ...drawDials(measured, behind.dialOf(view.show)))] : []);
+  put($("dials"), drawDials(measured, behind.dialOf(view.show)));
   drawWork(h.bad && !h.slow, measured);
   put($("times"), measured.length ? [] : times(data)); // it is behind the dials
   $("more").hidden = !$("times").children.length;

@@ -60,6 +60,7 @@ func TestPageDesign(t *testing.T) {
 		{"nothing lands", "components/whole.html?check&state=outage", wide},
 		{"nothing lands, phone", "components/whole.html?check&state=outage", phone},
 		{"busy, phone", "components/whole.html?check&state=busy", phone},
+		{"slow and back after a while, phone", "components/whole.html?check&state=slow&away", phone},
 		{"broken", "components/whole.html?check&state=broken", wide},
 		{"broken, phone", "components/whole.html?check&state=broken", phone},
 		{"quarantine", "components/whole.html?check&state=quarantine", wide},

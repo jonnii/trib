@@ -25,8 +25,11 @@
   --first: light-dark(#9333c9, #d49bff);
   --hotfix: light-dark(#b45309, #f2a33c);
   --bad: light-dark(#c32c2d, #f06a6b);
-  --bad-ground: light-dark(#fdf0f0, #2e1c1c);
-  --press: light-dark(#0f4c97, #2b69b5);
+  --bad-ground: light-dark(#fdf0f0, #452122);
+  --press: light-dark(#0f4c97, #6db1f7);
+  --on-press: light-dark(#fff, #10202f);
+  /* What people use. A long history of it would be the brightest thing in the dark. */
+  --used: light-dark(#191919, #a3a7ab);
   /* Text is one of five sizes: the headline, headings, what the page says itself, lines, and what is said about them. */
   --title: 1.625rem;
   --body: 1rem;
@@ -91,7 +94,7 @@ a { color: var(--link); }
 h2 { font-size: var(--head); line-height: 1.35; }
 .number { color: var(--quiet); font-weight: 400; }
 .bad > b .number { color: inherit; }
-.go { flex: none; display: inline-flex; align-items: center; min-height: var(--press-height); padding: 0 .75rem; border: 1px solid transparent; border-radius: var(--round); background: var(--press); color: #fff; font: inherit; font-size: var(--text); font-weight: 600; text-decoration: none; cursor: pointer; }
+.go { flex: none; display: inline-flex; align-items: center; min-height: var(--press-height); padding: 0 .75rem; border: 1px solid transparent; border-radius: var(--round); background: var(--press); color: var(--on-press); font: inherit; font-size: var(--text); font-weight: 600; text-decoration: none; cursor: pointer; }
 
 /* Only a promotion is a filled button, so that it stands out. */
 #asks .go, .next .go, #outdated .go, #signed-out .go { border-color: var(--edge); background: var(--ground); color: var(--link); }

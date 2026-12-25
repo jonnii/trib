@@ -72,14 +72,14 @@ const state = data => () => {
   if (h.bad) node.className = "bad";
   return node;
 };
-const measured = data => () => place("section", "dials", el("ul", "dials", ...drawDials(dialsOf(data()))));
+const measured = data => () => place("section", "dials", ...drawDials(dialsOf(data())));
 const deep = (dial, data = states.times, was = landedBefore) => () => {
   const box = place("div", "list"), d = data();
   behind.show(was());
   box.append(...behind.view(d, dial));
   return place("section", "pane", box);
 };
-const absent = (data, was = missed) => () => looking({}, () => { const d = data(), a = was(); return place("section", "away", ...away.draw(a.from, away.factsOf(a, d, needs(d, piecesOf(d))))); });
+const absent = (data, was = missed) => () => looking({}, () => { const d = data(), a = was(); return place("section", "away", ...away.draw(a.from, away.factsOf(a, d))); });
 const offer = (data, draw = offered) => () => place("div", "offers", ...offers(data()).map(draw));
 const attention = (data, change, draw = asks) => () => looking(change, () => {
   const d = data(), stranded = strandedFixes(d);
@@ -185,7 +185,7 @@ const components = [
     { name: "Headline", about: "How things are, in a few words. It is red if work can’t go on by itself.", code: "parts/headline.js, rows.js headline", examples: [
       ["Healthy", state(states.healthy)], ["Work on its way", state(states.busy)], ["Broken", state(states.broken)], ["Broken, and the cause is known", state(states.found)], ["A later stage failed", state(states.stageFailed)],
       ["Work waits long", state(states.slow)], ["Nothing lands", state(states.outage)], ["In quarantine", state(states.quarantine)], ["The line is stopped", state(states.stopped)], ["Nothing verified yet", state(states.unverified)]] },
-    { name: "While you were away", about: "For somebody who didn’t look for half an hour: what landed, what went wrong and was fixed, and what needs them. It goes once they have seen it.", code: "away.js, parts/away.css", examples: [
+    { name: "While you were away", about: "For somebody who didn’t look for half an hour: what landed, and what went wrong and was fixed. What needs them is right below. It goes once they have seen it.", code: "away.js, parts/away.css", examples: [
       ["Something went wrong", absent(states.busy)], ["All went well", absent(states.nothingReady, () => missed(true))], ["All that happened", () => listed(away.listOf(missed(), states.busy()))],
       ["A session opened", () => looking({}, () => listed(opened("[data-key]:not([data-key='away rest'])", away.listOf(missed(true), states.busy()))))],
       ["They were away for longer than trib knows", () => listed(away.listOf({ ...missed(true), landed: [] }, states.busy(), ago(9e5)))]] },
