@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -47,6 +48,30 @@ func BenchmarkReportReads(b *testing.B) {
 					}
 				}
 			}
+		})
+	}
+}
+
+func BenchmarkReportPack(b *testing.B) {
+	repo := Repo{Dir: b.TempDir()}
+	if _, err := repo.run("init", "-q"); err != nil {
+		b.Fatal(err)
+	}
+	for _, n := range []int{1, 32, 1024} {
+		var rows []string
+		for i := range n {
+			rows = append(rows, fmt.Sprintf(`{"branch":"topic/%d","head":"%040x","state":"waiting"}`, i, i))
+		}
+		report := "[" + strings.Join(rows, ",") + "]"
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			b.ReportAllocs()
+			var size int
+			for b.Loop() {
+				pack := reportPack{repo: repo}
+				pack.commit(progressSubject, report)
+				size = pack.data.Len()
+			}
+			b.ReportMetric(float64(size), "bytes/pack")
 		})
 	}
 }

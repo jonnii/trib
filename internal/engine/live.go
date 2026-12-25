@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash"
-	"io"
 	"regexp"
 	"slices"
 	"strings"
@@ -396,13 +395,19 @@ func (p *reportPack) commit(subject, report string, parents ...string) string {
 			first = byte(size & 127)
 		}
 		pack.WriteByte(first)
-		z := compressors.Get().(*zlib.Writer)
+		pool := &compressors
+		if len(content) <= 256 { // trees, most commits and small reports
+			pool = &uncompressed
+		}
+		z := pool.Get().(*zlib.Writer)
 		z.Reset(pack)
-		io.WriteString(z, content)
+		data := []byte(content)
+		z.Write(data)
 		z.Close()
-		compressors.Put(z)
+		pool.Put(z)
 		id := p.newHash()
-		fmt.Fprintf(id, "%s %d\x00%s", name, len(content), content)
+		fmt.Fprintf(id, "%s %d\x00", name, len(data))
+		id.Write(data)
 		return id.Sum(nil)
 	}
 	blob := add(3, "blob", report)
@@ -429,8 +434,17 @@ func (p *reportPack) store(ctx context.Context) error {
 	return err
 }
 
-// compressors are kept, because each takes most of a megabyte.
-var compressors = sync.Pool{New: func() any { return zlib.NewWriter(nil) }}
+// The pack only crosses a local pipe. Favor speed here and let Git choose
+// the compression for storage. Keep writers because each has large buffers.
+var compressors = reportWriters(zlib.BestSpeed)
+var uncompressed = reportWriters(zlib.NoCompression)
+
+func reportWriters(level int) sync.Pool {
+	return sync.Pool{New: func() any {
+		z, _ := zlib.NewWriterLevel(nil, level)
+		return z
+	}}
+}
 
 var usesSHA256 = regexp.MustCompile(`(?i)objectformat\s*=\s*sha256`)
 
