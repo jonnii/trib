@@ -63,8 +63,13 @@ func testGit(cmd *exec.Cmd) error {
 		}
 	}
 	err := cmd.Run()
+	profileCommand(cmd, op)
+	return err
+}
+
+func profileCommand(cmd *exec.Cmd, op string) {
 	if cmd.ProcessState == nil || !*profileGit && !*profileCallers && *simReport == "" {
-		return err
+		return
 	}
 	cpu := cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime()
 	if *simReport != "" {
@@ -79,7 +84,6 @@ func testGit(cmd *exec.Cmd) error {
 		}
 		gitCosts.add(group+" "+op, cpu)
 	}
-	return err
 }
 
 // Keep the operation and its callers together so shared helpers like
