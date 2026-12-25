@@ -2010,6 +2010,15 @@ Each run removes versions unused for seven days. Older checkouts may still
 use their own ignored `.bin` directory. Go manages its module and build caches
 separately.
 
+To limit Go build cache growth on a development machine, run
+`git config --local trib.goCacheGiB 15` in this clone. Its worktrees share
+the setting. Before `script/trib commit` or `script/trib run`, at most once
+an hour, the launcher removes the oldest regular build artifacts until they
+fit the target or only files used within three hours remain. This affects
+other projects sharing that Go build cache. It leaves downloaded modules,
+cached executable directories and fuzz inputs alone. To disable trimming,
+run `git config --local --unset trib.goCacheGiB`.
+
 Work on trib goes through its own queue. Commit with `script/trib commit`, then run
 `script/trib land` on your branch. Run `git fetch origin tag confidence/fast --force`
 first if your clone doesn't have the newest version.
