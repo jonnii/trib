@@ -184,13 +184,35 @@ before taking another slot. If the first check fails or stops, the waiting
 commit runs its own check. Use `-clean` to run independently.
 
 `trib commit` stops at the first failure, so that you can start on it, while the other
-checks go on by themselves. Run the same command again to see how they did. Checks that
+checks go on by themselves. Run the same command again to see how they did, and whether your
+change is [why it failed](#failures-that-arent-yours). Checks that
 passed on the same files in this repository aren't run again. With `-wait 90s` it also stops
 waiting after that time, and the same command goes on waiting and then commits. Staging
 something else, or Ctrl-C, stops the checks. So does nobody asking for half an hour.
 
 If you don't want to run slow checks yourself, use plain `git commit`. The machine that
 lands your work then runs them.
+
+### Failures that aren't yours
+
+A check that fails in `trib commit` runs again from nothing. If it passes then, that is a pass,
+and the evidence says that it [failed first](#checks-that-failed-first). If it fails again, trib
+runs it once more on the commit below, without your change:
+
+```
+  FAIL  test         run 3.01s, setup 29ms, queue 0s
+        it fails without your change too, on 0fd8ddb7
+nothing was committed, but your change isn't why test failed. Mend that first, or commit with
+git commit, and trib land has the checks run again elsewhere
+```
+
+You see the failure at once, and the rest goes on by itself. Run the same command again for
+the answer. It takes no longer if everything passes, and only what failed runs again.
+
+- If your change adds the check or changes its command or files, there is nothing to compare with.
+- trib compares whole checks, so one that failed before can hide something new that your change
+  breaks in it.
+- The commit below can be one of yours. trib says so if it isn't on main yet.
 
 ### Checks with parameters
 
@@ -285,8 +307,7 @@ Old files can mislead a check, so trib doesn't let them decide:
 
 - If a check fails with files from an earlier run, it runs again from nothing, and
   that answer counts. If it passes, those files are deleted. `trib commit` shows you the
-  first failure meanwhile. If it makes no sense, run the same command again to get the
-  second answer.
+  first failure meanwhile, and [does the same for every failure](#failures-that-arent-yours).
 - Files from a run that was interrupted, or of a different command, aren't used.
 - `trib watch` checks the newest verified commit again from nothing once an hour, if
   there is a new one, even if it came with evidence. If a check fails there, `trib

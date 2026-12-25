@@ -31,9 +31,13 @@ func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedChe
 // across invocations. A watcher only reuses passes within its own process.
 type checkRun struct {
 	*Trib
-	shared    *runningChecks
-	persist   bool
-	onFailure func(check string)
+	shared  *runningChecks
+	persist bool
+	// onFailure hears of a failure at once, and again when it is sure.
+	onFailure func(check string, sure bool)
+	// base is the commit below the staged files, to find out whether what fails with them
+	// also does without. It is empty if there is nothing to compare with.
+	base string
 	// grace is how long the other checks still get after one has failed, or as long as the
 	// run took until then, if that is more. So whoever has to mend it hears about whatever
 	// fails about as quickly. Zero lets every check finish.
@@ -72,6 +76,7 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 		late     bool // the checks that still run are stopped, unless they are worthwhile
 		cut      = make([]bool, len(checks))
 		stopped  []string
+		before   []string // those that failed also fail without the change
 	)
 	whole := ctx
 	ctx, cancel := context.WithCancel(ctx)
@@ -233,14 +238,17 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 				note(i, func(s *CheckStatus) { s.Tape = job.Tape.id })
 			}
 			doubted := false
-			if t.onFailure != nil {
+			job.Sure = t.persist // so that nobody looks into a fluke
+			if t.persist {
 				job.Doubt = func(output []byte, took time.Duration) {
 					mu.Lock()
 					defer mu.Unlock()
 					doubted = true
-					fmt.Fprintf(t.out, "  FAIL  %-12s run %s\n%s        making sure: running %s again without files kept from earlier runs\n",
+					fmt.Fprintf(t.out, "  FAIL  %-12s run %s\n%s        making sure: running %s again from nothing\n",
 						c.name, round(took), output, c.name)
-					t.onFailure(c.name)
+					if t.onFailure != nil {
+						t.onFailure(c.name, false)
+					}
 				}
 			}
 			var res Result
@@ -258,6 +266,20 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 				}
 			} else if queued != nil {
 				close(queued)
+			}
+			verdict := ""
+			if err == nil && !res.Passed && t.base != "" {
+				mu.Lock()
+				fmt.Fprintf(t.out, "        %s failed again, so it runs without your change too, on %s\n", c.name, short(t.base))
+				mu.Unlock()
+				same := false
+				same, verdict = t.failsWithout(ctx, c)
+				err = ctx.Err()
+				mu.Lock()
+				if same {
+					before = append(before, c.name)
+				}
+				mu.Unlock()
 			}
 			mu.Lock()
 			defer mu.Unlock()
@@ -299,13 +321,15 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 					fmt.Fprintf(t.out, "        %s\n", note)
 				}
 			}
-			if doubted && !res.Passed {
-				fmt.Fprintf(t.out, "        it failed again from nothing, so files kept from earlier runs aren't why\n")
+			if verdict != "" {
+				fmt.Fprintf(t.out, "        %s\n", verdict)
+			} else if doubted && !res.Passed {
+				fmt.Fprintf(t.out, "        it failed again from nothing\n")
 			} else {
 				t.out.Write(output.Bytes())
 			}
 			if !res.Passed && t.onFailure != nil {
-				t.onFailure(c.name)
+				t.onFailure(c.name, true)
 			}
 			if !res.Passed {
 				fmt.Fprintf(&printed, "%s:\n%s\n", c.name, output.Bytes())
@@ -351,7 +375,7 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 	}
 	if len(failed) > 0 {
 		slices.Sort(stopped)
-		return nil, &failure{failed, printed.String(), twice, stopped}
+		return nil, &failure{failed, printed.String(), twice, stopped, before}
 	}
 	return trailers, nil
 }

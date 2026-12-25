@@ -91,7 +91,7 @@ func (t *Trib) Commit(ctx context.Context, opts CommitOptions, gitArgs []string)
 }
 
 // checkStaged runs the checks, and returns the evidence.
-func (engine *Trib) checkStaged(ctx context.Context, s *staged, out io.Writer, onFailure func(string)) ([]string, error) {
+func (engine *Trib) checkStaged(ctx context.Context, s *staged, out io.Writer, onFailure func(string, bool)) ([]string, error) {
 	// The index snapshot shares the repository and backend with its caller.
 	// Its reporter, output and remembered passes live only for this attempt.
 	t := newTrib(engine.repo, engine.backend, out)
@@ -138,10 +138,13 @@ func (engine *Trib) checkStaged(ctx context.Context, s *staged, out io.Writer, o
 			return nil, err
 		}
 	}
-	run := checkRun{Trib: t, persist: true, onFailure: onFailure}
+	run := checkRun{Trib: t, persist: true, onFailure: onFailure, base: s.head}
 	trailers, err := run.execute(ctx, candidate, checks, nil)
 	if ctx.Err() != nil {
 		return nil, errors.New("stopped before every check had an answer, so nothing was committed; run it again to go on with the rest")
+	}
+	if f, ok := errors.AsType[*failure](err); ok {
+		t.excuse(s, f)
 	}
 	return trailers, err
 }
