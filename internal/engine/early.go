@@ -13,6 +13,8 @@ import (
 //
 // These are part of the stage's report, which can get lost. Then the commit has to run there
 // again, as if it had never been checked.
+//
+// The same goes for a stage with lands, where a commit counts once it has landed work.
 type EarlyPass struct {
 	Commit string `json:"commit"`
 	// Keys are those of the checks that passed. If the stage asks for others by the time
@@ -53,18 +55,18 @@ func (e EarlyPass) covers(checks []plannedCheck) bool {
 	return !slices.ContainsFunc(checks, func(c plannedCheck) bool { return !slices.Contains(e.Keys, string(c.key)) })
 }
 
-// planEarly plans to check what an environment runs, though the stage before hasn't passed
-// it. Once that is done, there is only something to wait for.
-func (t *Trib) planEarly(running, waiting string, config *Config, stage Stage) (*plan, error) {
+// planEarly plans to check what an environment runs, though that lacks something and can't
+// pass yet. Once that is done, there is only something to wait for.
+func (t *Trib) planEarly(running, lacks string, config *Config, stage Stage) (*plan, error) {
 	p, err := t.planCommit(running, config, stage)
 	if err != nil {
 		return nil, err
 	}
-	p.early = true
-	before, _ := config.Before(stage)
+	p.early, p.lacks = true, lacks
+	waiting := fmt.Sprintf("it is running %s, which hasn't %s", short(running), lacks)
 	done := slices.ContainsFunc(t.earlyPasses(stage.Name), func(e EarlyPass) bool { return e.Commit == running && e.covers(p.checks) })
 	if done {
-		waiting = fmt.Sprintf("it is running %s, which passed here but hasn't passed %s", short(running), before.Name)
+		waiting = fmt.Sprintf("it is running %s, which passed here but hasn't %s", short(running), lacks)
 	}
 	if done || p.pending == 0 {
 		return &plan{waiting: waiting, stage: stage, tagRaw: p.tagRaw, tagged: p.tagged}, nil
@@ -72,12 +74,16 @@ func (t *Trib) planEarly(running, waiting string, config *Config, stage Stage) (
 	return p, nil
 }
 
-// countEarly records the early passes of commits that have passed the stage before by now,
-// and forgets those that never will.
-func (t *Trib) countEarly(ctx context.Context, branch string, config *Config, stage Stage, shared bool) error {
+// countEarly records the early passes of commits that lack nothing by now, and forgets those
+// that never will count.
+func (t *Trib) countEarly(ctx context.Context, branch, ref string, config *Config, stage Stage, shared bool) error {
 	all := t.earlyPasses(stage.Name)
 	if len(all) == 0 {
 		return nil
+	}
+	head, err := t.repo.commit(ref)
+	if err != nil {
+		return err
 	}
 	before, _ := config.Before(stage)
 	passes, err := t.repo.stagePasses(before)
@@ -86,11 +92,11 @@ func (t *Trib) countEarly(ctx context.Context, branch string, config *Config, st
 	}
 	// The oldest first, so that the tag moves through them in order.
 	for _, e := range slices.Backward(all) {
-		commit, early, err := t.passedBefore(config, passes, e.Commit)
+		commit, lacks, err := t.eligible(config, stage, head, passes, e.Commit)
 		if err != nil {
 			return err
 		}
-		if early {
+		if lacks != "" {
 			continue
 		}
 		if commit != "" {

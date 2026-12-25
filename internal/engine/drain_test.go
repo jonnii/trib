@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strings"
 	"testing"
 	"time"
 )
@@ -31,6 +32,7 @@ func (b interruptedBackend) Run(ctx context.Context, job Job, out io.Writer) (Re
 }
 
 func TestInterruptedLanding(t *testing.T) {
+	version := strings.Repeat("a", 40)
 	a, b := twoMachines(t)
 	a.withParts(parts)
 	a.git("push", "-q", "origin", "main")
@@ -43,7 +45,7 @@ func TestInterruptedLanding(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := lander{Trib: newTrib(b.repo, interruptedBackend{b.backend, make(chan struct{}), cancel}, b.out), branch: "main"}
-	l.drain = 60 * time.Millisecond
+	l.drain, l.version = 60*time.Millisecond, version
 	if _, err = l.turn(ctx, ref); err == nil {
 		t.Fatal("expected interruption")
 	}
@@ -52,11 +54,15 @@ func TestInterruptedLanding(t *testing.T) {
 	}
 	a.wantState("waiting", "")
 	// A new lander reloads the shared report without the process cache.
+	b.version = version
 	b.mustTick()
 	if ran := a.ran(); ran != "api" {
 		t.Fatalf("after restart: %q, %s", ran, b.out)
 	}
 	a.wantLanded("feature")
+	if message := a.git("log", "-1", "--format=%B", "origin/main"); !strings.Contains(message, " trib="+version+" checked=1") {
+		t.Errorf("it should only count what this watcher checked:\n%s", message)
+	}
 }
 
 func TestInterruptedEvidenceScope(t *testing.T) {

@@ -27,6 +27,7 @@ func TestConfigRejectsMistakes(t *testing.T) {
 		"unknown event":      "checks: {a: b}\nstages: [{name: x, checks: [a]}]\nhooks: {boom: x}",
 		"hook is a command":  "checks: {a: b}\nstages: [{name: x, checks: [a]}]\nhooks: {broken: rm -rf}",
 		"unknown adapter":    "checks: {a: b}\nstages: [{name: x, checks: [a]}]\nadapters: {deployment: github}",
+		"lands nowhere":      "checks: {a: b}\nstages: [{name: x, checks: [a], lands: true}]",
 		"ignore outside":     "ignore: [../a]\nchecks: {a: b}\nstages: [{name: x, checks: [a]}]",
 		"ignore but keep":    "ignore: [docs, \"!docs/a\"]\nchecks: {a: b}\nstages: [{name: x, checks: [a]}]",
 		"evidence of":        "evidence: everyone\nchecks: {a: b}\nstages: [{name: x, checks: [a]}]",

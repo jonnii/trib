@@ -68,6 +68,9 @@ type Stage struct {
 	// Notice has patterns for the files that a person should hear about before they
 	// promote a change to them.
 	Notice []string `yaml:"notice"`
+	// Lands says that the environment runs the trib that lands this repository's work. A
+	// commit only passes once it has landed some there.
+	Lands bool `yaml:"lands"`
 	// Hotfix says what a hotfix for the environment needs. Without it, that is every check
 	// of the stages before this one that isn't about an environment.
 	Hotfix *HotfixRules `yaml:"hotfix"`
@@ -214,6 +217,9 @@ func (c *Config) validate() error {
 		}
 		if s.Environment == "" && (s.Deploy != "" || len(s.Notice) > 0) {
 			return fmt.Errorf("stage %q needs an environment before anything can be deployed there", s.Name)
+		}
+		if s.Environment == "" && s.Lands {
+			return fmt.Errorf("stage %q needs an environment that runs trib before that can land work", s.Name)
 		}
 		if s.Deploy != "" && !validName.MatchString(s.Deploy) {
 			return fmt.Errorf("the adapter that deploys to %s must be a name of lowercase letters, digits, - or _, not %q", s.Name, s.Deploy)

@@ -25,6 +25,7 @@ type LandingPhases struct {
 type landingClock struct {
 	start        time.Time // beginning of the final batch attempt
 	verification time.Duration
+	checked      int // the checks that this watcher ran for it
 }
 
 func (c landingClock) split(handed, now time.Time, gate time.Duration) (time.Duration, LandingPhases) {
@@ -45,7 +46,7 @@ func (l *lander) commitTimed(clock landingClock, tree, head string, q Request, t
 	trailers = append(slices.Clone(trailers), madeBy(work, q.handedBy).trailers()...)
 	waited, p := clock.split(q.Time, time.Now(), l.report.GateWait[q.id()])
 	p.Retries = min(p.Queue, l.report.Retried[q.id()].Round(time.Millisecond))
-	fields := fmt.Sprintf(" approval=%s queue=%s verification=%s merge=%s retries=%s run=%s", p.Approval, p.Queue, p.Verification, p.Merge, p.Retries, run)
+	fields := fmt.Sprintf(" approval=%s queue=%s verification=%s merge=%s retries=%s run=%s%s", p.Approval, p.Queue, p.Verification, p.Merge, p.Retries, run, landedBy(l.version, clock.checked))
 	return l.repo.makeLanding(tree, head, q, together, trailers, waited, fields)
 }
 

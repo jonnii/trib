@@ -270,6 +270,10 @@ func (t *Trib) awaitPromotion(ctx context.Context, branch, stage, commit, id str
 							fmt.Fprintf(t.out, "to go back:\n  trib promote -from %s %s %s\n", short(commit), stage, short(p.From))
 						}
 						return ErrChecksFailed
+					case s.State == StageStateWaiting && s.Waiting != "" && s.Environment.Running == commit:
+						// Its checks passed. The rest can take hours if nobody has any work to land.
+						fmt.Fprintf(t.out, "%s runs %s; it hasn't passed there yet: %s\n", stage, short(commit), s.Waiting)
+						return nil
 					case s.State == StageStatePassed && s.Environment.Running == commit:
 						fmt.Fprintf(t.out, "%s runs %s, and it passed there\n", stage, short(commit))
 						return nil

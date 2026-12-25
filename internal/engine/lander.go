@@ -22,6 +22,8 @@ const maxTogether = 32
 // result once. If that fails, it halves the work until it has found what to hand back.
 type lander struct {
 	worker *workerReporter
+	// recovered are the checks that passed in the watcher before this one.
+	recovered map[EvidenceKey]bool
 	*Trib
 	branch, stage string
 	retried       string     // the newest commit when a hotfix that was handed back last had another go
@@ -495,7 +497,7 @@ func (l *lander) tryLanding(ctx context.Context, a *attempt, work []Request) err
 	if err != nil || ready == nil {
 		return err
 	}
-	ready.clock = landingClock{start: started, verification: time.Since(checking)}
+	ready.clock = landingClock{start: started, verification: time.Since(checking), checked: l.ranChecks(batch.verification.checks)}
 	a.commits, err = ready.apply(ctx)
 	a.landed = len(a.commits) > 0
 	if !a.landed && err == nil {

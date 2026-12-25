@@ -1061,6 +1061,23 @@ once, and remembers a pass. `confidence/staging` only moves to that commit once 
 the stage before too, even if staging runs something newer by then. A commit that the stage
 before skipped can't pass, and isn't checked.
 
+If an environment runs the trib that lands your work, its page can answer while nothing
+lands. Add `lands: true` to its stage, and a commit only passes there once that version of trib
+has also landed work:
+
+```yaml
+  - name: production
+    environment: https://trib.example.com/version
+    checks: [trib-up]
+    lands: true
+```
+
+Its checks run at once. Until it has landed work that it had to check, `trib status` says that
+the stage waits for that. Work that came with all of its evidence doesn't count, and neither do
+checks that the version before it finished. Each merge says which version made it and how many
+checks that ran, as `trib=` and `checked=` in its `Trib-Landed` trailer. For that, trib has to
+know its own commit: set `TRIB_VERSION`, or build it from a clone.
+
 Checks run on the machine that runs `trib watch`, so they have to be able to reach
 the environment. A check that fails is tried again every 5 minutes, since an
 environment can recover without a new commit.
