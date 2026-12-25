@@ -14,7 +14,7 @@ checks:
   # adapter when installed. Keep all four pieces on the same set of inputs.
   test:
     mise: test:engine:1
-    files: &engine [go.mod, go.sum, mise.toml, script/test-engine, adapter, adapters/trib-stacks-stackit, internal/config, internal/engine, internal/git, internal/protocol, internal/server]
+    files: &engine [go.mod, go.sum, mise.toml, script/test-engine, adapter, adapters/trib-stacks-stackit, internal/config, internal/engine, internal/git, internal/httpx, internal/protocol, internal/server]
   test-2:
     mise: test:engine:2
     files: *engine
