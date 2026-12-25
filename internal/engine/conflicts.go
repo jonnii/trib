@@ -2,10 +2,8 @@ package engine
 
 import (
 	"context"
-
 	"fmt"
 	"slices"
-
 	"strings"
 )
 
@@ -82,11 +80,16 @@ func (t *Trib) Conflicts(ctx context.Context, branch string) (*ConflictPreview, 
 // that both sides changed cleanly.
 func (r Repo) compareAll(ctx context.Context, head string, against []ConflictComparison, shared bool) error {
 	target := against[0].SHA
+	// Warnings only need conflicts. The full preview also needs each
+	// merge base to find files changed cleanly on both sides.
+	batched := !shared && len(against) > 1 && r.batchConflicts(ctx, head, against)
 	var own map[string]bool
 	for i := range against {
 		c := &against[i]
-		if err := c.compare(ctx, r, head, shared); err != nil {
-			return fmt.Errorf("comparing with %s: %w", c.Branch, err)
+		if !batched {
+			if err := c.compare(ctx, r, head, shared); err != nil {
+				return fmt.Errorf("comparing with %s: %w", c.Branch, err)
+			}
 		}
 		if i == 0 || against[0].Unrelated || len(c.Conflicts)+len(c.Shared) == 0 {
 			continue
@@ -168,4 +171,53 @@ func (c *ConflictComparison) compare(ctx context.Context, r Repo, head string, s
 		}
 	}
 	return nil
+}
+
+// batchConflicts asks Git for all independent merges in one process. Fall
+// back to individual comparisons for unrelated histories or older Git.
+func (r Repo) batchConflicts(ctx context.Context, head string, against []ConflictComparison) bool {
+	if !isID(head) {
+		return false
+	}
+	var input strings.Builder
+	for _, c := range against {
+		if !isID(c.SHA) {
+			return false
+		}
+		input.WriteString(c.SHA + " " + head + "\n")
+	}
+	out, err := r.commands().Input(ctx, input.String(), "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", "--stdin")
+	if err != nil {
+		return false
+	}
+
+	// Each NUL-delimited record ends with an empty field. Validate the
+	// entire batch before assigning any paths to their branches.
+	files := make([][]string, len(against))
+	for i := range against {
+		record, rest, ok := strings.Cut(out, "\x00\x00")
+		if !ok {
+			return false
+		}
+		out = rest
+		status, result, _ := strings.Cut(record, "\x00")
+		tree, names, _ := strings.Cut(result, "\x00")
+		if !isID(tree) {
+			return false
+		}
+		switch {
+		case status == "1" && names == "":
+		case status == "0" && names != "":
+			files[i] = strings.Split(names, "\x00")
+		default:
+			return false
+		}
+	}
+	if out != "" {
+		return false
+	}
+	for i := range against {
+		against[i].Conflicts = files[i]
+	}
+	return true
 }
