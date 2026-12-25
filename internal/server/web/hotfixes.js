@@ -29,8 +29,8 @@ export function hotfixesOf(data) {
       // The line of the commit that brought it says so, if that is on the page.
       if (!f.in || !shown(f)) notes.push(f.in ? `${f.how} into ${main} as ${short(f.in)}`.replace("matched into", "matched in") : stuck ? `couldn’t get into ${main}: ${merge.why.split(". ")[0]}` : merge ? `on its way to ${main}` : `not in ${main} yet`);
       if (failed.length) notes.push(`${list(failed)} failed afterwards`);
-      else if (f.skipped?.length) notes.push(skipped([f]));
-      return { sha: f.sha, title: f.title, author: f.author, person: f.person, live: f.live, in: f.in, runs: f.sha === e.running, bad: stuck || failed.length > 0, note: notes.join(" · ") };
+      else notes.push(skipped([f]));
+      return { sha: f.sha, title: f.title, author: f.author, person: f.person, live: f.live, in: f.in, runs: f.sha === e.running, bad: stuck || failed.length > 0, note: notes.filter(Boolean).join(" · ") };
     });
     const pending = h.requests.map(r => ({ sha: r.sha, title: r.title, pending: true, bad: r.state === "returned",
       note: { checking: "hotfix being checked", returned: `handed back: ${r.why}`, held: `held${r.why ? `: ${r.why}` : ""}` }[r.state] ?? "hotfix waiting to be checked" }));
@@ -39,11 +39,15 @@ export function hotfixesOf(data) {
   });
 }
 
-// skipped says which checks hotfixes went without, and whether those passed since.
+// skipped says which checks hotfixes went without, because somebody said so or because the
+// project's rules let those run later, and whether they passed since.
 export function skipped(fixes) {
-  const all = [...new Set(fixes.flatMap(f => f.skipped ?? []))];
-  const since = all.every(name => fixes.every(f => !f.skipped?.includes(name) || f.checks?.some(c => c.name === name && c.state === "passed")));
-  return all.length ? `skipped ${list(all)}${since ? ", which passed since" : ""}` : "";
+  const say = (how, of) => {
+    const all = [...new Set(fixes.flatMap(f => of(f) ?? []))];
+    const since = all.every(name => fixes.every(f => !of(f)?.includes(name) || f.checks?.some(c => c.name === name && c.state === "passed")));
+    return all.length ? `${how} ${list(all)}${since ? ", which passed since" : ""}` : "";
+  };
+  return [say("skipped", f => f.skipped), say("landed before", f => f.later)].filter(Boolean).join(" · ");
 }
 
 // waitingFixes are those that a person could promote now.

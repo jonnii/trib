@@ -298,6 +298,8 @@ summary::-webkit-details-marker { display: none; }
 
 /* What a promotion would change. */
 #choice { width: 100%; min-height: 44px; margin: .5rem 0; padding: 0 .75rem; border: 1px solid var(--line); border-radius: var(--round); background: var(--ground); color: inherit; font: inherit; }
+.answers dt { font-size: var(--small); color: var(--quiet); margin-top: .5rem; }
+.answers dd { margin: 0; font-size: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
 .look li { padding: .1875rem 0 .1875rem .75rem; border-left: 3px solid var(--water); margin-top: .25rem; font-size: var(--text); overflow-wrap: anywhere; }
 .decide { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-top: 1rem; }
 .decide .fold { min-height: 44px; }
