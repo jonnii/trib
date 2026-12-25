@@ -1,19 +1,19 @@
 ---
-title: TRIB documentation
+title: Self-hosted CI and merge queue for Git
 hide: [navigation, toc]
 ---
 
 <div class="intro" markdown>
 <div markdown>
 
-<span class="kicker">Self-hosted CI for Git</span>
+<span class="kicker">Self-hosted CI and merge queue for Git</span>
 
-# Check once. <br><span>Land together.</span>
+# More branches. <br><span>Fewer reruns.</span>
 
-TRIB records passing checks in each commit. When branches reach the merge queue, it runs only the checks the combined changes still need.
+Your team and coding agents can hand off a branch and keep working. TRIB tests changes together on the latest `main`, reuses passing checks when their inputs match, and shows you what needs review.
 
-[Get started →](quickstart.md){ .md-button .md-button--primary }
-[CLI reference](cli.md){ .md-button }
+[Try it locally →](quickstart.md){ .md-button .md-button--primary }
+[Why TRIB?](why.md){ .md-button }
 
 ```sh
 go install github.com/jonnii/trib@latest
@@ -46,9 +46,11 @@ go install github.com/jonnii/trib@latest
 <section class="dashboard" markdown>
 <div markdown>
 
-## Follow the merge queue
+## Four branches, one test run
 
-Each dot is a branch. Here, four branches are in progress and four are ready to share one run of the checks. Select **Queued** in `trib serve` to see which changes will land together.
+The cart, pickup, search and stock changes can land together. Each branch gets its own merge. If the batch fails, TRIB tries smaller groups to find the problem.
+
+Select **Queued** in `trib serve` to see what will run together.
 
 [Explore the dashboard →](monitoring.md)
 
@@ -89,9 +91,9 @@ Follow a commit from its first passing checks to staging and production.
 </div>
 <div markdown>
 
-## [Monitoring →](monitoring.md)
+## [CLI reference →](cli.md)
 
-See what's queued, which branches need attention and how long checks take.
+Look up the commands and flags available on the main branch.
 
 </div>
 <div markdown>

@@ -18,7 +18,7 @@ def on_files(files, config):
 
     readme = (ROOT / "README.md").read_text()
     readme = readme.replace("](ADAPTERS.md", "](adapters.md")
-    readme = readme.replace("](doc/src/quickstart.md)", "](quickstart.md)")
+    readme = readme.replace("](doc/src/", "](")
     readme = readme.replace("](SECURITY.md)", f"]({config.repo_url}/blob/main/SECURITY.md)")
     readme = readme.replace("](AGENTS.md)", f"]({config.repo_url}/blob/main/AGENTS.md)")
     readme = readme.replace("](doc/README.md)", f"]({config.repo_url}/blob/main/doc/README.md)")
@@ -49,12 +49,12 @@ def on_files(files, config):
 
 Run `trib serve` and open [the dashboard](http://127.0.0.1:7337/).
 In this sample repository, select **Queued** to see the four branches
-that will share the next run of the checks.
+that can share the next run of the checks.
 
 [![Four branches in the merge queue](assets/demos/queue.png)](assets/demos/queue.png)
 
 Select **main** to compare stages. Here `integration` is one commit behind
-and `smoke` is three behind. Choose **Checks** to inspect a stage.
+and `smoke` is three behind. Select a stage label to inspect its history.
 
 [![Stage labels along the commit history](assets/demos/stages.png)](assets/demos/stages.png)
 
