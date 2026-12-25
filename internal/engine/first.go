@@ -124,7 +124,7 @@ func (rep *QueueReport) prioritized(u *unlanded, requests []Request) map[string]
 
 // passOn lets the oldest work of a branch that is still in line go first, if somebody put
 // the branch first and it went on since. What comes on top later isn't meant. If that work
-// was handed back, what its branch has on top may well have the fix, so that goes first.
+// failed, what its branch has on top may well have the fix, so that goes first.
 func (rep *QueueReport) passOn(found map[string]First, requests []Request) map[string]First {
 	asked := map[string]bool{} // by themselves
 	for _, q := range requests {
@@ -134,7 +134,7 @@ func (rep *QueueReport) passOn(found map[string]First, requests []Request) map[s
 		if q.Of == "" {
 			continue
 		}
-		if verdict(rep.Returned, q.id()) != nil {
+		if rep.failed(q) {
 			if f, ok := found[q.Branch]; ok {
 				if _, already := found[q.Of]; !already {
 					found[q.Of] = f

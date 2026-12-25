@@ -37,6 +37,9 @@ type lander struct {
 	examined string        // the newest commit, if it fails and the last verified one doesn't
 	every    time.Duration // how soon to try again whether a stopped line can start
 
+	probes []*probe // whether the environment is why some work failed
+	probed bell     // rings when one of them has an answer
+
 	fits   map[string]bool // requests that are known to merge into fitsOn
 	fitsOn string
 
@@ -86,6 +89,7 @@ func (l *lander) next(ctx context.Context, ref string) (busy bool, err error) {
 		} else {
 			l.report.Held = nil // nothing would ever let it go
 		}
+		l.report.Probing = nil // an earlier process did that, so the work is tried again
 		l.loaded = true
 	}
 	busy, err = l.step(ctx, ref)
@@ -124,7 +128,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 			return false, err
 		}
 		if good != head {
-			s, err := l.environment(ctx, good, nil)
+			s, err := l.environment(ctx, good, l.stage, nil)
 			if err != nil {
 				return false, err
 			}
@@ -180,6 +184,14 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	// A previously suspected child may now be waiting for its parent.
 	// It must not keep the parent out of the next batch.
 	l.batch.retain(waiting)
+	if l.report.Stopped == nil {
+		if s, err := l.settle(); err != nil {
+			return false, err
+		} else if s != nil {
+			l.halt(s)
+			return false, nil
+		}
+	}
 	if l.report.Stopped != nil {
 		return l.tryNew(ctx, head, waiting)
 	}
@@ -289,7 +301,10 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 			fmt.Fprintf(l.out, "%d of them can't be to blame for %s, so they go first\n", n, strings.Join(names(a.failed), ", "))
 		}
 	case rejectSingle:
-		if err := l.refuse(Verdict{Request: a.work[0].id(), Time: time.Now(), Why: a.why, Log: a.output, Checks: names(a.failed), Run: run.ID}); err != nil {
+		v := Verdict{Request: a.work[0].id(), Time: time.Now(), Why: a.why, Log: a.output, Checks: names(a.failed), Run: run.ID}
+		if a.probe != nil {
+			l.holdFor(a.probe, v)
+		} else if err := l.refuse(v); err != nil {
 			return false, err
 		}
 	}
@@ -400,6 +415,7 @@ type attempt struct {
 	// suspects are those that can be to blame, if there was more than one.
 	suspects []Request
 	stopped  *Stop  // set if it isn't about the work at all
+	probe    *probe // finds out whether that is so, unless it is clear
 	later    string // why it has to be tried again, if it wasn't about the work either
 }
 
@@ -566,8 +582,15 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 	if a.work[0].reverts == "" && l.hotfix == "" {
 		stop = l.overtake(ctx, head, tip, p.checks)
 	}
-	trailers, err := l.runChecks(checks, tip, p.checks, note)
+	fresh := l.unproven(p.checks)
+	began := time.Now()
+	run := l.runLanding
+	if a.work[0].reverts != "" {
+		run = l.runChecks // it can land if others fail, so all of them have to finish
+	}
+	trailers, err := run(checks, tip, p.checks, note)
 	a.head = stop()
+	l.proves(began, slices.DeleteFunc(fresh, func(c plannedCheck) bool { _, ok := l.history.passed[c.key]; return !ok }))
 	if ctx.Err() != nil {
 		l.saveChecks(a, p.checks)
 	}
@@ -595,22 +618,31 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 		if decision.confirm {
 			// Nobody should have to look into a fluke.
 			fmt.Fprintf(l.out, "%s failed, making sure\n", short(a.work[0].SHA))
-			if trailers, err = l.runChecks(ctx, tip, p.checks, note); err == nil {
-				f, a.failed = nil, nil
-			} else if !errors.As(err, &f) {
+			if trailers, f, err = l.confirm(ctx, tip, p.checks, f, note); err != nil {
 				return nil, err
+			}
+			a.failed = nil
+			if f != nil {
+				if a.before, err = l.failBefore(ctx, head, f.checks); err != nil {
+					return nil, err
+				}
 			}
 		}
 		if f != nil {
 			a.failed, a.output = f.checks, tail(f.output)
-			a.why = explain(l.branch, head, f.checks, a.before)
+			a.why = explain(l.branch, head, f.checks, a.before) + unfinished(f.unfinished)
 			if len(a.work) > 1 && len(a.before) == 0 {
 				if a.suspects, err = l.suspects(head, a, batch.trees); err != nil {
 					return nil, err
 				}
 			}
 			if l.hotfix == "" && l.report.Stopped == nil && decision.checkEnvironment {
-				a.stopped, err = l.suspectEnvironment(ctx, head, f.checks, a.before)
+				a.probe, err = l.suspectEnvironment(ctx, head, f.checks, a.before)
+				if a.probe != nil && a.work[0].reverts != "" {
+					// Nothing is worth checking before the branch is mended.
+					<-a.probe.done
+					a.stopped, err = a.probe.stop, a.probe.err
+				}
 			}
 			return nil, err
 		}
@@ -625,6 +657,49 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 		owner: l, run: a.run, head: head, work: slices.Clone(a.work),
 		trees: batch.trees, trailers: trailers,
 	}, nil
+}
+
+// unproven returns the checks that have to run.
+func (l *lander) unproven(checks []plannedCheck) (found []plannedCheck) {
+	for _, c := range checks {
+		if _, passed := l.history.passed[c.key]; !passed && c.evidence == "" {
+			found = append(found, c)
+		}
+	}
+	return found
+}
+
+// confirm runs checks again that failed for some work. They go by themselves, since the
+// answer is known once one of them fails again. If they pass, so may the rest, which can
+// have been stopped because of them. It returns a failure only if that happened twice.
+func (l *lander) confirm(ctx context.Context, tip string, checks []plannedCheck, f *failure, note func(int, func(*CheckStatus))) ([]string, *failure, error) {
+	for {
+		var failed []plannedCheck
+		var at []int
+		for i, c := range checks {
+			if slices.Contains(names(f.checks), c.name) {
+				failed, at = append(failed, c), append(at, i)
+			}
+		}
+		skipped := f.unfinished
+		_, err := l.runLanding(ctx, tip, failed, func(i int, change func(*CheckStatus)) { note(at[i], change) })
+		if errors.As(err, &f) {
+			f.unfinished = append(skipped, f.unfinished...)
+			return nil, f, nil
+		} else if err != nil {
+			return nil, nil, err
+		}
+		trailers, err := l.runLanding(ctx, tip, checks, note)
+		if err == nil {
+			return trailers, nil, nil
+		}
+		// Checks that passed don't run again, so this ends, unless one can't be trusted.
+		if known := names(f.checks); !errors.As(err, &f) {
+			return nil, nil, err
+		} else if f.twice || slices.ContainsFunc(f.checks, func(c plannedCheck) bool { return slices.Contains(known, c.name) }) {
+			return nil, f, nil
+		}
+	}
 }
 
 // apply rebuilds the checked trees with evidence and lets push revalidate

@@ -102,16 +102,21 @@ func (u *unlanded) branches() (names []string) {
 	return names
 }
 
-// passBy notes which work can't hold up what its own branch has on top. If it was handed
-// back, that may well have the fix. If the branch has a pull request, people approve what
+// passBy notes which work can't hold up what its own branch has on top. If it failed,
+// that may well have the fix. If the branch has a pull request, people approve what
 // is there now, so nothing older lands by itself.
 func (u *unlanded) passBy(rep *QueueReport, requests []Request) {
 	u.passed = map[string]bool{}
 	for _, q := range requests {
-		if q.Of != "" && (verdict(rep.Returned, q.id()) != nil || rep.Pulls.has(q.Of)) {
+		if q.Of != "" && (rep.failed(q) || rep.Pulls.has(q.Of)) {
 			u.passed[q.Branch] = true
 		}
 	}
+}
+
+// failed says whether work was handed back, or will be unless its environment is at fault.
+func (rep *QueueReport) failed(q Request) bool {
+	return verdict(rep.Returned, q.id()) != nil || verdict(rep.Probing, q.id()) != nil
 }
 
 func (p *Pulls) has(branch string) bool {

@@ -405,6 +405,11 @@ same commits, for example because main was broken, run `trib land -again`. A che
 twice before trib hands work back for it, so
 that a flaky one rarely does.
 
+Once a check has failed, nothing can land with it, so trib doesn't wait for the slow ones.
+The others get 10 more seconds, or as long as it took until then if that is more, so that
+you hear about whatever else fails as quickly. trib says which checks it stopped, since
+those may fail too.
+
 A [merge tool](ADAPTERS.md#merging) can settle some of the conflicts that git can't, before
 work is handed back for them. There is none unless `trib.yaml` names one.
 
@@ -1759,7 +1764,14 @@ whoever fixed it. The time starts when trib first sees a check fail.
 A check can fail because a disk is full or a service is down. Then every commit fails, and
 none of them is to blame. So before trib quarantines a commit, or hands work back for a
 failing check, it runs that check on a commit that passed before. If that fails too, twice,
-the line stops:
+the line stops.
+
+Work waits for that answer beside the line, and what is behind it gets checked meanwhile.
+`trib land` prints what failed right away. If several checks failed, trib only runs the one
+that is usually the quickest: if it passes, the work is to blame for that at least. It is
+also handed back once the same check passes for other work.
+
+When the line stops, `trib status` says so:
 
 ```
 $ trib status
