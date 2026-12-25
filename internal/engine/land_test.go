@@ -48,7 +48,16 @@ func tickWith(t *Trib) error {
 	if err != nil {
 		return err
 	}
-	_, err = (&lander{Trib: t, branch: "main"}).next(ctx, ref)
+	return (&lander{Trib: t, branch: "main"}).nextSettled(ctx, ref)
+}
+
+// nextSettled also waits until it is clear whether the environment made work fail.
+func (l *lander) nextSettled(ctx context.Context, ref string) error {
+	_, err := l.next(ctx, ref)
+	for err == nil && len(l.probes) > 0 {
+		<-l.probes[0].done
+		_, err = l.next(ctx, ref)
+	}
 	return err
 }
 

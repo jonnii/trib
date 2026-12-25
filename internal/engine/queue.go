@@ -39,13 +39,14 @@ type Request struct {
 	Author    string        `json:"author"`
 	Time      time.Time     `json:"time"` // when it was handed over
 	// State is waiting, checking, held or returned. Held work waits for something it
-	// builds on: a branch, or commits that trib hasn't decided about. Returned work is no longer in line.
+	// builds on: a branch, or commits that trib hasn't decided about. Or its checks failed, and
+	// trib makes sure that the environment isn't why. Returned work is no longer in line.
 	State QueueState `json:"state"`
 	Since time.Time  `json:"since"`            // when that state began
 	On    string     `json:"on,omitempty"`     // the branch it is stacked on, if that hasn't landed either
 	Why   string     `json:"why,omitempty"`    // what has to change before it can land
 	Log   string     `json:"output,omitempty"` // the end of what the failing checks printed
-	// Checks are the ones that failed, if it was handed back for that.
+	// Checks are the ones that failed, if it was handed back for that or is about to be.
 	Checks []string `json:"checks,omitempty"`
 	// Among is how much work it is tried with, if that is beside what is landing.
 	Among int    `json:"among,omitempty"`
@@ -121,9 +122,11 @@ type QueueReport struct {
 	// Places are when branches got in line that were handed back since.
 	Places map[string]time.Time `json:"places,omitempty"`
 	// Risks are what the project's hook made of the work in line, by commit.
-	Risks  map[string]Risk `json:"risks,omitempty"`
-	Held   []Verdict       `json:"held,omitempty"`
-	Behind []Verdict       `json:"behind,omitempty"` // held for a branch below it, or for an approval
+	Risks map[string]Risk `json:"risks,omitempty"`
+	Held  []Verdict       `json:"held,omitempty"`
+	// Probing is work that failed, though the environment may be why.
+	Probing []Verdict `json:"probing,omitempty"`
+	Behind  []Verdict `json:"behind,omitempty"` // held for a branch below it, or for an approval
 	// Joined is work that is tried together with the branch below it. Like what is Behind,
 	// it says what that was, in case the branch changes.
 	Joined     []Verdict        `json:"joined,omitempty"`
@@ -347,6 +350,8 @@ func (rep *QueueReport) applyVerdict(q *Request) {
 		q.State, q.Since, q.Why, q.Log, q.Checks = QueueStateReturned, v.Time, v.Why, v.Log, v.Checks
 	} else if v := verdict(rep.Held, id); v != nil {
 		q.State, q.Since, q.Why, q.Log = QueueStateHeld, v.Time, v.Why, v.Log
+	} else if v := verdict(rep.Probing, id); v != nil {
+		q.State, q.Since, q.Why, q.Log, q.Checks = QueueStateHeld, v.Time, v.Why, v.Log, v.Checks
 	} else if v := verdict(rep.Behind, id); v != nil {
 		q.State, q.Since, q.Why = QueueStateHeld, v.Time, v.Why
 		q.BlockedBy, q.Restack = v.BlockedBy, v.Restack
@@ -378,6 +383,7 @@ func (r *QueueReport) reconcile(requests []Request) (current map[RequestID]Reque
 	}
 	r.Returned = slices.DeleteFunc(r.Returned, gone)
 	r.Held = slices.DeleteFunc(r.Held, gone)
+	r.Probing = slices.DeleteFunc(r.Probing, gone)
 	// Behind is rebuilt by holdBack on each scan.
 	return current, slices.DeleteFunc(requests, r.blocked)
 }
@@ -387,7 +393,7 @@ func (r *QueueReport) reconcile(requests []Request) (current map[RequestID]Reque
 // same commit gets its own verdict.
 func (r *QueueReport) blocked(q Request) bool {
 	id := q.id()
-	return verdict(r.Returned, id) != nil || verdict(r.Held, id) != nil || verdict(r.Behind, id) != nil
+	return verdict(r.Returned, id) != nil || verdict(r.Held, id) != nil || verdict(r.Probing, id) != nil || verdict(r.Behind, id) != nil
 }
 
 func verdict(among []Verdict, request RequestID) *Verdict {
