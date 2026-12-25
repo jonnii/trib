@@ -32,6 +32,15 @@ export function snapshot(change = () => {}) {
   return data;
 }
 
+// answered is what the preview of a hotfix has if the project asks its maker something.
+export function answered(fix) {
+  const answers = [{ question: "What did people see?", answer: "Nobody could log in after 14:10." }, { question: "How did you try it?", answer: "Logged in on a copy of production, twice." }];
+  return { look: ["This is a hotfix, so it hasn’t been through staging.", ...answers.map(a => `${a.question} Answer by Claude for Kim, for ${fix.sha.slice(0, 8)}: ${a.answer}`)],
+    to: { ...fix, time: minutes(4) }, files: 1, added: 4, cut: 1, proof: [{ name: "test", by: "land" }],
+    changes: [{ ...fix, time: minutes(4), made: ["Claude", "Kim"], files: ["login/session.go"], added: 4, cut: 1, proof: [{ name: "test", by: "land" }] }],
+    hotfixes: [{ ...fix, attested: { person: "Kim", agent: { name: "Claude" }, answers } }] };
+}
+
 const checking = (stage, sha, ...running) => Object.assign(stage, { state: "checking", target: sha, checks: running });
 const running = (name, seconds) => ({ name, state: "running", started: ago(seconds) });
 const failing = (stage, sha, name) => Object.assign(stage, { state: "failed", target: sha, checks: stage.checks.map(c => ({ ...c, state: c.name === name ? "failed" : "passed" })) });
