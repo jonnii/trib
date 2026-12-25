@@ -14,8 +14,9 @@
 .columns { display: flex; gap: 0; padding-left: 2.25rem; }
 .columns > :is(.column, span:not(.rule)) { flex: 0 1 4rem; text-align: center; }
 .columns > .apart { margin-left: 1.25rem; }
-.column { display: flex; flex-direction: column-reverse; gap: 2px; padding: 0 min(15%, .5rem); }
-.column b { align-self: center; white-space: nowrap; font-size: var(--small); line-height: 1.25rem; }
+/* Over the rules, which would run through the numbers. */
+.column { position: relative; display: flex; flex-direction: column-reverse; gap: 2px; padding: 0 min(15%, .5rem); }
+.column b { align-self: center; background: var(--ground); white-space: nowrap; font-size: var(--small); line-height: 1.25rem; }
 .column .share:nth-last-child(2) { border-radius: 4px 4px 0 0; }
 .share { display: block; flex: none; background: var(--hollow); }
 .share.queue, .key .queue { background: var(--water); }
