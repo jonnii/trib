@@ -364,9 +364,8 @@ func (t *Trib) handOverCombined(ctx context.Context, ref, target, title string, 
 	if err != nil {
 		return err
 	}
-	name := protocol.RequestPrefix(target) + c.Branch
-	old := ""
-	if m, ok := requestFor(markers, c.Branch, c.Commit); ok {
+	m, ok := requestFor(markers, c.Branch, c.Commit)
+	if ok {
 		var rep QueueReport
 		if err := t.repo.readReport(protocol.Queue+target, &rep); err != nil {
 			return err
@@ -374,7 +373,6 @@ func (t *Trib) handOverCombined(ctx context.Context, ref, target, title string, 
 		if verdict(rep.Returned, RequestID(m.id)) == nil {
 			return nil
 		}
-		old = m.id
 	}
 	if title == "" {
 		title = fmt.Sprintf("Land #%d (%d pull requests)", c.Number, len(plan.Members))
@@ -383,12 +381,8 @@ func (t *Trib) handOverCombined(ctx context.Context, ref, target, title string, 
 	if err != nil {
 		return err
 	}
-	id, err := t.repo.emptyCommit(ctx, c.Commit, t.by.message(fmt.Sprintf("%s\n\nSubmitted: %d\n%s", strings.Join(strings.Fields(title), " "), time.Now().UnixNano(), trailer)))
-	if err != nil {
-		return err
-	}
-	tx := git.Transaction{{Ref: git.Ref(name), Old: old, New: id}}
-	if err := t.repo.commands().Push(ctx, remoteName, tx); err != nil {
+	request := marker{name: c.Branch, branch: c.Branch, head: c.Commit, title: title, stack: &plan, id: m.id}
+	if err := t.publishRequest(ctx, target, request, trailer); err != nil {
 		return err
 	}
 	fmt.Fprintf(t.out, "handed over #%d to land on %s\n", c.Number, target)

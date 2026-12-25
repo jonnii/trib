@@ -120,6 +120,35 @@ func TestLandingACombinedStack(t *testing.T) {
 	}
 }
 
+func TestCombinedStackWhereOnlyBranchesCanBePushed(t *testing.T) {
+	a, b, plan, pulls := preparedStack(t)
+	c := plan.Combined
+	a.plans(adapter.StackPlan{Combines: true, Members: plan.Members}, plan)
+	data := asJSON(t, Worker{Capabilities: []string{combinedStacks}, Updated: time.Now()})
+	if err := b.repo.publish(t.Context(), protocol.Workers+"main", data, true); err != nil {
+		t.Fatal(err)
+	}
+	a.refuse("refs/trib/requests/*")
+	name := "refs/heads/" + protocol.RequestBranchPrefix("main") + c.Branch
+	if err := a.landStack(StackSubmit); err != nil {
+		t.Fatal(err)
+	}
+	id := a.atRemote(name)
+	if id == "" || a.atRemote("refs/heads/"+c.Branch) != c.Commit {
+		t.Fatal("missing marker or changed combined branch")
+	}
+	if err := a.landStack(StackSubmit); err != nil || a.atRemote(name) != id {
+		t.Fatalf("repeat submission replaced the marker: %v", err)
+	}
+	pulls[2].Reviews = approved(c.Commit)
+	b.stackReviews(pulls)
+	b.mustTick()
+	a.wantLanded(c.Branch)
+	if a.atRemote(name) != "" {
+		t.Fatal("the request survived landing")
+	}
+}
+
 // chained makes a stack of two pull requests, as the forge has it.
 func chained(t *testing.T, top string) (a, b *fixture, pulls []adapter.Pull) {
 	a, b = withForge(t, "")

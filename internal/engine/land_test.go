@@ -667,34 +667,6 @@ func TestReplacingRequestProtectsItFromCleanup(t *testing.T) {
 	a.wantLanded("work")
 }
 
-func TestUpgradeWorkerAfterClient(t *testing.T) {
-	a, b := twoMachines(t)
-	if err := b.repo.publish(context.Background(), protocol.Queue+"main", "{}", true); err != nil {
-		t.Fatal(err)
-	}
-	a.work("old", "one", "")
-	before := a.git("rev-parse", "HEAD")
-	a.handOver()
-	legacy := a.git("rev-parse", "HEAD")
-	if legacy == before || a.atRemote(protocol.RequestPrefix("main")+"old") != "" {
-		t.Fatal("old worker needs a trailer")
-	}
-	a.git("update-ref", "refs/heads/old", before)
-	a.handOver()
-	if a.git("rev-parse", "HEAD") != legacy {
-		t.Fatal("did not recover the legacy push")
-	}
-	b.mustTick()
-	a.wantLanded("old")
-	a.work("new", "two", "")
-	head := a.git("rev-parse", "HEAD")
-	a.handOver()
-	if a.git("rev-parse", "HEAD") != head || a.atRemote(protocol.RequestPrefix("main")+"new") == "" {
-		t.Fatal("upgraded worker should receive a request ref")
-	}
-	b.mustTick()
-}
-
 // refuse makes the remote turn down pushes to some refs, by shell pattern.
 func (f *fixture) refuse(refs string) {
 	f.t.Helper()
@@ -775,38 +747,17 @@ func TestRequestsInBothPlaces(t *testing.T) {
 	}
 }
 
-// A worker that doesn't know about request branches would take them for work.
-func TestRequestBranchesNeedAWorkerThatKnowsThem(t *testing.T) {
-	a, b := twoMachines(t)
-	if err := b.repo.publish(context.Background(), protocol.Queue+"main", `{"request_refs": true}`, true); err != nil {
-		t.Fatal(err)
-	}
-	a.refuse("refs/trib/requests/*")
+func TestPriorityNeedsARequestMarker(t *testing.T) {
+	a, _ := twoMachines(t)
 	a.work("work", "x", "")
-	a.handOver()
-	if out := a.out.String(); !strings.Contains(out, "could not push a request from here") || a.atRemote("refs/heads/"+protocol.RequestBranchPrefix("main")+"work") != "" {
-		t.Errorf("got:\n%s", out)
-	}
 	head := a.git("rev-parse", "HEAD")
-	a.handOver()
-	if a.git("rev-parse", "HEAD") != head {
-		t.Error("handed it over twice")
+	a.refuse("refs/trib/requests/*|refs/heads/trib/requests/*")
+	err := a.Prioritize(t.Context(), "main", "", Priority{By: "Ann"})
+	if err == nil || !strings.Contains(err.Error(), "hook declined") {
+		t.Fatalf("expected request rejection, got %v", err)
 	}
-	b.mustTick()
-	a.wantLanded("work")
-
-	// The worker says it in two places, because an older one that is about to stop can still
-	// write the first.
-	if err := b.repo.publish(context.Background(), protocol.Queue+"main", `{"request_refs": true}`, true); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.repo.publish(context.Background(), protocol.Workers+"main", `{"capabilities": ["request-branches"]}`, true); err != nil {
-		t.Fatal(err)
-	}
-	a.work("more", "y", "")
-	a.handOver()
-	if a.atRemote("refs/heads/"+protocol.RequestBranchPrefix("main")+"more") == "" {
-		t.Errorf("got:\n%s", a.out)
+	if a.git("rev-parse", "HEAD") != head || a.atRemote("refs/heads/work") != "" || len(a.queued().Requests) != 0 {
+		t.Fatal("rejected priority changed the branch or queued ordinary work")
 	}
 }
 
