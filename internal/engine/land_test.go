@@ -861,12 +861,12 @@ func TestObserverSeesRequestWithoutBranchMovement(t *testing.T) {
 			t.Fatal(err)
 		}
 		b.queued()
-		events, err := o.changed(known.tips, known.handed, a.remoteMain(), false)
+		events, err := o.changed(known.Tips, known.Handed, a.remoteMain(), false)
 		if err != nil || len(events) != 1 || events[0].Kind != WorkHandedOver || events[0].Commit != head || events[0].Title != title {
 			t.Fatalf("events = %+v, %v", events, err)
 		}
 		known.take(events[0])
-		if again, err := o.changed(known.tips, known.handed, a.remoteMain(), false); err != nil || len(again) != 0 {
+		if again, err := o.changed(known.Tips, known.Handed, a.remoteMain(), false); err != nil || len(again) != 0 {
 			t.Fatalf("repeated events = %+v, %v", again, err)
 		}
 	}

@@ -26,45 +26,59 @@ type observer struct {
 
 // knownWork is what events say about the refs they come from.
 type knownWork struct {
-	head       string                    // the newest commit of the branch
-	tips       map[string]string         // of each branch with work, by name
-	handed     map[string]string         // what was handed over on each branch, if nothing newer is there
-	passed     map[string]string         // the commit that each stage's tag is at
-	running    map[string]string         // the commit that each environment runs
-	promotions map[string]PromotionState // the state of each promotion, by stage and id
+	Head       string                    `json:"head,omitempty"`       // the newest commit of the branch
+	Tips       map[string]string         `json:"tips,omitempty"`       // of each branch with work, by name
+	Handed     map[string]string         `json:"handed,omitempty"`     // what was handed over on each branch, if nothing newer is there
+	Passed     map[string]string         `json:"passed,omitempty"`     // the commit that each stage's tag is at
+	Running    map[string]string         `json:"running,omitempty"`    // the commit that each environment runs
+	Promotions map[string]PromotionState `json:"promotions,omitempty"` // the state of each promotion, by stage and id
 }
 
 func newKnownWork() *knownWork {
-	return &knownWork{tips: map[string]string{}, handed: map[string]string{}, passed: map[string]string{}, running: map[string]string{}, promotions: map[string]PromotionState{}}
+	return &knownWork{Tips: map[string]string{}, Handed: map[string]string{}, Passed: map[string]string{}, Running: map[string]string{}, Promotions: map[string]PromotionState{}}
+}
+
+func (k *knownWork) clone() *knownWork {
+	c := newKnownWork()
+	c.Head = k.Head
+	maps.Copy(c.Tips, k.Tips)
+	maps.Copy(c.Handed, k.Handed)
+	maps.Copy(c.Passed, k.Passed)
+	maps.Copy(c.Running, k.Running)
+	maps.Copy(c.Promotions, k.Promotions)
+	return c
 }
 
 // take brings what is known up to date with an event.
 func (k *knownWork) take(e Event) {
+	if e.Known != nil {
+		*k = *e.Known.clone()
+	}
 	switch e.Kind {
 	case WorkStarted, WorkPushed, WorkHandedOver, WorkDropped:
-		k.tips[e.Branch] = e.Commit
-		delete(k.handed, e.Branch)
+		k.Tips[e.Branch] = e.Commit
+		delete(k.Handed, e.Branch)
 		if e.Kind == WorkHandedOver {
-			k.handed[e.Branch] = e.ID
+			k.Handed[e.Branch] = e.ID
 			if e.ID == "" {
-				k.handed[e.Branch] = e.Commit
+				k.Handed[e.Branch] = e.Commit
 			}
 		}
 	case WorkGone:
-		delete(k.tips, e.Branch)
-		delete(k.handed, e.Branch)
+		delete(k.Tips, e.Branch)
+		delete(k.Handed, e.Branch)
 	case WorkLanded:
-		delete(k.tips, e.Branch)
-		delete(k.handed, e.Branch)
-		k.head = e.Commit
+		delete(k.Tips, e.Branch)
+		delete(k.Handed, e.Branch)
+		k.Head = e.Commit
 	case CommitPushed, CommitReverted, CommitsQuarantined, CommitsPutBack:
-		k.head = e.Commit
+		k.Head = e.Commit
 	case StagePassed:
-		k.passed[e.Stage] = e.Commit
+		k.Passed[e.Stage] = e.Commit
 	case EnvironmentChanged:
-		k.running[e.Stage] = e.Commit
+		k.Running[e.Stage] = e.Commit
 	case PromotionChanged:
-		k.promotions[e.Stage+" "+e.ID] = PromotionState(e.State)
+		k.Promotions[e.Stage+" "+e.ID] = PromotionState(e.State)
 	}
 }
 
@@ -106,13 +120,9 @@ func (o *observer) look(ctx context.Context, every time.Duration) error {
 		if err := o.events.claim(ctx, observing); err != nil {
 			return err
 		}
-		events, err := o.events.log.read()
-		if err != nil {
+		var err error
+		if known, err = o.events.log.knownWork(); err != nil {
 			return err
-		}
-		known = newKnownWork()
-		for _, e := range events {
-			known.take(e)
 		}
 	}
 	// The rest of Watch fetches too, unless it is busy with something. But the events can be
@@ -150,9 +160,9 @@ func (o *observer) news(known *knownWork) (events []Event, err error) {
 	if err != nil {
 		return nil, err
 	}
-	tips, handed := maps.Clone(known.tips), maps.Clone(known.handed)
-	if known.head != head {
-		landed, err := o.arrived(known.head, head)
+	tips, handed := maps.Clone(known.Tips), maps.Clone(known.Handed)
+	if known.Head != head {
+		landed, err := o.arrived(known.Head, head)
 		if err != nil {
 			return nil, err
 		}
@@ -164,7 +174,7 @@ func (o *observer) news(known *knownWork) (events []Event, err error) {
 		}
 		events = append(events, landed...)
 	}
-	work, err := o.changed(tips, handed, head, known.head == "")
+	work, err := o.changed(tips, handed, head, known.Head == "")
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +189,7 @@ func (o *observer) news(known *knownWork) (events []Event, err error) {
 		if err != nil {
 			return nil, err
 		}
-		if passed != "" && passed != known.passed[stage.Name] {
+		if passed != "" && passed != known.Passed[stage.Name] {
 			events = append(events, Event{Kind: StagePassed, Stage: stage.Name, Commit: passed})
 		}
 		if stage.Environment == "" {
@@ -189,7 +199,7 @@ func (o *observer) news(known *knownWork) (events []Event, err error) {
 		if err != nil {
 			return nil, err
 		}
-		if running != "" && running != known.running[stage.Name] {
+		if running != "" && running != known.Running[stage.Name] {
 			events = append(events, Event{Kind: EnvironmentChanged, Stage: stage.Name, Commit: running})
 		}
 		rep, err := o.repo.promotions(stage.Name)
@@ -197,7 +207,7 @@ func (o *observer) news(known *knownWork) (events []Event, err error) {
 			return nil, err
 		}
 		for _, p := range slices.Backward(rep.Past) {
-			if known.promotions[stage.Name+" "+p.ID] == p.State {
+			if known.Promotions[stage.Name+" "+p.ID] == p.State {
 				continue
 			}
 			e := Event{Kind: PromotionChanged, Stage: stage.Name, Commit: p.Commit, ID: p.ID, State: string(p.State), By: p.By, Why: p.Why, URL: p.URL, Time: p.Accepted}

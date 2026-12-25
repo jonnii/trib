@@ -415,6 +415,52 @@ func TestReadersAcrossCompactions(t *testing.T) {
 	}
 }
 
+// What only the older events said must not look new to the next trib watch.
+func TestNothingIsNewsAgainAfterTheEventsAreCutShort(t *testing.T) {
+	a, _ := twoMachines(t)
+	ctx := t.Context()
+	a.git("switch", "-q", "-c", "idle")
+	a.write("x", "")
+	a.git("commit", "-q", "-m", "idle work")
+	a.git("push", "-q", "origin", "idle")
+	restart := func() (*recorder, []string) {
+		t.Helper()
+		a.events = newRecorder(a.repo, "main")
+		o := &observer{Trib: a.watchTask(a.backend), branch: "main"}
+		if err := o.look(ctx, time.Nanosecond); err != nil {
+			t.Fatal(err)
+		}
+		if err := o.events.flush(ctx, nil); err != nil {
+			t.Fatal(err)
+		}
+		// Somebody who read the older events still has them, so this has to be someone new.
+		events, err := newEventLog(a.repo, "main").read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var kinds []string
+		for _, e := range events {
+			if e.Kind != "" {
+				kinds = append(kinds, string(e.Kind)+" "+e.Branch)
+			}
+		}
+		return o.events, kinds
+	}
+	r, got := restart()
+	if !slices.Contains(got, "work-pushed idle") {
+		t.Fatalf("the push isn't there: %v", got)
+	}
+	// It has to outlast more than one cut, by one that wrote the events or read them.
+	for range 2 {
+		if err := r.log.add(ctx, make([]Event, 2*keepEvents), nil); err != nil {
+			t.Fatal(err)
+		}
+		if r, got = restart(); len(got) > 0 {
+			t.Errorf("written down again: %v", got)
+		}
+	}
+}
+
 func TestShortenKeepsNewestVisibleEvents(t *testing.T) {
 	log := newEventLog(Repo{}, "main")
 	log.events = []Event{{N: 1, Kind: WorkLanded}}
