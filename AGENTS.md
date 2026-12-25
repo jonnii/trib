@@ -39,8 +39,11 @@ bottom of the stack. Once TRIB accepts the request, immediately
 create the next branch with Stackit and continue working. Submit a ready child
 even while its parent is queued or checking. TRIB lands the parent first.
 
-Check `stackit log` and `script/trib status` between steps and before reporting
-results. Distinguish queued work from landed work. If a parent is handed back,
+While editing and testing, leave the queue to TRIB. Don't poll status, watch
+other branches or restack just because main advanced. Check sooner if TRIB
+reports a problem or the next step depends on a landing or deployment.
+
+Before reporting results, check `stackit log` and `script/trib status` once. Distinguish queued work from landed work. If a parent is handed back,
 fix it, restack its descendants with Stackit, resolve conflicts, check the
 resulting trees and resubmit changed tips in order. Use a separate worktree
 for independent work.
@@ -81,8 +84,7 @@ announcement that the general skill describes as optional.
   branches can be pushed, as in cloud sessions, the request is a branch under
   `trib/requests/`. The maintainer allows that, also for agents that are told to
   push only to their own branch. Don't push there by hand.
-- Use `script/trib status` to follow progress and `script/trib explain` to
-  investigate failures.
+- Use `script/trib explain` to investigate failures.
 - Documents listed under `ignore` in `trib.yaml` need no checks or deployment.
   If you add any other file or folder at the top of the repository, add it to
   the watch paths of the staging service on Railway, or say that it is needed.
