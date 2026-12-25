@@ -37,15 +37,7 @@ func (r Repo) cameBack(target string) ([]cameBack, error) {
 	if err := r.readReport(protocol.Queue+target, &rep); err != nil {
 		return nil, err
 	}
-	actions := map[RequestID]Verdict{}
-	for _, v := range rep.Returned {
-		actions[v.Request] = v
-	}
-	for _, v := range rep.Behind {
-		if v.Refused || v.Restack {
-			actions[v.Request] = v
-		}
-	}
+	actions := rep.needsAttention()
 	if len(actions) == 0 {
 		return nil, nil
 	}
