@@ -295,3 +295,29 @@ func TestWorkIsNotBlamedForAnOutageThatJustEnded(t *testing.T) {
 		t.Errorf("got:\n%s", b.out)
 	}
 }
+
+func TestAProbeGetsTheNextFreeWorker(t *testing.T) {
+	_, b := twoMachines(t)
+	p, _ := pooled(t, b)
+	head := b.git("rev-parse", "HEAD")
+	l := &lander{Trib: b.Trib, branch: "main", stage: "fast", probed: make(bell, 1)}
+	config, err := b.repo.config(head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage, err := config.Stage("fast")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks, err := b.planChecks(config, stage, head, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.startProbe(t.Context(), &probe{commit: head, check: checks[0]})
+	defer func() { l.dropProbes(); l.searches.wg.Wait() }()
+	eventually(t, "it waits, as urgent", func() bool {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return len(p.waiting) == 1 && p.waiting[0].job.Urgent
+	})
+}

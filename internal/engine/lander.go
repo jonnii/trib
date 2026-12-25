@@ -563,6 +563,7 @@ func (l *lander) planLanding(head string, work []Request, a *attempt) (*landingP
 	}
 	for i := range p.checks {
 		c := &p.checks[i]
+		c.alone = len(a.work) == 1
 		c.once = len(a.work) > 1 || l.canWait(a)                          // nothing is handed back for that yet
 		c.second = l.canWait(a) && slices.Contains(l.batch.failed, c.key) // it failed among other work
 	}

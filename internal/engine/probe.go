@@ -102,8 +102,10 @@ func (l *lander) startProbe(ctx context.Context, p *probe) *probe {
 	return l.beside(ctx, p, func(ctx context.Context, side *Trib) { l.look(ctx, side, p) })
 }
 
-// look runs the check where it passed before.
+// look runs the check where it passed before. Whoever made the work waits for only that, so
+// it gets the next free worker.
 func (l *lander) look(ctx context.Context, side *Trib, p *probe) {
+	side.backend = inHurry(l.backend)
 	p.err = l.insist(ctx, p, func() (err error) {
 		p.stop, p.recovered, err = side.environment(ctx, p.commit, l.stage, func(c plannedCheck) bool {
 			return c.name == p.check.name && c.Equal(p.check.Check)
