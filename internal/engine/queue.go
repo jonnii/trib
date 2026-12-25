@@ -12,9 +12,6 @@ import (
 	"github.com/jonnii/trib/internal/protocol"
 )
 
-// Older clients hand work over with a trailer on the branch tip.
-const requestTrailer = "Trib-Land"
-
 // landedTrailer is in the merge that landed some work. It says which request that
 // was and how long it waited.
 const landedTrailer = "Trib-Landed"
@@ -113,14 +110,12 @@ type QueueReport struct {
 	// Completed approval gate intervals, keyed by handover and pruned on each scan.
 	GateWait map[RequestID]time.Duration `json:"gateWait,omitempty"`
 
-	Interrupted     *interruptedBatch `json:"interrupted,omitempty"`
-	RequestRefs     bool              `json:"request_refs,omitempty"`     // the worker understands request refs
-	RequestBranches bool              `json:"request_branches,omitempty"` // and the ones that are branches
-	Checking        *Verdict          `json:"checking,omitempty"`         // the first of the work being checked
-	With            []RequestID       `json:"with,omitempty"`             // the requests being checked along with it
-	Run             *Run              `json:"run,omitempty"`              // the run that those are in
-	Groups          []Trial           `json:"groups,omitempty"`           // what is tried beside that
-	Returned        []Verdict         `json:"returned,omitempty"`
+	Interrupted *interruptedBatch `json:"interrupted,omitempty"`
+	Checking    *Verdict          `json:"checking,omitempty"` // the first of the work being checked
+	With        []RequestID       `json:"with,omitempty"`     // the requests being checked along with it
+	Run         *Run              `json:"run,omitempty"`      // the run that those are in
+	Groups      []Trial           `json:"groups,omitempty"`   // what is tried beside that
+	Returned    []Verdict         `json:"returned,omitempty"`
 	// Places are when branches got in line that were handed back since.
 	Places map[string]time.Time `json:"places,omitempty"`
 	// Risks are what the project's hook made of the work in line, by commit.

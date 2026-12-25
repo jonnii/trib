@@ -77,21 +77,19 @@ type tip struct {
 	of                   string // the branch it was on, if that went on since
 	time                 time.Time
 	author, email, title string
-	lands                string // the branch it asks to land on, if it hands work over
 }
 
 // tips lists the branches with something that head doesn't have, oldest first.
 func (r Repo) tips(head string) ([]tip, error) {
 	out, err := r.git("for-each-ref", "--no-merged="+head, "--sort=refname", "--sort=committerdate",
-		"--format=%(objectname)%00%(refname)%00%(committerdate:iso-strict)%00%(authorname)%00%(authoremail:trim)%00"+
-			"%(contents:trailers:key="+requestTrailer+",valueonly,separator=%x2C)%00%(contents:subject)", protocol.Branches)
+		"--format=%(objectname)%00%(refname)%00%(committerdate:iso-strict)%00%(authorname)%00%(authoremail:trim)%00%(contents:subject)", protocol.Branches)
 	if err != nil {
 		return nil, err
 	}
 	var found []tip
 	for line := range strings.Lines(out) {
-		f := strings.SplitN(strings.TrimSuffix(line, "\n"), "\x00", 7)
-		if len(f) != 7 {
+		f := strings.SplitN(strings.TrimSuffix(line, "\n"), "\x00", 6)
+		if len(f) != 6 {
 			return nil, fmt.Errorf("unexpected output from git for-each-ref: %q", line)
 		}
 		if strings.HasPrefix(f[1], protocol.Branches+protocol.RequestBranches) {
@@ -102,7 +100,7 @@ func (r Repo) tips(head string) ([]tip, error) {
 			return nil, err
 		}
 		found = append(found, tip{sha: f[0], branch: strings.TrimPrefix(f[1], protocol.Branches), time: when,
-			author: f[3], email: f[4], lands: f[5], title: f[6]})
+			author: f[3], email: f[4], title: f[5]})
 	}
 	return found, nil
 }
@@ -127,7 +125,7 @@ func (u *unlanded) pendingBranches(keep func(branch string) bool) []Branch {
 		} else if time.Since(tip.time) > staleBranch {
 			continue
 		}
-		if u.asks[tip.sha] != "" || tip.lands != "" || u.commits[tip.sha].drops != "" || slices.ContainsFunc(found, func(b Branch) bool { return b.SHA == tip.sha }) {
+		if u.asks[tip.sha] != "" || u.commits[tip.sha].drops != "" || slices.ContainsFunc(found, func(b Branch) bool { return b.SHA == tip.sha }) {
 			continue
 		}
 		found = append(found, Branch{SHA: tip.sha, Name: name, Time: tip.time, Author: tip.author, Title: tip.title, State: state})

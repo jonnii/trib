@@ -628,7 +628,7 @@ func TestWithdrawDuringChecks(t *testing.T) {
 	a.wantLanded("work")
 }
 
-func TestLegacyTrailerAlongsideRequestRef(t *testing.T) {
+func TestOnlyTheRequestMarkerHandsWorkOver(t *testing.T) {
 	a, b := twoMachines(t)
 	a.work("legacy", "one", "")
 	a.git("commit", "-q", "--allow-empty", "-m", "old client\n\nTrib-Land: main")
@@ -637,10 +637,10 @@ func TestLegacyTrailerAlongsideRequestRef(t *testing.T) {
 	a.work("current", "two", "")
 	a.handOver()
 	b.mustTick()
-	if len(a.queued().Landed) != 2 {
-		t.Fatal("both clients should land")
+	a.wantLanded("current")
+	if on, err := a.repo.contains(a.remoteMain(), legacy); err != nil || on {
+		t.Fatalf("trailer alone landed work: %v, %v", on, err)
 	}
-	a.git("merge-base", "--is-ancestor", legacy, a.remoteMain())
 }
 
 func TestReplacingRequestProtectsItFromCleanup(t *testing.T) {

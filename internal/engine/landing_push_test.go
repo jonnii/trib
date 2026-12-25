@@ -13,7 +13,7 @@ func TestReportAfterLanding(t *testing.T) {
 		{"whole batch", active, []Request{{marker: "second"}, {marker: "first"}}, false},
 		{"overtaking", active, []Request{{marker: "other"}}, true},
 		{"new request for same tip", active, []Request{{SHA: "first", marker: "retry"}}, true},
-		{"legacy request", active, []Request{{SHA: "first"}}, false},
+		{"watcher-generated request", active, []Request{{SHA: "first"}}, false},
 		{"no active batch", nil, nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

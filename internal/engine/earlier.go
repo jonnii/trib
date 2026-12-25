@@ -38,10 +38,10 @@ func (r Repo) tipsFor(target, head string) ([]tip, error) {
 	if err != nil {
 		return nil, err
 	}
-	return r.includeEarlier(target, head, tips, markers)
+	return r.includeEarlier(head, tips, markers)
 }
 
-func (r Repo) includeEarlier(target, head string, tips []tip, markers []marker) ([]tip, error) {
+func (r Repo) includeEarlier(head string, tips []tip, markers []marker) ([]tip, error) {
 	now := map[string]tip{}
 	for _, t := range tips {
 		now[t.branch] = t
@@ -49,9 +49,8 @@ func (r Repo) includeEarlier(target, head string, tips []tip, markers []marker) 
 	var earlier []tip
 	for _, m := range markers {
 		on, ok := now[m.branch]
-		// A stack that lands at once is approved as it is, so nothing may come on top. And a
-		// commit that hands work over itself, as older clients make it, covers all below it.
-		if !ok || on.sha == m.head || on.lands == target || m.stack != nil ||
+		// A stack that lands at once is approved as it is, so nothing may come on top.
+		if !ok || on.sha == m.head || m.stack != nil ||
 			slices.ContainsFunc(earlier, func(t tip) bool { return t.of == m.branch && t.sha == m.head }) {
 			continue
 		}

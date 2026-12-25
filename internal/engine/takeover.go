@@ -202,7 +202,12 @@ func (r *recorder) takeOver(ctx context.Context, repo Repo, ref string, into any
 	if err := r.claim(ctx, name); err != nil {
 		return err
 	}
+	return r.readClaimed(repo, ref, into)
+}
+
+func (r *recorder) readClaimed(repo Repo, ref string, into any) error {
 	if r != nil && r.log.writer != nil {
+		name := strings.TrimPrefix(ref, protocol.Root)
 		// The ref may have changed since the last fetch, but the events are up to date now.
 		r.log.mu.Lock()
 		last, ok := r.log.state[name]

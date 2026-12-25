@@ -92,13 +92,9 @@ func (h *hotfixer) stage(ctx context.Context, ref, name, firstStage string) (*st
 	}, unhurried: h.unhurried}
 	s.live = &reporter{wake: make(chan struct{}, 1)}
 	s.live.open(h.repo, firstStage, false)
-	if err := h.events.claim(ctx, strings.TrimPrefix(protocol.Queue, protocol.Root)+branch); err != nil {
+	if err := s.restoreQueue(ctx); err != nil {
 		return nil, err
 	}
-	h.events.takeOver(ctx, h.repo, protocol.Queue+branch, &s.report)
-	data, _ := json.Marshal(s.report)
-	s.published = string(data)
-	s.report.RequestRefs, s.report.RequestBranches = true, true
 	if err := h.events.takeOver(ctx, h.repo, protocol.Hotfixes+name, &s.kept); err != nil {
 		return nil, err
 	}

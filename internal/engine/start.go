@@ -11,9 +11,8 @@ import (
 )
 
 // Work is announced, and given up, by putting an empty commit with one of these
-// trailers on its branch. Like handing work over, that takes nothing but a push to that
-// branch. Both name the branch, so that a branch made from another one doesn't take over
-// what was said about that.
+// trailers on its branch. Both name the branch so another branch made from it
+// does not take over the announcement.
 const (
 	startTrailer = "Trib-Start"
 	dropTrailer  = "Trib-Drop"
@@ -27,7 +26,6 @@ type workCommit struct {
 	time    time.Time // when it was first made, whatever was rebased since
 	starts  string    // the branch it announces
 	drops   string    // the branch it gives up
-	asks    string    // the branch it asks to land on
 	mends   string    // the stage that it is a hotfix for
 	empty   bool      // it changes no files
 	by      Makers    // what it says about who made it
@@ -35,7 +33,7 @@ type workCommit struct {
 }
 
 // says reports whether a commit is only there to tell trib something.
-func (c workCommit) says() bool { return c.empty && c.starts+c.drops+c.asks != "" }
+func (c workCommit) says() bool { return c.empty && c.starts+c.drops != "" }
 
 // log runs git log on the commits that lead to some others and that head doesn't have.
 func (r Repo) log(head string, tips []string, args ...string) (string, error) {
@@ -51,7 +49,7 @@ func (r Repo) log(head string, tips []string, args ...string) (string, error) {
 // comes before its parents.
 func (r Repo) work(head string, tips ...string) ([]workCommit, error) {
 	out, err := r.log(head, tips, "--topo-order", "--boundary", "--format=%m%x00%H%x00%P%x00%T%x00%aI%x00"+
-		trailers(startTrailer)+"%x00"+trailers(dropTrailer)+"%x00"+trailers(requestTrailer)+"%x00"+trailers(hotfixForTrailer)+"%x00"+
+		trailers(startTrailer)+"%x00"+trailers(dropTrailer)+"%x00"+trailers(hotfixForTrailer)+"%x00"+
 		eachTrailer(agentTrailer)+"%x00"+eachTrailer(personTrailer)+"%x00%s")
 	if err != nil {
 		return nil, err
@@ -59,8 +57,8 @@ func (r Repo) work(head string, tips ...string) ([]workCommit, error) {
 	var found []workCommit
 	trees := map[string]string{}
 	for line := range strings.Lines(out) {
-		f := strings.SplitN(strings.TrimSuffix(line, "\n"), "\x00", 12)
-		if len(f) != 12 {
+		f := strings.SplitN(strings.TrimSuffix(line, "\n"), "\x00", 11)
+		if len(f) != 11 {
 			return nil, fmt.Errorf("unexpected output from git log: %q", line)
 		}
 		trees[f[1]] = f[3]
@@ -72,8 +70,8 @@ func (r Repo) work(head string, tips ...string) ([]workCommit, error) {
 			return nil, err
 		}
 		found = append(found, workCommit{sha: f[1], parents: strings.Fields(f[2]), time: when,
-			starts: f[5], drops: f[6], asks: f[7], mends: f[8], title: f[11], at: len(found),
-			by: readMakers(strings.Split(f[9], "\x01"), strings.Split(f[10], "\x01"))})
+			starts: f[5], drops: f[6], mends: f[7], title: f[10], at: len(found),
+			by: readMakers(strings.Split(f[8], "\x01"), strings.Split(f[9], "\x01"))})
 	}
 	for i := range found {
 		c := &found[i]
@@ -136,7 +134,7 @@ func (t *Trib) Start(ctx context.Context, target, title string) error {
 		return err
 	}
 	if len(work) > 0 {
-		if _, pending, err := t.repo.pending(target, branch, work); err != nil {
+		if _, pending, err := t.repo.pending(target, branch, head); err != nil {
 			return err
 		} else if goOn, err := t.repo.leavesInLine(target); err != nil {
 			return err

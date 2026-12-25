@@ -11,8 +11,7 @@ import (
 func TestLandedWorkIsNotInLineInAShallowClone(t *testing.T) {
 	a, b := twoMachines(t)
 	a.work("old", "one", "")
-	a.git("push", "-q", "origin", "old")
-	a.git("commit", "-q", "--allow-empty", "-m", "ask\n\n"+requestTrailer+": main")
+	a.handOver()
 	a.git("push", "-q", "origin", "old", "old:main")
 	for range 3 {
 		a.git("commit", "-q", "--allow-empty", "-m", "later")
@@ -28,7 +27,8 @@ func TestLandedWorkIsNotInLineInAShallowClone(t *testing.T) {
 	if c.git("rev-parse", "--is-shallow-repository") != "true" {
 		t.Fatal("the clone isn't shallow")
 	}
-	c.git(append([]string{"fetch", "-q", "--depth=1", "origin"}, protocol.FetchRefspecs()...)...)
+	// Keep the marker and its parent, but leave a gap in main until TRIB deepens it.
+	c.git(append([]string{"fetch", "-q", "--depth=2", "origin"}, protocol.FetchRefspecs()...)...)
 	if u, err := c.repo.requests("main", c.git("rev-parse", "origin/main")); err != nil || len(u) != 1 {
 		t.Fatalf("requests before = %+v, %v; want the old one, or this shows nothing", u, err)
 	}

@@ -156,7 +156,7 @@ func (u *unlanded) reach(commit string) map[string]bool {
 }
 
 // finished returns the last commit of the work on a branch. That is the newest, except
-// that announcing work, giving it up and handing it over put empty ones on top.
+// that announcing work and giving it up put empty ones on top.
 func (u *unlanded) finished(branch string) string {
 	tip := u.tips[branch]
 	for u.commits[tip].says() {

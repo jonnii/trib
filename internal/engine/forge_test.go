@@ -86,10 +86,10 @@ func TestAPullRequestWaitsForAnApproval(t *testing.T) {
 	b.mustTick()
 	a.wantState("held", "pull request #1 needs a person's approval: https://forge.example/work")
 
-	// A commit that says it hands something over can still change files.
+	// A new submission that changes files needs a fresh approval.
 	a.write("sneaked", "")
-	a.git("commit", "-q", "-m", "more\n\nTrib-Land: main")
-	a.git("push", "-q", "origin", "work")
+	a.git("commit", "-q", "-m", "more")
+	a.handOver()
 	b.pulls(adapter.Pull{Branch: "work", Reviews: approved(first)})
 	b.mustTick()
 	a.wantState("held", "has changed since ann approved it")

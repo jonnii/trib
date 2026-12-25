@@ -2117,8 +2117,7 @@ event log and pass history below need a walk through earlier commits.
 
 1. The client pushes the work and a request. A slash in the target name
    becomes `%2F`. A client restricted to branches can put the marker under
-   `refs/heads/trib/requests/` with the same suffix. Older clients put a
-   `Trib-Land` trailer on the submitted tip.
+   `refs/heads/trib/requests/` with the same suffix.
 2. The watcher checks the proposed merge with the target. The marker ID
    identifies the attempt. Its parent supplies the work to merge. A later
    push to the work branch can invalidate the request.

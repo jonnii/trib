@@ -159,23 +159,6 @@ func (r Repo) fetchAnswers(ctx context.Context) error {
 	return err
 }
 
-// returned says whether these very commits were handed back and not handed over again.
-func (r Repo) returned(target, branch, head string) (bool, error) {
-	markers, err := r.markers(target)
-	if err != nil {
-		return false, err
-	}
-	id := RequestID(head) // of a request that is a commit on the branch
-	if m, ok := requestFor(markers, branch, head); ok {
-		id = RequestID(m.id)
-	}
-	var rep QueueReport
-	if err := r.readReport(protocol.Queue+target, &rep); err != nil {
-		return false, err
-	}
-	return verdict(rep.Returned, id) != nil, nil
-}
-
 // sayQueued says where work that was just handed over is in line, for whoever doesn't wait.
 func (t *Trib) sayQueued(ctx context.Context, target, branch, request string) error {
 	if err := t.repo.fetch(ctx, target); err != nil {
