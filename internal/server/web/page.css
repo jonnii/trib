@@ -199,7 +199,10 @@ h2 { font-size: var(--head); line-height: 1.35; }
 #pane { margin-top: var(--apart); scroll-margin-top: 1rem; }
 #tools { float: right; position: relative; z-index: 1; display: flex; gap: var(--around); margin: -.625rem 0 var(--near) var(--around); }
 #close { min-height: 44px; }
-#find { display: block; width: 100%; margin-top: var(--far); }
+#browse { display: flex; align-items: center; gap: var(--between); margin-top: var(--far); }
+#environments { flex: none; }
+#environments[aria-expanded=true] { color: var(--ink); font-weight: 600; }
+#find { flex: 1; width: 100%; }
 #find { height: var(--press-height); padding: 0 .75rem; border: 1px solid var(--edge); border-radius: var(--round); background: var(--ground); color: inherit; font: inherit; }
 #find::placeholder { color: var(--quiet); opacity: 1; }
 .part { padding: var(--apart) 0 var(--near); font-size: var(--text); font-weight: 600; }
@@ -288,7 +291,7 @@ html:not(.raised) #happened .part { display: none; }
   #asks { grid-area: asks; margin-top: var(--beside); }
   #offers { grid-area: offers; margin-top: var(--far); }
   #asks:empty + #offers { margin-top: .3125rem; }
-  #find { grid-area: find; }
+  #browse { grid-area: find; }
   /* What is picked must not push the events out of sight. */
   #pane { grid-area: pane; margin-top: var(--apart); }
   .picked #pane { max-height: 60dvh; margin: var(--around) -.5rem 0; padding-inline: .5rem; padding-top: var(--beside); overflow: auto; }
@@ -474,7 +477,7 @@ body { font-variant-numeric: tabular-nums; }
   :is(#asks, .offer) > .line, #asks > ul > li > .line { --pad: .5rem; border-top: 1px solid var(--line); border-radius: 0; }
   :is(#asks, .offer) > .line > .title, #asks > ul > li > .line > .title { font-weight: 600; }
   .offer + .offer { margin-top: 0; }
-  #find { margin-top: var(--beside); }
+  #browse { margin-top: var(--beside); }
   #flow { margin-top: var(--beside); }
   #bands.compact { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: var(--beside); }
   #bands.compact .band { width: auto; min-height: var(--press-height); justify-content: center; margin: 0; padding: 0; }
@@ -487,3 +490,15 @@ body { font-variant-numeric: tabular-nums; }
 #sign-in h1 { font-size: var(--title); line-height: 1.2; letter-spacing: -.015em; }
 #sign-in .why { color: var(--bad); }
 @media (max-width: 480px) { header:has(#person:not([hidden])) { flex-wrap: wrap; row-gap: 0; } #person { flex-basis: 100%; justify-content: flex-end; } }
+
+/* Deployment targets, last one first. */
+.environment { overflow-wrap: anywhere; font-size: var(--text); }
+.environment + .environment { border-top: 1px solid var(--line); margin-top: var(--between); padding-top: var(--between); }
+.environment .versions { margin-left: var(--indent); }
+.environment .versions > button { display: flex; text-align: left; }
+.environment .title { font-weight: 600; }
+.environment .acts { align-items: baseline; }
+.environment details[open] { flex-basis: 100%; margin-bottom: var(--beside); }
+.environment summary::before { content: "▸"; margin-right: var(--near); }
+.environment details[open] summary::before { content: "▾"; }
+.environment .requirements > li + li { margin-top: var(--beside); }

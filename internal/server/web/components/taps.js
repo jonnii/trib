@@ -19,6 +19,16 @@ function search(value) {
   $("find").dispatchEvent(new Event("input"));
 }
 
+const environments = [
+  ["Environments", "#environments", () => $("list").querySelectorAll(".environment").length === 2 && $("river").hidden],
+  ["Requirements", "#list .environment:last-child summary", () => text($("list").querySelector(".environment details[open]")).includes("soak")],
+  ["Current version", "#list .environment [data-promote=production]", () => text($("list")).includes("to production") && new URLSearchParams(location.search).get("stage") === "production"],
+  ["Back to environments", () => history.back(), () => Boolean($("list").querySelector(".environment details[open]"))],
+  ["Release history", "#list .environment [data-show='releases production']", () => text($("list")).includes("Releases to production")],
+  ["Back to requirements", () => history.back(), () => Boolean($("list").querySelector(".environment details[open]"))],
+  ["Close environments", "#close", () => !sheet() && !$("list").querySelector(".environment")],
+];
+
 const phone = [
   ["search above the river", () => search("cart"), () => !sheet() && $("list").querySelector(".piece") && $("find").offsetTop < $("pane").offsetTop && $("pane").offsetTop < $("flow").offsetTop],
   ["clear search", () => search(""), () => $("pane").hidden],
@@ -84,10 +94,19 @@ const crew = [
   ["the same worker again", ".worker.chosen .place", () => !text($("list")).includes("Ran before")],
 ];
 
+const candidate = [
+  ["Review candidate", "#list .environment [data-promote=production][data-commit^='0003']", () => {
+    const from = new URLSearchParams(location.search);
+    return from.get("stage") === "production" && from.get("commit") === "0003".repeat(10) && text($("list")).includes("to production");
+  }],
+  ["Back to all four", () => history.back(), () => $("list").querySelectorAll(".environment").length === 4],
+];
+
 export async function pressed() {
   const away = $("away").children.length ? back : [];
   const workers = document.querySelector("[data-tip^=worker]") && matchMedia("(min-width: 900px) and (hover: hover)").matches && location.search.includes("fourWorkers") ? crew : [];
-  for (const [what, where, happened] of [...away, ...workers, ...matchMedia("(max-width: 899px)").matches ? phone : wide]) {
+  const steps = $("list").querySelector(".environment") ? candidate : [...away, ...workers, ...environments, ...matchMedia("(max-width: 899px)").matches ? phone : wide];
+  for (const [what, where, happened] of steps) {
     if (typeof where === "function") where();
     else {
       const node = document.querySelector(where);

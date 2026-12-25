@@ -59,7 +59,7 @@ func TestFoldersThatWorkTouches(t *testing.T) {
 	a.git("commit", "-q", "-m", "more")
 	a.handOver()
 	a.git("switch", "-q", "-c", "top")
-	a.write("api/users/list", "")
+	a.write("api/users/admin/list", "")
 	a.git("add", ".")
 	a.git("commit", "-q", "-m", "list the users")
 	a.git("push", "-q", "origin", "top")
@@ -70,7 +70,7 @@ func TestFoldersThatWorkTouches(t *testing.T) {
 	if q := s.Queue; len(q.Requests) != 1 || !slices.Equal(q.Requests[0].Folders, []string{".", "d\u00e9p\u00f4t", "web"}) {
 		t.Errorf("requests = %+v", q.Requests)
 	}
-	if q := s.Queue; len(q.Branches) != 1 || !slices.Equal(q.Branches[0].Folders, []string{"api"}) {
+	if q := s.Queue; len(q.Branches) != 1 || !slices.Equal(q.Branches[0].Folders, []string{"api/users"}) {
 		t.Errorf("branches = %+v", q.Branches)
 	}
 }

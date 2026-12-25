@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,8 +36,8 @@ type Branch struct {
 // Extent is how much a piece of work changes and what is known about that. It leaves out
 // what only the work below it changes.
 type Extent struct {
-	// Folders are the ones at the top of the repository that it changes files in, and "."
-	// for files outside of any.
+	// Folders are the ones that it changes files in, at most two levels down, such as
+	// internal/server, and "." for files at the top of the repository.
 	Folders []string `json:"folders,omitempty"`
 	Lines   int      `json:"lines,omitempty"` // added and taken out, commit by commit
 	// Passed has the checks it needs to land that passed for its newest files. That counts
@@ -149,6 +150,13 @@ func (u *unlanded) pendingBranches(keep func(branch string) bool) []Branch {
 	return found
 }
 
+// folderOf returns the folder of a file, or the one two levels down that it is in. Many
+// repositories have most of their code in one folder at the top, which says little.
+func folderOf(file string) string {
+	parts := strings.Split(path.Dir(file), "/")
+	return strings.Join(parts[:min(len(parts), 2)], "/")
+}
+
 // extents fills in the extent of the work in a queue. Checks are those of the first stage.
 func (t *Trib) extents(head string, config *Config, q *Queue) error {
 	u := q.unlanded
@@ -188,11 +196,7 @@ func (t *Trib) extents(head string, config *Config, q *Queue) error {
 			added, _ := strconv.Atoi(n[0]) // it is "-" if the file isn't text
 			cut, _ := strconv.Atoi(n[1])
 			c.lines += added + cut
-			folder, _, inside := strings.Cut(file, "/")
-			if !inside {
-				folder = "."
-			}
-			c.folders = append(c.folders, folder)
+			c.folders = append(c.folders, folderOf(file))
 		}
 		changes[f[0]] = c
 	}

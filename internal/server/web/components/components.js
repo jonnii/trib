@@ -3,6 +3,7 @@
 //
 // To add something, give it an entry in components. An example has a name and a function that
 // draws it: it returns nodes, or puts them in the box that it is given if it has to measure them.
+import * as environments from "../environments.js";
 import * as events from "../events.js";
 import { dot } from "../flow.js";
 import * as away from "../away.js";
@@ -173,6 +174,7 @@ const components = [
       ["Link", () => button("fold", "Other versions")],
       ["Link that can’t be used", () => button("fold", "Following pay/wallet · No recent activity", { disabled: true })]] },
     { name: "Fields", code: "#find #me #by #choice", examples: [
+      ["Search and environments", () => own("#browse", n => { n.querySelector("#environments").hidden = false; })],
       ["Search", () => own("#find")],
       ["Search, filled in", () => own("#find", n => { n.setAttribute("value", "basket"); })],
       ["Whose work stands out", () => own("#me", n => n.append(new Option("Highlight my work"), new Option("Highlight ann")))],
@@ -218,6 +220,13 @@ const components = [
     { name: "Behind a dial", about: "What somebody gets who picks one: what it comes from now and what to do, and how it was before.", code: "behind.js, parts/causes.js, history.js, parts/chart.js", examples: [
       ["Since queue moved", deep("landing", states.broken)], ["Time to land", deep("wait")], ["Time to land is off", deep("wait", states.slow)], ["Nothing lands", deep("landing", states.outage)], ["Check duration", deep("checks")], ["Runs that landed", deep("first")], ["What is flaky", deep("first", states.flaky)], ["Newest version", deep("ready", states.stageFailed)],
       ["A new project", deep("wait", states.young, () => ({ landings: landedBefore().landings.slice(-1), checks: ["test"], failed: [] }))], ["Nothing landed yet", deep("checks", states.idle, () => ({ landings: [], checks: ["test"], failed: [] }))], ["It can’t be had", deep("wait", states.healthy, () => null)]] },
+    { name: "Environments", about: "Where each version runs, what comes next and which checks it needs.", code: "environments.js", examples: [
+      ["Four environments", () => listed(environments.view(states.environments()))],
+      ["Requirements", () => listed(opened("details", environments.view(states.environments())))],
+      ["Deployment in progress", () => listed(environments.view(states.deploying()))],
+      ["A service differs and staging stopped answering", () => listed(environments.view(states.drift()))],
+      ["A hotfix and main are ready", () => listed(environments.view(states.hotfixReady()))],
+      ["The candidate lacks a live hotfix", () => listed(environments.view(states.lacks()))]] },
     { name: "Promote", about: "What can go to an environment now, or why nothing can. It is always there.", code: "parts.js offered, offeredShort", examples: [
       ["Ready", offer(states.healthy)], ["An earlier commit passed", offer(states.broken)], ["A hotfix and main are ready", offer(states.hotfixReady)], ["A promotion would send back a hotfix", offer(states.hotfixChecked)], ["Nothing is ready", offer(states.nothingReady)], ["It lacks a hotfix", offer(states.lacks)],
       ["Deploying", offer(states.deploying)], ["Deploying failed", offer(states.deployFailed)],

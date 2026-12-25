@@ -129,6 +129,7 @@ type party struct {
 	name string
 	repo Repo
 	// The rest is for the watcher. It dies at a push of the kind in dieAt.
+	refs       simRefWriter
 	dead       atomic.Bool
 	die        func()
 	dieAt      string
@@ -316,6 +317,18 @@ func (p *party) start(cmd *exec.Cmd) error {
 		}
 		if cmd.Args[1] == "push" && p.pushVerification(cmd.Args[2:]) {
 			return nil
+		}
+		if p.name == "watcher" && cmd.Args[1] == "update-ref" {
+			if slices.Equal(cmd.Args[2:], []string{"--stdin"}) {
+				data, err := io.ReadAll(cmd.Stdin)
+				if err != nil {
+					return err
+				}
+				return p.refs.update(p, cmd, string(data))
+			}
+			if len(cmd.Args) == 4 && isReport(cmd.Args[2]) && isID(cmd.Args[3]) {
+				return p.refs.update(p, cmd, "update "+cmd.Args[2]+" "+cmd.Args[3]+"\n")
+			}
 		}
 		p.count("git commands")
 		return testGit(cmd)
@@ -847,8 +860,10 @@ func (w *world) watch() {
 			t.drain = 20 * time.Second // as in production
 		}
 		ended := make(chan struct{})
+		refs := &p.refs
 		older.Go(func() {
 			defer close(ended)
+			defer refs.close()
 			if err := t.Watch(ctx, "main", "", 15*time.Second, true); err != nil {
 				w.fail("trib watch stopped by itself: %v", err)
 			}

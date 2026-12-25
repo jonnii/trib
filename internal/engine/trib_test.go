@@ -370,10 +370,12 @@ func (f *fixture) said() string {
 }
 
 // watch runs Watch until stopped, including when a test fails early.
-func (f *fixture) watch() (stop func()) {
+func (f *fixture) watch() (stop func()) { f.t.Helper(); return f.watchEvery(20 * time.Millisecond) }
+
+func (f *fixture) watchEvery(interval time.Duration) (stop func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error)
-	go func() { done <- f.Watch(ctx, "main", "", 20*time.Millisecond, true) }()
+	go func() { done <- f.Watch(ctx, "main", "", interval, true) }()
 	stop = sync.OnceFunc(func() {
 		f.t.Helper()
 		cancel()

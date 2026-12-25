@@ -152,7 +152,7 @@ func TestReportsAreStoredLikeGitWould(t *testing.T) {
 		if _, err := r.run("init", "-q", "--object-format="+format); err != nil {
 			t.Fatal(err)
 		}
-		for _, report := range []string{"", "{}", "fifteen letters", "sixteen letters!", strings.Repeat("long ", 9999) + "\n"} {
+		for _, report := range []string{"", "{}", "fifteen letters", "sixteen letters!", strings.Repeat("a", 256), strings.Repeat("b", 257), strings.Repeat("long ", 9999) + "\n"} {
 			ctx := context.Background()
 			got, err := r.addReport(ctx, report)
 			if err != nil {

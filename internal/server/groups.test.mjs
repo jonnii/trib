@@ -32,7 +32,7 @@ test("lanes stay in place while people work, and what only landed is newest firs
 });
 
 test("every piece of work is in one lane, and has the number that the list says", () => {
-  const pieces = [piece("doc", "Ann", 1, { folders: ["doc"] }), piece("web", "Ann", 2, { folders: ["web"] }), piece("both", "Ann", 3, { folders: ["doc", "web"] }), piece("new", "Ann", 4)];
+  const pieces = [piece("doc", "Ann", 1, { folders: [".", "doc"] }), piece("web", "Ann", 2, { folders: ["web"] }), piece("both", "Ann", 3, { folders: ["doc", "web"] }), piece("new", "Ann", 4)];
   const lanes = lanesOf(groupsFor({ commits: [commit("x", "Ann", 0)] }, pieces, "folder"), "folder");
   assert.deepEqual(lanes.map(l => [l.number, l.name, l.of.map(p => p.name)]), [[1, "doc/", ["doc"]], [2, "web/", ["web"]], [3, "No files yet", ["new"]], [undefined, "Several folders", ["both"]]]);
 });

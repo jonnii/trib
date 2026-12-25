@@ -28,7 +28,10 @@
   <div id="work" hidden>
     <section id="asks"></section>
     <div id="offers" aria-label="What can be promoted" role="group"></div>
-    <input id="find" type="search" placeholder="Find work and events  /" aria-keyshortcuts="/" aria-label="Find work, events, a name, an agent session or a folder" autocomplete="off">
+    <div id="browse">
+      <input id="find" type="search" placeholder="Find work and events  /" aria-keyshortcuts="/" aria-label="Find work, events, a name, an agent session or a folder" autocomplete="off">
+      <button id="environments" class="fold" type="button" data-show="environments" aria-controls="pane" hidden>Environments</button>
+    </div>
     <section id="pane" aria-label="Details" hidden>
       <div id="tools">
         <button id="close" class="fold" type="button">Close</button>
