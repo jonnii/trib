@@ -243,6 +243,9 @@ func (t *Trib) stageSnapshot(head string, config *Config, stage Stage) (*StageSn
 	}
 	if p.waiting != "" {
 		s.State = StageStateWaiting
+		if p.landing != "" && rep.State == "failed" && rep.Target == p.landing {
+			s.State, s.Target, s.Checks, s.Updated = StageStateFailed, rep.Target, rep.Checks, &rep.Updated
+		}
 		return s, nil
 	}
 	if p.pending == 0 {

@@ -152,7 +152,7 @@ func (t *Trib) eligible(config *Config, stage Stage, head string, passes stagePa
 	if err != nil || landed {
 		return commit, "", err
 	}
-	return "", "landed work that it had to check", nil
+	return "", lacksLanding, nil
 }
 
 // passedBefore returns the commit that passed an earlier stage and is, or would be the same
