@@ -18,7 +18,12 @@ type browser struct {
 	in   *os.File
 	out  *bufio.Reader
 	last int
+	// limit ends a browser that hangs.
+	limit *time.Timer
 }
+
+// patience is how long one page may take.
+const patience = time.Minute
 
 func open(t *testing.T, path string) *browser {
 	t.Helper()
@@ -41,8 +46,9 @@ func open(t *testing.T, path string) *browser {
 	}
 	theirIn.Close()
 	theirOut.Close()
-	// One that hangs ends the pipe, and so whatever waits for an answer.
-	limit := time.AfterFunc(time.Minute, func() { cmd.Process.Kill() })
+	// One that hangs ends the pipe, and so whatever waits for an answer. That counts from the last
+	// page, since all of them together can take minutes on a busy machine.
+	limit := time.AfterFunc(patience, func() { cmd.Process.Kill() })
 	t.Cleanup(func() {
 		limit.Stop()
 		in.Close()
@@ -53,7 +59,7 @@ func open(t *testing.T, path string) *browser {
 			t.Logf("%s said:\n%s", path, said.Bytes())
 		}
 	})
-	return &browser{in: in, out: bufio.NewReader(out)}
+	return &browser{in: in, out: bufio.NewReader(out), limit: limit}
 }
 
 // call asks for something in a tab, or of the browser itself without one, and puts the answer
@@ -101,6 +107,7 @@ func (b *browser) call(tab, method string, params map[string]any, result any) er
 
 // faults opens a page in a new tab of this size and returns what it says about itself.
 func (b *browser) faults(url string, width, height int) ([]string, error) {
+	b.limit.Reset(patience)
 	var target struct {
 		ID string `json:"targetId"`
 	}
@@ -122,7 +129,7 @@ func (b *browser) faults(url string, width, height int) ([]string, error) {
 	}
 	// Asked again and again, because a question that waits in the tab is lost when the page
 	// takes the place of the blank one.
-	for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+	for end := time.Now().Add(patience / 2); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
 		var said struct {
 			Result struct {
 				Value *[]string `json:"value"`
