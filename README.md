@@ -1213,6 +1213,13 @@ If [workers](#running-checks-on-other-machines) run the checks, **Checking** has
 place for each check that they can run at once, hatched where one runs. Pick it to see what
 each worker runs, for how long, and what waits for one.
 
+Pick the name of a check that runs to see what it prints, as it prints it. That shows where a
+check hangs. The names are links in the list of workers, in work that is being checked and under
+a stage. This needs `trib watch -page`. The output goes from `trib watch` to the page only while
+somebody looks, and never to the repository. `trib watch` keeps the last 64 KB of each of the last
+40 checks until it stops. Some tools print nothing until they are done, such as `go test` for a
+package without `-v`.
+
 A [hotfix](#hotfixes) is orange, on a line of its own beside the branch that starts at the
 commit that the environment had. The line joins the branch at the commit that brought the
 hotfix there, and is dotted while that is on its way. It is red if a person has to help. Work

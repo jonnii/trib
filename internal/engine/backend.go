@@ -61,6 +61,8 @@ type Job struct {
 	// Doubt, if there is one, hears what the job printed when it failed in a way that
 	// earlier runs could be the reason for, before it runs again from nothing.
 	Doubt func(output []byte, took time.Duration)
+	// Tape, if there is one, gets what the command prints while it runs.
+	Tape *Tape
 
 	scratch string
 	slot    string // which of the jobs at once it is, on a worker
@@ -296,6 +298,10 @@ func (l *Local) check(ctx context.Context, job Job, dir, temp string, out io.Wri
 		var done context.CancelFunc
 		limited, done = context.WithTimeout(ctx, job.Limit)
 		defer done()
+	}
+	if job.Tape != nil {
+		job.Tape.begin()
+		out = io.MultiWriter(out, job.Tape)
 	}
 	cmd := l.command(limited, dir, out, shell[0], shell[1:]...)
 	stop := cmd.Cancel

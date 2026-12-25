@@ -81,6 +81,7 @@ func (t *Trib) WatchPage(page, password string) error {
 	client, err := newPageAsks(page, password)
 	if err == nil {
 		t.page = newPageLink(client)
+		t.tapes = t.page.tapes
 	}
 	return err
 }

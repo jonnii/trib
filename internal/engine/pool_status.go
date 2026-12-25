@@ -33,6 +33,7 @@ type PoolJob struct {
 	Commit string    `json:"commit,omitempty"` // unless the check only gets some of its files
 	Aside  bool      `json:"aside,omitempty"`  // nobody waits for the answer
 	Since  time.Time `json:"since"`            // when it started, or began to wait
+	Tape   string    `json:"tape,omitempty"`   // see CheckStatus
 }
 
 // mostNext is how many of the jobs that wait the status names.
@@ -42,6 +43,9 @@ func (t *task) status(since time.Time) PoolJob {
 	j := PoolJob{Check: t.job.Check, Kind: t.job.Kind, Commit: t.job.Commit, Aside: t.job.Aside, Since: since}
 	if t.job.Files != nil {
 		j.Commit = ""
+	}
+	if t.job.Tape != nil {
+		j.Tape = t.job.Tape.id
 	}
 	return j
 }

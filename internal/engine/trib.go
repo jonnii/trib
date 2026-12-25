@@ -55,6 +55,7 @@ type Trib struct {
 	live   *reporter
 	events *recorder // nil if nobody else would see them
 	page   *pageLink // where Watch hears of promotions besides the repository
+	tapes  *tapes    // what checks print, if there is a page to show it
 	runState
 }
 

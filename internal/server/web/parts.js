@@ -13,7 +13,17 @@ function check(c) {
   else if (c.seconds) note = `${c.state} in ${length(c.seconds)}`;
   const mark = el("span", "mark", marks[c.state] ?? "?");
   mark.setAttribute("aria-hidden", "true");
-  return el("li", c.state, mark, c.name, el("span", "detail", note));
+  return el("li", c.state, mark, printedBy(c.name, c.tape), el("span", "detail", note));
+}
+
+// printedBy names a check. If trib watch has what it prints, picking the name shows that.
+export function printedBy(name, tape) {
+  if (!tape) return name;
+  const b = el("button", "fold printed", name);
+  b.type = "button";
+  b.dataset.show = b.dataset.key = `output ${tape}`;
+  b.title = `See what ${name} prints`;
+  return b;
 }
 
 function button(label, key) {
