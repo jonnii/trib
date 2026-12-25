@@ -109,6 +109,9 @@ of the states of `samples.js`. It also presses its way through that, see `compon
 The page of trib host has the same styles, so it opens that too, with what is in
 `internal/server/design/testdata`.
 
+What the page works out has small tests in `internal/server/*.test.mjs`. `node --test
+internal/server/*.test.mjs` is the quickest way to run them. `test:page` runs them in the browser.
+
 What several views draw goes in `internal/server/web/parts/`, a file for each part with its
 styles beside it. A part draws what it is given and knows nothing about queues or promotions.
 
