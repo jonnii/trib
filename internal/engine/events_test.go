@@ -125,7 +125,12 @@ func TestStreamEventsFollowsOnlyNewEvents(t *testing.T) {
 }
 
 func TestEventsFromTwoWriters(t *testing.T) {
-	a, b := twoMachines(t)
+	t.Run("local", func(t *testing.T) { testEventsFromTwoWriters(t, twoMachines) })
+	t.Run("git", func(t *testing.T) { testEventsFromTwoWriters(t, gitTransferMachines) })
+}
+
+func testEventsFromTwoWriters(t *testing.T, machines func(*testing.T) (*fixture, *fixture)) {
+	a, b := machines(t)
 	ctx := context.Background()
 	logs := []*eventLog{newEventLog(a.repo, "main"), newEventLog(b.repo, "main")}
 	for i := range 10 {
@@ -234,7 +239,12 @@ func TestEditsAddUp(t *testing.T) {
 // A push that brings a report brings what changed it too, and an older one never comes after
 // a newer one.
 func TestReportsFollowFromEvents(t *testing.T) {
-	a, b := twoMachines(t)
+	t.Run("local", func(t *testing.T) { testReportsFollowFromEvents(t, twoMachines) })
+	t.Run("git", func(t *testing.T) { testReportsFollowFromEvents(t, gitTransferMachines) })
+}
+
+func testReportsFollowFromEvents(t *testing.T, machines func(*testing.T) (*fixture, *fixture)) {
+	a, b := machines(t)
 	ctx := context.Background()
 	r := newRecorder(a.repo, "main")
 	r.record(changing(nil, "queue/main", []byte(`{"n":1}`))...)
