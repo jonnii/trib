@@ -101,10 +101,16 @@ func isReport(ref string) bool {
 	return strings.HasPrefix(ref, protocol.Workers) || strings.HasPrefix(ref, protocol.Live) || strings.HasPrefix(ref, protocol.Queue) || strings.HasPrefix(ref, protocol.Events) || strings.HasPrefix(ref, protocol.Promote)
 }
 
+// Pass history and hotfix reports have the same single-file layout as
+// events. Leave their pushes (which may carry other leases) to Git.
+func fetchReport(ref string) bool {
+	return isReport(ref) || strings.HasPrefix(ref, protocol.Passes) || strings.HasPrefix(ref, protocol.Hotfixes)
+}
+
 // Transfer every object before publishing any of the new refs.
 func applyTransfer(from, to Repo, updates map[string]string) bool {
 	for ref, id := range updates {
-		if isReport(ref) && !copyReport(from, to, id) {
+		if fetchReport(ref) && !copyReport(from, to, id) {
 			return false
 		}
 	}
@@ -186,6 +192,14 @@ func fixtureOrigin(config string) string {
 	return ""
 }
 
+// Only forced mirrors can move backwards without an ancestry check.
+func knownCommitMirror(from, to string) bool {
+	if from == "refs/heads/" {
+		return to == protocol.Branches
+	}
+	return to == from && (from == protocol.Requests || from == "refs/tags/confidence/" || from == "refs/tags/env/")
+}
+
 // Plan the whole fetch before changing any refs. Leave pruning, unknown
 // commits and changes to Git's own remote-tracking branches to Git.
 func toFetch(r Repo, args []string) (updates map[string]string, remote Repo, ok bool) {
@@ -246,10 +260,10 @@ func toFetch(r Repo, args []string) (updates map[string]string, remote Repo, ok 
 			if copies && here.ID(to+rest) != there.ID(name) {
 				dest, id := to+rest, there.ID(name)
 				switch {
-				case dest == name && isReport(name):
+				case dest == name && fetchReport(name):
 					updates[name] = id
 				case private && all && strings.HasPrefix(spec, "+") &&
-					(from == "refs/heads/" && to == protocol.Branches || from == protocol.Requests && to == from):
+					knownCommitMirror(from, to):
 					if kind, _, ok := r.object(id); !ok || kind != "commit" {
 						return nil, remote, false
 					}
@@ -304,5 +318,32 @@ func TestFixtureFetchMirrorsOnlyKnownCommits(t *testing.T) {
 	a.git("push", "-q", "origin", ":"+ref)
 	if _, _, ok := toFetch(a.repo, args); ok {
 		t.Fatal("pruning needs a real fetch")
+	}
+}
+
+func TestFixtureSnapshotFetch(t *testing.T) {
+	a, b := twoMachines(t)
+	head := a.git("rev-parse", "HEAD")
+	pass, err := a.repo.addPass(t.Context(), head, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	confidence, env, history := "refs/tags/confidence/fast", "refs/tags/env/test", protocol.Passes+"fast"
+	a.git("push", "-q", "--atomic", "origin", head+":"+confidence, head+":"+env, pass+":"+history)
+	args := append([]string{"--quiet", "--no-tags", "--no-write-fetch-head", "--prune", "origin"}, protocol.FetchRefspecs()...)
+	updates, remote, ok := toFetch(b.repo, args)
+	if !ok || updates[confidence] != head || updates[env] != head || updates[history] != pass || !applyTransfer(remote, b.repo, updates) {
+		t.Fatalf("snapshot fetch: %v, %v", updates, ok)
+	}
+	if got := b.git("log", "-1", "--format=%s", history); got != head {
+		t.Fatalf("pass history: %s", got)
+	}
+	a.git("tag", "-a", "env/annotated", "-m", "deploy")
+	a.git("push", "-q", "origin", "refs/tags/env/annotated")
+	if _, _, ok := toFetch(a.repo, args); !ok {
+		t.Fatal("unchanged annotated tag should need no transfer")
+	}
+	if _, _, ok := toFetch(b.repo, args); ok {
+		t.Fatal("annotated tags need Git")
 	}
 }

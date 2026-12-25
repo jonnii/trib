@@ -6,6 +6,30 @@ import (
 	"github.com/jonnii/trib/internal/protocol"
 )
 
+func TestHotfixClaimsShareOnePublication(t *testing.T) {
+	a, b := twoMachines(t)
+	a.events = asWatch(a, 0)
+	h := hotfixer{Trib: a.Trib, by: map[string]*stageHotfixes{}}
+	if _, err := h.stage(t.Context(), "main", "production", "fast"); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.remote("rev-list", "--count", protocol.Events+"main"); got != "1" {
+		t.Fatalf("got %s publications, want one", got)
+	}
+	if err := b.repo.fetch(t.Context(), "main"); err != nil {
+		t.Fatal(err)
+	}
+	log := newEventLog(b.repo, "main")
+	if _, err := log.read(); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"queue/" + hotfixBranch("production"), "hotfixes/production"} {
+		if log.heard[name].ID != a.events.log.writer.ID {
+			t.Errorf("missing claim for %s", name)
+		}
+	}
+}
+
 func TestHotfixDeploymentDirection(t *testing.T) {
 	fixes := []string{"latest", "first"}
 	for _, tc := range []struct {

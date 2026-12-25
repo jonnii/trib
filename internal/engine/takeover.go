@@ -186,23 +186,18 @@ func (r *recorder) disturbed() bool {
 
 // claim makes this trib watch the one that speaks for something. An older one can't add to it
 // any more after that.
-func (r *recorder) claim(ctx context.Context, name string) error {
+func (r *recorder) claim(ctx context.Context, names ...string) error {
 	if r == nil || r.log.writer == nil {
 		return nil
 	}
-	if err := r.flush(ctx, nil, Event{Kind: Noted, claims: name}); err != nil {
+	claims := make([]Event, len(names))
+	for i, name := range names {
+		claims[i] = Event{Kind: Noted, claims: name}
+	}
+	if err := r.flush(ctx, nil, claims...); err != nil {
 		return fmt.Errorf("taking over from an earlier trib watch: %w", err)
 	}
 	return nil
-}
-
-// takeOver claims a report and reads what it said last.
-func (r *recorder) takeOver(ctx context.Context, repo Repo, ref string, into any) error {
-	name := strings.TrimPrefix(ref, protocol.Root)
-	if err := r.claim(ctx, name); err != nil {
-		return err
-	}
-	return r.readClaimed(repo, ref, into)
 }
 
 func (r *recorder) readClaimed(repo Repo, ref string, into any) error {

@@ -26,9 +26,10 @@ type probe struct {
 	stop *Stop
 	// recovered says that the check failed there once and then passed. The work may only
 	// have failed because of what is over now, so it gets another try.
-	recovered bool
-	err       error
-	stopped   bool // because Watch ends, so there is no answer
+	recovered          bool
+	retrySharedFailure bool // several checks reported the same error before the probe
+	err                error
+	stopped            bool // because Watch ends, so there is no answer
 }
 
 const (
@@ -62,6 +63,29 @@ func quickest(checks []plannedCheck) plannedCheck {
 	})
 }
 
+// The same error on different inputs can mean a shared service was down
+// until just before the probe ran. Allow another landing attempt after the
+// usual two failures, but don't keep retrying the same broken inputs.
+func (h checkHistory) sharedFailure(checks []plannedCheck) bool {
+	if len(checks) < 2 {
+		return false
+	}
+	first := checks[0].key
+	output := h.failed[first].output
+	if strings.TrimSpace(output) == "" {
+		return false
+	}
+	distinct := false
+	for _, c := range checks {
+		f := h.failed[c.key]
+		if f.count > 2 || f.output != output {
+			return false
+		}
+		distinct = distinct || c.key != first
+	}
+	return distinct
+}
+
 // suspectEnvironment starts looking into checks that failed with some work, or returns nil
 // if there is nothing to find out. before are those that the branch fails without it too.
 //
@@ -77,7 +101,8 @@ func (l *lander) suspectEnvironment(ctx context.Context, head string, failed []p
 		}
 	}
 	if len(passed) > 0 {
-		return l.startProbe(ctx, &probe{commit: head, check: quickest(passed)}), nil
+		return l.startProbe(ctx, &probe{commit: head, check: quickest(passed),
+			retrySharedFailure: len(before) == 0 && l.history.sharedFailure(failed)}), nil
 	}
 	if len(others) == 0 {
 		return nil, nil
@@ -108,9 +133,17 @@ func (l *lander) startProbe(ctx context.Context, p *probe) *probe {
 func (l *lander) look(ctx context.Context, side *Trib, p *probe) {
 	side.backend = inHurry(l.backend)
 	p.err = l.insist(ctx, p, func() (err error) {
+		matched := false
 		p.stop, p.recovered, err = side.environment(ctx, p.commit, l.stage, func(c plannedCheck) bool {
-			return c.name == p.check.name && c.Equal(p.check.Check)
+			if c.name != p.check.name || !c.Equal(p.check.Check) {
+				return false
+			}
+			matched = true
+			return true
 		})
+		if err == nil && !matched {
+			p.retrySharedFailure = false // the base lacks a comparable check
+		}
 		return err
 	})
 }
@@ -164,6 +197,7 @@ func (l *lander) tryAgain(ctx context.Context, a *attempt, tip string, checks []
 			return
 		}
 		p.check = quickest(again.checks)
+		p.retrySharedFailure = side.history.sharedFailure(again.checks)
 		l.look(ctx, side, p)
 	})
 }
@@ -229,7 +263,10 @@ func (l *lander) settle() (*Stop, error) {
 		p.cancel()
 		l.probes = slices.DeleteFunc(l.probes, func(o *probe) bool { return o == p })
 		l.report.Probing = slices.DeleteFunc(l.report.Probing, func(v Verdict) bool { return verdict(p.work, v.Request) != nil })
-		if p.second != nil && answered {
+		if !answered {
+			continue // withdrawn while the probe was still writing its result
+		}
+		if p.second != nil {
 			l.learned = append(l.learned, p.second.trib)
 			if p.second.f == nil && p.err == nil {
 				for _, v := range p.work {
@@ -265,6 +302,10 @@ func (l *lander) settle() (*Stop, error) {
 		}
 		if p.recovered {
 			fmt.Fprintf(l.out, "%s failed on %s and then passed, so what failed for that is tried again\n", p.check.name, short(p.commit))
+			continue
+		}
+		if p.err == nil && p.retrySharedFailure {
+			fmt.Fprintf(l.out, "several checks reported the same error. %s passed on %s, so the work is tried again\n", p.check.name, short(p.commit))
 			continue
 		}
 		for _, v := range p.work {
