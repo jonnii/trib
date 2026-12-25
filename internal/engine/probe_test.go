@@ -89,6 +89,7 @@ stages:
 func TestAFailureStopsSlowerChecks(t *testing.T) {
 	a, b := healing(t, quickAndSlow)
 	b.reverts, b.grace = false, 100*time.Millisecond
+	b.logger = serviceLogger(b.Trib.out, "watcher")
 	a.work("bad", "broken", "")
 	a.write("wait", "")
 	a.git("commit", "-q", "-m", "slow")
@@ -96,6 +97,9 @@ func TestAFailureStopsSlowerChecks(t *testing.T) {
 	stop := b.watch()
 	eventually(t, "it is handed back", func() bool { return a.request("bad").State == QueueStateReturned })
 	stop()
+	if logs := b.out.String(); !strings.Contains(logs, `"event":"check.canceled"`) || !strings.Contains(logs, `"failed_checks":["quick"]`) {
+		t.Errorf("missing cancellation cause in %s", logs)
+	}
 	if r := a.request("bad"); strings.Join(r.Checks, " ") != "quick" || !strings.Contains(r.Why, "trib stopped slow early") {
 		t.Errorf("returned = %+v", r)
 	}
