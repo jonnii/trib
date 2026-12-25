@@ -6,8 +6,8 @@ const text = node => node?.textContent ?? "";
 const sheet = () => $("pane").classList.contains("sheet");
 
 function sessions() {
-  $("me").selectedIndex = $("me").options.length - 1;
-  $("me").dispatchEvent(new Event("change"));
+  $("by").value = "session";
+  $("by").dispatchEvent(new Event("change"));
 }
 
 const phone = [
@@ -24,7 +24,8 @@ const phone = [
   ["Close", "#close", () => !sheet() && document.activeElement.dataset.key === "dial wait"],
   ["a stretch of the river", ".band", () => sheet() && Boolean($("list").querySelector(".piece"))],
   ["Close", "#close", () => !sheet()],
-  ["the menu’s sessions", sessions, () => sheet() && $("list").querySelectorAll(".part").length > 1],
+  ["Group by session", sessions, () => !sheet() && $("heads").children.length > 2],
+  ["a lane", "#heads .lane", () => sheet() && Boolean($("list").querySelector(".group-of[open]"))],
   ["Close", "#close", () => !sheet()],
   ["All events", "#raise", () => document.documentElement.classList.contains("raised")],
   ["Show less", "#raise", () => !document.documentElement.classList.contains("raised")],
@@ -46,9 +47,10 @@ const wide = [
   ["a stretch of the river", ".band", () => Boolean($("list").querySelector(".piece"))],
   ["work in that list", "#list .piece > summary", () => Boolean($("list").querySelector(".piece[open]"))],
   ["back", () => history.back(), () => !$("list").querySelector(".piece[open]")],
-  ["the menu’s sessions", sessions, () => $("list").querySelectorAll(".part").length > 1],
-  ["one session", "#list .piece > summary", () => Boolean($("list").querySelector(".piece[open] .piece, .piece[open] [data-show^=commit]")) && Boolean($("dots").querySelector(".dim"))],
-  ["Close", "#close", () => !text($("list")).includes("By agent session")],
+  ["Group by session", sessions, () => $("list").querySelectorAll(".part").length > 1 && $("heads").children.length > 2],
+  ["one session", "#list .piece > summary", () => Boolean($("list").querySelector(".piece[open] .piece")) && Boolean($("dots").querySelector(".dim"))],
+  ["another one’s lane", "#heads .lane:nth-child(2)", () => $("list").querySelectorAll(".group-of[open]").length === 1 && $("heads").children[1].getAttribute("aria-pressed") === "true"],
+  ["the same lane again", "#heads .lane:nth-child(2)", () => !$("list").querySelector(".group-of[open]") && !$("dots").querySelector(".dim")],
   ["a stage", "#log .label", () => !$("river").hidden],
   ["Close", "#close", () => $("river").hidden],
 ];

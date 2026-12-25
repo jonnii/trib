@@ -107,6 +107,7 @@ export const busy = change => snapshot((d, o) => {
   q.worker.pool = pool();
   // Most of it is by agents, and some of them did several things.
   [...q.requests, ...q.branches, ...d.commits].forEach((w, i) => { if (i % 5 !== 3) w.agents = [session(w.author, i % 3)]; });
+  [...q.requests, ...q.branches].forEach((w, i) => { w.folders = [["checkout"], ["search"], ["checkout", "mail"], ["stock"]][i % 4]; });
   change?.(d, o);
 });
 

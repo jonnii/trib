@@ -77,7 +77,7 @@ function progress(p) {
     p.quiet || p.dormant ? `no activity for ${age(since(p.at))}` : p.commits || !p.started ? `last active ${age(since(p.at))} ago` : ""].filter(Boolean).join(" · ");
 }
 
-const folderName = f => f === "." ? "top of the repository" : `${f}/`;
+export const folderName = f => f === "." ? "top of the repository" : `${f}/`;
 
 const approvalOf = stack => ({
   pending: "awaiting approval", consolidated: "approved together", individual: "approved individually",
@@ -259,7 +259,6 @@ export function matcher(text) {
 // the work that is listed under what needs a person.
 export function overview(upper, pieces, asked) {
   const of = closedOf(pieces);
-  if (view.by && pieces.length) return [el("h2", "", "Work"), ...grouped(pieces, view.by)];
   const rest = upper.toReversed().map(s => [s, lines(s.key, s.pieces.filter(p => p.group || !asked.has(p)), 3).filter(Boolean)]).filter(([, listed]) => listed.length);
   if (!of.length && !rest.length) return [];
   return [el("h2", "", "Work"),

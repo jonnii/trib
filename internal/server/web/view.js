@@ -3,7 +3,7 @@
 
 // show is what someone picked in the river, "promote" for what a promotion would change, or
 // "events" if it is nothing. A promotion is about a stage and a commit. Open has the keys of
-// what someone opened, me is whose work stands out, and unfold those of the history that they unfolded.
+// what someone opened, by is what all work is grouped by, me is whose work stands out, and unfold those of the history that they unfolded.
 export const view = { show: "", track: "", stage: "", commit: "", find: "", by: "", me: "", open: new Set(), unfold: new Set() };
 const single = ["show", "track", "stage", "commit", "find", "by", "me"], several = ["open", "unfold"];
 
@@ -39,6 +39,6 @@ export function go(show, stage = "", commit = "") {
     view.unfold.clear();
   }
   const step = show !== view.show || stage !== view.stage || view.find !== "";
-  Object.assign(view, { show, stage, commit, find: "", by: "" });
+  Object.assign(view, { show, stage, commit, find: "" });
   save(step);
 }

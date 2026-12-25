@@ -156,10 +156,10 @@ export function pageFaults() {
   // The river is the main view, so a phone shows its start at once, whatever is above it. The font of this check is wide.
   const river = $("flow"), lowest = .8;
   if (!wide && shown(river) && box(river).top + scrollY > lowest * innerHeight) found.push(`Positioning: the river starts ${px(box(river).top + scrollY)} down, and has to within ${px(lowest * innerHeight)}`);
-  const first = document.querySelector(".band b"), beside = sections[0]?.querySelector("h2");
+  const first = $("by"), beside = sections[0]?.querySelector("h2");
   if (wide && first && beside) {
     const firstLine = node => { const range = document.createRange(); range.selectNodeContents(node); return range.getClientRects()[0]; };
-    const middle = node => (firstLine(node).top + firstLine(node).bottom) / 2, heads = [first, beside, ...third ? [$("happened-title")] : []].map(middle);
+    const middleOf = b => (b.top + b.bottom) / 2, middle = node => middleOf(node === first ? box(node) : firstLine(node)), heads = [first, beside, ...third ? [$("happened-title")] : []].map(middle);
     const off = Math.max(...heads) - Math.min(...heads);
     if (off > 2) found.push(`Alignment: the columns start ${px(off)} apart`);
   }
