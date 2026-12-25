@@ -127,6 +127,15 @@ function positioning(root) {
 
 export const faultsOf = root => [...contrasts(root), ...repetition(root), ...alignment(root), ...positioning(root)];
 
+// calmFaults is for a page on which nothing is broken, so nothing there may say so in red.
+export function calmFaults(root) {
+  const probe = root.appendChild(el("i", ""));
+  probe.style.color = "var(--bad)";
+  const red = String(paint(getComputedStyle(probe).color));
+  probe.remove();
+  return [...new Set(texts(root))].filter(n => String(paint(getComputedStyle(n).color)) === red).map(n => `Contrast: ${called(n)} is red, and nothing is broken now`);
+}
+
 // pageFaults is about what only the whole page has: its sections and its two columns.
 export function pageFaults() {
   const $ = id => document.getElementById(id), found = [], style = getComputedStyle(document.documentElement);
