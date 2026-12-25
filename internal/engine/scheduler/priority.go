@@ -10,11 +10,17 @@ type Priority struct {
 	Behind         bool // later stage that gives way to landing and environments
 	Beside         bool // a group of work that is tried next to what is landing
 	Speculative    bool // expendable work on an idle worker
+	Quick          bool // takes next to no time, so whoever has to mend a failure should hear soon
 	TypicalSeconds float64
 }
 
-// Before breaks ties between jobs that both fit. Prefer long checks within
-// a stage so the last free worker is less likely to delay the whole stage.
+// Quick says whether a check is worth running before the longer ones of the same
+// stage. Those then end later by at most a small part of the longest.
+func Quick(typical, longest float64) bool { return typical > 0 && typical*4 <= longest }
+
+// Before breaks ties between jobs that both fit. Within a stage quick checks go
+// first, the quickest before the others. After that it prefers long ones, so the
+// last free worker is less likely to delay the whole stage.
 func (p Priority) Before(other Priority) bool {
 	if p.Urgent != other.Urgent {
 		return p.Urgent
@@ -27,6 +33,12 @@ func (p Priority) Before(other Priority) bool {
 	}
 	if p.Beside != other.Beside {
 		return other.Beside
+	}
+	if p.Quick != other.Quick {
+		return p.Quick
+	}
+	if p.Quick {
+		return p.TypicalSeconds < other.TypicalSeconds
 	}
 	return p.TypicalSeconds > other.TypicalSeconds
 }
