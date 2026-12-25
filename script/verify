@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Run an advisory soak and benchmarks, or review them against a promotion."""
 import argparse
+from contextlib import contextmanager
 import datetime
 import json
+import os
 from pathlib import Path
 import re
 import statistics
@@ -14,13 +16,12 @@ def capture(*args):
     return subprocess.check_output(args, text=True).strip()
 
 
-def measure(args):
-    sha = capture("git", "rev-parse", "--verify", "--end-of-options", args.revision + "^{commit}")
-    out = args.directory.resolve()
-    out.mkdir(parents=True)
-    print(f"Verifying {sha} in a temporary copy. Logs in {out}", flush=True)
-    report = dict(commit=sha, go=capture("go", "version"), seed=args.seed,
-                  duration=args.duration, started=datetime.datetime.now(datetime.timezone.utc).isoformat())
+def revision(name):
+    return capture("git", "rev-parse", "--verify", "--end-of-options", name + "^{commit}")
+
+
+@contextmanager
+def revision_tests(sha, out):
     with tempfile.TemporaryDirectory() as tmp:
         archive = Path(tmp) / "source.tar"
         subprocess.run(["git", "archive", "-o", archive, sha], check=True)
@@ -33,14 +34,96 @@ def measure(args):
                                stdout=f, stderr=subprocess.STDOUT, cwd=tmp, check=True)
             return path.read_text()
 
+        yield test, Path(tmp) / "internal/engine"
+
+
+def supports_profile(engine):
+    profile = engine / "git_profile_test.go"
+    return profile.exists() and "git.callers" in profile.read_text()
+
+
+def supports_records(engine):
+    return "sim.report" in (engine / "sim_test.go").read_text()
+
+
+def duration_ns(value):
+    # time.Duration.String uses e.g. 1m2.3s, 452µs or 0s.
+    units = {"h": 3600_000_000_000, "m": 60_000_000_000, "s": 1_000_000_000,
+             "ms": 1_000_000, "µs": 1000, "ns": 1}
+    total = 0
+    while value:
+        part = re.match(r"(\d+(?:\.\d+)?)(ms|µs|ns|h|m|s)", value)
+        if not part:
+            raise ValueError(f"Invalid Git CPU duration {value}")
+        total += round(float(part[1]) * units[part[2]])
+        value = value[part.end():]
+    return total
+
+
+def git_costs(log):
+    commands = {}
+    for line in log.splitlines():
+        if line.startswith("git.profile "):
+            _, runs, elapsed, _, command = line.split()
+            cost = commands.setdefault(command, dict(processes=0, cpu_ns=0))
+            cost["processes"] += int(runs)
+            cost["cpu_ns"] += duration_ns(elapsed)
+    if not commands:
+        raise ValueError("Missing Git process costs")
+    return dict(processes=sum(c["processes"] for c in commands.values()),
+                cpu_ns=sum(c["cpu_ns"] for c in commands.values()), commands=commands)
+
+
+def fixed_git(test, out, name):
+    # This seed exercises filtering, quarantine and deployment without competing workers.
+    seed = 202612251002
+    path = out / (name + ".jsonl")
+    log = test(name + ".log", "-run", "^TestSimulation$", "-count=1", "-v",
+               "-sim.seed", str(seed), "-sim.report", str(path), "-git.callers")
+    counts = json.loads(path.read_text())["counts"]
+    work = {k: v for k, v in counts.items() if k.startswith("event ") or k in ("events", "check runs")}
+    return dict(seed=seed, work=work, **git_costs(log))
+
+
+def compare_git(new, old):
+    if not new or not old:
+        return
+    if (new["seed"], new["work"]) != (old["seed"], old["work"]):
+        print("Skipping Git comparison because the simulations did different work")
+        return
+    for key, label, limit in [("processes", "processes", 0.05), ("cpu_ns", "CPU", 0.10)]:
+        if old[key]:
+            delta = new[key] / old[key] - 1
+            warning = " (possible regression)" if delta >= limit else ""
+            prefix = "::warning::" if warning and os.environ.get("GITHUB_ACTIONS") == "true" else ""
+            print(f"{prefix}Git {label} {delta:+.1%}{warning}")
+
+
+def measure(args):
+    sha = revision(args.revision)
+    old = revision(args.git_baseline) if args.git_baseline else None
+    out = args.directory.resolve()
+    out.mkdir(parents=True)
+    print(f"Verifying {sha} in a temporary copy. Logs in {out}", flush=True)
+    report = dict(commit=sha, go=capture("go", "version"), seed=args.seed,
+                  duration=args.duration, started=datetime.datetime.now(datetime.timezone.utc).isoformat())
+    with revision_tests(sha, out) as (test, engine):
+        callers = supports_profile(engine)
+        records = supports_records(engine)
         flags = []
-        if "sim.report" in (Path(tmp) / "internal/engine/sim_test.go").read_text():
+        if records:
             flags = ["-sim.report", str(out / "seeds.jsonl")]
+        if callers:
+            flags.append("-git.callers")
         soak = test("soak.log", "-run", "^TestSimulation$", "-count=1", "-parallel=2",
                     "-v", "-timeout=1h", "-sim.for", args.duration, "-sim.from", str(args.seed), *flags)
         report["seeds"] = sorted(map(int, re.findall(r"seed (\d+) took ", soak)))
         if not report["seeds"]:
             raise SystemExit("No completed simulations")
+        if callers:
+            report["soak_git"] = git_costs(soak)
+            if records:
+                report["fixed_git"] = fixed_git(test, out, "fixed")
         bench = test("bench.log", "-run", "^$", "-bench", "^BenchmarkEvents$",
                      "-benchmem", "-count=5", "-benchtime=250ms")
         report["cpu"] = next((line for line in bench.splitlines() if line.startswith("cpu:")), "")
@@ -50,6 +133,15 @@ def measure(args):
         if not samples or any(len(v) != 5 for v in samples.values()):
             raise SystemExit("Incomplete benchmarks")
         report["ns_per_op"] = samples
+    if old and "fixed_git" in report:
+        with revision_tests(old, out) as (test, engine):
+            if supports_profile(engine) and supports_records(engine):
+                base = fixed_git(test, out, "baseline")
+                report["git_baseline"] = dict(commit=old, fixed_git=base)
+                print(f"Compared with {old}")
+                compare_git(report["fixed_git"], base)
+            else:
+                print("Baseline lacks Git profiling or simulation reports")
     (out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(f"{len(report['seeds'])} simulations passed, {len(samples)} benchmarks recorded")
 
@@ -68,6 +160,7 @@ def review(args):
         raise SystemExit("Baseline does not match the running revision")
     if not base["cpu"] or (base["cpu"], base["go"]) != (candidate["cpu"], candidate["go"]):
         raise SystemExit("CPU or Go version differs")
+    compare_git(candidate.get("fixed_git"), base.get("fixed_git"))
     print(f"Median time per operation compared with {base['commit']} (advisory)")
     for name, values in candidate["ns_per_op"].items():
         old = base["ns_per_op"].get(name)
@@ -84,6 +177,7 @@ if __name__ == "__main__":
     run = commands.add_parser("run")
     run.add_argument("directory", type=Path)
     run.add_argument("--revision", default="HEAD", help="trusted local commit to execute")
+    run.add_argument("--git-baseline", help="trusted local revision for the fixed Git comparison")
     run.add_argument("--duration", default="10m")
     run.add_argument("--seed", type=int, default=int(datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d000")))
     run.set_defaults(action=measure)

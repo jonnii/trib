@@ -124,7 +124,7 @@ func (h *Host) Handler() http.Handler {
 	// forge sends is signed.
 	open := http.NewServeMux()
 	open.HandleFunc("/p/{name}/work/", h.toWork)
-	open.HandleFunc("POST /p/{name}/hooks/forge", h.toPage)
+	open.HandleFunc("POST /p/{name}/hooks/forge", h.fromForge)
 	open.HandleFunc("POST /hooks/{id}", h.hook)
 	open.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") })
 	open.HandleFunc("GET /version", func(w http.ResponseWriter, _ *http.Request) {
@@ -175,6 +175,32 @@ func (h *Host) toPage(w http.ResponseWriter, r *http.Request) {
 	h.pass(w, r, page, problem, func(out *http.Request) { out.SetBasicAuth(who, h.within) })
 }
 
+// fromForge passes on what a forge sends to a project's page, which looks at the signature.
+// Anyone can send something here, so every refusal is the same: it doesn't tell which
+// projects there are, or how they are doing.
+func (h *Host) fromForge(w http.ResponseWriter, r *http.Request) {
+	refuse := func(w http.ResponseWriter) {
+		http.Error(w, "this wasn't accepted, and the page of trib host may say why", http.StatusUnauthorized)
+	}
+	to := ""
+	if run := h.runner(r.PathValue("name")); run != nil {
+		to, _, _ = run.at()
+	}
+	if to == "" {
+		refuse(w)
+		return
+	}
+	proxy := h.proxy(to, func(out *http.Request) { out.Header.Del("Authorization") })
+	proxy.ModifyResponse = func(res *http.Response) error {
+		if res.StatusCode >= http.StatusBadRequest {
+			return errors.New(res.Status)
+		}
+		return nil
+	}
+	proxy.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, _ error) { refuse(w) }
+	proxy.ServeHTTP(w, r)
+}
+
 // toWork passes on what a worker sends. The project's trib watch looks at its password, but
 // nobody without one gets to know which projects there are.
 func (h *Host) toWork(w http.ResponseWriter, r *http.Request) {
@@ -192,7 +218,18 @@ func (h *Host) pass(w http.ResponseWriter, r *http.Request, to, problem string, 
 		http.Error(w, "this project isn't running: "+problem, http.StatusServiceUnavailable)
 		return
 	}
-	(&httputil.ReverseProxy{
+	proxy := h.proxy(to, change)
+	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		if r.Context().Err() == nil {
+			http.Error(w, "this project isn't answering: "+err.Error(), http.StatusBadGateway)
+		}
+	}
+	proxy.ServeHTTP(w, r)
+}
+
+// proxy passes requests on to one of a project's programs, without the /p/<name> in front.
+func (h *Host) proxy(to string, change func(*http.Request)) *httputil.ReverseProxy {
+	return &httputil.ReverseProxy{
 		FlushInterval: -1, // news and progress come a line at a time
 		Rewrite: func(p *httputil.ProxyRequest) {
 			p.Out.URL.Scheme, p.Out.URL.Host = "http", to
@@ -202,10 +239,5 @@ func (h *Host) pass(w http.ResponseWriter, r *http.Request, to, problem string, 
 				change(p.Out)
 			}
 		},
-		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			if r.Context().Err() == nil {
-				http.Error(w, "this project isn't answering: "+err.Error(), http.StatusBadGateway)
-			}
-		},
-	}).ServeHTTP(w, r)
+	}
 }

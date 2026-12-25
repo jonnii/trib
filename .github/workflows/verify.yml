@@ -21,12 +21,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - run: python3 -B -m unittest script/test_verify.py script/test_trib.py
-      - run: script/verify run verification
+      - run: script/verify run verification --git-baseline HEAD^1
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -11,14 +11,14 @@ import (
 	"time"
 )
 
-func TestLongChecksGetTheFirstFreeWorker(t *testing.T) {
+func TestQuickAndThenLongChecksGetTheFirstFreeWorker(t *testing.T) {
 	a, b := twoMachines(t)
 	_, addr := pooled(t, b)
 	worker(t, a, addr, "fast=1", 1)
 	log := a.log
 	checks := []plannedCheck{}
-	for i, name := range []string{"short", "long", "middle"} {
-		checks = append(checks, plannedCheck{name: name, key: EvidenceKey(name), kind: "fast", typical: []float64{1, 12, 5}[i], Run: "echo " + name + " >> " + log})
+	for i, name := range []string{"long", "short", "middle", "shortest"} {
+		checks = append(checks, plannedCheck{name: name, key: EvidenceKey(name), kind: "fast", typical: []float64{12, 2, 5, 1}[i], Run: "echo " + name + " >> " + log})
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
@@ -30,7 +30,7 @@ func TestLongChecksGetTheFirstFreeWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(strings.Fields(string(data)), " "); got != "long middle short" {
+	if got := strings.Join(strings.Fields(string(data)), " "); got != "shortest short long middle" {
 		t.Fatal(got)
 	}
 	for i, c := range checks {
