@@ -39,6 +39,7 @@ type hooks struct {
 	wg    sync.WaitGroup
 	slots chan struct{}
 	idle  chan struct{} // holds a token unless a look is under way
+	begun bool          // only touched by Watch
 	// The rest is only touched by whoever holds the token.
 	known map[string]Break // what was there last time, by event and what it is about; nil at first
 	said  string           // the last problem, so that it is only mentioned once
@@ -49,6 +50,18 @@ func newHooks(t *Trib) *hooks {
 	h := &hooks{Trib: newTrib(t.repo, t.backend, t.out), slots: make(chan struct{}, hooksAtOnce), idle: make(chan struct{}, 1)}
 	h.idle <- struct{}{}
 	return h
+}
+
+// begin takes in what is there before this process does anything, so that whatever comes
+// of its first round is news. That round can take minutes, and can mend main.
+func (h *hooks) begin(ctx context.Context, branch, ref string, shared bool) {
+	if h.begun {
+		return
+	}
+	h.begun = true
+	h.look(ctx, branch, ref, shared)
+	<-h.idle // until it is done
+	h.idle <- struct{}{}
 }
 
 // look starts the hooks for what is new, unless it is still busy with that.
