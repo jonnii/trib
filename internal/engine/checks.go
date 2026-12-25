@@ -139,6 +139,32 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 			queued = make(chan struct{})
 		}
 		wg.Go(func() {
+			// Wait before taking a local slot. A concurrent commit in another
+			// worktree may have passed since we read the history. Only a pass
+			// can replace our own run, and only under the usual trust rules.
+			if local, ok := t.backend.(*Local); ok && local.budget != nil && t.persist && !t.clean && !distrusted && !c.outside {
+				lock, err := t.repo.claimCheck(ctx, c.key)
+				if err != nil {
+					mu.Lock()
+					if cut && whole.Err() == nil {
+						stopped = append(stopped, c.name)
+					} else {
+						errs = append(errs, fmt.Errorf("waiting for %s: %w", c.name, err))
+					}
+					mu.Unlock()
+					return
+				}
+				defer lock.Close()
+				history, err := t.repo.remembered()
+				if took, ok := history.passed[c.key]; err == nil && ok {
+					mu.Lock()
+					trailers[i] = afterFailures(trailer(c.name, c.key, took), history.failed[c.key].count)
+					fmt.Fprintf(t.out, "  skip  %-12s passed in another local check, in %s\n", c.name, round(took))
+					mu.Unlock()
+					note(i, func(s *CheckStatus) { s.State = CheckStatePassed })
+					return
+				}
+			}
 			var output bytes.Buffer
 			job, err := t.job(c, commit)
 			if logger != nil && job.Commit != "" && job.Commit != commit {

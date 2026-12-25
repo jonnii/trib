@@ -2,10 +2,12 @@ package engine
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // maxRemembered is how much of the notes of passed checks is kept, newest last.
@@ -85,4 +87,30 @@ func (r Repo) memory() (string, error) {
 	}
 	common, err := r.git("rev-parse", "--path-format=absolute", "--git-common-dir")
 	return filepath.Join(common, "trib", "passed"), err
+}
+
+// claimCheck serializes local commits with the same evidence key until
+// the winner records its answer. A bounded set of locks avoids leaving a
+// file per version. Collisions only delay a check: reuse needs the full key.
+func (r Repo) claimCheck(ctx context.Context, key string) (*os.File, error) {
+	path, err := r.memory()
+	if err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(filepath.Dir(path), "inflight")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
+	}
+	name := filepath.Join(dir, key[:3])
+	for {
+		f, err := tryLock(name)
+		if err != nil || f != nil {
+			return f, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
 }
