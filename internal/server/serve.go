@@ -322,6 +322,23 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(m)
 	})
+	mux.HandleFunc("GET /releases.json", func(w http.ResponseWriter, r *http.Request) {
+		most, err := strconv.Atoi(r.FormValue("most"))
+		if err != nil || most < 1 {
+			http.Error(w, "most has to say how many", http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		refresh(refreshEvery)
+		mu.Unlock()
+		releases, err := t.Releases(t.Here(branch), r.FormValue("stage"), most)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(releases)
+	})
 	mux.HandleFunc("GET /diff.txt", func(w http.ResponseWriter, r *http.Request) {
 		diff, err := t.Diff(r.Context(), t.Here(branch), r.FormValue("from"), r.FormValue("to"))
 		if err != nil {

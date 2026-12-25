@@ -8,10 +8,11 @@ import { logOf, shows } from "./log.js";
 import * as output from "./output.js";
 import * as away from "./away.js";
 import * as behind from "./behind.js";
+import * as releases from "./releases.js";
 import { dialsOf } from "./dials.js";
 import { dials as drawDials } from "./parts/dials.js";
 import { headline as drawHeadline } from "./parts/headline.js";
-import { askedShort, asks, offered, offeredShort, put, row, times } from "./parts.js";
+import { askedShort, asks, offered, offeredShort, put, releasesLine, row, times } from "./parts.js";
 import { drawStream, tipOf, upperOf } from "./stream.js";
 import { view as viewWorkers } from "./workers.js";
 import { colorLevels, drawRiver } from "./river.js";
@@ -123,13 +124,14 @@ function drawWork(bad, measured) {
   if (view.show === "away" && !away.since()) view.show = "events"; // somebody else's link
   const running = view.show.startsWith("run "); // a landing run is one of the events
   if (view.show === "needs" && !mobile.matches) view.show = "events"; // all of it is there already
-  if (!["promote", "events", "needs", "away"].includes(view.show) && !running && !output.tapeOf(view.show) && !measured.some(d => d.key === behind.dialOf(view.show)) && !upper.some(b => b.key === view.show) && !shows(log, view.show) && !data.commits.some(c => view.show === `commit ${c.sha}`) && !data.stages.some(s => view.show === `stage ${s.name}`)) view.show = "main";
+  if (!["promote", "events", "needs", "away"].includes(view.show) && !running && !output.tapeOf(view.show) && !releases.stageOf(data, view.show) && !measured.some(d => d.key === behind.dialOf(view.show)) && !upper.some(b => b.key === view.show) && !shows(log, view.show) && !data.commits.some(c => view.show === `commit ${c.sha}`) && !data.stages.some(s => view.show === `stage ${s.name}`)) view.show = "main";
   put($("tracking"), tracking(upper));
   $("work").hidden = false;
   const stranded = strandedFixes(data);
   const wanted = [...stranded, ...needs(data, pieces.filter(p => !stranded.some(f => f.branch === p.name)))];
   // On a phone both are lines, so that the whole river is on the first screen.
   put($("offers"), offers(data).map(mobile.matches ? offeredShort : offered));
+  put($("released"), mobile.matches ? data.stages.filter(s => s.environment?.deploys).map(s => releasesLine(s.name)) : []);
   put($("asks"), mobile.matches ? askedShort(wanted) : asks(wanted));
   put($("away"), away.summary(data));
 
@@ -159,12 +161,14 @@ function drawWork(bad, measured) {
   document.documentElement.classList.toggle("raised", view.open.has("events"));
   const dial = matches ? "" : behind.dialOf(view.show);
   behind.follow(dial, data, draw);
-  const content = dial ? behind.view(data, dial) : missed ? away.view(data) : promoting ? viewPromotion(data) : needing ? wanted.length ? asks(wanted, true) : [el("p", "none", "Nothing needs anybody right now.")] : matches ? listMatches([...upper, { key: "closed", name: "Closed pull requests", pieces: closedOf(pieces) }], matches, view.by)
+  const released = matches ? "" : releases.stageOf(data, view.show);
+  releases.follow(released, data, draw);
+  const content = released ? releases.view(released) : dial ? behind.view(data, dial) : missed ? away.view(data) : promoting ? viewPromotion(data) : needing ? wanted.length ? asks(wanted, true) : [el("p", "none", "Nothing needs anybody right now.")] : matches ? listMatches([...upper, { key: "closed", name: "Closed pull requests", pieces: closedOf(pieces) }], matches, view.by)
     : stretch ? [...listStretch(data, stretch, pieces, view.by), ...stretch.places ? viewWorkers(data) : []] : all;
   put($("list"), content);
   output.follow(matches ? "" : output.tapeOf(view.show), draw);
   output.draw($("output"), data);
-  const history = !matches && !stretch && !promoting && !needing && !missed && !nothing && !dial && !output.tapeOf(view.show);
+  const history = !matches && !stretch && !promoting && !needing && !missed && !nothing && !dial && !released && !output.tapeOf(view.show);
   $("river").hidden = !history;
   drawn = history ? rows(data, view.unfold) : [];
   if (!history) return;
@@ -339,6 +343,8 @@ document.addEventListener("click", e => {
 $("work").addEventListener("click", e => {
   const { promote, commit } = e.target.closest("[data-promote]")?.dataset ?? {}, what = e.target.closest("[data-act]")?.dataset.act;
   if (what) return void act(what);
+  const wanted = e.target.closest("[data-release]")?.dataset.release;
+  if (wanted) return void releases.act(wanted, draw);
   if (promote) {
     openPromotion(promote, commit ?? null, drawPromotion);
     return show("promote", null, promote);

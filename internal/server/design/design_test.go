@@ -72,6 +72,8 @@ func TestPageDesign(t *testing.T) {
 		{"pressing, phone", "components/whole.html?check&press&state=busy", phone},
 		{"behind a dial, phone", "components/whole.html?check&state=busy&show=dial+wait", phone},
 		{"behind a dial, dark", "components/whole.html?check&state=busy&theme=dark&show=dial+checks", wide},
+		{"releases", "components/whole.html?check&state=busy&show=releases+production", wide},
+		{"releases, dark phone", "components/whole.html?check&state=busy&theme=dark&show=releases+production", phone},
 		{"after an absence", "components/whole.html?check&press&state=busy&away", wide},
 		{"after an absence, phone", "components/whole.html?check&press&state=busy&away", phone},
 		{"what somebody missed", "components/whole.html?check&state=busy&away&show=away", wide},

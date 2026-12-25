@@ -246,6 +246,21 @@ export function manifest(data, more) {
     choices: [{ ...to, verification: "verified" }, { ...data.commits[1], verification: "verified" }], ...more };
 }
 
+// released is what went to production: a hotfix and its way back, a failed try, and routine ones.
+export function released(data, more) {
+  const [a, b, c, d, e, f] = data.commits, fix = { ...a, sha: "e".repeat(40), title: "Stop login from looping", author: "kim" };
+  const change = (o, i, more) => ({ ...o, made: i ? [o.author] : [o.author, "an agent"], files: ["checkout/basket.go", "checkout/basket_test.go"].slice(i % 2), added: 40 - 9 * i, cut: 6 * i, proof: [], ...more });
+  const release = (n, hours, to, from, more) => ({ id: `p${n}`, commit: to.sha, title: to.title, from: from?.sha ?? "", by: "ann on the page", state: "done", time: minutes(hours * 60 + 3), accepted: minutes(hours * 60 + 2), ended: minutes(hours * 60), changes: [], removed: [], ...more });
+  return { stage: "production", older: 31, releases: [
+    release(7, 3, b, fix, { runs: true, changes: [change(b, 0), change(c, 1, { had: true }), change(d, 2, { gone: `reverted in ${b.sha.slice(0, 8)}` })] }),
+    release(6, 5, b, fix, { state: "failed", why: "page is crashed", changes: [change(b, 0), change(c, 1)] }),
+    release(5, 27, fix, e, { hotfix: true, changes: [change(fix, 1)] }),
+    release(4, 28, e, d, { removed: [change(d, 1)] }),
+    release(3, 29, d, e, { changes: [change(d, 0)] }),
+    release(2, 80, e, e),
+    release(1, 81, e, f, { unknown: `${f.sha.slice(0, 8)} isn't in this repository any more` })], ...more };
+}
+
 export const diff = `diff --git a/checkout/basket.go b/checkout/basket.go
 --- a/checkout/basket.go
 +++ b/checkout/basket.go

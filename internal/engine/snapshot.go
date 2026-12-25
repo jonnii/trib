@@ -87,7 +87,7 @@ type EnvironmentSnapshot struct {
 	Same string `json:"same,omitempty"`
 	// Deploys says that trib can put a commit here, if somebody promotes it.
 	Deploys bool `json:"deploys,omitempty"`
-	// Promotions are the ones that trib carried out or refused, newest first.
+	// Promotions are the last ones that trib carried out or refused, newest first.
 	Promotions []Promotion `json:"promotions,omitempty"`
 	// Hotfix has what it runs, or is about to, that didn't come from the branch.
 	Hotfix *HotfixLine `json:"hotfix,omitempty"`
@@ -161,6 +161,9 @@ func (t *Trib) snapshot(branch, ref string, shared bool) (*Snapshot, error) {
 	return s, err
 }
 
+// recentPromotions is how many a snapshot has. Releases has the rest.
+const recentPromotions = 50
+
 func (t *Trib) environmentSnapshot(head string, config *Config, stage Stage) (*EnvironmentSnapshot, error) {
 	before, _ := config.Before(stage)
 	e := &EnvironmentSnapshot{After: before.Name, Deploys: stage.Deploy != ""}
@@ -168,7 +171,7 @@ func (t *Trib) environmentSnapshot(head string, config *Config, stage Stage) (*E
 	if err != nil {
 		return nil, err
 	}
-	e.Promotions, e.Strays = rep.Past, rep.Strays
+	e.Promotions, e.Strays = rep.Past[:min(len(rep.Past), recentPromotions)], rep.Strays
 	if _, e.Running, err = t.repo.tag(stage.EnvironmentTag()); err != nil {
 		return nil, err
 	}

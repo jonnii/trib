@@ -28,8 +28,9 @@ const (
 	deployLimit = 30 * time.Minute
 	// silentLimit is how long the adapter can fail to answer before a deployment starts.
 	silentLimit = 5 * time.Minute
-	// keepPromotions is how many a report has.
-	keepPromotions = 50
+	// keepPromotions is how many a report has. It is the history of an environment, and
+	// some get dozens a day.
+	keepPromotions = 1000
 	// strayEvery is how often trib asks whether everything still runs what was promoted.
 	strayEvery = 2 * time.Minute
 )
@@ -431,7 +432,10 @@ func (p *promoter) advance(ctx context.Context, config *Config, ref string, stag
 			rep.Strays = nil // these get something else now
 		}
 		rep.Past = append([]Promotion{now}, rep.Past...)
-		rep.Past = rep.Past[:min(len(rep.Past), keepPromotions)]
+		if len(rep.Past) > keepPromotions {
+			// Many at once, because an event has to carry the whole list whenever some go.
+			rep.Past = rep.Past[:keepPromotions*9/10]
+		}
 		// This has to be known before anything starts, or trib would start it again.
 		if err := p.report(ctx, stage, rep); err != nil {
 			return err

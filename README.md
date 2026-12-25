@@ -1133,14 +1133,15 @@ production runs 5db743e8, and it passed there
   trib checks it when it runs there and keeps the newer confidence tag in place.
 - The machine that runs `trib watch` does the work, and the request reaches it through the
   repository. So you need no access to where things run, but you do need to be able to push refs
-  other than branches. `trib status` says how it goes, and the last 50 promotions and who
-  asked for them are in `refs/trib/promote/`.
+  other than branches. `trib status` says how it goes, and [`trib releases`](#what-went-out) what went
+  out before.
 - Anyone who can push that can promote, agents too, and the name is the one in their git
   settings.
 
 The page has this at the top, under "Promote to production": what is ready from main and what is
 ready as a hotfix, each with its own button, and what newer commits still wait for. A button shows
-the same as above first, with every changed line. **Other versions** is for going back. To let people promote from it too, give
+the same as above first, with every changed line. **Other versions** is for going back, and
+**Releases** has what [went out](#what-went-out) before. To let people promote from it too, give
 `trib watch` its address with `-page https://…` and its password in `TRIB_PASSWORD`. Then
 everybody with that password can promote, and trib notes the user name they gave. If people
 [sign in with GitHub](#signing-in-with-github), only those who can push can promote, and trib notes
@@ -1149,6 +1150,31 @@ still can't write to the repository: `trib watch` asks it what people decided.
 
 What was promoted before trib could do this can't promote anything itself. So don't put trib
 back to such a version with trib.
+
+### What went out
+
+`trib releases production` lists what trib put there, newest first: when, who promoted it, and
+each change that came with it.
+
+```
+$ trib releases production
+2026-12-25 18:01  c397ca39 Fail the production check when nothing can land
+  runs now, by Ann
+  brought 2 changes:
+    c397ca39 Fail the production check when nothing can land (Ann)
+    bf7ed612 Switch on the production check that waits for a landing (Ann)
+```
+
+- A release is compared with what ran before it. So a rollback has what it took away, and work
+  that got there first as a hotfix says so when it comes again with the branch.
+- Deployments that failed are listed. Promotions that trib refused aren't, since they never
+  got that far.
+- It shows the last 10, or as many as you say with `-n`. `-json` also has the files.
+- trib keeps up to 1,000 promotions of each stage, in `refs/trib/promote/done/`. It only knows of
+  those that it carried out itself.
+
+The page has the same under **Releases**, next to what can be promoted, and shows the diff of each.
+Its address stays about that list, so you can send it to somebody.
 
 ### Hotfixes
 

@@ -1,6 +1,6 @@
 // Draws the parts of the page that are lines of text, labels and buttons. Each takes what it
 // is about and returns nodes, so that components/ can show them on their own.
-import { isWeb, more, runLink } from "./lists.js";
+import { isWeb, more, releasesButton, runLink } from "./lists.js";
 import { chevron, dot, line } from "./parts/line.js";
 import { view } from "./view.js";
 import { age, clock, el, length, personOf, plural, short, since } from "./words.js";
@@ -49,7 +49,7 @@ export function offered(o) {
   const press = (className, label, commit, key) => promotes(el("button", className, label), o, commit, key);
   const other = press("fold", "Other versions", o.runs, "other");
   return el("section", "offer",
-    el("div", "top", el("h2", "", `Promote to ${o.stage}`, el("span", "detail", o.runs ? ` now ${short(o.runs)}` : "")), other),
+    el("div", "top", el("h2", "", `Promote to ${o.stage}`, el("span", "detail", o.runs ? ` now ${short(o.runs)}` : "")), el("div", "acts", releasesButton(o.stage), other)),
     o.caution ? el("p", "caution", o.caution) : null,
     o.news ? el("p", o.bad ? "why trouble" : "detail", o.news) : null,
     o.from.length ? el("ul", "", ...o.from.map(f => {
@@ -57,6 +57,15 @@ export function offered(o) {
       return el("li", "", el("div", "", el("div", "from", label, el("span", "title", f.title)), el("p", "detail", f.note)), go);
     })) : null,
     o.rest ? el("p", "detail", o.rest) : null);
+}
+
+// releasesLine leads to what went out before. A phone has it below the river, where that ends in
+// what people use, because what is above has to leave room for the river.
+export function releasesLine(stage) {
+  const b = line("button", { sign: dot("landed"), title: `Releases to ${stage}`, end: chevron() });
+  b.type = "button";
+  b.dataset.show = b.dataset.key = `releases ${stage}`;
+  return b;
 }
 
 // shortOf says how much would go out, since that takes less room than what the newest of it is.
@@ -76,7 +85,7 @@ export function offeredShort(o) {
 
 function promoteButton(data, stage) {
   const env = data.stages.find(s => s.name === stage).environment;
-  const b = el("button", "fold", env.ready ? `Review ${plural(env.newer, "change")}` : "Review releases");
+  const b = el("button", "fold", env.ready ? `Review ${plural(env.newer, "change")}` : "Other versions");
   b.type = "button";
   b.dataset.promote = stage;
   b.dataset.key = `look ${stage}`;
@@ -120,7 +129,7 @@ export function row(data, r) {
     ...stages.flatMap(s => (s.notes ?? []).filter(Boolean).map(n => el("p", s.bad ? "why trouble" : "why", n))),
     ...commit && !several ? [about(commit, r.said), commit.run ? runLink(commit.run, commit.sha) : null] : [],
     ...stages.filter(s => s === stage || commit && !several).map(s => el("div", "stage", el("p", "", el("b", "", s.name), el("span", "detail", ` ${s.text}`)), checksOf(s.checks),
-      ...[s.clean, ...s.more ?? []].filter(Boolean).map(n => el("p", "detail", n)), s.promote ? promoteButton(data, s.promote) : null)),
+      ...[s.clean, ...s.more ?? []].filter(Boolean).map(n => el("p", "detail", n)), s.promote ? el("p", "acts", promoteButton(data, s.promote), releasesButton(s.promote)) : null)),
     several && commit ? el("ul", "items", ...commits.map(c => el("li", "", pick("button", "title", `commit ${c.sha}`, c.title), el("span", "by detail", c.author), ...c === commit ? [about(c), c.run ? runLink(c.run, c.sha) : null] : []))) : null,
     checksOf(r.checks),
     r.output ? more(`${r.key} output`, "Output", el("pre", "", r.output)) : null,

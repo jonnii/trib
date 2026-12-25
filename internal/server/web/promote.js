@@ -2,7 +2,7 @@
 // manifest.json, and is about one commit, whatever becomes ready in the meantime.
 import { skipped, waitingFixes } from "./hotfixes.js";
 import { lanesOf } from "./lanes.js";
-import { more } from "./lists.js";
+import { more, releasesButton } from "./lists.js";
 import { line } from "./parts/line.js";
 import { age, el, list, plural, short, since } from "./words.js";
 
@@ -137,22 +137,23 @@ function proven(proofs) {
     : `${list(of.map(p => p.name))} passed${words[how] ? ` ${words[how]}` : ""}`).join(", ");
 }
 
-function change(c) {
-  const d = more(`change ${c.sha}`, line("summary", { title: c.title, time: age(since(c.time)).replace("under ", "<"),
-    by: c.gone ? "taken out again" : c.proof.some(p => p.by === "none") ? "not proven" : `${plural(c.files.length, "file")}, +${c.added} −${c.cut}` }),
+// change draws a piece of work that a promotion brings, or brought. Its key starts with within, where the same one can be in several lists.
+export function change(c, within = "") {
+  const d = more(`${within}change ${c.sha}`, line("summary", { title: c.title, time: age(since(c.time)).replace("under ", "<"),
+    by: c.gone ? "taken out again" : c.had ? "ran there already, as a hotfix" : c.proof.some(p => p.by === "none") ? "not proven" : `${plural(c.files.length, "file")}, +${c.added} −${c.cut}` }),
     el("p", "detail", `${short(c.sha)} · ${c.made.join(" with ")}`),
-    el("p", "detail", c.gone || proven(c.proof)),
+    c.gone || c.proof.length ? el("p", "detail", c.gone || proven(c.proof)) : null,
     el("ul", "files", ...c.files.map(f => el("li", "", f))));
   d.className = "piece change";
   return d;
 }
 
 // byFile splits a diff, so that each file can be opened by itself.
-function byFile(diff) {
+export function byFile(diff, within = "") {
   if (!diff.startsWith("diff ")) return [el("p", "detail", diff || "The files are the same.")];
   return diff.split(/^(?=diff --git )/m).map((part, i) => {
     const name = part.match(/^\+\+\+ b\/(.*)$/m)?.[1] ?? part.match(/^--- a\/(.*)$/m)?.[1] ?? part.split("\n", 1)[0].slice(11);
-    return more(`diff ${i} ${name}`, name, el("pre", "diff", ...part.split("\n").map(l => el("span", l[0] === "+" ? "plus" : l[0] === "-" ? "minus" : "", `${l}\n`))));
+    return more(`${within}diff ${i} ${name}`, name, el("pre", "diff", ...part.split("\n").map(l => el("span", l[0] === "+" ? "plus" : l[0] === "-" ? "minus" : "", `${l}\n`))));
   });
 }
 
@@ -231,7 +232,7 @@ export function view(data) {
   return [title,
     el("p", "release", el("span", "sha", m.from ? short(m.from) : "Unknown"),
       m.from === m.to.sha ? " · Current selection" : ` → ${short(m.to.sha)}${m.back ? " · Rollback" : ""}`),
-    previous ? el("p", "detail", `Last deployed ${short(previous.commit)} · ${age(since(previous.ended))} ago`) : null,
+    previous ? el("p", "detail", `Last deployed ${short(previous.commit)} · ${age(since(previous.ended))} ago · `, releasesButton(m.stage, "All releases")) : null,
     choice,
     m.changes.length ? el("p", "detail", `${sums}.`) : null,
     el("p", "detail", `This commit: ${proven(m.proof)}.`),

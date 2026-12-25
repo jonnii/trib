@@ -17,6 +17,15 @@ export function more(key, label, ...content) {
   return d;
 }
 
+// releasesButton opens what went to a stage's environment so far.
+export function releasesButton(stage, label = "Releases") {
+  const b = el("button", "fold", label);
+  b.type = "button";
+  b.dataset.show = `releases ${stage}`;
+  b.dataset.key = `releases of ${stage}`;
+  return b;
+}
+
 // linked draws a pull request. Its address comes from an adapter, so it has to be a web one.
 export function linked(l) {
   if (!l) return null;

@@ -38,6 +38,8 @@ func TestCommandValidation(t *testing.T) {
 		"watch -revert":    "-land",
 		"events -n -1":     "-n",
 		"promote":          "stage",
+		"releases":         "stage",
+		"releases -n 0 x":  "-n",
 		"work -most -1":    "-most",
 		"drop extra":       "unexpected argument",
 		"adapter check":    "forge github",

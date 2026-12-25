@@ -64,7 +64,7 @@ func (c command) usage() string {
 		return c.help + ref + "      -stage name                        follow a single stage\n" + checks + local
 	case "start", "drop", "cleanup":
 		return c.help + ref
-	case "promote", "serve", "adapter":
+	case "promote", "releases", "serve", "adapter":
 		return c.help + ref + local
 	case "reconcile", "status", "conflicts", "explain", "times", "events", "evidence":
 		return c.help + local
@@ -209,6 +209,12 @@ var commands = []command{
       -json                              show it for programs
       -wait 90s, -no-wait                wait at most this long, or not at all
 `, promoteCommand},
+	{"releases", `  trib releases stage                    show what went to a stage's environment, newest
+                                         first: when, who promoted it and each change that
+                                         came with it
+      -n 10                              how many of the last ones
+      -json                              show it for programs, with the files of each change
+`, releasesCommand},
 	{"times", `  trib times [-ref main]                 show how long recent checks took, how long work
                                          waited to land and what was broken
 `, inspectCommand},

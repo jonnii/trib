@@ -135,6 +135,17 @@ func TestHotfixGoesFromProductionToMain(t *testing.T) {
 	a.refuse("nothing")
 	a.ship(production, fix, merged)
 	eventually(t, "the hotfix branch is gone", func() bool { return a.hotfixTip() == "" })
+	r := a.releases()
+	if len(r) != 2 || !r[0].Runs || r[0].Hotfix || r[1].Runs || !r[1].Hotfix {
+		t.Fatalf("releases: %+v", r)
+	}
+	if got := r[1]; got.Title != "mend mended" || got.Commit != fix || !slices.Equal(shas(got.Changes), []string{fix}) || len(got.Removed) != 0 {
+		t.Errorf("the hotfix release: %+v", got)
+	}
+	// Production had the hotfix, so only the other change is new.
+	if got := r[0]; !slices.Equal(shas(got.Changes), []string{merged, second}) || !got.Changes[0].Had || got.Changes[1].Had || len(got.Removed) != 0 {
+		t.Errorf("the release after it: %+v", got)
+	}
 	if l := a.lineOf(); l != nil {
 		t.Errorf("there are hotfixes left: %+v", l)
 	}
@@ -430,6 +441,13 @@ func TestGoingBackDropsAHotfix(t *testing.T) {
 	}
 	a.ship(production, fix, first)
 	eventually(t, "the hotfix branch is gone", func() bool { return a.hotfixTip() == "" })
+	if r := a.releases(); len(r) != 2 || len(r[0].Changes) != 0 || !slices.Equal(shas(r[0].Removed), []string{fix}) {
+		t.Errorf("releases: %+v", r)
+	}
+	// The hotfix is nowhere any more, and what the release changed can still be seen.
+	if diff, err := a.Diff(t.Context(), a.Here("main"), first, fix); err != nil || !strings.Contains(diff, "b/mended") {
+		t.Errorf("diff: %q, %v", diff, err)
+	}
 }
 
 func TestWhatCountsAsAHotfixOnMain(t *testing.T) {

@@ -86,7 +86,7 @@ func TestPageNeedsThePassword(t *testing.T) {
 	h := server.Handler(context.Background(), f, "main", password)
 	for given, want := range map[string]int{"": 401, "wrong": 401, password + "x": 401, password: 200} {
 		for _, asks := range []string{
-			"GET /", "GET /page.js", "GET /status.json", "GET /events.json", "GET /manifest.json", "GET /diff.txt", "GET /metrics",
+			"GET /", "GET /page.js", "GET /status.json", "GET /events.json", "GET /manifest.json", "GET /releases.json", "GET /diff.txt", "GET /metrics",
 			"GET /live", "GET " + engine.ChangesPath, "GET " + engine.WatchPath, "GET " + engine.AskedPath, "GET " + engine.OutputPath,
 			"POST " + engine.OutputPath, "POST " + engine.NewsPath, "POST /promote", "GET /hooks/forge", "GET /nothing",
 		} {
