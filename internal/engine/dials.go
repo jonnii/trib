@@ -265,10 +265,10 @@ func median[T ~int64](some []T) T {
 	return some[n]
 }
 
-// within returns those in the time d up to t.
-func within(all []measured, t time.Time, d time.Duration) (some []time.Duration) {
+// within returns those in the hour up to t.
+func within(all []measured, t time.Time) (some []time.Duration) {
 	for _, m := range all {
-		if m.at.After(t.Add(-d)) && !m.at.After(t) {
+		if m.at.After(t.Add(-dialsLately)) && !m.at.After(t) {
 			some = append(some, m.takes)
 		}
 	}
@@ -280,7 +280,7 @@ func within(all []measured, t time.Time, d time.Duration) (some []time.Duration)
 func usually(all []measured, now time.Time) time.Duration {
 	var hours []time.Duration
 	for back := dialsLately; back < dialsUsual; back += dialsLately {
-		if some := within(all, now.Add(-back), dialsLately); len(some) > 0 {
+		if some := within(all, now.Add(-back)); len(some) > 0 {
 			hours = append(hours, median(some))
 		}
 	}
@@ -340,7 +340,7 @@ func (f *flow) quiet(t time.Time) time.Duration {
 
 // wait is the longer of what landed lately and what is still in line, by their medians.
 func (f *flow) wait(t time.Time) (time.Duration, bool) {
-	landed, waiting := within(f.landed, t, dialsLately), f.waiting(t)
+	landed, waiting := within(f.landed, t), f.waiting(t)
 	return max(median(landed), median(waiting)), len(landed)+len(waiting) > 0
 }
 
@@ -417,11 +417,11 @@ func (f *flow) dials(now time.Time, versions bool) []Dial {
 	}
 
 	checks := Dial{Name: DialChecks, Limit: most(usualChecks).Seconds()}
-	if some := within(f.checks, now, dialsLately); len(some) > 0 {
+	if some := within(f.checks, now); len(some) > 0 {
 		took := median(some)
 		checks.Value = seconds(took)
 		if checks.Off = usualChecks > 0 && took > most(usualChecks); checks.Off {
-			checks.Since = f.since(now, func(t time.Time) bool { return median(within(f.checks, t, dialsLately)) > most(usualChecks) })
+			checks.Since = f.since(now, func(t time.Time) bool { return median(within(f.checks, t)) > most(usualChecks) })
 			checks.Why = f.whyChecks(now)
 		}
 	}
@@ -497,7 +497,7 @@ func (f *flow) whyChecks(now time.Time) string {
 	var name string
 	var most, takes, usual time.Duration
 	for check, all := range f.slowest {
-		is, was := median(within(all, now, dialsLately)), usually(all, now)
+		is, was := median(within(all, now)), usually(all, now)
 		if was > 0 && (is-was > most || is-was == most && check < name) {
 			name, most, takes, usual = check, is-was, is, was
 		}

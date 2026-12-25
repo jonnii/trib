@@ -1,5 +1,5 @@
 /* What dials.js draws: a line for each measure, or beside each other where there is room. */
-.dial { display: grid; grid-template: "name gauge value" auto "why why why" auto / minmax(0, 10.5rem) minmax(3rem, 1fr) 6rem; align-items: center; column-gap: .75rem; padding: var(--near) 0; font-size: var(--text); }
+.dial { display: grid; grid-template: "name gauge value" auto "why why why" auto / minmax(0, 10.5rem) minmax(3rem, 1fr) minmax(6rem, auto); align-items: center; column-gap: .75rem; padding: var(--near) 0; font-size: var(--text); }
 .dial > .value { grid-area: value; color: var(--quiet); text-align: right; white-space: nowrap; }
 .dial > .gauge { grid-area: gauge; }
 .dial > .detail { grid-area: why; margin-bottom: var(--near); overflow-wrap: anywhere; }
