@@ -973,6 +973,39 @@ func TestVerifiesAgainWhatNothingInTheRepositoryBroke(t *testing.T) {
 	}
 }
 
+func TestFetchSharesOnlyNewerWork(t *testing.T) {
+	a, b := twoMachines(t)
+	ctx := t.Context()
+	waiting := time.Now().Add(-time.Second)
+	if err := b.repo.fetch(ctx, "main"); err != nil {
+		t.Fatal(err)
+	}
+	last, _ := fetched.Load(b.repo.Dir)
+	started := last.(completedFetch).started
+	before := gitRuns(b.repo.Dir)
+	if err := b.repo.fetchSince(ctx, "main", waiting); err != nil || gitRuns(b.repo.Dir) != before {
+		t.Fatalf("queued caller fetched again: %v", err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := b.repo.fetchSince(cancelled, "main", waiting); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled waiter got %v", err)
+	}
+	a.push("new")
+	if err := b.repo.fetchSince(ctx, "main", started); err != nil {
+		t.Fatal(err)
+	}
+	if b.git("rev-parse", remoteBranchRef("main")) != a.git("rev-parse", "HEAD") {
+		t.Fatal("reused a fetch that could have missed the push")
+	}
+	if err := b.repo.fetchSince(ctx, "missing", waiting); err == nil {
+		t.Fatal("main satisfied a request for another branch")
+	}
+	if b.repo.fetchedWithin(time.Minute) {
+		t.Fatal("failed fetch left an earlier result available for reuse")
+	}
+}
+
 func TestSnapshotPreservesFetchHead(t *testing.T) {
 	a, b := twoMachines(t)
 	cmd := exec.Command("git", "fetch", "origin", "main") // bypass the fixture fetch cache
