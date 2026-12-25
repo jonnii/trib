@@ -3,7 +3,7 @@ html { scroll-padding: 5rem 0 2rem; }
 body, .raised body { max-width: 80rem; padding: 0 1.5rem 6rem; }
 header { position: sticky; top: 0; z-index: 4; flex-wrap: wrap; padding: .75rem 0; background: var(--ground); border-bottom: 1px solid var(--line); }
 .choices { display: flex; }
-.choices button { min-height: 36px; padding: 0 .75rem; border: 1px solid var(--line); margin-left: -1px; background: none; color: inherit; font: inherit; font-size: var(--small); cursor: pointer; }
+.choices button { min-height: var(--press-height); padding: 0 .75rem; border: 1px solid var(--edge); margin-left: -1px; background: none; color: inherit; font: inherit; font-size: var(--small); cursor: pointer; }
 .choices button:first-child { border-radius: var(--round) 0 0 var(--round); }
 .choices button:last-child { border-radius: 0 var(--round) var(--round) 0; }
 .choices button[aria-pressed=true] { background: var(--picked); font-weight: 600; }

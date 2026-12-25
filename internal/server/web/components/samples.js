@@ -179,9 +179,9 @@ const newest = events => events.toSorted((a, b) => b.n - a.n);
 const landed = "0001".repeat(10);
 export const events = {
   single: newest([
-    event("work-dropped", 70, "dropped: Try a darker theme (old/theme)", { branch: "old/theme" }),
-    event("work-returned", 34, "handed back: Read stock from the new API (stock/api): test failed", { branch: "stock/api" }),
-    event("work-started", 21, "started: Pay with a phone (pay/wallet)", { branch: "pay/wallet" }),
+    event("work-dropped", 70, "dropped: Try a darker theme (old/theme)", { title: "Try a darker theme", by: "sam", branch: "old/theme" }),
+    event("work-returned", 34, "handed back: Read stock from the new API (stock/api): test failed", { title: "Read stock from the new API", by: "lee", branch: "stock/api" }),
+    event("work-started", 21, "started: Pay with a phone (pay/wallet)", { title: "Pay with a phone", by: "kim", branch: "pay/wallet" }),
     event("environment-changed", 12, "staging: runs 00010001 now", { commit: landed, stage: "staging" }),
     event("stage-failed", 4, "soak: 00010001 failed soak", { commit: landed, stage: "soak" })]),
   steps: newest([
