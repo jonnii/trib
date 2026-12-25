@@ -20,32 +20,33 @@ const newsTime = 3 * time.Second
 // newsAge is how old news can be without asking again. A command may just have fetched.
 const newsAge = 10 * time.Second
 
-// cameBack is work from this clone that was handed back.
+// cameBack is work from this clone that was handed back or needs restacking.
 type cameBack struct {
 	marker
-	why    string
-	branch string // the local branch to mend it on, if there is one
-	here   bool   // what is checked out builds on it
-	newer  bool   // what is checked out is that branch, with commits that weren't handed over
+	restack bool
+	why     string
+	branch  string // the local branch to mend it on, if there is one
+	here    bool   // what is checked out builds on it
+	newer   bool   // what is checked out is that branch, with commits that weren't handed over
 }
 
-// cameBack lists the work in this clone that was handed back and that nobody handed over
+// cameBack lists work that needs attention and that nobody handed over
 // again. It leaves out what only other worktrees are about.
 func (r Repo) cameBack(target string) ([]cameBack, error) {
 	var rep QueueReport
 	if err := r.readReport(protocol.Queue+target, &rep); err != nil {
 		return nil, err
 	}
-	why := map[RequestID]string{}
+	actions := map[RequestID]Verdict{}
 	for _, v := range rep.Returned {
-		why[v.Request] = v.Why
+		actions[v.Request] = v
 	}
 	for _, v := range rep.Behind {
-		if v.Refused {
-			why[v.Request] = v.Why
+		if v.Refused || v.Restack {
+			actions[v.Request] = v
 		}
 	}
-	if len(why) == 0 {
+	if len(actions) == 0 {
 		return nil, nil
 	}
 	markers, err := r.markers(target)
@@ -59,18 +60,25 @@ func (r Repo) cameBack(target string) ([]cameBack, error) {
 	on, _ := r.commands().CurrentBranch(context.Background()) // none if HEAD is detached
 	var found []cameBack
 	for _, m := range markers {
-		reason, ok := why[RequestID(m.id)]
+		action, ok := actions[RequestID(m.id)]
 		if !ok {
 			continue
 		}
-		if again, err := r.handedOverSince(markers, why, m); err != nil {
+		if again, err := r.handedOverSince(markers, actions, m); err != nil {
 			return nil, err
 		} else if again {
 			continue
 		}
-		c := cameBack{marker: m, why: reason}
+		c := cameBack{marker: m, why: action.Why, restack: action.Restack}
 		if c.here, err = r.contains(head, m.head); err != nil {
 			return nil, err
+		}
+		if c.restack {
+			// A held request only blocks work that still includes its old base.
+			if c.here {
+				found = append(found, c)
+			}
+			continue
 		}
 		out, err := r.git("for-each-ref", "--contains="+m.head, "--format=%(HEAD)%00%(worktreepath)%00%(refname:lstrip=2)", "refs/heads/")
 		if err != nil {
@@ -106,6 +114,10 @@ func (t *Trib) tellCameBack(out io.Writer, target, except string) {
 			continue
 		}
 		work := c.marker.branch
+		if c.restack {
+			fmt.Fprintf(out, "\nrestack needed on %s: %s\n", work, c.why)
+			continue
+		}
 		fmt.Fprintf(out, "\nhanded back: %s (%s): %s\n", c.title, work, c.why)
 		switch {
 		case c.newer:
@@ -193,7 +205,7 @@ func (t *Trib) sayQueued(ctx context.Context, target, branch, request string) er
 }
 
 // handedOverSince says whether newer work with the same commits is in line.
-func (r Repo) handedOverSince(markers []marker, returned map[RequestID]string, was marker) (bool, error) {
+func (r Repo) handedOverSince(markers []marker, returned map[RequestID]Verdict, was marker) (bool, error) {
 	for _, m := range markers {
 		if _, back := returned[RequestID(m.id)]; back || m.branch != was.branch || m.head == was.head {
 			continue

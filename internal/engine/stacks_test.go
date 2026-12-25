@@ -451,7 +451,20 @@ func TestRewrittenParentRequiresRestackingWaitingChild(t *testing.T) {
 	if r := a.queued().Requests; len(r) != 1 || r[0].BlockedBy != "base" || !r[0].Restack || r[0].State != "held" {
 		t.Fatalf("waiting child = %+v", r)
 	}
+	a.git("switch", "-q", "-c", "next", "top")
+	out, err := a.saying(func() error { return a.Start(t.Context(), "main", "more work") })
+	if err != nil || strings.Contains(out, "handed back:") {
+		t.Fatalf("start: %v, %s", err, out)
+	}
+	wantAll(t, out, "restack needed on top", "from base", "run trib land again")
 	a.git("rebase", "--onto", "base", strings.TrimSpace(old), "top")
+	out, _ = a.saying(func() error {
+		a.tellCameBack(a.out, "main", "")
+		return nil
+	})
+	if strings.Contains(out, "restack needed") {
+		t.Fatalf("warning after restacking: %s", out)
+	}
 	a.git("push", "-q", "--force", "origin", "top")
 	b.mustTick()
 	a.wantLanded("base")
