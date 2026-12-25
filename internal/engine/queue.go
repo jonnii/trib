@@ -110,6 +110,8 @@ type Queue struct {
 type QueueReport struct {
 	// Completed approval gate intervals, keyed by handover and pruned on each scan.
 	GateWait map[RequestID]time.Duration `json:"gateWait,omitempty"`
+	// Retried is how long checks of work in line ran that failed, also by handover.
+	Retried map[RequestID]time.Duration `json:"retried,omitempty"`
 
 	Interrupted *interruptedBatch `json:"interrupted,omitempty"`
 	Checking    *Verdict          `json:"checking,omitempty"` // the first of the work being checked
@@ -425,6 +427,13 @@ func (r *QueueReport) trackRequests(requests []Request) map[RequestID]Request {
 		current[q.id()] = q
 	}
 	r.Returned = pruneVerdicts(r.Returned, current)
+	retried := map[RequestID]time.Duration{} // copies of the report share the old one
+	for id, took := range r.Retried {
+		if _, ok := current[id]; ok {
+			retried[id] = took
+		}
+	}
+	r.Retried = retried
 	return current
 }
 

@@ -474,8 +474,11 @@ func (l *lander) land(ctx context.Context, head string, work []Request) (*attemp
 
 // landIn is one more go at landing something in a run.
 func (l *lander) landIn(ctx context.Context, run Run, head string, work []Request) (*attempt, error) {
-	a := &attempt{head: head, run: run}
+	a, began := &attempt{head: head, run: run}, time.Now()
 	err := l.tryLanding(ctx, a, work)
+	if !a.landed {
+		l.failedFor(a, began)
+	}
 	l.endRun(ctx, a, err)
 	return a, err
 }
