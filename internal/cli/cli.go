@@ -221,6 +221,8 @@ var commands = []command{
 `, adapterCommand},
 	{"serve", `  trib serve [-addr 127.0.0.1:7337]      show the same on a web page; to let other
                                          machines in, set TRIB_PASSWORD
+      -people name                       let people sign in with their own account, with
+                                         the adapter trib-people-<name>
 `, inspectCommand},
 	{"host", `  trib host [-addr 127.0.0.1:7337]       look after several projects, with one page for
                                          all; each has its own trib watch, and workers

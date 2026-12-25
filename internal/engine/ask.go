@@ -2,6 +2,8 @@ package engine
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -60,4 +62,23 @@ func (r Repo) runAdapter(ctx context.Context, limit time.Duration, program strin
 // adapterEnv is the part of the environment that only adapters get.
 func adapterEnv() []string {
 	return slices.DeleteFunc(os.Environ(), func(kv string) bool { return !strings.HasPrefix(kv, adapter.PrivatePrefix) })
+}
+
+// AskPeople asks the adapter that people sign in with, trib-people-<name>. The name is the
+// choice of the machine that serves the page, and not in trib.yaml, since whoever changes
+// that could otherwise let others in.
+func (t *Trib) AskPeople(ctx context.Context, name string, question any, answer adapter.Answer) error {
+	return t.repo.askAdapter(ctx, "trib-people-"+name, question, answer)
+}
+
+// PeopleSecret is made from a password and all that only adapters know. It stays the same as
+// long as those do, so whoever is signed in stays so when trib is replaced.
+func PeopleSecret(password string) []byte {
+	private := adapterEnv()
+	slices.Sort(private)
+	mac := hmac.New(sha256.New, []byte(password))
+	for _, kv := range private {
+		fmt.Fprintf(mac, "%d %s", len(kv), kv)
+	}
+	return mac.Sum(nil)
 }
