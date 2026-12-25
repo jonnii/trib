@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -72,6 +73,49 @@ func (f *fixture) queued() *Queue {
 
 func (f *fixture) remoteMain() string {
 	return f.atRemote("refs/heads/main")
+}
+
+func TestSubmissionKeepsItsRequestState(t *testing.T) {
+	a, _ := twoMachines(t)
+	a.work("work", "file", "work")
+	a.handOver()
+	head := a.git("rev-parse", "HEAD")
+
+	state := a.repo.submissionState("main")
+	original, returned, err := state.requestStatus("work", head)
+	if err != nil || original.id == "" || returned {
+		t.Fatalf("initial request = %+v, returned = %t, error = %v", original, returned, err)
+	}
+
+	ctx := context.Background()
+	if err := a.Land(ctx, "main", LandOptions{Title: "Updated request", Wait: WaitOptions{NoWait: true}}); err != nil {
+		t.Fatal(err)
+	}
+	markers, err := a.repo.markers("main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement, ok := requestFor(markers, "work", head)
+	if !ok || replacement.id == original.id || replacement.title != "Updated request" {
+		t.Fatalf("replacement request = %+v", replacement)
+	}
+	data, err := json.Marshal(QueueReport{Returned: []Verdict{
+		{Request: RequestID(original.id)}, {Request: RequestID(replacement.id)},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.repo.publish(ctx, protocol.Queue+"main", string(data), true); err != nil {
+		t.Fatal(err)
+	}
+
+	if m, returned, err := state.requestStatus("work", head); err != nil || m.id != original.id || returned {
+		t.Fatalf("same submission sees %+v, returned = %t, error = %v", m, returned, err)
+	}
+	fresh := a.repo.submissionState("main")
+	if m, returned, err := fresh.requestStatus("work", head); err != nil || m.id != replacement.id || !returned {
+		t.Fatalf("next submission sees %+v, returned = %t, error = %v", m, returned, err)
+	}
 }
 
 func TestLandReusesEvidence(t *testing.T) {
