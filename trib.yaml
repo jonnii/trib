@@ -26,11 +26,13 @@ checks:
     files: *engine
   test-packages:
     mise: test:packages
-  # A minute of simulations, other ones each hour. It gives way to checks of new work, and
-  # can take many times as long while there are some. So it does one at a time, and has a
-  # limit of its own for simulations that are stuck rather than slow.
+  # Simulations, other ones each hour. The budget is real time, and what still runs when it is
+  # over is given up, once one is through. It gives way to checks of new work, and gets
+  # through less while there are some. So it does one at a time, and has a limit of its own for
+  # simulations that are stuck rather than slow. A hotfix gets a short one at full speed.
   soak:
     mise: soak
+    with: {budget: 2m, nice: 10}
   # The page is up, can read the repository, and keeps strangers out.
   staging-page: |
     url=https://staging-page-staging.up.railway.app
@@ -55,6 +57,13 @@ stages:
     # Whoever promotes hears of changes to how it is deployed.
     deploy: railway
     notice: [deploy]
+    # A hotfix waits only for these, and whoever makes it has to answer the questions.
+    hotfix:
+      checks: [fast, { soak: { budget: 1m, nice: 0 } }]
+      attest:
+        - What is broken in production?
+        - How did you check that this fixes it?
+        - What could it break, and how would we undo it?
 
 # An open pull request asks for a person's approval. Without one, work just lands.
 adapters:
