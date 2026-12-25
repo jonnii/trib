@@ -1173,7 +1173,8 @@ The river shows all work, with a dot for each piece, so that it still fits on a 
 hundreds of them. The river is as wide as the work in it: first what nobody has handed over
 yet, then what is queued, in groups that land on the
 same run of the checks, and then what is being checked. Work that was handed back or that
-waits for an approval sits at the side.
+waits for an approval sits at the side. So does work whose checks failed while trib makes sure that
+nothing else is to blame, as "Set aside".
 
 What people put first is purple, at the left end of the queue, and work that made way for it says so.
 A branch whose pull request was closed isn't in the river any more, even if nobody deleted it.
@@ -1187,8 +1188,8 @@ with what has landed. A dashed one had nothing new for a day.
 
 Joined dots are a stack: each builds on the next, also where they are in different stretches.
 With more than a few of those, point at a dot or pick it to see the rest of its stack. The
-lists show a stack as one, from its base up, wherever each part of it is, and say what holds
-it up.
+lists show a stack as one, from its base up, and say what holds it up. Each stretch lists
+only the work that it counts, and says where the rest of the stack is; pick that to see it.
 
 Point at a dot to see what it is, whose and how old, and pick it for the rest. Pick a
 stretch to list what is in it, or search for a title, an author or a folder to see where it
