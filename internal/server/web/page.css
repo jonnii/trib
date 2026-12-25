@@ -416,16 +416,23 @@ body { font-variant-numeric: tabular-nums; }
 
 /* A place for each check that a worker can run at once, hatched like the lines of the branch. It
    fills up from below until the check has run for as long as it usually does. */
-.places { --place: 14px; --gap: 3px; display: flex; flex-wrap: wrap; gap: 4px var(--beside); }
+.places { --place: 14px; --gap: 3px; display: flex; flex-wrap: wrap; gap: 4px var(--space, var(--beside)); }
 .band .places { max-width: 7.875rem; overflow: visible; white-space: normal; }
 .worker { display: flex; flex-wrap: wrap; gap: 4px var(--gap); }
 .line > .place { margin-left: 2.5px; align-self: center; }
 .place { flex: none; width: var(--place, 14px); height: var(--place, 14px); border: 1.5px solid var(--bed); border-radius: calc(var(--place, 14px) * .28); }
 .place.busy { --c: var(--water); border-color: var(--c); background: linear-gradient(var(--ground) calc(100% - var(--part, 100%)), transparent 0), repeating-linear-gradient(135deg, var(--c) 0 2px, var(--ground) 2px 4.25px); }
+.place.late { --c: var(--late); }
+/* A worker on its way, and a check that waits for one. */
+.place.starting { border-style: dashed; }
+.place.queued { border: 1.5px dashed var(--water); }
+.place.stuck { border-color: var(--bad); }
+.band .worker.chosen { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 3px; }
 .line.slow > .time { font-weight: 600; color: var(--ink); }
 /* Many workers, a line for each. */
 .crew > li { display: grid; grid-template-columns: 4.5rem auto minmax(0, 1fr); column-gap: var(--beside); align-items: baseline; padding: var(--near) 0; font-size: var(--text); }
-.crew b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+.crew > li > .fold { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.idle { display: flex; flex-wrap: wrap; gap: var(--near) var(--between); font-size: var(--text); }
 .crew .worker { align-self: center; flex-wrap: nowrap; min-width: calc(4 * 14px + 9px); --gap: 3px; }
 .crew .running { display: flex; flex-wrap: wrap; column-gap: var(--between); }
 .job.slow > .detail { font-weight: 600; color: var(--ink); }

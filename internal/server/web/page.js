@@ -14,7 +14,7 @@ import { dials as drawDials, explain } from "./parts/dials.js";
 import { headline as drawHeadline } from "./parts/headline.js";
 import { askedShort, asks, offered, offeredShort, put, releasesLine, row, times } from "./parts.js";
 import { drawStream, tipOf, upperOf } from "./stream.js";
-import { view as viewWorkers } from "./workers.js";
+import { explain as explainPlace, view as viewWorkers, viewOne, workerOf } from "./workers.js";
 import { colorLevels, drawRiver } from "./river.js";
 import { headline, rows, troubled } from "./rows.js";
 import { go, read, save, start, view } from "./view.js";
@@ -124,7 +124,7 @@ function drawWork(bad, measured) {
   if (view.show === "away" && !away.since()) view.show = "events"; // somebody else's link
   const running = view.show.startsWith("run "); // a landing run is one of the events
   if (view.show === "needs" && !mobile.matches) view.show = "events"; // all of it is there already
-  if (!["promote", "events", "needs", "away"].includes(view.show) && !running && !output.tapeOf(view.show) && !releases.stageOf(data, view.show) && !measured.some(d => d.key === behind.dialOf(view.show)) && !upper.some(b => b.key === view.show) && !shows(log, view.show) && !data.commits.some(c => view.show === `commit ${c.sha}`) && !data.stages.some(s => view.show === `stage ${s.name}`)) view.show = "main";
+  if (!["promote", "events", "needs", "away"].includes(view.show) && !running && !output.tapeOf(view.show) && !releases.stageOf(data, view.show) && !workerOf(view.show) && !measured.some(d => d.key === behind.dialOf(view.show)) && !upper.some(b => b.key === view.show) && !shows(log, view.show) && !data.commits.some(c => view.show === `commit ${c.sha}`) && !data.stages.some(s => view.show === `stage ${s.name}`)) view.show = "main";
   put($("tracking"), tracking(upper));
   $("work").hidden = false;
   const stranded = strandedFixes(data);
@@ -164,7 +164,8 @@ function drawWork(bad, measured) {
   behind.follow(dial, data, draw);
   const released = matches ? "" : releases.stageOf(data, view.show);
   releases.follow(released, data, draw);
-  const content = released ? releases.view(released) : dial ? behind.view(data, dial) : missed ? away.view(data) : promoting ? viewPromotion(data) : needing ? wanted.length ? asks(wanted, true) : [el("p", "none", "Nothing needs anybody right now.")] : matches ? listMatches([...upper, { key: "closed", name: "Closed pull requests", pieces: closedOf(pieces) }], matches, view.by)
+  const worker = matches ? "" : workerOf(view.show);
+  const content = released ? releases.view(released) : worker ? viewOne(data, worker) : dial ? behind.view(data, dial) : missed ? away.view(data) : promoting ? viewPromotion(data) : needing ? wanted.length ? asks(wanted, true) : [el("p", "none", "Nothing needs anybody right now.")] : matches ? listMatches([...upper, { key: "closed", name: "Closed pull requests", pieces: closedOf(pieces) }], matches, view.by)
     : stretch ? [...listStretch(data, stretch, pieces, view.by), ...stretch.places ? viewWorkers(data) : []] : all;
   put($("list"), content);
   if (cursor) tip(plan.dots.find(d => d.piece.name === cursor && d.band === document.activeElement.dataset.show));
@@ -172,7 +173,7 @@ function drawWork(bad, measured) {
   else pointFromList();
   output.follow(matches ? "" : output.tapeOf(view.show), draw);
   output.draw($("output"), data);
-  const history = !matches && !stretch && !promoting && !needing && !missed && !nothing && !dial && !released && !output.tapeOf(view.show);
+  const history = !matches && !stretch && !promoting && !needing && !missed && !nothing && !dial && !released && !worker && !output.tapeOf(view.show);
   $("river").hidden = !history;
   drawn = history ? rows(data, view.unfold) : [];
   if (!history) return;
@@ -224,8 +225,8 @@ function draw() {
   const measured = dialsOf(data);
   colorLevels($("work"), data.stages);
   put($("dials"), drawDials(measured, behind.dialOf(view.show), h.dial));
-  explained();
   drawWork(h.bad && !h.dial, measured);
+  explained();
   put($("times"), measured.length ? [] : times(data)); // it is behind the dials
   $("more").hidden = !$("times").children.length;
   if (arrived) return;
@@ -316,18 +317,26 @@ function drawPromotion() {
   draw();
 }
 
-// A dial explains itself to whoever points at it or gets there by keyboard. A finger opens it.
-let pointed = "";
-function explained(key = pointed) {
-  const tip = $("explain"), d = key && dialsOf(data).find(o => `dial ${o.key}` === key), node = d && $("dials").querySelector(`[data-key="${key}"]`);
-  pointed = node ? key : "";
-  tip.hidden = !node;
-  if (!node) return;
-  put(tip, explain(d));
+// Dials and the squares of workers explain themselves to whoever points at one. So do dials to
+// whoever gets there by keyboard. A finger opens them.
+let explaining = "";
+function explained(key = explaining) {
+  const tip = $("explain"), d = key && dialsOf(data).find(o => `dial ${o.key}` === key);
+  const node = d ? $("dials").querySelector(`[data-key="${key}"]`) : key && [...$("bands").querySelectorAll("[data-tip]")].find(n => n.dataset.tip === key);
+  const says = !node ? null : d ? explain(d) : explainPlace(data, key);
+  explaining = says ? key : "";
+  tip.hidden = !says;
+  if (!says) return;
+  put(tip, says);
+  // Beside the squares, so that the others stay in sight.
+  const beside = d ? null : node.parentElement.getBoundingClientRect();
   const box = node.getBoundingClientRect(), end = $("dials").getBoundingClientRect().right;
-  tip.style.left = `${scrollX + Math.max(16, Math.min(box.left, end - tip.offsetWidth))}px`;
-  tip.style.top = `${scrollY + box.bottom + 8}px`;
+  tip.style.left = `${scrollX + Math.max(16, Math.min(beside ? beside.right + 12 : box.left, end - tip.offsetWidth))}px`;
+  tip.style.top = `${scrollY + (beside ? box.top - 8 : box.bottom + 8)}px`;
 }
+const placeAt = e => e.target.closest("[data-tip]")?.dataset.tip ?? "";
+$("bands").addEventListener("pointerover", e => { if (e.pointerType === "mouse") explained(placeAt(e)); });
+$("bands").addEventListener("pointerleave", () => explained(""));
 const dialAt = e => e.target.closest(".dial")?.dataset.key ?? "";
 $("dials").addEventListener("pointerover", e => { if (e.pointerType === "mouse") explained(dialAt(e)); });
 $("dials").addEventListener("pointerleave", () => explained(""));
@@ -373,6 +382,10 @@ $("work").addEventListener("click", e => {
   }
   const to = e.target.closest("[data-show]")?.dataset;
   if (!to) return;
+  // A square is too small for a finger, which gets the list of all workers instead.
+  const place = matchMedia("(hover: hover)").matches && !mobile.matches ? workerOf(placeAt(e)) && placeAt(e) : "";
+  explained("");
+  if (place) return show(place === view.show && !view.find ? "events" : place);
   const name = to.piece ?? under(e)?.piece.name;
   tip();
   // Picking the same again lets go of it.

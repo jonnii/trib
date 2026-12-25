@@ -63,9 +63,19 @@ const wide = [
   ["Close", "#close", () => $("river").hidden],
 ];
 
+// Only a mouse can point at the squares of a worker.
+const crew = [
+  ["pointing at a worker", () => document.querySelector("[data-tip^=worker]").dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" })), () => !$("explain").hidden && text($("explain")).includes("busy")],
+  ["a worker", "[data-tip^=worker] .place", () => $("explain").hidden && text($("list")).includes("Ran before") && Boolean(document.querySelector(".worker.chosen"))],
+  ["All workers", "#list [data-show=checking]", () => text($("list")).includes("Waiting for a worker")],
+  ["a worker in the list", "#list [data-show^=worker]", () => text($("list")).includes("Ran before")],
+  ["the same worker again", ".worker.chosen .place", () => !text($("list")).includes("Ran before")],
+];
+
 export async function pressed() {
   const away = $("away").children.length ? back : [];
-  for (const [what, where, happened] of [...away, ...matchMedia("(max-width: 899px)").matches ? phone : wide]) {
+  const workers = document.querySelector("[data-tip^=worker]") && matchMedia("(min-width: 900px) and (hover: hover)").matches && location.search.includes("fourWorkers") ? crew : [];
+  for (const [what, where, happened] of [...away, ...workers, ...matchMedia("(max-width: 899px)").matches ? phone : wide]) {
     if (typeof where === "function") where();
     else {
       const node = document.querySelector(where);

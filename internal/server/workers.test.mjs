@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+class Node {
+  constructor() { Object.assign(this, { className: "", dataset: {}, children: [] }); }
+  append(...some) { this.children.push(...some); }
+  get textContent() { return this.children.map(c => c.textContent ?? c).join(""); }
+}
+globalThis.document ??= { createElement: () => new Node() };
 globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {} });
-const { isSlow, namesOf, usualOf } = await import("./web/workers.js");
+const { explain, isSlow, namesOf, usualOf } = await import("./web/workers.js");
 
 const ago = seconds => new Date(Date.now() - seconds * 1000).toISOString();
 const runs = (name, ...seconds) => ({ name, timings: seconds.map(s => ({ checks: [{ name: "test", state: "passed", seconds: s }, { name: "lint", state: "failed", seconds: 1 }] })) });
@@ -26,4 +32,12 @@ test("workers go by the end of their name only if that tells them apart", () => 
   assert.deepEqual(called("rep-1-aaa", "rep-1-bbb"), ["aaa", "bbb"]);
   assert.deepEqual(called("a-1", "b-1"), ["a-1", "b-1"]);
   assert.deepEqual(called("rep-1-aaa"), ["rep-1-aaa"]);
+});
+
+test("squares explain themselves, and not once their worker is gone", () => {
+  const pool = { workers: [{ name: "w-1", most: 2, take: {}, jobs: [job("test", "fast", 65)] }], waiting: { fast: 3 }, next: [job("vet", "fast", 5)] };
+  const of = key => explain({ ...data, commits: [], queue: { worker: { pool } } }, key)?.map(n => n.textContent);
+  assert.deepEqual(of("worker w-1").slice(0, 2), ["w-1 1 of 2 busy", "test 1m 5s, usually 1m 50s · work about to land"]);
+  assert.deepEqual(of("waiting"), ["3 checks wait for a worker", "vet 5.0s · work about to land", "and 2 more"]);
+  assert.equal(of("worker w-2"), undefined);
 });
