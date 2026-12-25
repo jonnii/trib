@@ -334,3 +334,25 @@ func TestWhatPassedInTheEndIsNotQuarantined(t *testing.T) {
 		t.Errorf("good commits were put in quarantine:\n%s", out)
 	}
 }
+
+func TestQuarantineRange(t *testing.T) {
+	for _, tc := range []struct {
+		name, log, base string
+		want            []string
+	}{
+		{"empty", "", "", nil},
+		{"first parent", "a\tpass other\t\nb\ta\t", "pass", []string{"a", "b"}},
+		{"side branch", "a\tother pass\t", "", nil},
+		{"previous quarantine", "a\tpass\t\nb\ta\ta\nc\tb\t", "b", []string{"c"}},
+		{"already quarantined", "a\tpass\t\nb\ta\ta", "", nil},
+		{"too many", strings.Repeat("a\tpass\t\n", maxQuarantined+1), "", nil},
+	} {
+		base, suspects, err := quarantineRange("pass", tc.log)
+		if err != nil || base != tc.base || !slices.Equal(suspects, tc.want) {
+			t.Errorf("%s: got %q %v, %v", tc.name, base, suspects, err)
+		}
+	}
+	if _, _, err := quarantineRange("pass", "commit\t\t"); err == nil {
+		t.Error("accepted history without a first parent")
+	}
+}

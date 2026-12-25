@@ -2,7 +2,6 @@ package engine
 
 import (
 	"slices"
-
 	"testing"
 )
 
@@ -116,5 +115,49 @@ func TestConflictPreviewOmitsInheritedConflicts(t *testing.T) {
 		if len(c.Conflicts)+len(c.Shared) != 0 {
 			t.Fatalf("inherited change: %+v", c)
 		}
+	}
+}
+
+func TestBatchConflictWarnings(t *testing.T) {
+	f := newFixture(t)
+	base := f.git("rev-parse", "HEAD")
+	const path = "two\nlines"
+	tip := func(branch string) string {
+		t.Helper()
+		f.git("switch", "-qc", branch, base)
+		f.write(path, branch)
+		f.write("other", branch)
+		f.git("commit", "-qm", branch)
+		return f.git("rev-parse", "HEAD")
+	}
+	head, left, right := tip("mine"), tip("left"), tip("right")
+	against := []ConflictComparison{{SHA: base}, {SHA: left}, {SHA: head}, {SHA: right}}
+	// Git 2.38 can compare individual pairs but may lack --stdin.
+	_, unsupported := f.repo.commands().Input(t.Context(), base+" "+head+"\n", "merge-tree", "--write-tree", "--stdin")
+	before := gitRuns(f.repo.Dir)
+	if err := f.repo.compareAll(t.Context(), head, against, false); err != nil {
+		t.Fatal(err)
+	}
+	// One batch plus a diff to rule out inherited conflicts.
+	if n := gitRuns(f.repo.Dir) - before; unsupported == nil && n != 2 {
+		t.Errorf("ran %d Git commands, want 2", n)
+	}
+	for _, c := range against {
+		want := ConflictComparison{SHA: c.SHA}
+		if err := want.compare(t.Context(), f.repo, head, false); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(c.Conflicts, want.Conflicts) {
+			t.Errorf("batch = %+v, individual = %+v", c, want)
+		}
+	}
+
+	unrelated := f.git("commit-tree", "HEAD^{tree}", "-m", "separate root")
+	against = []ConflictComparison{{SHA: base}, {SHA: left}, {SHA: unrelated}}
+	if err := f.repo.compareAll(t.Context(), head, against, false); err != nil {
+		t.Fatal(err)
+	}
+	if !against[2].Unrelated || !slices.Equal(against[1].Conflicts, []string{"other", path}) {
+		t.Errorf("fallback = %+v", against)
 	}
 }

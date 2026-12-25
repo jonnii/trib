@@ -77,7 +77,7 @@ description = "Check formatting, vet, lint and run the Go tests"
 depends = ["fmt:check", "vet", "lint", "test"]
 
 [tasks.soak]
-description = "Run a minute of engine simulations using this hour's seed"
+description = "Run engine simulations using this hour's seed, for the time in budget"
 run = '''
-nice go test ./internal/engine -count=1 -run '^TestSimulation$' -parallel 1 -timeout 1h -v -sim.for 1m -sim.from "$(date -u +%Y%m%d%H)00"
+nice -n "${nice:-10}" go test ./internal/engine -count=1 -run '^TestSimulation$' -parallel 1 -timeout 1h -v -sim.budget "${budget:-2m}" -sim.from "$(date -u +%Y%m%d%H)00"
 '''

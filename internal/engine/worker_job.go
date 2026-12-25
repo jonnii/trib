@@ -26,6 +26,7 @@ func (j Job) wire() protocol.WorkerJob {
 		Kind:    string(j.Kind),
 		Rank:    j.Rank,
 		Aside:   j.Aside,
+		Limit:   j.Limit,
 	}
 }
 
@@ -42,6 +43,7 @@ func (sent SentJob) execution() Job {
 		Env:     j.Env,
 		Kind:    StageName(j.Kind),
 		Rank:    j.Rank, Aside: j.Aside,
+		Limit: j.Limit,
 		Since: sent.Since,
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"sync"
@@ -50,6 +51,8 @@ type Job struct {
 	Kind StageName // stage that the check is for
 	// Since changes when what earlier runs left can't be trusted any more, on any machine.
 	Since string
+	// Limit is how long the command can run before that counts as a failure, if it isn't zero.
+	Limit time.Duration
 	// Turn, if there is one, hears when a job that gives way to others or needs a worker gets
 	// its turn, and when it has to wait again.
 	Turn func(running bool)
@@ -59,7 +62,8 @@ type Job struct {
 	// earlier runs could be the reason for, before it runs again from nothing.
 	Doubt func(output []byte, took time.Duration)
 
-	slot string // which of the jobs at once it is, on a worker
+	scratch string
+	slot    string // which of the jobs at once it is, on a worker
 }
 
 // Result is the answer to a job, and where the time went.
@@ -70,6 +74,7 @@ type Result struct {
 
 	Passed bool
 	Twice  bool          // it failed, and then failed again from nothing
+	Late   time.Duration // when it was stopped, if it failed by going on for too long
 	First  string        // the end of what it printed when it failed, if it then passed from nothing
 	Note   string        // anything odd about how the answer came about
 	Queue  time.Duration // waiting for somewhere to run
@@ -87,10 +92,11 @@ type Backend interface {
 
 // Local runs each job on this machine, in a checkout that no other job is using.
 type Local struct {
-	repo  Repo
-	slots chan struct{}
-	trees *sync.Mutex // git can't add a checkout while it removes the last one
-	as    *account    // who checks run as, or nil for the current user
+	budget *checkBudget
+	repo   Repo
+	slots  chan struct{}
+	trees  *sync.Mutex // git can't add a checkout while it removes the last one
+	as     *account    // who checks run as, or nil for the current user
 	// with is a command that gives checks this machine's tools, and gets their shell as its
 	// arguments. It is about the machine and not the check, so no evidence has it.
 	with []string
@@ -166,6 +172,21 @@ func (l *Local) Run(ctx context.Context, job Job, out io.Writer) (res Result, er
 	case <-ctx.Done():
 		return res, ctx.Err()
 	}
+	if l.budget != nil {
+		slot, err := l.budget.acquire(ctx)
+		if err != nil {
+			return res, err
+		}
+		defer slot.Close()
+		job.scratch, err = l.budget.scratch(slot)
+		if err != nil {
+			return res, err
+		}
+		defer os.RemoveAll(job.scratch)
+		if err := l.budget.space(l.repo.Dir, l.budget.dir, job.scratch); err != nil {
+			return res, err
+		}
+	}
 	res.Queue = time.Since(start)
 	if l.numbers != nil {
 		n := l.numbers.take()
@@ -204,8 +225,8 @@ func (l *Local) runKept(ctx context.Context, job Job, k *kept, out io.Writer, re
 	if err := l.check(ctx, job, k.dir, k.temp(), &output, res); err != nil {
 		return err
 	}
-	if res.Passed || k.fresh || job.Once {
-		reusable = true
+	if res.Passed || k.fresh || job.Once || res.Late > 0 {
+		reusable = res.Late == 0 // trying again takes long, so whoever waits decides about that
 		_, err := out.Write(output.Bytes())
 		return err
 	}
@@ -226,7 +247,7 @@ func (l *Local) runKept(ctx context.Context, job Job, k *kept, out io.Writer, re
 // runClean runs a job in a new checkout, and removes it afterwards.
 func (l *Local) runClean(ctx context.Context, job Job, out io.Writer, res *Result) error {
 	start := time.Now()
-	tmp, err := os.MkdirTemp("", "trib-")
+	tmp, err := os.MkdirTemp(job.scratch, "trib-")
 	if err != nil {
 		return err
 	}
@@ -270,15 +291,44 @@ func (l *Local) check(ctx context.Context, job Job, dir, temp string, out io.Wri
 		with = nil
 	}
 	shell := append(slices.Clone(with), "sh", "-c", job.Command)
-	cmd := l.command(ctx, dir, out, shell[0], shell[1:]...)
+	limited, late := ctx, false
+	if job.Limit > 0 {
+		var done context.CancelFunc
+		limited, done = context.WithTimeout(ctx, job.Limit)
+		defer done()
+	}
+	cmd := l.command(limited, dir, out, shell[0], shell[1:]...)
+	stop := cmd.Cancel
+	cmd.Cancel = func() error {
+		if ctx.Err() != nil {
+			return stop()
+		}
+		// Go and Java programs say what they were at when they get this.
+		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGQUIT)
+		late = err == nil
+		return err
+	}
 	if job.Env != nil {
 		cmd.Env = onlyEnv(cmd.Env, job.Env)
 	}
 	if l.numbers != nil {
 		cmd.Env = append(cmd.Env, SlotVariable+"="+job.slot, "TMPDIR="+temp)
 	}
+	if job.scratch != "" {
+		dir, err := os.MkdirTemp(job.scratch, "tmp-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(dir)
+		cpus := min(2, runtime.GOMAXPROCS(0))
+		cmd.Env = append(cmd.Env, "TMPDIR="+dir, "GOTMPDIR="+dir, "GOMAXPROCS="+strconv.Itoa(cpus))
+	}
 	took, err := finish(ctx, cmd)
 	res.Run += took
+	if late && ctx.Err() == nil {
+		res.Late = max(took, job.Limit) // whatever it says after that
+		return nil
+	}
 	var exit *exec.ExitError
 	if err != nil && !errors.As(err, &exit) {
 		return err

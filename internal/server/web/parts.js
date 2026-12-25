@@ -1,6 +1,6 @@
 // Draws the parts of the page that are lines of text, labels and buttons. Each takes what it
 // is about and returns nodes, so that components/ can show them on their own.
-import { isWeb, more } from "./lists.js";
+import { isWeb, more, runLink } from "./lists.js";
 import { view } from "./view.js";
 import { age, clock, el, length, personOf, plural, short, since } from "./words.js";
 
@@ -92,10 +92,10 @@ export function row(data, r) {
     ...r.meta.filter(Boolean).map(m => el("p", "detail", m)),
     r.why ? el("p", "why", r.why) : null,
     ...stages.flatMap(s => (s.notes ?? []).filter(Boolean).map(n => el("p", s.bad ? "why trouble" : "why", n))),
-    commit && !several ? about(commit, r.said) : null,
+    ...commit && !several ? [about(commit, r.said), commit.run ? runLink(commit.run, commit.sha) : null] : [],
     ...stages.filter(s => s === stage || commit && !several).map(s => el("div", "stage", el("p", "", el("b", "", s.name), el("span", "detail", ` ${s.text}`)), checksOf(s.checks),
       ...[s.clean, ...s.more ?? []].filter(Boolean).map(n => el("p", "detail", n)), s.promote ? promoteButton(data, s.promote) : null)),
-    several && commit ? el("ul", "items", ...commits.map(c => el("li", "", pick("button", "title", `commit ${c.sha}`, c.title), el("span", "by detail", c.author), c === commit ? about(c) : null))) : null,
+    several && commit ? el("ul", "items", ...commits.map(c => el("li", "", pick("button", "title", `commit ${c.sha}`, c.title), el("span", "by detail", c.author), ...c === commit ? [about(c), c.run ? runLink(c.run, c.sha) : null] : []))) : null,
     checksOf(r.checks),
     r.output ? more(`${r.key} output`, "Output", el("pre", "", r.output)) : null,
     r.unfold ? button("Show what happened", r.unfold) : null,
@@ -184,14 +184,16 @@ function ask(n) {
     if (n.piece) go.dataset.piece = n.piece.name;
   }
   go.dataset.key = n.key;
-  return el("li", "", el("div", "", el("h3", "", n.title), el("p", "detail", n.note)), go);
+  const dot = el("i", `dot ${n.pull ? "review" : "trouble"}`);
+  dot.setAttribute("aria-hidden", "true");
+  return el("li", "", dot, el("div", "", el("h3", "", n.title), el("p", "detail", n.note)), go);
 }
 
 export function asks(all) {
   if (!all.length) return [];
   const rest = all.length - asksAtFirst(), open = view.open.has("asks");
   const fold = rest > 0 ? button(open ? "Show fewer" : `Show ${rest} more`, "asks") : null;
-  return [el("h2", "", `Needs attention · ${all.length}`,
+  return [el("h2", "", "Needs attention", el("span", "number", ` ${all.length}`),
     all.length > 1 && all.some(n => n.piece?.above.length) ? el("span", "detail", " biggest blocker first") : null),
   el("ul", "", ...(open ? all : all.slice(0, asksAtFirst())).map(ask)), fold];
 }

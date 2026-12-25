@@ -89,53 +89,66 @@ func (t *Trib) observe(ctx context.Context, ref string, stage Stage, shared bool
 // that is the newest on the branch. Any other stage only takes commits that passed
 // the one before it, and if it has an environment, only the one running there or one
 // that would be the same there. If there is no such commit, it returns why.
-func (t *Trib) reached(config *Config, stage Stage, head string) (commit, why string, err error) {
+//
+// It is early if what runs there can still pass the stage before. The stage may check that
+// commit already, but not pass it. See EarlyPass.
+func (t *Trib) reached(config *Config, stage Stage, head string) (commit, why string, early bool, err error) {
 	before, ok := config.Before(stage)
 	if !ok {
-		return head, "", nil
+		return head, "", false, nil
 	}
-	_, passed, err := t.repo.tag(before.Tag())
+	passes, err := t.repo.stagePasses(before)
 	if err != nil {
-		return "", "", err
-	}
-	if passed == "" {
-		return "", "nothing has passed " + before.Name + " yet", nil
+		return "", "", false, err
 	}
 	if stage.Environment == "" {
-		return passed, "", nil
+		if passes.latest == "" {
+			why = "nothing has passed " + before.Name + " yet"
+		}
+		return passes.latest, why, false, nil
 	}
-	_, commit, err = t.repo.tag(stage.EnvironmentTag())
+	_, running, err := t.repo.tag(stage.EnvironmentTag())
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
-	if commit == "" {
-		return "", "nobody has asked it what it is running yet", nil
+	if running == "" {
+		return "", "nobody has asked it what it is running yet", false, nil
 	}
-	if fix, err := t.runsHotfix(head, stage.Name, commit); err != nil || fix {
-		return commit, "", err
+	if fix, err := t.runsHotfix(head, stage.Name, running); err != nil || fix {
+		return running, "", false, err
 	}
-	if ok, err := t.repo.contains(passed, commit); err != nil {
-		return "", "", err
-	} else if !ok {
-		return "", fmt.Sprintf("it is running %s, which hasn't passed %s", short(commit), before.Name), nil
+	commit, early, err = t.passedBefore(config, passes, running)
+	switch {
+	case err != nil || commit != "":
+		return commit, "", false, err
+	case early:
+		return running, fmt.Sprintf("it is running %s, which hasn't passed %s", short(running), before.Name), true, nil
 	}
-	same, err := t.sameAs(config, commit, passed)
-	if err != nil || same == passed {
-		return same, "", err
+	return "", fmt.Sprintf("it is running %s, which has no recorded pass for %s", short(running), before.Name), false, nil
+}
+
+// passedBefore returns the commit that passed an earlier stage and is, or would be the same
+// as, one that an environment runs or ran. If there is none, early says whether there can
+// still be one: a stage doesn't go back to commits that it skipped.
+func (t *Trib) passedBefore(config *Config, passes stagePasses, ran string) (commit string, early bool, err error) {
+	if passes.latest == "" {
+		return "", true, nil
+	}
+	if ok, err := t.repo.contains(passes.latest, ran); err != nil || !ok {
+		return "", err == nil, err
+	}
+	same, err := t.sameAs(config, ran, passes.latest)
+	if err != nil {
+		return "", false, err
 	}
 	// A newer pass alone says nothing about an older deployment. Use an
 	// equivalent ignored-files target only if that target was itself verified.
-	past, err := t.repo.previousPasses(before.Name)
-	if err != nil {
-		return "", "", err
+	for _, c := range []string{same, ran} {
+		if passes.verified(c) {
+			return c, false, nil
+		}
 	}
-	if past[same] {
-		return same, "", nil
-	}
-	if past[commit] {
-		return commit, "", nil
-	}
-	return "", fmt.Sprintf("it is running %s, which has no recorded pass for %s", short(commit), before.Name), nil
+	return "", false, nil
 }
 
 // sameAs returns the newest commit, up to another one, that would be the same in an

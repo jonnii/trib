@@ -112,7 +112,7 @@ func (l *lander) restart(ctx context.Context, head string) (bool, error) {
 			strings.Join(s.Checks, ", "), short(commit), round(time.Since(s.Since)))
 		l.report.Stopped = nil
 		l.examined = ""
-		l.batch = batchPolicy{landed: l.batch.landed}
+		l.batch = batchPolicy{}
 		// What failed in the meantime may only have done so because of this.
 		l.searches.forgive()
 		for _, f := range l.later.all() {

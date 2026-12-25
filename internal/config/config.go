@@ -287,6 +287,9 @@ type Check struct {
 	// Env names the only variables that the command gets, besides the usual ones. An
 	// empty list means none, and without a list it gets all.
 	Env []string
+	// Limit is how long it can run before that counts as a failure. Without it, trib watch
+	// goes by how long the check usually takes.
+	Limit time.Duration
 	// With has the parameters of the command, which are variables for it, by name. Where the
 	// check is used can set others for that.
 	With Params
@@ -318,6 +321,10 @@ func (c *Check) UnmarshalYAML(node *yaml.Node) error {
 		case "env":
 			c.Env = []string{}
 			err = value.Decode(&c.Env)
+		case "limit":
+			if err = value.Decode(&c.Limit); err == nil && c.Limit <= 0 {
+				err = fmt.Errorf("line %d: limit is how long the check can run, such as 20m", key.Line)
+			}
 		case "with":
 			err = value.Decode(&c.With)
 		default:

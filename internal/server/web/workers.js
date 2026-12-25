@@ -24,7 +24,7 @@ export function places(data) {
   const more = Math.max(0, (pool.wanted ?? 0) - pool.workers.length); // on their way
   // Without any work, there may be none because none is needed.
   const none = !more && !pool.workers.length && (pool.wanted == null || waiting), nobody = pool.workers.length && pool.no_taker?.length;
-  const news = none ? "no workers" : nobody ? `none takes ${list(pool.no_taker)}` : waiting ? `${waiting} waiting` : more ? `${more} starting` : "";
+  const news = none ? "no workers" : nobody ? `none takes ${list(pool.no_taker)}` : waiting ? `${plural(waiting, "check")} waiting` : more ? `${more} starting` : "";
   const boxes = el("span", "places", ...room > mostPlaces ? [el("span", "detail", `${busy} of ${room} busy`)]
     : pool.workers.map(w => el("span", "worker", ...Array.from({ length: w.most }, (_, i) => place(data, w.jobs?.[i])))));
   boxes.setAttribute("role", "img");

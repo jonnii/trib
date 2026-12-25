@@ -37,8 +37,14 @@ type lander struct {
 	examined string        // the newest commit, if it fails and the last verified one doesn't
 	every    time.Duration // how soon to try again whether a stopped line can start
 
+	// watching ends with Watch, which outlives any turn. It is nil without Watch.
+	watching context.Context
+
 	probes []*probe // whether the environment is why some work failed
 	probed bell     // rings when one of them has an answer
+	// learned is what second tries found out. Checks that run meanwhile use the history, so
+	// that has to wait.
+	learned []*Trib
 
 	fits   map[string]bool // requests that are known to merge into fitsOn
 	fitsOn string
@@ -75,7 +81,12 @@ func (l *lander) next(ctx context.Context, ref string) (busy bool, err error) {
 		}
 		// Remember what an earlier process handed back. If its report can't be
 		// read, the worst that happens is that the work is tried again.
-		l.repo.readReport(protocol.Queue+l.branch, &l.report)
+		// Claim it first, so that an earlier process that is still about to end can't add to
+		// it once this has read it.
+		if err := l.events.claim(ctx, strings.TrimPrefix(protocol.Queue, protocol.Root)+l.branch); err != nil {
+			return false, err
+		}
+		l.events.takeOver(ctx, l.repo, protocol.Queue+l.branch, &l.report)
 		data, _ := json.Marshal(l.report)
 		l.published = string(data)
 		l.report.RequestRefs, l.report.RequestBranches, l.report.Groups = true, true, nil
@@ -153,12 +164,13 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 			return busy, err
 		}
 	}
-	requests, stale, err := l.repo.scan(l.branch, head)
+	scan, err := l.repo.scan(l.branch, head)
 	if err != nil {
 		return false, err
 	}
-	l.cleanRequests(ctx, stale)
-	u, err := l.repo.unlanded(l.branch, head, requests)
+	l.cleanRequests(ctx, scan.stale)
+	requests := scan.requests
+	u, err := l.repo.indexTips(l.branch, head, scan)
 	if err != nil {
 		return false, err
 	}
@@ -192,6 +204,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 			return false, nil
 		}
 	}
+	l.takeIn()
 	if l.report.Stopped != nil {
 		return l.tryNew(ctx, head, waiting)
 	}
@@ -555,7 +568,10 @@ func (l *lander) planLanding(head string, work []Request, a *attempt) (*landingP
 		return nil, err
 	}
 	for i := range p.checks {
-		p.checks[i].once = len(a.work) > 1 // nothing is handed back for that yet
+		c := &p.checks[i]
+		c.alone = len(a.work) == 1
+		c.once = len(a.work) > 1 || l.canWait(a)                          // nothing is handed back for that yet
+		c.second = l.canWait(a) && slices.Contains(l.batch.failed, c.key) // it failed among other work
 	}
 	return &landingPlan{head: head, result: a, trees: trees, verification: p}, nil
 }
@@ -582,6 +598,7 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 	if a.work[0].reverts == "" && l.hotfix == "" {
 		stop = l.overtake(ctx, head, tip, p.checks)
 	}
+	began := time.Now()
 	run := l.runLanding
 	if a.work[0].reverts != "" {
 		run = l.runChecks // it can land if others fail, so all of them have to finish
@@ -613,6 +630,12 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 		a.failed = f.checks
 		decision := l.batch.afterFailure(a, f.twice)
 		if decision.confirm {
+			if time.Since(began) > l.patience && l.canWait(a) {
+				a.failed, a.output = f.checks, tail(f.output)
+				a.why = explain(l.branch, head, f.checks, a.before) + unfinished(f.unfinished)
+				a.probe = l.tryAgain(ctx, a, tip, p.checks, f)
+				return nil, nil
+			}
 			// Nobody should have to look into a fluke.
 			fmt.Fprintf(l.out, "%s failed, making sure\n", short(a.work[0].SHA))
 			if trailers, f, err = l.confirm(ctx, tip, p.checks, f, note); err != nil {
@@ -659,24 +682,29 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 // confirm runs checks again that failed for some work. They go by themselves, since the
 // answer is known once one of them fails again. If they pass, so may the rest, which can
 // have been stopped because of them. It returns a failure only if that happened twice.
-func (l *lander) confirm(ctx context.Context, tip string, checks []plannedCheck, f *failure, note func(int, func(*CheckStatus))) ([]string, *failure, error) {
+func (t *Trib) confirm(ctx context.Context, tip string, checks []plannedCheck, f *failure, note func(int, func(*CheckStatus))) ([]string, *failure, error) {
 	for {
 		var failed []plannedCheck
 		var at []int
 		for i, c := range checks {
 			if slices.Contains(names(f.checks), c.name) {
+				c.second = true
 				failed, at = append(failed, c), append(at, i)
 			}
 		}
 		skipped := f.unfinished
-		_, err := l.runLanding(ctx, tip, failed, func(i int, change func(*CheckStatus)) { note(at[i], change) })
+		_, err := t.runLanding(ctx, tip, failed, func(i int, change func(*CheckStatus)) {
+			if note != nil {
+				note(at[i], change)
+			}
+		})
 		if errors.As(err, &f) {
 			f.unfinished = append(skipped, f.unfinished...)
 			return nil, f, nil
 		} else if err != nil {
 			return nil, nil, err
 		}
-		trailers, err := l.runLanding(ctx, tip, checks, note)
+		trailers, err := t.runLanding(ctx, tip, checks, note)
 		if err == nil {
 			return trailers, nil, nil
 		}
@@ -806,11 +834,12 @@ func explain(branch, head string, failed []plannedCheck, before []string) string
 	if len(before) > 0 {
 		why += fmt.Sprintf(", where %s %s", strings.Join(before, ", "), brokenAnyway)
 	}
-	return why
+	return why + overdue(failed)
 }
 
-// share writes down what a report changes, together with what is alongside.
-func (l *lander) share(ctx context.Context, report string, with git.Transaction) error {
+// share writes down what a report changes, together with what is alongside. If it must, a
+// report that is no longer for this trib watch to write keeps that from getting there.
+func (l *lander) share(ctx context.Context, report string, with git.Transaction, must bool) error {
 	if l.events == nil {
 		l.events = newRecorder(l.repo, l.branch)
 	}
@@ -824,6 +853,9 @@ func (l *lander) share(ctx context.Context, report string, with git.Transaction)
 			return Event{Kind: kind, Commit: q.SHA, Branch: q.Branch, Title: q.Title, By: q.Author}
 		})
 		events = changing(events, strings.TrimPrefix(protocol.Queue, protocol.Root)+l.branch, []byte(report))
+		for i := range events {
+			events[i].must = must
+		}
 	}
 	if err := l.events.flush(ctx, with, events...); err != nil {
 		return err
@@ -878,7 +910,7 @@ func (l *lander) publish(ctx context.Context) error {
 	if string(data) == l.published {
 		return nil
 	}
-	return l.share(ctx, string(data), nil)
+	return l.share(ctx, string(data), nil, false)
 }
 
 // tail keeps the end of a check's output, which is where most tools say what went
@@ -894,3 +926,11 @@ func tail(output string) string {
 type discard struct{}
 
 func (discard) Write(p []byte) (int, error) { return len(p), nil }
+
+// lasting returns the context for what goes on after a turn.
+func (l *lander) lasting(turn context.Context) context.Context {
+	if l.watching != nil {
+		return l.watching
+	}
+	return turn
+}

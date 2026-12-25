@@ -682,3 +682,39 @@ func TestAWorkerFinishesWhatItHas(t *testing.T) {
 	}
 	first()
 }
+
+// Git leaves its locks behind when it is killed.
+func TestAWorkerFinishesFetchingForAStoppedJob(t *testing.T) {
+	a, b := twoMachines(t)
+	_, address := pooled(t, b)
+	w := &workshop{Trib: a.Trib, base: address, password: testPassword}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	job := b.unpushed("true", "fast")
+	if err := w.get(ctx, &SentJob{Job: job.wire()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.repo.git("cat-file", "-e", job.Commit); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestALeftoverLockDoesNotFailJobs(t *testing.T) {
+	a, b := twoMachines(t)
+	_, address := pooled(t, b)
+	a.work("other", "other", "")
+	a.git("push", "-q", "origin", "other")
+	b.git("fetch", "-q", "origin")
+	lock := filepath.Join(a.repo.Dir, ".git/refs/remotes/origin/other.lock")
+	a.git("update-ref", "-d", "refs/remotes/origin/other")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(lock), 0o755), os.WriteFile(lock, nil, 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	w := &workshop{Trib: a.Trib, base: address, password: testPassword}
+	if err := w.get(t.Context(), &SentJob{Job: b.unpushed("true", "fast").wire()}); err != nil {
+		t.Error(err)
+	}
+	if !strings.Contains(a.out.String(), "not all branches") {
+		t.Errorf("the lock was no problem:\n%s", a.out)
+	}
+}

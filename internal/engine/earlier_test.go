@@ -340,3 +340,36 @@ func TestTakingBackPriorityIsForAllOfABranch(t *testing.T) {
 		}
 	}
 }
+
+func TestQueueScanKeepsItsTipsAcrossFetch(t *testing.T) {
+	a, b := twoMachines(t)
+	a.work("topic", "first", "")
+	a.handOver()
+	scan := func() queueScan {
+		t.Helper()
+		if err := b.repo.fetch(t.Context(), "main"); err != nil {
+			t.Fatal(err)
+		}
+		q, err := b.repo.scan("main", a.remoteMain())
+		if err != nil || len(q.requests) != 1 {
+			t.Fatalf("scan = %+v, %v", q, err)
+		}
+		return q
+	}
+	before := scan()
+	next := a.more("next")
+	a.git("push", "-q", "origin", "topic")
+	after := scan()
+	check := func(q queueScan, want string) {
+		t.Helper()
+		u, err := b.repo.indexTips("main", a.remoteMain(), q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if u.tips["topic"] != want || u.asks[before.requests[0].SHA] == "" {
+			t.Errorf("tips %v, requests %v, want topic at %s with first request", u.tips, u.asks, want)
+		}
+	}
+	check(before, before.requests[0].SHA)
+	check(after, next)
+}

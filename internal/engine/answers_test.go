@@ -175,3 +175,34 @@ func TestReportsAreStoredLikeGitWould(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveLiveAndSnapshotRevisions(t *testing.T) {
+	f := newFixture(t)
+	old := f.git("rev-parse", "HEAD")
+	refs, ok := f.repo.refs()
+	if !ok {
+		t.Fatal("missing snapshot")
+	}
+	frozen := f.repo
+	frozen.view = &refs
+	f.git("tag", "-a", "-m", "annotated", "old")
+	tag := f.git("rev-parse", "old")
+	f.git("commit", "--allow-empty", "-qm", "next")
+	next := f.git("rev-parse", "HEAD")
+	for _, name := range []string{"HEAD", "refs/heads/main"} {
+		for _, tc := range []struct {
+			repo Repo
+			want string
+		}{{frozen, old}, {f.repo, next}} {
+			if got, err := tc.repo.commit(name); err != nil || got != tc.want {
+				t.Errorf("%s = %s, %v, want %s", name, got, err, tc.want)
+			}
+		}
+	}
+	if got, err := f.repo.commit(tag); err != nil || got != old {
+		t.Errorf("annotated tag = %s, %v, want %s", got, err, old)
+	}
+	if _, err := f.repo.commit(f.git("rev-parse", "HEAD^{tree}")); err == nil {
+		t.Error("accepted a tree as a commit")
+	}
+}

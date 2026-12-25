@@ -22,6 +22,19 @@ func (d Directories) fileRefs() bool {
 // ReadRefs reads HEAD and loose and packed refs. A false result means
 // the caller must ask Git, including for reftable storage.
 func (d Directories) ReadRefs() (RefSnapshot, bool) {
+	return d.readRefs(nil)
+}
+
+// ListRefs avoids opening loose refs outside the requested namespaces.
+func (d Directories) ListRefs(under ...string) (string, bool) {
+	refs, ok := d.readRefs(under)
+	if !ok {
+		return "", false
+	}
+	return refs.List(under...), true
+}
+
+func (d Directories) readRefs(under []string) (RefSnapshot, bool) {
 	own, shared := d.Worktree, d.Common
 	if !d.fileRefs() {
 		return nil, false
@@ -39,27 +52,48 @@ func (d Directories) ReadRefs() (RefSnapshot, bool) {
 		}
 		return err
 	}
-	if read(filepath.Join(own, "HEAD"), "HEAD") != nil {
+	if (len(under) == 0 || overlaps("HEAD", under)) && read(filepath.Join(own, "HEAD"), "HEAD") != nil {
 		return nil, false
 	}
 	err := filepath.WalkDir(filepath.Join(shared, "refs"), func(path string, d fs.DirEntry, err error) error {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
-		if err != nil || d.IsDir() || strings.HasSuffix(path, ".lock") {
+		if err != nil || strings.HasSuffix(path, ".lock") {
 			return err
+		}
+		if d.IsDir() && len(under) == 0 {
+			return nil
+		}
+		relative, err := filepath.Rel(shared, path)
+		if err != nil {
+			return err
+		}
+		name := filepath.ToSlash(relative)
+		if len(under) > 0 && !overlaps(name, under) {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() {
+			return nil
 		}
 		if len(loose) > maxLoose {
 			return fs.ErrInvalid
 		}
-		name, err := filepath.Rel(shared, path)
-		if err != nil {
-			return err
-		}
-		return read(path, filepath.ToSlash(name))
+		return read(path, name)
 	})
 	if err != nil {
 		return nil, false
+	}
+	// A symbolic ref may point outside the directories we visited.
+	if len(under) > 0 {
+		for _, value := range loose {
+			if strings.HasPrefix(value, "ref: ") {
+				return d.ReadRefs()
+			}
+		}
 	}
 	// This comes last, because git writes it before it removes the files of refs that are
 	// in it from then on. A file wins if there is one.
@@ -70,6 +104,17 @@ func (d Directories) ReadRefs() (RefSnapshot, bool) {
 	all := maps.Collect(packedRefs(packed, ""))
 	maps.Copy(all, loose)
 	return all, true
+}
+
+// A directory can contain a requested prefix or lie below it.
+func overlaps(name string, under []string) bool {
+	for _, prefix := range under {
+		prefix = strings.TrimSuffix(prefix, "/")
+		if name == prefix || strings.HasPrefix(name, prefix+"/") || strings.HasPrefix(prefix, name+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // ReadRef looks up one fully qualified ref. A loose ref wins over a packed
@@ -114,4 +159,28 @@ func packedRefs(data, filter string) iter.Seq2[string, string] {
 			}
 		}
 	}
+}
+
+// ResolveRef handles an exact ref or the worktree's HEAD. Leave shorthand,
+// symbolic chains and ambiguous missing names to the snapshot resolver.
+func (d Directories) ResolveRef(name string) (Ref, string) {
+	if name == "HEAD" {
+		data, err := os.ReadFile(filepath.Join(d.Worktree, "HEAD"))
+		if err != nil {
+			return "", ""
+		}
+		value := strings.TrimSpace(string(data))
+		if IsID(value) && d.fileRefs() {
+			return "HEAD", value
+		}
+		target, ok := strings.CutPrefix(value, "ref: ")
+		if !ok {
+			return "", ""
+		}
+		name = target
+	}
+	if id, ok := d.ReadRef(Ref(name)); ok && id != "" {
+		return Ref(name), id
+	}
+	return "", ""
 }

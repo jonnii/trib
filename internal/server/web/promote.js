@@ -181,6 +181,15 @@ function decide(data, m) {
   return el("div", "decide", el("p", "", `${m.stage} will run ${to}${m.from ? ` instead of ${short(m.from)}` : ""}.`), press(`Yes, ${verb.toLowerCase()} it`.replace("go back to it", "go back"), "yes"), press("Not now", "no", "fold"));
 }
 
+// attested lists what whoever made the hotfixes that would go there answered to the project's questions.
+const attested = m => m.verification !== "hotfix" || m.back ? [] : (m.hotfixes ?? []).filter(f => f.attested?.answers?.length && m.changes.some(c => c.sha === f.sha));
+
+function answersOf(f, several) {
+  const { person, agent, answers } = f.attested, by = [agent?.name, person].filter(Boolean).join(" for ") || "whoever made it";
+  return el("div", "", el("p", "detail", `Answered by ${by}${several ? `, about “${f.title}”` : ""}`),
+    el("dl", "answers", ...answers.flatMap(a => [el("dt", "", a.question), el("dd", "", a.answer)])));
+}
+
 // view draws it all.
 export function view(data) {
   const m = looking.manifest, title = el("h2", "", `Promote ${m ? m.verification === "hotfix" ? "a hotfix " : `${data.branch.replace(/^origin\//, "")} ` : ""}to ${looking.stage}`);
@@ -208,6 +217,8 @@ export function view(data) {
   const relied = m.changes.filter(c => !c.gone && c.proof.length && c.proof.every(p => p.by === "commit")).length;
   const sums = [`${plural(m.changes.length, "change")}, ${plural(m.files, "file")}, +${m.added} −${m.cut}`,
     relied ? `${relied} rely on checks that whoever made them ran` : ""].filter(Boolean).join(". ");
+  // The answers have a place of their own, so they aren't said again in a line.
+  const told = attested(m), look = m.look.filter(l => !told.some(f => f.attested.answers.some(a => l.startsWith(`${a.question} Answer by `))));
   const busy = stage ? going(data, stage) : "", later = stage?.environment ? held(data, stage) : "";
   const p = stage && last(stage.environment);
   let follow = null;
@@ -223,7 +234,8 @@ export function view(data) {
     choice,
     m.changes.length ? el("p", "detail", `${sums}.`) : null,
     el("p", "detail", `This commit: ${proven(m.proof)}.`),
-    ...(m.look.length ? [el("h3", "part", "Worth a look"), el("ul", "look", ...m.look.map(l => el("li", "", l)))] : []),
+    ...(told.length ? [el("h3", "part", "About this hotfix"), ...told.map(f => answersOf(f, told.length > 1))] : []),
+    ...(look.length ? [el("h3", "part", "Worth a look"), el("ul", "look", ...look.map(l => el("li", "", l)))] : []),
     busy ? el("p", "why", busy, " ", follow) : null, error, decide(data, m),
     later ? el("p", "detail", `What is newer isn’t ready for ${m.stage}: ${later}.`) : null,
     ...(m.changes.length ? [el("h3", "part", m.back ? "It would take away" : "It would bring"), ...m.changes.map(change),

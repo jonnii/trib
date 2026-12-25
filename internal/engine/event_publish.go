@@ -30,12 +30,16 @@ func (l *eventLog) add(ctx context.Context, events []Event, with git.Transaction
 		if err := l.catchUp(); err != nil {
 			return err
 		}
-		p, err := l.preparePublication(ctx, events, with, reports)
+		mine, err := l.allowed(events)
+		if err != nil {
+			return err
+		}
+		p, err := l.preparePublication(ctx, mine, with, reports)
 		if err != nil {
 			return err
 		}
 		if len(p.tx) == 0 {
-			return nil
+			return l.remember(events)
 		}
 		if pushErr := l.pushPublication(ctx, p.tx, len(with) > 0); pushErr != nil {
 			retry, err := l.recoverPublication(ctx, p.tip, try, pushErr)
@@ -46,7 +50,10 @@ func (l *eventLog) add(ctx context.Context, events []Event, with git.Transaction
 				continue
 			}
 		}
-		return l.applyPublication(p)
+		if err := l.applyPublication(p); err != nil {
+			return err
+		}
+		return l.remember(events)
 	}
 }
 
@@ -76,9 +83,15 @@ func (l *eventLog) preparePublication(ctx context.Context, events []Event, with 
 		// It only gets there if nobody else wrote something in the meantime.
 		tx = append(tx, git.RefUpdate{Ref: git.Ref(l.ref), Old: l.tip, New: tip})
 	}
+	changed := map[string]bool{}
+	for _, e := range batch {
+		for name := range e.Changes {
+			changed[name] = true
+		}
+	}
 	for _, e := range events {
-		if e.about == "" {
-			continue
+		if e.about == "" || l.writer != nil && !changed[e.about] {
+			continue // or the ref says that already, and a newer one may have changed it since
 		}
 		ref := protocol.Root + e.about
 		if reports[ref] == "" {
@@ -140,6 +153,7 @@ func (l *eventLog) applyPublication(p *publication) error {
 			l.events, l.since = nil, 0 // the batch has them again
 		}
 		for _, e := range batch {
+			l.hear(e)
 			if e.Kind != Noted {
 				l.events = append(l.events, e.plain())
 			}

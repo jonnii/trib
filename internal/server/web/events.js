@@ -1,6 +1,6 @@
 // Lists what happened, newest first. trib says it in the same words as trib events does.
 import { view } from "./view.js";
-import { around, failedRun, headlineOf, noteOf, outcomeOf, runOf } from "./runs.js";
+import { around, aside, failedRun, headlineOf, noteOf, outcomeOf, runOf } from "./runs.js";
 import { clock as when, el, length, list, short } from "./words.js";
 
 // What is here is about the search in find, and about one piece of work, commit, stage or run if
@@ -91,7 +91,7 @@ const good = new Set(["work-landed", "stage-passed", "environment-changed", "lin
 
 const isBad = e => bad.has(e.kind) && !["postponed", "interrupted", "passed"].includes(e.state) || e.kind === "promotion-changed" && ["failed", "refused"].includes(e.state);
 const isGood = e => good.has(e.kind) || e.kind === "promotion-changed" && e.state === "done";
-const colorOf = e => isBad(e) ? "event bad" : isGood(e) ? "event good" : "event";
+const colorOf = e => isBad(e) ? "event bad" : isGood(e) ? `event good${e.kind === "stage-passed" ? " routine" : ""}` : "event";
 const isCheck = e => e.kind.startsWith("check-");
 
 function clock(e) {
@@ -109,12 +109,21 @@ const knot = () => {
   return n;
 };
 
+// said draws what happened like a line of work: what it is about, and below that who made it
+// and what became of it.
+function said(text, title, branch, by) {
+  const became = title && aside(text, title, branch);
+  if (!became) return el("span", "text", text);
+  return el("span", "text", el("span", "title", title), el("span", "detail said", [by, became, branch].filter(Boolean).join(" · ")));
+}
+const saidOf = e => said(e.text, e.title, e.branch, e.by);
+
 const gone = (e, spot) => spot?.n === e.n && !spot.found ? el("p", "detail", "That isn’t in the river any more.") : null;
 
 // line draws an event that stands alone. Those that are about something in the river can
 // be picked, to see where that is.
 function line(e, spot) {
-  const place = el(e.branch || e.commit ? "button" : "div", "", knot(), el("span", "text", e.text), clock(e));
+  const place = el(e.branch || e.commit ? "button" : "div", "", knot(), saidOf(e), clock(e));
   if (place.matches("button")) {
     place.type = "button";
     place.dataset.event = e.n;
@@ -200,7 +209,7 @@ function runEntry(it) {
     w.why ? el("p", "why", w.why) : null);
   const all = el("details", "steps", el("summary", "", `All ${it.steps.length} steps`), steps(it));
   all.dataset.key = `steps ${run.id}`;
-  const d = el("details", "run", el("summary", "", knot(), el("span", "text", headlineOf(run)), run.seconds != null ? el("span", "detail count", length(run.seconds)) : null, clock(it.steps[0])),
+  const d = el("details", "run", el("summary", "", knot(), said(headlineOf(run), several ? "" : run.work[0]?.title, "", run.work[0]?.by), run.seconds != null ? el("span", "detail count", length(run.seconds)) : null, clock(it.steps[0])),
     el("div", "what",
       run.work.length ? part(several ? `${run.work.length} pieces of work` : "Work", el("ul", "", ...run.work.map(work))) : null,
       run.checks.length ? part("Checks", el("ul", "checks", ...run.checks.map(mark))) : null,
@@ -219,7 +228,7 @@ function runEntry(it) {
 function entry(it, spot) {
   if (it.of?.startsWith("run ")) return runEntry(it);
   if (it.steps.length === 1) return line(it.steps[0], spot);
-  const now = standing(it), d = el("details", "", el("summary", "", knot(), el("span", "text", now.text), el("span", "detail count", `${it.steps.length} steps`), clock(it.steps[0])), steps(it));
+  const now = standing(it), d = el("details", "", el("summary", "", knot(), saidOf(now), el("span", "detail count", `${it.steps.length} steps`), clock(it.steps[0])), steps(it));
   d.dataset.key = `event ${it.of}`;
   d.dataset.event = now.n;
   return el("li", colorOf(now), d, ...notesOf(it.steps, now), gone(now, spot));

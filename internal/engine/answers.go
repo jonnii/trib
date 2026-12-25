@@ -7,7 +7,6 @@ import (
 	"sync"
 
 	"github.com/jonnii/trib/internal/git"
-	"github.com/jonnii/trib/internal/protocol"
 )
 
 // Starting git is most of what trib costs, and mostly to hear again what it already
@@ -121,12 +120,15 @@ func (r Repo) about(args []string) (about string, ok bool) {
 				under = append(under, arg)
 			}
 		}
-		refs, ok := r.refs()
-		if !ok || len(under) == 0 {
+		if len(under) == 0 {
+			return "", false
+		}
+		refs, ok := r.refList(under...)
+		if !ok {
 			return "", false
 		}
 		shallow, ok := r.shared("shallow")
-		return asked + refs.List(under...) + shallow, ok
+		return asked + refs + shallow, ok
 	case "cat-file":
 		if len(args) != 2 || args[0] != "blob" {
 			return "", false
@@ -140,7 +142,6 @@ func (r Repo) about(args []string) (about string, ok bool) {
 	default:
 		return "", false
 	}
-	var refs git.RefSnapshot
 	var said strings.Builder
 	said.WriteString(command)
 	found := false
@@ -174,12 +175,7 @@ func (r Repo) about(args []string) (about string, ok bool) {
 				said.WriteString(name + rest)
 				continue
 			}
-			if refs == nil {
-				if refs, ok = r.refs(); !ok {
-					return "", false
-				}
-			}
-			_, id := refs.Resolve(name)
+			_, id := r.resolve(name)
 			if id == "" {
 				return "", false
 			}
@@ -206,11 +202,7 @@ func (r Repo) read(args []string) (string, bool) {
 	}
 	name, rest := rev[:i], rev[i:]
 	if !isID(name) {
-		refs, ok := r.refs()
-		if !ok {
-			return "", false
-		}
-		_, name = refs.Resolve(name)
+		_, name = r.resolve(name)
 	}
 	kind, content, ok := r.object(name)
 	if !ok {
@@ -289,20 +281,38 @@ func (r Repo) refs() (git.RefSnapshot, bool) {
 	return dirs.ReadRefs()
 }
 
-// branchAt says whether a branch holds an id, here or in the copies of the remote's.
-func branchAt(r git.RefSnapshot, id string) bool {
-	for name, held := range r {
-		if held == id && (git.Ref(name).IsBranch() || strings.HasPrefix(name, protocol.Branches)) {
-			return true
+// resolve prefers the caller's snapshot. For live reads, most revisions
+// name just one file, even in a repository with thousands of branches.
+func (r Repo) resolve(name string) (git.Ref, string) {
+	if r.view != nil {
+		return r.view.Resolve(name)
+	}
+	if name == "HEAD" || strings.HasPrefix(name, "refs/") {
+		if dirs, ok := r.gitDirs(); ok {
+			if ref, id := dirs.ResolveRef(name); id != "" {
+				return ref, id
+			}
 		}
 	}
-	return false
+	refs, _ := r.refs()
+	return refs.Resolve(name)
+}
+
+func (r Repo) refList(under ...string) (string, bool) {
+	if r.view != nil {
+		return r.view.List(under...), true
+	}
+	dirs, ok := r.gitDirs()
+	if !ok {
+		return "", false
+	}
+	return dirs.ListRefs(under...)
 }
 
 // listRefs also supports repositories with other storage formats.
 func (r Repo) listRefs(under ...string) (string, error) {
-	if all, ok := r.refs(); ok {
-		return all.List(under...), nil
+	if list, ok := r.refList(under...); ok {
+		return list, nil
 	}
 	out, err := r.run(append([]string{"for-each-ref", "--format=%(objectname) %(refname)"}, under...)...)
 	if out != "" {

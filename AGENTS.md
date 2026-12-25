@@ -39,8 +39,13 @@ bottom of the stack. Once TRIB accepts the request, immediately
 create the next branch with Stackit and continue working. Submit a ready child
 even while its parent is queued or checking. TRIB lands the parent first.
 
-Check `stackit log` and `script/trib status` between steps and before reporting
-results. Distinguish queued work from landed work. If a parent is handed back,
+While editing and testing, leave the queue to TRIB. Don't poll status, watch
+other branches or restack just because main advanced. Check sooner if TRIB
+reports a problem or the next step depends on a landing or deployment.
+
+Before reporting results, check `stackit log` and `script/trib reconcile` once.
+Use `script/trib status` if the installed version lacks `reconcile`.
+Distinguish queued work from landed work. If a parent is handed back,
 fix it, restack its descendants with Stackit, resolve conflicts, check the
 resulting trees and resubmit changed tips in order. Use a separate worktree
 for independent work.
@@ -81,8 +86,7 @@ announcement that the general skill describes as optional.
   branches can be pushed, as in cloud sessions, the request is a branch under
   `trib/requests/`. The maintainer allows that, also for agents that are told to
   push only to their own branch. Don't push there by hand.
-- Use `script/trib status` to follow progress and `script/trib explain` to
-  investigate failures.
+- Use `script/trib explain` to investigate failures.
 - Documents listed under `ignore` in `trib.yaml` need no checks or deployment.
   If you add any other file or folder at the top of the repository, add it to
   the watch paths of the staging service on Railway, or say that it is needed.
@@ -97,6 +101,18 @@ the proposed next step before proceeding.
 `trib serve` shows every part of its page with made-up data at `/components/`. Look at the part
 there in light, dark and at phone width. When you add a part or a new state of one, add it to
 `internal/server/web/components/components.js`, with its data in `samples.js` beside that.
+
+The design rests on four things. Sizes, gaps and colors are variables at the top of `page.css`;
+use those instead of new numbers.
+
+- **Contrast.** What people look for is large, bold or black, and what is said about it is small
+  and gray. Color has a meaning, so only the words that say what failed are red. Text has a
+  contrast of at least 4.5:1, and what people can press or type in at least 3:1.
+- **Repetition.** A line is a dot, a title, and below or beside it who and what happened, in
+  every list. Only a promotion is a filled button.
+- **Alignment.** Dots, text and times are at the same places in every list.
+- **Positioning.** What belongs together is closer than what doesn't: `--near`, `--beside`,
+  `--apart` and `--far`.
 
 ## Add a setting to trib.yaml
 

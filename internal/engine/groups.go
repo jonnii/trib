@@ -107,7 +107,7 @@ func (g *groups) choose(head string, waiting []Request) (work []Request, err err
 	g.split = slices.DeleteFunc(g.split, func(part []string) bool { return len(part) == 0 })
 	if head == g.broken {
 		g.drop()
-		return g.report.apart(g.batch.choose(head, waiting)), nil
+		return g.report.apart(g.batch.choose(head, waiting, g.below)), nil
 	}
 	only := func(tips []string) []Request {
 		return slices.DeleteFunc(slices.Clone(waiting), func(q Request) bool { return !slices.Contains(tips, q.SHA) })
@@ -117,7 +117,7 @@ func (g *groups) choose(head string, waiting []Request) (work []Request, err err
 	switch {
 	case len(g.batch.cleared)+len(g.batch.suspects) > 0:
 		// Groups that passed don't pass together, so they land one after another.
-		work = g.report.apart(g.batch.choose(head, waiting))
+		work = g.report.apart(g.batch.choose(head, waiting, g.below))
 	case len(g.alone) > 0:
 		work = only(g.alone[:1])
 	default:
@@ -463,6 +463,7 @@ func (g *groups) beginOn(on *aheadOf, m merging, why *failure, run Run) error {
 	r := &group{tip: m.tip, ahead: on, attempt: &attempt{run: run, head: m.head, work: m.work, tree: m.tree()}, trees: m.trees, why: why, began: time.Now(), done: make(chan struct{})}
 	t := newTrib(g.repo, g.backend, g.out)
 	t.clean, t.live, t.inputs, t.history = g.clean, g.live, g.inputs, g.history.forGroup()
+	t.limits = g.limits
 	r.trib = t
 	commit := m.tip
 	var note func(int, func(*CheckStatus))

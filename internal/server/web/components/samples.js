@@ -32,6 +32,15 @@ export function snapshot(change = () => {}) {
   return data;
 }
 
+// answered is what the preview of a hotfix has if the project asks its maker something.
+export function answered(fix) {
+  const answers = [{ question: "What did people see?", answer: "Nobody could log in after 14:10." }, { question: "How did you try it?", answer: "Logged in on a copy of production, twice." }];
+  return { look: ["This is a hotfix, so it hasn’t been through staging.", ...answers.map(a => `${a.question} Answer by Claude for Kim, for ${fix.sha.slice(0, 8)}: ${a.answer}`)],
+    to: { ...fix, time: minutes(4) }, files: 1, added: 4, cut: 1, proof: [{ name: "test", by: "land" }],
+    changes: [{ ...fix, time: minutes(4), made: ["Claude", "Kim"], files: ["login/session.go"], added: 4, cut: 1, proof: [{ name: "test", by: "land" }] }],
+    hotfixes: [{ ...fix, attested: { person: "Kim", agent: { name: "Claude" }, answers } }] };
+}
+
 const checking = (stage, sha, ...running) => Object.assign(stage, { state: "checking", target: sha, checks: running });
 const running = (name, seconds) => ({ name, state: "running", started: ago(seconds) });
 const failing = (stage, sha, name) => Object.assign(stage, { state: "failed", target: sha, checks: stage.checks.map(c => ({ ...c, state: c.name === name ? "failed" : "passed" })) });
@@ -157,7 +166,7 @@ export const states = {
 // marks has one piece of work for each look that a dot can have.
 export const marks = [
   ["Not handed over", { state: "draft" }], ["Nothing new for over a day", { state: "draft", dormant: true }], ["For a person to approve", { state: "review" }],
-  ["Handed back", { state: "back" }], ["Failed, or conflicts", { state: "back", trouble: "test failed" }], ["Held, until something else lands", { state: "held" }],
+  ["Handed back", { state: "back" }], ["Failed, or conflicts", { state: "back", trouble: "test failed" }], ["Set aside, until nothing else is to blame", { state: "aside", trouble: "test failed" }], ["Held, until something else lands", { state: "held" }],
   ["Queued", { state: "ready" }], ["Being checked", { state: "checking" }], ["Put first", { state: "ready", first }], ["Hotfix", { state: "ready", mends: "hotfix" }],
   ["Hotfix that was put first", { state: "ready", mends: "hotfix", first }], ["1 of 3 checks passed", { state: "ready", ring: { passed: 1, of: 3 } }],
   ["All checks passed", { state: "ready", ring: { passed: 3, of: 3 } }], ["Up to 50 lines", { state: "ready", lines: 10 }], ["Up to 400 lines", { state: "ready", lines: 200 }], ["More lines", { state: "ready", lines: 900 }],
@@ -170,9 +179,9 @@ const newest = events => events.toSorted((a, b) => b.n - a.n);
 const landed = "0001".repeat(10);
 export const events = {
   single: newest([
-    event("work-dropped", 70, "dropped: Try a darker theme (old/theme)", { branch: "old/theme" }),
-    event("work-returned", 34, "handed back: Read stock from the new API (stock/api): test failed", { branch: "stock/api" }),
-    event("work-started", 21, "started: Pay with a phone (pay/wallet)", { branch: "pay/wallet" }),
+    event("work-dropped", 70, "dropped: Try a darker theme (old/theme)", { title: "Try a darker theme", by: "sam", branch: "old/theme" }),
+    event("work-returned", 34, "handed back: Read stock from the new API (stock/api): test failed", { title: "Read stock from the new API", by: "lee", branch: "stock/api" }),
+    event("work-started", 21, "started: Pay with a phone (pay/wallet)", { title: "Pay with a phone", by: "kim", branch: "pay/wallet" }),
     event("environment-changed", 12, "staging: runs 00010001 now", { commit: landed, stage: "staging" }),
     event("stage-failed", 4, "soak: 00010001 failed soak", { commit: landed, stage: "soak" })]),
   steps: newest([

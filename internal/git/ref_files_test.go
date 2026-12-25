@@ -32,6 +32,9 @@ func TestRefFilesLinkedWorktree(t *testing.T) {
 	if !ok || dirs.Worktree == dirs.Common {
 		t.Fatalf("linked directories = %+v, %v", dirs, ok)
 	}
+	if ref, id := dirs.ResolveRef("HEAD"); ref != "HEAD" || id != first {
+		t.Fatalf("detached HEAD = %q, %q", ref, id)
+	}
 	all, ok := dirs.ReadRefs()
 	if !ok || all["HEAD"] != first {
 		t.Fatalf("linked HEAD = %v, %v", all, ok)
@@ -65,7 +68,15 @@ func TestRefFilesFallback(t *testing.T) {
 			t.Errorf("expected fallback for %q", ref)
 		}
 	}
+	write("HEAD", "ref: refs/target")
+	id := strings.Repeat("b", 40)
+	write("packed-refs", id+" refs/target")
 	write("refs/alias", "invalid")
+	for _, name := range []string{"HEAD", "refs/target"} {
+		if ref, got := dirs.ResolveRef(name); ref != "refs/target" || got != id {
+			t.Errorf("resolve %s = %q, %q", name, ref, got)
+		}
+	}
 	if _, ok := dirs.ReadRefs(); ok {
 		t.Fatal("accepted invalid loose ref")
 	}
@@ -79,5 +90,33 @@ func TestRefFilesFallback(t *testing.T) {
 	}
 	if _, ok := dirs.ReadRef("refs/alias"); ok {
 		t.Fatal("accepted loose ref in reftable repo")
+	}
+}
+
+func TestListRefsSkipsUnrelatedFiles(t *testing.T) {
+	root := t.TempDir()
+	dirs := Directories{Worktree: root, Common: root}
+	id, old := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	write := func(name, value string) {
+		t.Helper()
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(value+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("packed-refs", old+" refs/heads/main\n"+old+" refs/tags/v1")
+	write("refs/heads/main", id)
+	write("refs/heads-old/bad", "invalid")
+	want := id + " refs/heads/main\n" + old + " refs/tags/v1\n"
+	if got, ok := dirs.ListRefs("refs/heads/", "refs/tags/v1"); !ok || got != want {
+		t.Fatalf("list = %q, %v, want %q", got, ok, want)
+	}
+	write("refs/heads-old/bad", id)
+	write("refs/remotes/origin/HEAD", "ref: refs/heads/main")
+	if got, ok := dirs.ListRefs("refs/remotes"); !ok || got != id+" refs/remotes/origin/HEAD\n" {
+		t.Fatalf("symbolic list = %q, %v", got, ok)
 	}
 }

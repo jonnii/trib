@@ -86,7 +86,7 @@ func (e edit) make(value any) (any, error) {
 		}
 		list, ok := value.([]any)
 		s := e.Splice
-		if !ok || s.From < 0 || s.Cut < 0 || s.From+s.Cut > len(list) {
+		if !ok || s.From < 0 || s.Cut < 0 || s.From > len(list)-s.Cut {
 			return nil, fmt.Errorf("an event changes a list that isn't there")
 		}
 		return append([]any{}, slices.Concat(list[:s.From], s.Add, list[s.From+s.Cut:])...), nil
@@ -108,7 +108,7 @@ func (e edit) make(value any) (any, error) {
 		return in, err
 	case []any:
 		i, ok := e.At[0].(float64) // as it is once it was written down
-		if !ok || i < 0 || int(i) >= len(in) {
+		if !ok || i < 0 || i >= float64(len(in)) || i != float64(int(i)) {
 			break
 		}
 		changed, err := rest.make(in[int(i)])

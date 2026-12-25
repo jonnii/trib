@@ -650,7 +650,8 @@ func TestReplacingRequestProtectsItFromCleanup(t *testing.T) {
 	a.git("commit", "--amend", "-qm", "withdraw")
 	a.git("push", "-q", "--force", "origin", "work")
 	b.queued()
-	_, stale, err := b.repo.scan("main", a.remoteMain())
+	scan, err := b.repo.scan("main", a.remoteMain())
+	stale := scan.stale
 	if err != nil || len(stale) != 1 {
 		t.Fatalf("stale requests = %v, %v", stale, err)
 	}

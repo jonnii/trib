@@ -81,6 +81,9 @@ func simulation(seed uint64) simOptions {
 		o.fixes, o.backs = draw("fixes", 4), draw("backs", 3)
 		o.rules = draw("rules", 2) == 0
 	}
+	if seed > 3 && draw("replaced", 2) == 0 {
+		o.handovers = 1 + draw("handovers", 3)
+	}
 	return o
 }
 
@@ -93,7 +96,7 @@ func simulate(t *testing.T, o simOptions) (w *world) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		w = &world{simOptions: o, t: t, minutes: &minutes, ctx: ctx, dir: dir, start: time.Now(),
-			seen: map[string]int{}, nth: map[string]int{}, codes: map[string]code{}, returned: map[string]Verdict{}, out: map[string]stays{}, racing: o.pushes}
+			seen: map[string]int{}, spoke: map[string]int{}, nth: map[string]int{}, codes: map[string]code{}, returned: map[string]Verdict{}, out: map[string]stays{}, racing: o.pushes}
 		for i := range o.outages {
 			from := time.Minute + time.Duration(pick(o.seed, "outage", i)%uint64(12*time.Minute))
 			w.outage = append(w.outage, outage{from, from + 30*time.Second + time.Duration(pick(o.seed, "lasts", i)%uint64(12*time.Minute))})
@@ -304,8 +307,26 @@ func (w *world) verdict(clients []*client, settled bool) {
 	// Main only ever grows, and trib never makes it worse.
 	last := line[0]
 	stages := w.stages()
+	before := "fast" // staging
+	if w.later {
+		before = "slow"
+	}
+	passed, runs := map[string]bool{}, "" // that stage, and what staging runs
 	for _, m := range w.moves {
 		tag, isTag := strings.CutPrefix(m.ref, "refs/tags/confidence/")
+		switch {
+		case m.ref == "refs/tags/env/staging":
+			runs = m.commit
+		case tag == before:
+			passed[m.commit] = true
+		case tag == "staging":
+			if !passed[m.commit] {
+				w.fail("confidence/staging was moved to %.8s, which hadn't passed %s", m.commit, before)
+			}
+			if runs != m.commit {
+				w.count("staging passes counted after it moved on")
+			}
+		}
 		switch {
 		case m.ref == "refs/heads/main":
 			if place[m.commit] == 0 {
