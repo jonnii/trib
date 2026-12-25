@@ -18,12 +18,25 @@ import (
 	"time"
 
 	"github.com/jonnii/trib/adapter"
+	"github.com/jonnii/trib/internal/engine"
 	"github.com/jonnii/trib/internal/host"
 )
+
+var connectorPasswords = []string{engine.PasswordVariable, engine.WorkPasswordVariable, engine.MetricsTokenVariable}
+
+const connectorSetting = adapter.PrivatePrefix + "TEST_CONNECTOR"
 
 // connector stands in for an adapter. What it keeps is a secret, and where the repository is.
 var connector = adapter.Connector{
 	Connect: func(_ context.Context, q adapter.ConnectRequest) (adapter.ConnectAnswer, error) {
+		for _, name := range connectorPasswords {
+			if _, found := os.LookupEnv(name); found {
+				return adapter.ConnectAnswer{}, errors.New("unexpected setting " + name)
+			}
+		}
+		if os.Getenv(connectorSetting) != "available" {
+			return adapter.ConnectAnswer{}, errors.New("missing connector setting")
+		}
 		return adapter.ConnectAnswer{Tool: "Forge", Action: "https://forge.example/new?state=" + q.State,
 			Fields: map[string]string{"back": q.Back, "hook": q.Hook, "odd": `"><script>`}}, nil
 	},
@@ -77,6 +90,10 @@ func private(t *testing.T, dir string) (url string) {
 }
 
 func TestAConnectionGetsIntoAPrivateRepository(t *testing.T) {
+	for _, name := range connectorPasswords {
+		t.Setenv(name, "host only")
+	}
+	t.Setenv(connectorSetting, "available")
 	dir, _ := project(t, "'true'")
 	at := private(t, dir)
 	h, srv := started(t)

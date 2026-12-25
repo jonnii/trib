@@ -1,9 +1,7 @@
 package engine
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -13,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jonnii/trib/adapter"
+	"github.com/jonnii/trib/internal/adapterexec"
 )
 
 // adapterTimeout is how long an adapter gets to answer. Landing waits for it.
@@ -33,44 +32,29 @@ func (r Repo) askAdapter(ctx context.Context, program string, question any, answ
 
 // askSlowly is askAdapter for a question that can take longer.
 func (r Repo) askSlowly(ctx context.Context, limit time.Duration, program string, question any, answer adapter.Answer, env ...string) error {
-	input, err := json.Marshal(question)
-	if err != nil {
-		return err
-	}
-	said, err := r.runAdapter(ctx, limit, program, input, append(adapterEnv(), env...))
-	if err != nil {
-		return err
-	}
-	if err := adapter.Read(said, answer); err != nil {
-		return fmt.Errorf("%s gave an answer that isn't right: %w", program, err)
-	}
-	return nil
+	return adapterexec.Ask(program, question, answer, func(input []byte) ([]byte, error) {
+		return r.runAdapter(ctx, limit, program, input, append(adapterEnv(), env...))
+	})
 }
 
 // runAdapter returns what an adapter prints, if it says that this is an answer. env is what
 // it gets besides what any program here does.
 func (r Repo) runAdapter(ctx context.Context, limit time.Duration, program string, input []byte, env []string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, limit)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, program)
-	cmd.Dir, cmd.Env = r.Dir, append(cleanEnv(), env...)
-	cmd.Stdin = bytes.NewReader(input)
-	cmd.WaitDelay = time.Second
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := runProgram(cmd); err != nil {
-		if errors.Is(err, exec.ErrNotFound) {
-			return nil, fmt.Errorf("%s %w", program, errNotInstalled)
-		}
-		if ctx.Err() == context.DeadlineExceeded {
-			return nil, fmt.Errorf("%s didn't answer within %s", program, limit)
-		}
-		if said := strings.TrimSpace(stderr.String()); said != "" {
-			return nil, errors.New(tail(said))
-		}
-		return nil, fmt.Errorf("%s: %w", program, err)
+	command := adapterexec.Command{Program: program, Dir: r.Dir, Env: append(cleanEnv(), env...), Limit: limit}
+	said, failure := command.Run(ctx, input, runProgram)
+	if failure == nil {
+		return said, nil
 	}
-	return stdout.Bytes(), nil
+	if errors.Is(failure.Err, exec.ErrNotFound) {
+		return nil, fmt.Errorf("%s %w", program, errNotInstalled)
+	}
+	if failure.TimedOut {
+		return nil, fmt.Errorf("%s didn't answer within %s", program, limit)
+	}
+	if failure.Stderr != "" {
+		return nil, errors.New(tail(failure.Stderr))
+	}
+	return nil, fmt.Errorf("%s: %w", program, failure.Err)
 }
 
 // adapterEnv is the part of the environment that only adapters get.
