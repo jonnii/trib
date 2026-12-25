@@ -85,6 +85,7 @@ func TestWhatAMergeToolSettledStillHasToPass(t *testing.T) {
 }
 
 func TestConflictsThatStay(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, more, answer string
 		why                string // part of the reason, besides the conflict

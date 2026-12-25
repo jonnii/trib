@@ -62,10 +62,6 @@ func TestMetrics(t *testing.T) {
 	get(page, "/metrics", "", 401)
 	get(page, "/metrics", "bad", 401)
 	get(page, "/status.json", token, 401)
-	// trib profile has these at a socket, for the one who runs trib. The package that
-	// answers there adds them to Go's default server too, which the page isn't.
-	get(page, "/debug/pprof/heap", "", 401)
-	get(page, "/debug/pprof/heap", "basic", 404)
 	const news = "test-only-news-secret"
 	agents := handler(t.Context(), tr, "main", "password", map[string]string{engine.ChangesPath: news}, false, nil)
 	get(agents, engine.ChangesPath+"?on=other", news, 404)
@@ -73,6 +69,10 @@ func TestMetrics(t *testing.T) {
 	for _, path := range []string{"/metrics", "/status.json", "/live", engine.OutputPath + "?tape=x"} {
 		get(agents, path, news, 401)
 	}
+	// trib profile has these at a socket, for the one who runs trib. The package that
+	// answers there adds them to Go's default server too, which the page isn't.
+	get(page, "/debug/pprof/heap", "", 401)
+	get(page, "/debug/pprof/heap", "basic", 404)
 	get(Handler(t.Context(), tr, "missing", "password"), "/metrics", "basic", 503)
 	for _, auth := range []string{"basic", token} {
 		body := get(page, "/metrics", auth, 200)

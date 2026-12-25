@@ -173,6 +173,33 @@ func TestWhatIsPutFirstBringsWhatItBuildsOn(t *testing.T) {
 	a.wantLanded("bottom top other")
 }
 
+func TestOnlyExplicitPriorityIsRemembered(t *testing.T) {
+	u := &unlanded{
+		tips:    map[string]string{"bottom": "1", "top": "2"},
+		parents: map[string][]string{"1": nil, "2": {"1"}},
+		below:   map[string]map[string]bool{},
+	}
+	now := time.Now()
+	q := []Request{
+		{Branch: "bottom", SHA: "1"},
+		{Branch: "top", SHA: "2", asksFirst: &First{By: "Ann", Time: now}},
+	}
+	l := &lander{report: QueueReport{Returned: []Verdict{{Request: q[1].id()}}}}
+	l.line(u, q)
+	if f := l.first["bottom"]; f.For != "top" || f.By != "Ann" || f.Away != nil {
+		t.Errorf("inherited priority = %+v", f)
+	}
+	if f := l.report.First["top"]; len(l.report.First) != 1 || f.For != "" || f.By != "Ann" || f.Away == nil {
+		t.Errorf("remembered priority = %+v", l.report.First)
+	}
+
+	q[1].asksFirst = &First{Time: now.Add(time.Second)}
+	l.line(u, q)
+	if len(l.first) != 0 || len(l.report.First) != 0 {
+		t.Errorf("after taking back priority, first = %+v, remembered = %+v", l.first, l.report.First)
+	}
+}
+
 func TestPuttingWorkFirstCanBeTakenBack(t *testing.T) {
 	a, b := twoMachines(t)
 	a.work("one", "one", "")

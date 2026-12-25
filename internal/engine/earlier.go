@@ -3,8 +3,6 @@ package engine
 import (
 	"slices"
 	"strings"
-
-	"github.com/jonnii/trib/internal/protocol"
 )
 
 // Whoever hands work over can go on with the same branch. What they handed over then
@@ -127,16 +125,16 @@ func (p *Pulls) has(branch string) bool {
 
 // staysInLine lists what was handed over from a branch and still goes ahead of a newer
 // commit there. Handing that over takes the place of the rest.
-func (r Repo) staysInLine(target, branch, head, ref string) (stays []marker, err error) {
-	if goOn, err := r.leavesInLine(target); err != nil || !goOn || isHotfixBranch(target) {
+func (r Repo) staysInLine(state *submissionState, branch, head, ref string) (stays []marker, err error) {
+	if goOn, err := state.leavesInLine(); err != nil || !goOn || isHotfixBranch(string(state.target)) {
 		return nil, err
 	}
-	markers, err := r.markers(target)
+	markers, err := state.markers()
 	if err != nil {
 		return nil, err
 	}
-	var rep QueueReport
-	if err := r.readReport(protocol.Queue+target, &rep); err != nil {
+	rep, err := state.report()
+	if err != nil {
 		return nil, err
 	}
 	if rep.Pulls.has(branch) {

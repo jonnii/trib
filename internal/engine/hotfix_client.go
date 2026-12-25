@@ -65,9 +65,9 @@ func (t *Trib) LandHotfix(ctx context.Context, main, stage string, opts HotfixOp
 			trailers = append(trailers, line+"\n")
 		}
 	}
-	request, err := t.submit(ctx, submission{
+	request, err := t.submit(ctx, t.repo.submissionState(target), submission{
 		Head: git.CommitID(head), Base: git.Revision(base),
-		Branch: git.BranchName(branch), Target: git.BranchName(target), Title: opts.Title, Anew: fresh,
+		Branch: git.BranchName(branch), Title: opts.Title, Anew: fresh,
 	}, trailers...)
 	if err != nil {
 		return err

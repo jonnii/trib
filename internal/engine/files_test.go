@@ -412,3 +412,47 @@ func TestOnlyJobsNeedFilteredCommits(t *testing.T) {
 		t.Fatal("repeated job recreated its checkout commit", err)
 	}
 }
+
+func TestReuseSelectedFilesAcrossTrees(t *testing.T) {
+	for pattern, reads := range map[string]int{"web": 1, "web/**": 3} {
+		t.Run(pattern, func(t *testing.T) {
+			f := newFixture(t)
+			f.withParts(parts)
+			c := plannedCheck{name: "web", Files: []string{pattern}}
+			selectTree := func() (string, int) {
+				t.Helper()
+				head := f.git("rev-parse", "HEAD")
+				if _, err := f.repo.tree(head); err != nil {
+					t.Fatal(err)
+				}
+				before := gitRuns(f.repo.Dir)
+				in, err := f.input(c, head)
+				if err != nil || !in.only || in.tree == "" {
+					t.Fatal(in, err)
+				}
+				return in.tree, gitRuns(f.repo.Dir) - before
+			}
+			original, _ := selectTree()
+			f.write("api/b", "unrelated")
+			f.git("commit", "-qm", "other part")
+			if tree, runs := selectTree(); tree != original || runs != reads {
+				t.Fatalf("got %s in %d commands, want %s in %d reads", tree, runs, original, reads)
+			}
+			f.inputs.since = time.Now().Add(-inputTTL)
+			if tree, runs := selectTree(); tree != original || runs != reads+2 {
+				t.Fatalf("after expiry got %s in %d commands, want %s in %d", tree, runs, original, reads+2)
+			}
+			f.write(".gitattributes", "web/* text")
+			f.git("commit", "-qm", "metadata")
+			metadata, _ := selectTree()
+			if metadata == original {
+				t.Fatal("ignored parent attributes")
+			}
+			f.write("web/a", "changed")
+			f.git("commit", "-qm", "source")
+			if tree, _ := selectTree(); tree == metadata {
+				t.Fatal("ignored selected file change")
+			}
+		})
+	}
+}

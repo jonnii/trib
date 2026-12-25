@@ -44,6 +44,7 @@ func (f *fixture) landStack(action StackAction) error {
 
 // A tool can make one pull request of the whole stack, as Stackit does.
 func TestLandingACombinedStack(t *testing.T) {
+	t.Parallel()
 	for _, action := range []StackAction{StackAbort, StackSubmit} {
 		abort := action == StackAbort
 		t.Run(map[bool]string{true: "abort", false: "finalize"}[abort], func(t *testing.T) {

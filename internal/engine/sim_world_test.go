@@ -710,6 +710,43 @@ func readCode(dir string) (code, error) {
 	return c, nil
 }
 
+// The run ID goes into the landing commit, whose ID determines later
+// check durations and failures. Keep each watcher's queues independent.
+func (p *party) nextRunID(branch string) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	key := fmt.Sprintf("run %d %s", p.number, branch)
+	p.nth[key]++
+	return fmt.Sprintf("%012x", pick(p.seed, key, " ", p.nth[key])&0xffffffffffff)
+}
+
+func TestSimulationRunIDs(t *testing.T) {
+	replay := func(extra bool) []string {
+		w := &world{simOptions: simulation(2), nth: map[string]int{}}
+		var ids []string
+		for n := range 2 {
+			p := &party{world: w, number: n}
+			watcher := &Trib{nextRunID: p.nextRunID}
+			main := lander{Trib: watcher, branch: "main"}
+			fix := lander{Trib: watcher.watchTask(nil), branch: hotfixBranch("production")}
+			ids = append(ids, main.newRun("", "base").ID)
+			if extra {
+				main.newRun("", "base")
+			}
+			ids = append(ids, fix.newRun("", "base").ID, fix.newRun("", "base").ID)
+		}
+		return ids
+	}
+	ids := replay(false)
+	if again := replay(true); !slices.Equal(ids, again) {
+		t.Fatalf("unrelated runs changed the replay: %v vs %v", ids, again)
+	}
+	slices.Sort(ids)
+	if len(slices.Compact(ids)) != len(ids) {
+		t.Fatalf("duplicate run IDs: %v", ids)
+	}
+}
+
 // watch keeps a watcher running until the simulation is over. It stops now and then,
 // sometimes in the worst moment, and comes back a while later.
 func (w *world) watch() {
@@ -739,6 +776,7 @@ func (w *world) watch() {
 		ctx, cancel := context.WithCancel(w.ctx)
 		p.die = cancel
 		t := newTrib(p.repo, simBackend{party: p}, &voice{world: w, who: "watcher"})
+		t.nextRunID = p.nextRunID
 		if w.chance(50, "drain", n) {
 			t.drain = 20 * time.Second // as in production
 		}

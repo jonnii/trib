@@ -48,21 +48,22 @@ func (t *Trib) Land(ctx context.Context, target string, opts LandOptions) error 
 	if err != nil {
 		return err
 	}
-	if err := t.checkLanding(head, ref, target); err != nil {
+	state := t.repo.submissionState(target)
+	if err := t.checkLanding(head, ref, state); err != nil {
 		return err
 	}
-	t.tellCameBack(t.out, target, branch)
+	t.tellCameBack(t.out, state, branch)
 	if !opts.Again && opts.Title == "" {
-		if _, back, err := t.repo.requestStatus(target, branch, head); err != nil {
+		if _, back, err := state.requestStatus(branch, head); err != nil {
 			return err
 		} else if back {
 			_, err := t.answer(ctx, target, branch, head, newLandProgress(io.Discard), true)
 			return err
 		}
 	}
-	head, err = t.submit(ctx, submission{
+	head, err = t.submit(ctx, state, submission{
 		Head: git.CommitID(head), Base: git.Revision(ref),
-		Branch: git.BranchName(branch), Target: git.BranchName(target), Title: opts.Title, Warn: true,
+		Branch: git.BranchName(branch), Title: opts.Title, Warn: true,
 	})
 	if err != nil {
 		return err
@@ -75,7 +76,8 @@ func (t *Trib) Land(ctx context.Context, target string, opts LandOptions) error 
 	return t.await(ctx, target, branch, head, wait.Interval)
 }
 
-func (t *Trib) checkLanding(head, ref, target string) error {
+func (t *Trib) checkLanding(head, ref string, state *submissionState) error {
+	target := string(state.target)
 	if merge, err := t.repo.lost(head, ref); err != nil {
 		return err
 	} else if merge != "" {
@@ -85,8 +87,8 @@ func (t *Trib) checkLanding(head, ref, target string) error {
 	if s, err := t.repo.quarantined(head, ref); err != nil {
 		return err
 	} else if s != "" {
-		var rep QueueReport
-		if err := t.repo.readReport(protocol.Queue+target, &rep); err != nil {
+		rep, err := state.report()
+		if err != nil {
 			return err
 		}
 		if rep.Quarantine.open() && !rep.Quarantine.keeps(s) {
@@ -183,23 +185,14 @@ func (t *Trib) answer(ctx context.Context, target, branch, request string, progr
 		if mine.Log != "" {
 			fmt.Fprintf(t.out, "\n%s\n\n", strings.TrimSpace(mine.Log))
 		}
-		if mine.consolidated() {
-			fmt.Fprintln(t.out, "Use trib land --stack to retry or trib land --stack --abort to withdraw before changing the stack.")
-			return true, ErrReturned
-		}
-		fmt.Fprintf(t.out, "Fix it on %s, commit, and hand it over again. %s is up to date here if you need to merge it.\n", branch, t.repo.at(target))
-		if !isHotfixBranch(target) {
-			fmt.Fprintln(t.out, "To try the same commits once more, run trib land -again.")
+		if mine.Next != "" {
+			fmt.Fprintln(t.out, mine.Next)
 		}
 		return true, ErrReturned
 	case q.Error != "":
 		say("nothing can land right now: " + q.Error)
-	case mine.State == "held" && mine.BlockedBy != "" && mine.Next != "":
+	case mine.State == "held" && mine.Next != "":
 		say("waiting: " + mine.Why + "\n" + mine.Next)
-	case mine.State == "held" && mine.consolidated():
-		say("waiting: " + mine.Why)
-	case mine.State == "held" && mine.Pull != nil && (mine.Pull.State == "review" || mine.Pull.State == "changed"):
-		say("waiting: " + mine.Why + "\nonce it is approved, it lands by itself, so nobody has to wait here")
 	case q.Stopped != nil && mine.State != "checking":
 		say("your work stays queued, but " + q.Stopped.String())
 	case mine.State == "held" && len(mine.Checks) > 0:

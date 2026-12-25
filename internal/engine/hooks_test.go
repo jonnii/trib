@@ -45,48 +45,52 @@ func events(told []HookInput) (names []string) {
 func TestHooksHearWhatHappensOnce(t *testing.T) {
 	a, b := twoMachines(t)
 	told := hooked(t, a, b)
-	stop := b.watch()
-	eventually(t, "main is verified", func() bool { return b.verified("fast") })
-	a.pushAll("x", "broken", "y")
-	culprit := a.git("rev-parse", "main~1")
-	eventually(t, "the culprit is known", func() bool { return slices.Equal(events(told()), []string{"blamed", "broken"}) })
-	for _, in := range told() {
-		if in.Version != 1 || in.Branch != "origin/main" || in.Break.Kind != "broken" || !strings.Contains(in.Break.Output, "it is broken") || len(in.Break.Reproduce) == 0 {
-			t.Errorf("told %+v", in)
+	onFakeClock(t, func(t *testing.T) {
+		stop := b.watch()
+		eventually(t, "main is verified", func() bool { return b.verified("fast") })
+		a.pushAll("x", "broken", "y")
+		culprit := a.git("rev-parse", "main~1")
+		eventually(t, "the culprit is known", func() bool { return slices.Equal(events(told()), []string{"blamed", "broken"}) })
+		for _, in := range told() {
+			if in.Version != 1 || in.Branch != "origin/main" || in.Break.Kind != "broken" || !strings.Contains(in.Break.Output, "it is broken") || len(in.Break.Reproduce) == 0 {
+				t.Errorf("told %+v", in)
+			}
+			if in.Event == "blamed" && in.Break.Culprit != culprit {
+				t.Errorf("blamed %s, want %s", in.Break.Culprit, culprit)
+			}
 		}
-		if in.Event == "blamed" && in.Break.Culprit != culprit {
-			t.Errorf("blamed %s, want %s", in.Break.Culprit, culprit)
+		stop()
+		// Another process doesn't repeat what was there before it.
+		stop = b.watch()
+		a.work("work", "broken", "again\n")
+		a.git("switch", "-q", "main")
+		a.git("rm", "-q", "broken")
+		a.git("commit", "-q", "-m", "mend it")
+		a.git("push", "-q", "origin", "main")
+		eventually(t, "it is mended", func() bool { return slices.Contains(events(told()), "mended") })
+		a.git("switch", "-q", "-c", "worse", "origin/main")
+		a.write("broken", "")
+		a.git("commit", "-q", "-m", "break it")
+		a.handOver()
+		eventually(t, "the work is handed back", func() bool { return slices.Contains(events(told()), "handed-back") })
+		stop()
+		if got := events(told()); !slices.Equal(got, []string{"blamed", "broken", "handed-back", "mended"}) {
+			t.Errorf("told of %v", got)
 		}
-	}
-	stop()
-	// Another process doesn't repeat what was there before it.
-	stop = b.watch()
-	a.work("work", "broken", "again\n")
-	a.git("switch", "-q", "main")
-	a.git("rm", "-q", "broken")
-	a.git("commit", "-q", "-m", "mend it")
-	a.git("push", "-q", "origin", "main")
-	eventually(t, "it is mended", func() bool { return slices.Contains(events(told()), "mended") })
-	a.git("switch", "-q", "-c", "worse", "origin/main")
-	a.write("broken", "")
-	a.git("commit", "-q", "-m", "break it")
-	a.handOver()
-	eventually(t, "the work is handed back", func() bool { return slices.Contains(events(told()), "handed-back") })
-	stop()
-	if got := events(told()); !slices.Equal(got, []string{"blamed", "broken", "handed-back", "mended"}) {
-		t.Errorf("told of %v", got)
-	}
+	}, a, b)
 }
 
 func TestHooksHearWhatWasTakenOut(t *testing.T) {
 	a, b := twoMachines(t)
 	b.reverts = true
 	told := hooked(t, a, b)
-	stop := b.watch()
-	defer stop()
-	eventually(t, "main is verified", func() bool { return b.verified("fast") })
-	a.pushAll("broken")
-	eventually(t, "it is taken out", func() bool { return slices.Contains(events(told()), "taken-out") })
+	onFakeClock(t, func(t *testing.T) {
+		stop := b.watch()
+		defer stop()
+		eventually(t, "main is verified", func() bool { return b.verified("fast") })
+		a.pushAll("broken")
+		eventually(t, "it is taken out", func() bool { return slices.Contains(events(told()), "taken-out") })
+	}, a, b)
 }
 
 func TestSlowAndMissingHooksDoNotHoldUpLanding(t *testing.T) {

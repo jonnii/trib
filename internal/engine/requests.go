@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jonnii/trib/adapter"
@@ -95,10 +96,34 @@ func requestFor(markers []marker, branch, head string) (marker, bool) {
 	return markers[i], true
 }
 
+// submissionState shares the refs read after a sync. Each ref is read only
+// when needed. After another fetch, start with a fresh state.
+type submissionState struct {
+	target  git.BranchName
+	markers func() ([]marker, error)
+	report  func() (*QueueReport, error)
+	worker  func() (*Worker, error)
+}
+
+func (r Repo) submissionState(target string) *submissionState {
+	return &submissionState{
+		target:  git.BranchName(target),
+		markers: sync.OnceValues(func() ([]marker, error) { return r.markers(target) }),
+		report: sync.OnceValues(func() (*QueueReport, error) {
+			var rep QueueReport
+			return &rep, r.readReport(protocol.Queue+target, &rep)
+		}),
+		worker: sync.OnceValues(func() (*Worker, error) {
+			var w Worker
+			return &w, r.readReport(protocol.Workers+target, &w)
+		}),
+	}
+}
+
 // requestStatus finds the latest marker for this tip and whether that
 // attempt was handed back. A retry of the same commit has a new marker.
-func (r Repo) requestStatus(target, branch, head string) (marker, bool, error) {
-	markers, err := r.markers(target)
+func (s *submissionState) requestStatus(branch, head string) (marker, bool, error) {
+	markers, err := s.markers()
 	if err != nil {
 		return marker{}, false, err
 	}
@@ -106,16 +131,16 @@ func (r Repo) requestStatus(target, branch, head string) (marker, bool, error) {
 	if !ok {
 		return marker{}, false, nil
 	}
-	var rep QueueReport
-	if err := r.readReport(protocol.Queue+target, &rep); err != nil {
+	rep, err := s.report()
+	if err != nil {
 		return marker{}, false, err
 	}
-	return m, verdict(rep.Returned, RequestID(m.id)) != nil, nil
+	return m, rep.returned(RequestID(m.id)) != nil, nil
 }
 
 // pending also checks that the branch still has the submitted tip.
-func (r Repo) pending(target, branch, head string) (marker, bool, error) {
-	m, returned, err := r.requestStatus(target, branch, head)
+func (r Repo) pending(s *submissionState, branch, head string) (marker, bool, error) {
+	m, returned, err := s.requestStatus(branch, head)
 	if err != nil || m.id == "" || returned {
 		return m, false, err
 	}
@@ -124,27 +149,26 @@ func (r Repo) pending(target, branch, head string) (marker, bool, error) {
 }
 
 // leavesInLine says whether the worker leaves work in line while its branch goes on.
-func (r Repo) leavesInLine(target string) (bool, error) {
-	var w Worker
-	err := r.readReport(protocol.Workers+target, &w)
+func (s *submissionState) leavesInLine() (bool, error) {
+	w, err := s.worker()
 	return slices.Contains(w.Capabilities, goesOn), err
 }
 
 // A submission names the work and where it should land. Base can be a
 // tracking ref or the commit currently deployed for a hotfix.
 type submission struct {
-	Head           git.CommitID
-	Base           git.Revision
-	Branch, Target git.BranchName
-	Title          string
-	Warn           bool // about conflicts, before handing it over
-	Anew           bool // even if it is in line, because the trailers are new
+	Head   git.CommitID
+	Base   git.Revision
+	Branch git.BranchName
+	Title  string
+	Warn   bool // about conflicts, before handing it over
+	Anew   bool // even if it is in line, because the trailers are new
 }
 
 // submit returns the tip to watch, which may be earlier than a new announcement.
-func (t *Trib) submit(ctx context.Context, s submission, trailers ...string) (string, error) {
+func (t *Trib) submit(ctx context.Context, state *submissionState, s submission, trailers ...string) (string, error) {
 	head, ref := string(s.Head), string(s.Base)
-	branch, target, title := string(s.Branch), string(s.Target), s.Title
+	branch, target, title := string(s.Branch), string(state.target), s.Title
 	if landed, err := t.repo.contains(ref, head); err != nil || landed {
 		return head, err
 	}
@@ -156,7 +180,7 @@ func (t *Trib) submit(ctx context.Context, s submission, trailers ...string) (st
 	if i < 0 {
 		return "", fmt.Errorf("there is nothing on this branch to land yet; commit something first, or run trib drop if there won't be anything")
 	}
-	keep, err := t.repo.staysInLine(target, branch, head, ref)
+	keep, err := t.repo.staysInLine(state, branch, head, ref)
 	if err != nil {
 		return head, err
 	}
@@ -165,7 +189,7 @@ func (t *Trib) submit(ctx context.Context, s submission, trailers ...string) (st
 			return m.head, nil // what came after it only says something about the work
 		}
 	}
-	m, pending, err := t.repo.pending(target, branch, head)
+	m, pending, err := t.repo.pending(state, branch, head)
 	if err != nil {
 		return head, err
 	}
