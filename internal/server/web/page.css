@@ -378,17 +378,18 @@ body { font-variant-numeric: tabular-nums; }
 .place.busy { --c: var(--level, var(--water)); border-color: var(--c); background: repeating-linear-gradient(135deg, var(--c) 0 2px, var(--ground) 2px 4.25px); }
 .trouble.detail, .why.trouble { color: var(--bad); }
 
-/* Work that builds on each other is joined, like the dots of the river. */
-.stack { position: relative; margin: .375rem 0 .75rem; }
-.stack h4 { margin: 0; padding: .25rem 0 0 1.75rem; font-size: var(--small); }
-.stack .piece { position: relative; }
-.stack .piece::before { content: ""; position: absolute; left: 8.5px; top: 0; bottom: 0; width: 2px; background: var(--hollow); }
-.stack h4 + .piece::before { top: calc(var(--pad) + .68rem); }
-.stack .piece:last-child::before { bottom: auto; height: calc(var(--pad) + .68rem); }
-.stack .dot { background-color: var(--ground); }
-.stack .dot:not(.draft, .held, .closed) { background-color: var(--c); }
+/* A stack is one thing in a list: how far it has got as a bar, then each step with its number. */
+.stack { margin: .375rem 0 .75rem; }
+.steps { display: flex; gap: 4px; margin: .125rem 0 .25rem var(--indent); }
+.steps i { flex: 1; height: 8px; border-radius: 4px; background: var(--hollow); }
+.steps :is(.checking, .ready) { background: var(--water); }
+.steps .holds { background: var(--ink); }
+.steps .trouble { background: var(--bad); }
+.steps .draft { background: var(--bed); box-shadow: inset 0 0 0 1.5px var(--hollow); }
+.step { padding-left: 5.5px; color: var(--quiet); font-size: var(--small); }
+.later > summary > .title { color: var(--quiet); }
+.stack a.time { color: var(--link); font-weight: 600; text-decoration: none; }
 .piece.member > * { margin-left: 0; }
-.piece.member > .dot { margin-left: 4.5px; }
 .stack > details:not(.piece) > summary { margin-left: var(--indent); }
 .fold:is(:disabled, [aria-disabled=true]) { color: var(--quiet); cursor: default; }
 @media (max-width: 899px) { :root { --far: 1.75rem; } }

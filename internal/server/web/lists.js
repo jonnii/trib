@@ -35,14 +35,14 @@ export const isWeb = url => /^https?:\/\//.test(url);
 // to say about each.
 const apart = group => group.every(p => p.state === "draft" && !p.pull);
 
-// brief is what a line says beside the title.
-function brief(p) {
+// brief is what a line says beside the title. Of a step it leaves out what its section says.
+function brief(p, step) {
   if (p.madeWay || p.putFirst) return [p.mends, p.madeWay || p.putFirst, p.madeWay ? "" : p.trouble].filter(Boolean).join(" · ");
   if (p.mends) return [p.mends, p.trouble || p.why || (p.state === "draft" ? p.commits ? plural(p.commits) : "no commits yet" : "")].filter(Boolean).join(" · ");
   if (p.state === "aside") return `finding out why ${p.trouble}`;
   if (p.state === "checking" && p.trouble) return p.trouble;
   if (p.restack) return "needs restacking";
-  if (p.group && !p.trouble && !apart(p.group)) return [p.pull ? `#${p.pull.number}` : "", standing(p)].filter(Boolean).join(" · ");
+  if (p.group && !p.trouble && !apart(p.group)) return [p.pull ? `#${p.pull.number}` : "", step && standing(p) === places[p.state] ? "" : standing(p)].filter(Boolean).join(" · ");
   if (p.blockedBy) return `waits for ${p.blockedBy}`;
   if (p.why) return p.state === "held" && p.below ? `waits for ${p.below.pull ? `#${p.below.pull.number}` : `“${p.below.title}”`}` : p.why;
   if (p.stack) return `#${p.pull.number} · ${approvalOf(p.stack)}`;
@@ -76,14 +76,16 @@ const approvalOf = stack => ({
 
 const sessionName = a => a.session ? `${a.name} · ${a.session}` : `${a.name} (session unknown)`;
 
-function work(p) {
+// work draws a piece of work. As a step of a stack it has its number for a sign and says at the end
+// where it is, and its key is another one if it is listed as work elsewhere.
+function work(p, { step, end, elsewhere, holds, by } = {}) {
   const track = el("button", "fold", view.track === p.name ? "Stop following" : "Follow branch");
   track.type = "button";
   track.dataset.track = p.name;
   track.dataset.key = `track ${p.name}`;
-  const d = more(`piece ${p.name}`, line("summary", {
-    sign: dot(`${p.state}${p.dormant ? " dormant" : ""}${p.trouble ? " trouble" : ""}`), title: p.title, by: [p.author, brief(p)].filter(Boolean).join(" · "),
-    time: age(since(p.at)).replace("under ", "<"), loud: Boolean(p.trouble || p.mends || p.first) }),
+  const d = more(`${elsewhere ? "step" : "piece"} ${p.name}`, line("summary", {
+    sign: step ? el("span", "step", `${step}`) : dot(`${p.state}${p.dormant ? " dormant" : ""}${p.trouble ? " trouble" : ""}`), title: p.title, by: step ? p.trouble || "" : [p.author, by, brief(p, by)].filter(Boolean).join(" · "),
+    time: end ?? age(since(p.at)).replace("under ", "<"), loud: Boolean(p.trouble || p.mends || p.first || step) }),
     el("p", "detail", `${p.name} · ${p.author} · ${progress(p)}`),
     p.person && p.person !== p.author ? el("p", "detail", `For ${p.person}`) : null,
     ...(p.agents ?? []).map(a => el("p", "detail", sessionName(a))),
@@ -100,7 +102,7 @@ function work(p) {
     p.why ? el("p", "why", p.why) : null,
     p.next ? el("p", "detail", p.next) : null,
     p.output ? more(`output ${p.name}`, "Output", el("pre", "", p.output)) : null);
-  d.className = `piece${p.trouble ? " bad" : `${p.mends ? " hotfix" : ""}${p.first ? " first" : ""}`}${view.me && personOf(p) === view.me ? " mine" : ""}`;
+  d.className = `piece${p.trouble ? " bad" : `${p.mends ? " hotfix" : ""}${p.first ? " first" : ""}`}${view.me && personOf(p) === view.me ? " mine" : ""}${elsewhere && !holds ? " later" : ""}`;
   return d;
 }
 
@@ -108,19 +110,46 @@ const places = { draft: "in progress", back: "handed back", review: "to approve"
 
 // elsewhere says where the rest of a stack is.
 export function elsewhere(rest) {
-  const counts = new Map();
-  for (const p of rest) counts.set(places[p.state], (counts.get(places[p.state]) ?? 0) + sizeOf([p]));
-  const n = sizeOf(rest), [[place]] = counts;
-  return `${n} more of this stack ${counts.size > 1 ? `: ${[...counts].map(([where, m]) => `${m} ${where}`).join(", ")}` : `${n > 1 ? "are" : "is"} ${place}`}`.replace(" :", ":");
+  const n = sizeOf(rest), counts = countsOf(rest);
+  return `${n} more of this stack${counts.includes(",") ? `: ${counts}` : ` ${n > 1 ? "are" : "is"} ${places[rest[0].state]}`}`;
 }
 
-// stack draws the work that builds on each other as one, from its base up. What of it isn't
-// listed here is in another stretch, so it is folded and doesn't count here.
+// countsOf says how many of these are where.
+function countsOf(pieces) {
+  const counts = new Map();
+  for (const p of pieces) counts.set(places[p.state], (counts.get(places[p.state]) ?? 0) + sizeOf([p]));
+  return [...counts].map(([where, m]) => `${m} ${where}`).join(", ");
+}
+
+// A longer stack folds up what of it is in other stretches.
+const longStack = 8;
+
+// stack draws the work that builds on each other. The whole stack is where the first of it is,
+// with a bar that says how far it has got and every step from its base up. Everywhere else are
+// only the pieces that are there, since each says which step it is.
 function stack(key, group, here) {
-  const held = holder(group), why = apart(group) ? "not handed over" : held ? held.why : "on its way";
-  const draw = pieces => pieces.flatMap(p => [...others(p).map(m => member(p, m)), work(p)]), rest = group.filter(p => !here.includes(p));
-  return el("section", "stack", el("h4", "", `Stack of ${sizeOf(group)}`, el("span", "detail", ` ${why}`)), ...draw(group.filter(p => here.includes(p))),
-    rest.length ? more(`stack ${key} ${group[0].name}`, elsewhere(rest), ...draw(rest)) : null);
+  const far = ["checking", "ready", "aside", "review", "held", "back", "draft"], n = sizeOf(group);
+  const first = group.reduce((a, b) => far.indexOf(b.state) < far.indexOf(a.state) ? b : a);
+  if (!here.includes(first)) return el("section", "", ...here.map(p => work(p, { by: `step ${stepOf(p)} of ${n}` })));
+  const held = holder(group)?.piece, rest = group.filter(p => !here.includes(p)), folds = n > longStack && rest.length;
+  const parts = group.flatMap(p => p.stack?.members.length ? p.stack.members.map(() => p) : [p]);
+  const bar = el("span", "steps", ...parts.map(p => el("i", `${p.state}${p === held ? " holds" : ""}${p.trouble ? " trouble" : ""}`)));
+  bar.setAttribute("aria-hidden", "true");
+  const draw = p => [...others(p).map(m => member(p, m)), work(p, { step: stepOf(p) + others(p).length, end: whereIs(p, p === held), elsewhere: !here.includes(p), holds: p === held })];
+  return el("section", "stack", line("div", { sign: dot(first.state), title: `Stack of ${n}`, by: [...new Set(group.map(p => p.author)), apart(group) ? "not handed over" : countsOf(group)].join(" · "), loud: true }), bar,
+    ...group.filter(p => !folds || here.includes(p)).flatMap(draw), folds ? more(`stack ${key} ${group[0].name}`, elsewhere(rest), ...rest.flatMap(draw)) : null);
+}
+
+// stepOf is which step of its stack this is, counted from the base.
+const stepOf = p => p.group ? sizeOf(p.group.slice(0, p.group.indexOf(p))) + 1 : 1;
+
+// whereIs says at the end of a step where that is. The one that everything waits for has a link
+// if a person can approve it.
+function whereIs(p, holds) {
+  if (!holds || p.state !== "review" || !isWeb(p.pull?.url)) return el("span", "time", p.state === "draft" && p.pull ? "a draft" : places[p.state] ?? standing(p));
+  const a = el("a", "time", `approve #${p.pull.number}`);
+  a.href = p.pull.url;
+  return a;
 }
 
 // member draws a pull request that lands as a part of other work.
@@ -167,7 +196,7 @@ export function groupsOf(pieces, by) {
 function grouped(pieces, by) {
   return groupsOf(pieces, by).map(([name, of]) => {
     const label = by === "folder" ? name ? folderName(name) : "no files yet" : name;
-    return more(`${by} ${name}`, `${label} · ${plural(of.length, "piece")}`, ...of.map(work));
+    return more(`${by} ${name}`, `${label} · ${plural(of.length, "piece")}`, ...of.map(p => work(p)));
   });
 }
 

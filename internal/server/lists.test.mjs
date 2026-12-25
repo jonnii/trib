@@ -68,8 +68,21 @@ test("a stretch lists exactly the work that it counts, once", () => {
   }
 });
 
-test("the rest of a stack is one line that says where it is", () => {
-  const pieces = piecesOf(spread), of = key => folded(listStretch(spread, stretches(spread, pieces).find(s => s.key === key), pieces, "").filter(Boolean));
-  assert.deepEqual(of("checking"), ["4 more of this stack: 2 queued, 1 held, 1 handed back"]);
-  assert.deepEqual(of("aside"), []);
+const section = (data, key) => listStretch(data, stretches(data, piecesOf(data)).find(s => s.key === key), piecesOf(data), "").filter(Boolean);
+const find = (nodes, name) => nodes.flatMap(n => all(n, c => c.className?.split(" ").includes(name)));
+
+test("a stack is whole where the first of it is, and elsewhere only what is there", () => {
+  const steps = nodes => nodes.flatMap(n => all(n, c => /^(piece|step) /.test(c.dataset.key))).map(n => n.dataset.key);
+  const first = section(spread, "checking");
+  assert.deepEqual(steps(first), ["piece a", "piece b", "step c", "step d", "step e", "step f"]);
+  assert.deepEqual(find(first, "steps")[0].children.map(n => n.className), ["checking", "checking", "ready", "ready", "held holds", "back trouble"]);
+  assert.deepEqual(folded(first), []);
+  const line = section(spread, "line");
+  assert.equal(find(line, "steps").length, 0);
+  assert.match(find(line, "by").map(n => n.textContent).join("|"), /step 3 of 6/);
+});
+
+test("a long stack folds up what of it is elsewhere", () => {
+  const long = { ...spread, queue: { ...spread.queue, requests: Array.from({ length: 10 }, (_, i) => work(`s${i}`, i ? "held" : "checking", i ? { on: `s${i - 1}`, why: "waits" } : {})) } };
+  assert.deepEqual(folded(section(long, "checking")), ["9 more of this stack are held"]);
 });
