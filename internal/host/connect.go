@@ -329,7 +329,7 @@ func sameRepository(a, b string) bool {
 func withoutPasswords() []string {
 	return slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
-		return name == engine.PasswordVariable || name == engine.WorkPasswordVariable || name == engine.MetricsTokenVariable
+		return slices.Contains([]string{engine.PasswordVariable, engine.WorkPasswordVariable, engine.MetricsTokenVariable, engine.NewsTokenVariable}, name)
 	})
 }
 

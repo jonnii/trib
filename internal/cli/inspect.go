@@ -66,6 +66,7 @@ func inspectCommand(ctx context.Context, flags *flag.FlagSet, args []string) err
 		if follow {
 			every = 3 * time.Second
 		}
+		t.NewsFrom(os.Getenv(engine.PageVariable), os.Getenv(engine.NewsTokenVariable))
 		return t.StreamEvents(ctx, ref, every, eventPrinter(os.Stdout, ref, last, asJSON, follow))
 	case "serve":
 		defer offerProfiles(t, "serve", os.Stdout)()

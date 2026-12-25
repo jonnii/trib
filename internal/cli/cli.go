@@ -187,7 +187,8 @@ var commands = []command{
 	{"events", `  trib events [-ref main] [-json]        show what happened, oldest first: work, checks,
                                          landings, tags and promotions
       -n 50                              how many of the last ones
-      -follow                            keep showing them as they happen
+      -follow                            keep showing them as they happen; with the page's
+                                         address in TRIB_PAGE, it listens there
 `, inspectCommand},
 	{"evidence", `  trib evidence [-ref main] [commit]     show which checks passed on a commit, or else on
                                          HEAD, and where that is written down

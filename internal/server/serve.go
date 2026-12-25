@@ -73,11 +73,11 @@ func Serve(ctx context.Context, t *engine.Trib, out io.Writer, branch, addr, pas
 	if err := httpx.CheckPassword(password, engine.PasswordVariable); err != nil {
 		return err
 	}
-	var token string
+	var tokens map[string]string
 	if !hosted {
-		token = os.Getenv(engine.MetricsTokenVariable)
-		if token != "" && (password == "" || len(token) < httpx.MinSecretLength) {
-			return fmt.Errorf("%s requires %s and a token of at least %d characters", engine.MetricsTokenVariable, engine.PasswordVariable, httpx.MinSecretLength)
+		var err error
+		if tokens, err = readTokens(password); err != nil {
+			return err
 		}
 	}
 	listener, err := httpx.Listen(addr, password, engine.PasswordVariable)
@@ -92,7 +92,7 @@ func Serve(ctx context.Context, t *engine.Trib, out io.Writer, branch, addr, pas
 		}
 	}
 	srv := &http.Server{
-		Handler:        handler(ctx, t, branch, password, token, hosted, who),
+		Handler:        handler(ctx, t, branch, password, tokens, hosted, who),
 		ReadTimeout:    5 * time.Second,
 		IdleTimeout:    httpx.IdleTimeout,
 		MaxHeaderBytes: httpx.MaxHeaderBytes,
@@ -103,6 +103,24 @@ func Serve(ctx context.Context, t *engine.Trib, out io.Writer, branch, addr, pas
 		return err
 	}
 	return nil
+}
+
+// readTokens returns the secrets that each open one path for reading, by path.
+func readTokens(password string) (map[string]string, error) {
+	tokens := map[string]string{}
+	for path, variable := range map[string]string{"/metrics": engine.MetricsTokenVariable, engine.ChangesPath: engine.NewsTokenVariable} {
+		token := os.Getenv(variable)
+		// Without a password, the page is only for this machine. It may still have a token for
+		// another page, to listen to that.
+		if token == "" || password == "" && variable == engine.NewsTokenVariable {
+			continue
+		}
+		if password == "" || len(token) < httpx.MinSecretLength {
+			return nil, fmt.Errorf("%s requires %s and a token of at least %d characters", variable, engine.PasswordVariable, httpx.MinSecretLength)
+		}
+		tokens[path] = token
+	}
+	return tokens, nil
 }
 
 // Files are the ones that the page is made of.
@@ -116,11 +134,12 @@ func Files() fs.FS {
 
 // Handler answers for the page.
 func Handler(ctx context.Context, t *engine.Trib, branch, password string) http.Handler {
-	return handler(ctx, t, branch, password, "", false, nil)
+	return handler(ctx, t, branch, password, nil, false, nil)
 }
 
-// If a page is hosted, trib host has the list of projects two levels above it.
-func handler(ctx context.Context, t *engine.Trib, branch, password, token string, hosted bool, who *people) http.Handler {
+// If a page is hosted, trib host has the list of projects two levels above it. Tokens each
+// open one path, for reading.
+func handler(ctx context.Context, t *engine.Trib, branch, password string, tokens map[string]string, hosted bool, who *people) http.Handler {
 	files := Files()
 	version, err := pageVersion(files)
 	if err != nil {
@@ -198,6 +217,7 @@ func handler(ctx context.Context, t *engine.Trib, branch, password, token string
 		io.WriteString(w, body.String())
 	})
 	mux.Handle("GET /live", live.handler(ctx, status, happened))
+	mux.Handle("GET "+engine.ChangesPath, live.changes(ctx, branch, status, happened))
 	mux.HandleFunc("GET /events.json", func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		refresh(refreshEvery)
@@ -317,13 +337,14 @@ func handler(ctx context.Context, t *engine.Trib, branch, password, token string
 			return
 		}
 		if password != "" {
-			scrape := token != "" && r.Method == "GET" && r.URL.Path == "/metrics" && httpx.SameSecret(r.Header.Get("Authorization"), "Bearer "+token)
-			if who != nil && !scrape {
+			token := tokens[r.URL.Path]
+			reads := token != "" && r.Method == "GET" && httpx.SameSecret(r.Header.Get("Authorization"), "Bearer "+token)
+			if who != nil && !reads {
 				httpx.PageHeaders(w.Header(), "'none'")
 				who.let(w, r, password, mux)
 				return
 			}
-			if _, given, _ := r.BasicAuth(); !scrape && !httpx.SameSecret(given, password) {
+			if _, given, _ := r.BasicAuth(); !reads && !httpx.SameSecret(given, password) {
 				httpx.RequirePassword(w)
 				return
 			}

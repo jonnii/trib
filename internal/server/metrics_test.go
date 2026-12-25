@@ -43,7 +43,7 @@ func TestMetrics(t *testing.T) {
 		t.Fatal(err)
 	}
 	const token = "test-only-metrics-secret"
-	page := handler(t.Context(), tr, "main", "password", token, false, nil)
+	page := handler(t.Context(), tr, "main", "password", map[string]string{"/metrics": token}, false, nil)
 	get := func(h http.Handler, path, auth string, status int) string {
 		t.Helper()
 		r := httptest.NewRequest("GET", "http://localhost"+path, nil)
@@ -66,6 +66,13 @@ func TestMetrics(t *testing.T) {
 	// answers there adds them to Go's default server too, which the page isn't.
 	get(page, "/debug/pprof/heap", "", 401)
 	get(page, "/debug/pprof/heap", "basic", 404)
+	const news = "test-only-news-secret"
+	agents := handler(t.Context(), tr, "main", "password", map[string]string{engine.ChangesPath: news}, false, nil)
+	get(agents, engine.ChangesPath+"?on=other", news, 404)
+	get(agents, engine.ChangesPath+"?on=main", "bad", 401)
+	for _, path := range []string{"/metrics", "/status.json", "/live", engine.OutputPath + "?tape=x"} {
+		get(agents, path, news, 401)
+	}
 	get(Handler(t.Context(), tr, "missing", "password"), "/metrics", "basic", 503)
 	for _, auth := range []string{"basic", token} {
 		body := get(page, "/metrics", auth, 200)

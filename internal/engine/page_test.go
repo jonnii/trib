@@ -18,3 +18,7 @@ func TestNewsThroughThePage(t *testing.T) {
 func TestOutputOnThePage(t *testing.T) {
 	engine.CheckOutputOnThePage(t, server.Handler)
 }
+
+func TestWaitingListensToThePage(t *testing.T) {
+	engine.CheckWaitingListens(t, server.Handler)
+}

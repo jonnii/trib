@@ -263,8 +263,10 @@ func TestThePasswordStillWorks(t *testing.T) {
 		t.Errorf("trib watch gets %d %s", w.Code, w.Body)
 	}
 	b.signIn(t, "", "right")
-	if w := b.do("GET", engine.AskedPath); w.Code != 401 {
-		t.Error("a person can pass for trib watch")
+	for path, method := range map[string]string{engine.AskedPath: "GET", engine.WatchPath: "GET", engine.NewsPath: "POST", engine.OutputPath: "POST", "/added-later": "POST"} {
+		if w := b.do(method, path); w.Code != 401 {
+			t.Errorf("a person can pass for trib watch at %s", path)
+		}
 	}
 	if w := b.do("GET", "/status.json", withPassword); w.Body.String() != "ann verified" {
 		t.Errorf("who signed in counts, not %s", w.Body)

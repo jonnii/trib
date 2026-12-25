@@ -331,14 +331,20 @@ func visitorOf(r *http.Request) visitor {
 	return v
 }
 
-// forTribWatch are the parts that only trib watch uses, with the password. Asking for what
-// people decided makes the page think that somebody will do it.
-var forTribWatch = map[string]bool{engine.AskedPath: true, engine.WatchPath: true, engine.NewsPath: true}
+// forTribWatch says whether only trib watch, which has the password, may do something. Asking
+// for what people decided makes the page think that somebody will do it. All that people can
+// change here is what runs in an environment.
+func forTribWatch(r *http.Request) bool {
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		return r.URL.Path == engine.AskedPath || r.URL.Path == engine.WatchPath
+	}
+	return r.URL.Path != "/promote"
+}
 
 // let passes a request on to next if whoever sent it may do that.
 func (p *people) let(w http.ResponseWriter, r *http.Request, password string, next http.Handler) {
 	refused := ""
-	if s, ok := p.get(r, sessionCookie); ok && !forTribWatch[r.URL.Path] {
+	if s, ok := p.get(r, sessionCookie); ok && !forTribWatch(r) {
 		promoting := r.Method != http.MethodGet && r.Method != http.MethodHead
 		switch can, err := p.may(r.Context(), s.Who, promoting); {
 		case err != nil && promoting:

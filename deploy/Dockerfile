@@ -6,8 +6,13 @@ FROM golang:1.27.5-trixie
 COPY --from=jdxcode/mise:2026.12.16 /usr/local/bin/mise /usr/local/bin/mise
 COPY --from=golangci/golangci-lint:v2.16.0 /usr/bin/golangci-lint /opt/lint/bin/golangci-lint
 
+# The check of the page's design opens it in this browser. Debian's own package is twice as large.
+COPY --from=chromedp/headless-shell:160.0.8195.45 /headless-shell /opt/headless-shell
+RUN ln -s /opt/headless-shell/headless-shell /usr/local/bin/chromium-headless-shell
+
 # trib and the checks it runs leave orphans behind, which tini cleans up.
-RUN apt-get update && apt-get install -y --no-install-recommends tini && rm -rf /var/lib/apt/lists/*
+# What comes after tini is for the browser.
+RUN apt-get update && apt-get install -y --no-install-recommends tini libnspr4 libnss3 fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
 
 # https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints
 RUN echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > /etc/ssh/ssh_known_hosts
@@ -19,7 +24,7 @@ RUN go build -o /usr/local/bin/ ./apps/trib ./adapters/trib-forge-github ./adapt
 
 # Checks run as this user. It has no way back to root, and git lets it read the
 # repository even though root owns it.
-RUN useradd --create-home checks \
+RUN chromium-headless-shell --version && useradd --create-home checks \
 	&& find / -xdev -type f -perm /6000 -exec chmod a-s {} + \
 	&& git config --system safe.directory '*'
 
