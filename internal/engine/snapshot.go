@@ -192,9 +192,12 @@ func (t *Trib) environmentSnapshot(head string, config *Config, stage Stage) (*E
 	}
 	if e.Same != passed {
 		e.Ready, e.Newer = passed, newer
-		if _, e.Refused, err = t.refuseHotfixes(head, stage.Name, e.Running, passed); err != nil {
+		// The current tag is authoritative. No older passes are needed here.
+		decision, err := t.checkPromotion(head, stage.Name, e.Running, passed, stagePasses{stage: before.Name, latest: passed})
+		if err != nil {
 			return nil, err
 		}
+		e.Refused = decision.refused
 	}
 	return e, nil
 }

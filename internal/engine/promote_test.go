@@ -172,6 +172,35 @@ func TestPromoteFromTrib(t *testing.T) {
 	}
 }
 
+func TestPromotionOfTagOutsideMainline(t *testing.T) {
+	a, _, _, _, first := withDeploys(t)
+	a.work("topic", "file", "side branch")
+	tip := a.git("rev-parse", "topic")
+	a.git("push", "-q", "origin", "topic:refs/tags/confidence/staging", first+":refs/tags/env/production")
+
+	// A confidence tag can outlive a rewrite of the target branch.
+	e := a.stage("production").Environment
+	if e.Ready != tip || !strings.Contains(e.Refused, "was never the newest commit") {
+		t.Fatalf("status = %+v", e)
+	}
+	if _, err := a.PreviewPromotion(t.Context(), PromoteOptions{Branch: "main", Stage: "production"}); err == nil || !strings.Contains(err.Error(), "was never the newest commit") {
+		t.Fatalf("preview: %v", err)
+	}
+	config, err := a.repo.config(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage, err := config.Stage("production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := promoter{Trib: a.Trib}
+	why, err := p.refuse(config, first, stage, Ask{From: first, Commit: tip, Time: time.Now()})
+	if err != nil || why != e.Refused {
+		t.Fatalf("watcher refused with %q, %v, want %q", why, err, e.Refused)
+	}
+}
+
 func TestWhatCannotBePromoted(t *testing.T) {
 	a, b, _, _, first := withDeploys(t)
 	stop := b.watch()

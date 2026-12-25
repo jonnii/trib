@@ -521,21 +521,14 @@ func (p *promoter) refuse(config *Config, ref string, stage Stage, a Ask) (strin
 	if age := time.Since(a.Time); age > AskFresh || age < -AskFresh {
 		return "it was asked for at " + a.Time.Local().Format("2006-01-02 15:04") + ", so look again and ask again", nil
 	}
-	line, err := p.repo.mainline(ref)
-	if err != nil {
-		return "", err
-	}
 	before, _ := config.Before(stage)
 	passes, err := p.repo.stagePasses(before)
 	if err != nil {
 		return "", err
 	}
-	if fix, why, err := p.refuseHotfixes(ref, stage.Name, a.From, a.Commit); err != nil || why != "" {
-		return why, err
-	} else if !fix {
-		if why := passes.refusal(line, before, a.Commit, ref); why != "" {
-			return why, nil
-		}
+	decision, err := p.checkPromotion(ref, stage.Name, a.From, a.Commit, passes)
+	if err != nil || decision.refused != "" {
+		return decision.refused, err
 	}
 	_, now, err := p.repo.tag(stage.EnvironmentTag())
 	if err != nil {

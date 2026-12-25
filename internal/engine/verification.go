@@ -77,6 +77,7 @@ func (r Repo) publishVerification(ctx context.Context, tx git.Transaction, share
 }
 
 type stagePasses struct {
+	stage  string
 	latest string
 	past   map[string]bool
 }
@@ -87,7 +88,7 @@ func (r Repo) stagePasses(stage Stage) (stagePasses, error) {
 		return stagePasses{}, err
 	}
 	past, err := r.previousPasses(stage.Name)
-	return stagePasses{latest, past}, err
+	return stagePasses{stage.Name, latest, past}, err
 }
 
 func (v stagePasses) verified(commit string) bool {

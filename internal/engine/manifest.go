@@ -116,10 +116,6 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 		return nil, fmt.Errorf("%s has no environment, so nothing can be promoted to it", stage.Name)
 	}
 	before, _ := config.Before(stage)
-	line, err := t.repo.mainline(ref)
-	if err != nil {
-		return nil, err
-	}
 	passes, err := t.repo.stagePasses(before)
 	if err != nil {
 		return nil, err
@@ -150,10 +146,11 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 	if err != nil {
 		return nil, fmt.Errorf("there is no commit %s here", commit)
 	}
-	fix, why, err := t.refuseHotfixes(ref, stage.Name, from, to)
+	decision, err := t.checkPromotion(ref, stage.Name, from, to, passes)
 	if err != nil {
 		return nil, err
 	}
+	line, fix := decision.line, decision.verification == VerificationHotfix
 	on := line // what the branch has been at, for finding the way from one commit to another
 	if fix {
 		if on, err = t.repo.mainline(to); err != nil {
@@ -162,20 +159,14 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 	}
 	at := slices.Index(on, to)
 	if at < 0 {
-		return nil, fmt.Errorf("%s was never the newest commit on %s, so it can't be promoted", short(to), ref)
+		return nil, fmt.Errorf("%s, so it can't be promoted", decision.refused)
 	}
 	m := &Manifest{Version: 1, Stage: stage.Name, After: before.Name, From: from, Changes: []Change{}, Look: []string{}}
-	m.Verification = passes.verdict(line, to)
+	m.Hotfix, m.Verification, m.Refused = fix, decision.verification, decision.refused
 	if from != to {
 		if m.Look, err = t.startsOver(ref, stage.Name, to); err != nil {
 			return nil, err
 		}
-	}
-	if fix {
-		m.Verification = VerificationHotfix
-	}
-	if m.Hotfix, m.Refused = fix, why; !fix && why == "" {
-		m.Refused = passes.refusal(line, before, to, ref)
 	}
 	if fixes != nil {
 		m.Hotfixes = fixes.Fixes
@@ -241,7 +232,7 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 		}
 		if back := slices.Index(theirs, to); back > 0 {
 			on, was, at = theirs, 0, back
-		} else if base, own, err := t.repo.offLine(from, ref); err != nil {
+		} else if base, own, err := t.repo.offMainline(from, line); err != nil {
 			return nil, err
 		} else if len(own) > 0 && base != "" {
 			was, low = slices.Index(on, base), base
@@ -294,20 +285,46 @@ func (v stagePasses) verdict(line []string, commit string) Verification {
 	return VerificationUnverified
 }
 
+type promotionDecision struct {
+	line         []string // first-parent history used for both the decision and preview
+	verification Verification
+	refused      string
+}
+
+// Status, preview and the watcher apply the same rules. The watcher checks
+// again with current refs before accepting a request.
+func (t *Trib) checkPromotion(ref, stage, from, to string, passes stagePasses) (promotionDecision, error) {
+	line, err := t.repo.mainline(ref)
+	if err != nil {
+		return promotionDecision{}, err
+	}
+	fix, why, err := t.refuseHotfixes(line, ref, stage, from, to)
+	if err != nil {
+		return promotionDecision{}, err
+	}
+	if fix {
+		return promotionDecision{line, VerificationHotfix, why}, nil
+	}
+	if why == "" {
+		why = passes.refusal(line, to, ref)
+	}
+	return promotionDecision{line, passes.verdict(line, to), why}, nil
+}
+
 // refusal says why a commit can't go to a stage, if it can't. The line is where the branch
 // has been, newest first.
-func (v stagePasses) refusal(line []string, before Stage, commit, ref string) string {
+func (v stagePasses) refusal(line []string, commit, ref string) string {
 	passed := v.latest
 	at, good := slices.Index(line, commit), slices.Index(line, passed)
 	switch {
 	case at < 0:
 		return fmt.Sprintf("%s was never the newest commit on %s", short(commit), ref)
 	case passed == "" || good < 0:
-		return "nothing has passed " + before.Name + " yet"
+		return "nothing has passed " + v.stage + " yet"
 	case at < good:
-		return fmt.Sprintf("%s hasn't passed %s", short(commit), before.Name)
+		return fmt.Sprintf("%s hasn't passed %s", short(commit), v.stage)
 	case !v.verified(commit):
-		return fmt.Sprintf("%s has no recorded pass for %s. Only a later commit (%s) is known to have passed", short(commit), before.Name, short(passed))
+		return fmt.Sprintf("%s has no recorded pass for %s. Only a later commit (%s) is known to have passed", short(commit), v.stage, short(passed))
 	}
 	return ""
 }
