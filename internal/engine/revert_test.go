@@ -86,41 +86,45 @@ func TestNothingIsRevertedUnasked(t *testing.T) {
 	a, b := healing(t, "", "x", "broken")
 	b.reverts = false
 	main := a.remoteMain()
-	stop := b.watch()
-	eventually(t, "the culprit shows", func() bool { s := a.see().Searches; return len(s) == 1 && s[0].Culprit != "" })
-	time.Sleep(200 * time.Millisecond)
-	stop()
-	if searches := a.see().Searches; a.remoteMain() != main || len(searches) != 1 || searches[0].Fix != "" {
-		t.Error("reverted it anyway")
-	}
+	onFakeClock(t, func(t *testing.T) {
+		stop := b.watch()
+		eventually(t, "the culprit shows", func() bool { s := a.see().Searches; return len(s) == 1 && s[0].Culprit != "" })
+		time.Sleep(200 * time.Millisecond)
+		stop()
+		if searches := a.see().Searches; a.remoteMain() != main || len(searches) != 1 || searches[0].Fix != "" {
+			t.Error("reverted it anyway")
+		}
+	}, a, b)
 }
 
 // givesUp waits for b to say why it won't revert something, and makes sure that
 // it stays with that.
 func givesUp(t *testing.T, a, b *fixture, why string) {
 	t.Helper()
-	main := a.remoteMain()
-	stop := b.watch()
-	eventually(t, "it gives up", func() bool { s := a.see().Searches; return len(s) == 1 && strings.HasPrefix(s[0].Fix, "not reverted") })
-	runs := a.runs()
-	time.Sleep(300 * time.Millisecond)
-	stop()
-	s := a.see()
-	if len(s.Searches) != 1 {
-		t.Fatalf("searches = %+v", s.Searches)
-	}
-	if !strings.Contains(s.Searches[0].Fix, why) {
-		t.Errorf("fix = %q, want %q", s.Searches[0].Fix, why)
-	}
-	if a.runs() != runs {
-		t.Error("kept trying")
-	}
-	if a.remoteMain() != main {
-		t.Error("main moved")
-	}
-	if len(s.Outages) != 1 || s.Outages[0].Ended != nil {
-		t.Errorf("outages = %+v", s.Outages)
-	}
+	onFakeClock(t, func(t *testing.T) {
+		main := a.remoteMain()
+		stop := b.watch()
+		eventually(t, "it gives up", func() bool { s := a.see().Searches; return len(s) == 1 && strings.HasPrefix(s[0].Fix, "not reverted") })
+		runs := a.runs()
+		time.Sleep(300 * time.Millisecond)
+		stop()
+		s := a.see()
+		if len(s.Searches) != 1 {
+			t.Fatalf("searches = %+v", s.Searches)
+		}
+		if !strings.Contains(s.Searches[0].Fix, why) {
+			t.Errorf("fix = %q, want %q", s.Searches[0].Fix, why)
+		}
+		if a.runs() != runs {
+			t.Error("kept trying")
+		}
+		if a.remoteMain() != main {
+			t.Error("main moved")
+		}
+		if len(s.Outages) != 1 || s.Outages[0].Ended != nil {
+			t.Errorf("outages = %+v", s.Outages)
+		}
+	}, a, b)
 }
 
 func TestConflictingRevertIsLeftToPeople(t *testing.T) {
