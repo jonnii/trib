@@ -10,10 +10,16 @@ case "${1:-}" in
     4) set -- -skip '^Test[A-R]' ;;
     *) echo "usage: script/test-engine 1|2|3|4" >&2; exit 2 ;;
 esac
+# TRIB already reuses passes. Go's test cache would save a large access
+# log for every throwaway checkout. Share compiled packages across paths.
+set -- -count=1 -trimpath "$@"
 # A worker with two CPUs runs two pieces at once, and trib commit as many as there are CPUs.
 # So with a few CPUs all four run together, and each gets fewer slots.
 parallel=4
 case "$(nproc 2>/dev/null || echo 1)" in
     3|4|5) parallel=2 ;;
+esac
+case ${GOMAXPROCS:-} in
+    1|2) parallel=$GOMAXPROCS ;;
 esac
 exec go test -vet=off -parallel "$parallel" "$@" ./internal/engine

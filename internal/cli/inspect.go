@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"os"
 	"runtime"
 	"time"
@@ -73,6 +74,9 @@ func inspectCommand(ctx context.Context, flags *flag.FlagSet, args []string) err
 		}
 		if asJSON {
 			return writeJSON(os.Stdout, snapshot)
+		}
+		if local := engine.LocalChecks(); local != "" {
+			fmt.Println(local)
 		}
 		return writeStatus(os.Stdout, snapshot)
 	}

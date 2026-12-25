@@ -439,9 +439,9 @@ func (p *promoter) advance(ctx context.Context, config *Config, ref string, stag
 			return err
 		}
 		if why != "" {
-			now.end(PromotionStateRefused, why)
+			now.end(PromotionStateRefused, why, time.Now().UTC())
 		} else if len(rep.Past) > 0 && rep.Past[0].Ended == nil {
-			rep.Past[0].end(PromotionStateFailed, "somebody asked for "+short(asked.Commit)+" instead")
+			rep.Past[0].end(PromotionStateFailed, "somebody asked for "+short(asked.Commit)+" instead", time.Now().UTC())
 		}
 		if now.Ended == nil {
 			rep.Strays = nil // these get something else now
@@ -458,37 +458,17 @@ func (p *promoter) advance(ctx context.Context, config *Config, ref string, stag
 		}
 		was = now
 	}
-	var answer adapter.DeployAnswer
-	err = p.repo.askAdapter(ctx, "trib-deploy-"+stage.Deploy, adapter.DeployRequest{Version: adapter.Version, Ask: "deploy",
-		Stage: stage.Name, Commit: now.Commit, Since: now.Accepted}, &answer)
+	observation := deploymentObservation{adapter: stage.Deploy}
+	observation.deployErr = p.repo.askAdapter(ctx, "trib-deploy-"+stage.Deploy, adapter.DeployRequest{Version: adapter.Version, Ask: "deploy",
+		Stage: stage.Name, Commit: now.Commit, Since: now.Accepted}, &observation.answer)
 	if ctx.Err() != nil {
 		return nil // whoever comes next goes on from here
 	}
-	waited := time.Since(now.Accepted)
-	switch {
-	case err != nil:
-		now.Why = err.Error()
-		if !now.Started && waited > silentLimit {
-			now.end(PromotionStateFailed, now.Why)
-		}
-	case answer.State == adapter.Failed:
-		now.Started, now.URL = true, answer.URL
-		now.end(PromotionStateFailed, answer.Why)
-	default:
-		now.Started, now.URL, now.Why = true, answer.URL, answer.Why
-		if answer.State == adapter.Deployed {
-			if running, err := running(ctx, stage); err != nil {
-				now.Why = err.Error()
-			} else if running != now.Commit {
-				now.Why = fmt.Sprintf("%s says it is there, but the environment says that it runs %s", stage.Deploy, short(running))
-			} else {
-				now.end(PromotionStateDone, answer.Why)
-			}
-		}
+	observation.waited = time.Since(now.Accepted)
+	if observation.deployErr == nil && observation.answer.State == adapter.Deployed {
+		observation.running, observation.runningErr = running(ctx, stage)
 	}
-	if now.Ended == nil && waited > deployLimit {
-		now.end(PromotionStateFailed, strings.TrimSuffix(fmt.Sprintf("it took more than %s: %s", deployLimit, now.Why), ": "))
-	}
+	now = now.observed(observation, time.Now().UTC())
 	if now == was {
 		return nil
 	}
@@ -540,11 +520,6 @@ func (p *promoter) findStrays(ctx context.Context, stage Stage) error {
 	}
 	rep.Strays = strays
 	return p.report(ctx, stage, rep)
-}
-
-func (p *Promotion) end(state PromotionState, why string) {
-	now := time.Now().UTC()
-	p.State, p.Why, p.Ended = state, why, &now
 }
 
 func (p *promoter) report(ctx context.Context, stage Stage, rep PromotionReport) error {

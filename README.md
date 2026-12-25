@@ -112,9 +112,21 @@ configuration as executable code. Update the watcher and clients before using
 
 ### Running checks
 
-As many checks run at once as the machine has cores. If your checks use all cores by
-themselves, as most test suites do, that can make them slow enough to time out. Then pass
-`-jobs 2` or so to `trib commit`, `trib run` and `trib watch`.
+Local `trib commit` and `trib run` processes share four check slots across
+worktrees and repositories using the same user cache. Set `TRIB_LOCAL_JOBS`
+consistently in your shells to change that limit. Each command also respects
+`-jobs`, which defaults to its available CPUs. Watchers and hosted workers
+have their own limits. Run `trib status` to see busy slots and waiting checks.
+
+Each local check gets its own temporary directory and a default of at most
+two CPUs for Go tools. TRIB removes scratch files when the check finishes
+and clears leftovers when it reuses a slot. Before starting, it requires
+10 GiB free or 10% of the volume, whichever is smaller, on the repository,
+user cache and temporary volumes. Checks already running can still use space.
+
+Concurrent commits in the same clone wait for equivalent checks to pass
+before taking another slot. If the first check fails or stops, the waiting
+commit runs its own check. Use `-clean` to run independently.
 
 `trib commit` stops at the first failure, so that you can start on it, while the other
 checks go on by themselves. Run the same command again to see how they did. Checks that
@@ -2009,6 +2021,15 @@ The launcher needs Python 3. It shares the CLI and adapters across worktrees in
 Each run removes versions unused for seven days. Older checkouts may still
 use their own ignored `.bin` directory. Go manages its module and build caches
 separately.
+
+To limit Go build cache growth on a development machine, run
+`git config --local trib.goCacheGiB 15` in this clone. Its worktrees share
+the setting. Before `script/trib commit` or `script/trib run`, at most once
+an hour, the launcher removes the oldest regular build artifacts until they
+fit the target or only files used within three hours remain. This affects
+other projects sharing that Go build cache. It leaves downloaded modules,
+cached executable directories and fuzz inputs alone. To disable trimming,
+run `git config --local --unset trib.goCacheGiB`.
 
 Work on trib goes through its own queue. Commit with `script/trib commit`, then run
 `script/trib land` on your branch. Run `git fetch origin tag confidence/fast --force`

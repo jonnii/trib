@@ -65,9 +65,10 @@ type Trib struct {
 }
 
 type inputCache struct {
-	mu    sync.Mutex
-	known map[string]input // by tree and patterns
-	since time.Time
+	mu        sync.Mutex
+	known     map[string]input  // by tree and patterns
+	checkouts map[string]string // filtered tree to synthetic checkout commit
+	since     time.Time
 }
 
 func newTrib(repo Repo, backend Backend, out io.Writer) *Trib {
@@ -201,7 +202,11 @@ func (t *Trib) planCommit(target string, config *Config, stage Stage) (*plan, er
 	if stage.Environment == "" {
 		p.checks, err = t.planChecks(config, stage, target, found)
 		for i := range p.checks {
-			p.checks[i].typical = typicalDuration(p.checks[i].name, timings)
+			c := &p.checks[i]
+			c.typical = typicalDuration(c.name, timings)
+			if c.typical == 0 {
+				c.typical = t.live.runDuration(stage.Name, c.name)
+			}
 		}
 		return p, err
 	}
@@ -317,7 +322,7 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 	defer t.searches.wg.Wait()
 	schedule := newWatchSchedule(every)
 	later := &followers{by: map[string]*follower{}}
-	queue := &lander{Trib: t, branch: branch, stage: stageName, later: later, every: every, probed: make(bell, 1)}
+	queue := &lander{Trib: t, branch: branch, stage: stageName, later: later, every: every, probed: make(bell, 1), watching: ctx}
 	defer later.close()
 	queue.risk.done = make(bell, 1)
 	defer queue.risk.drop()

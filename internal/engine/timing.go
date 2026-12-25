@@ -47,3 +47,24 @@ func stageTimings(stage Stage, sources ...[]Timing) []Timing {
 	slices.SortStableFunc(all, func(a, b Timing) int { return b.Time.Compare(a.Time) })
 	return newest(all)
 }
+
+// runDuration fills gaps in commit timings from the report already loaded
+// when the watcher opened this stage. Clean audits run under different
+// conditions. These estimates never supply evidence that a check passed.
+func (r *reporter) runDuration(stage, name string) float64 {
+	if r == nil {
+		return 0
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.stage != stage {
+		return 0
+	}
+	var runs []Timing
+	for _, timing := range r.report.Timings {
+		if timing.By == "run" {
+			runs = append(runs, timing)
+		}
+	}
+	return typicalDuration(name, runs)
+}
