@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"maps"
 	"os/exec"
+	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -13,6 +15,9 @@ import (
 // Use go test -v ./internal/engine -git.profile to see which Git operations
 // a test paid for. Subprocess CPU works even inside a simulated clock.
 var profileGit = flag.Bool("git.profile", false, "report Git process counts and CPU by test repository and command")
+
+// Use -git.callers instead to aggregate the same costs across repositories.
+var profileCallers = flag.Bool("git.callers", false, "report Git process counts and CPU by engine caller and command")
 
 var requestDates sync.Map // test repository -> committer date for its next request
 
@@ -43,8 +48,12 @@ func testGit(cmd *exec.Cmd) error {
 		}
 	}
 	err := cmd.Run()
-	if *profileGit && cmd.ProcessState != nil {
-		key := cmd.Dir + " " + op
+	if (*profileGit || *profileCallers) && cmd.ProcessState != nil {
+		group := cmd.Dir
+		if *profileCallers {
+			group = gitCaller()
+		}
+		key := group + " " + op
 		costsMu.Lock()
 		cost := gitCosts[key]
 		cost.runs++
@@ -53,6 +62,32 @@ func testGit(cmd *exec.Cmd) error {
 		costsMu.Unlock()
 	}
 	return err
+}
+
+// Keep the operation and its callers together so shared helpers like
+// Repo.log don't hide the code responsible for a history walk.
+func gitCaller() string {
+	var pcs [32]uintptr
+	n := runtime.Callers(2, pcs[:])
+	frames := runtime.CallersFrames(pcs[:n])
+	var path []string
+	for more := true; more && len(path) < 3; {
+		var frame runtime.Frame
+		frame, more = frames.Next()
+		_, name, ok := strings.Cut(frame.Function, "/internal/engine.")
+		if !ok || strings.HasSuffix(frame.File, "_test.go") {
+			continue
+		}
+		switch name {
+		case "Repo.run", "Repo.ask", "Repo.git":
+			continue
+		}
+		path = append(path, name)
+	}
+	if len(path) == 0 {
+		return "fixture"
+	}
+	return strings.Join(path, "<-")
 }
 
 func reportGitCosts() {
