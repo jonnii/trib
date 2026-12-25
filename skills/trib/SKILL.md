@@ -24,7 +24,7 @@ says what to do next, so follow that where it differs from this. `trib help` has
    If the work is handed back, the next `trib` command that you run says so. Where the project
    defaults to landing, submit ready work without asking for separate confirmation. Honor
    requests to hold work or leave it for review. Before you report that something landed,
-   check `trib status`, or wait for the answer with `trib land -wait 90s`.
+   check `trib reconcile`, or wait for the answer with `trib land -wait 90s`.
 
 | Exit status | Meaning | Do |
 |---|---|---|
@@ -71,8 +71,9 @@ the tip can land unsubmitted ancestors with it. Without `progressive-stacks`,
 keep developing but wait for the parent to land before submitting a child
 for a separate release.
 
-Check the stack with `trib status` when reporting results or when the next step
-depends on a landing. While developing, skip queue polling and leave the stack
+Check the stack with `trib reconcile` when reporting results or when the next step
+depends on a landing. It lists the current committed tip and requests below it.
+Name local branches together to include landed parents. While developing, skip queue polling and leave the stack
 alone when main advances. If a parent is handed back, fix it and
 restack its descendants. Check and resubmit changed tips in order. Commits
 on top leave a request in line. Changing or removing its commits withdraws it.

@@ -43,7 +43,8 @@ While editing and testing, leave the queue to TRIB. Don't poll status, watch
 other branches or restack just because main advanced. Check sooner if TRIB
 reports a problem or the next step depends on a landing or deployment.
 
-Before reporting results, check `stackit log` and `script/trib status` once. Distinguish queued work from landed work. If a parent is handed back,
+Before reporting results, check `stackit log` and `script/trib reconcile` once.
+Use `script/trib status` if the installed version lacks `reconcile`. Distinguish queued work from landed work. If a parent is handed back,
 fix it, restack its descendants with Stackit, resolve conflicts, check the
 resulting trees and resubmit changed tips in order. Use a separate worktree
 for independent work.

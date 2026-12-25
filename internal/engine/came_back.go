@@ -188,7 +188,7 @@ func (t *Trib) sayQueued(ctx context.Context, target, branch, request string) er
 		next = "here if it needs this work, or else on a branch off " + target
 	}
 	fmt.Fprintln(t.out, "No need to wait. Go on with what comes next: "+next+".\n"+
-		"If this is handed back, the next trib command here says so. trib land -wait 90s waits for the answer.")
+		"If this is handed back, the next trib command here says so. Skip polling. Run trib reconcile when you finish.")
 	return nil
 }
 
