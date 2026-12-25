@@ -13,11 +13,18 @@ test("times are as exact as somebody needs them", () => {
 
 test("a dial has its normal range, and says more only if it is off", () => {
   const d = named(states.healthy(), "Time to land");
-  assert.deepEqual([d.value, d.off, d.normal, d.from, d.to, d.why], ["4m 47s", false, "up to 8m", 0, .4, ""]);
+  assert.deepEqual([d.value, d.off, d.normal, d.from, d.to, d.why], ["4m 47s", false, "up to 11m", 0, .4, ""]);
   assert.ok(d.at < d.to);
   const slow = named(states.slow(), "Time to land");
   assert.ok(slow.off && slow.at > slow.to);
-  assert.match(slow.why, /^Normal is up to 8m\. Likely why: The last 6 runs/);
+  assert.match(slow.why, /^Normal is up to 11m\. Likely why: The last 6 runs/);
+});
+
+test("it says where the end of the range comes from", () => {
+  const says = set => dialsOf({ dials: [{ name: "wait", value: 60, limit: 600, set }] })[0].because;
+  assert.match(says(false), /^That is three times/);
+  assert.equal(says(true), "That is set in trib.yaml.");
+  assert.equal(named(states.young(), "Time to land").because, "");
 });
 
 test("a count has its normal range at the upper end", () => {
@@ -34,7 +41,7 @@ test("what wasn’t measured has no needle, and what isn’t known yet no range"
 test("the headline names the worst of them, unless main is broken", () => {
   assert.equal(headline(states.healthy()).title, "Everything is running as it should");
   const slow = headline(states.slow()), out = headline(states.outage());
-  assert.deepEqual([slow.title, slow.bad, slow.slow], ["Work waits longer than usual", true, true]);
+  assert.deepEqual([slow.title, slow.bad, slow.slow], ["Work takes too long to land", true, true]);
   assert.match(slow.text, /^Since /);
   assert.equal(out.title, "Nothing is landing");
   const broken = states.broken();

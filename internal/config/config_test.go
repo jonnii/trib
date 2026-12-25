@@ -1,8 +1,10 @@
 package config
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestConfigRejectsMistakes(t *testing.T) {
@@ -112,5 +114,17 @@ func TestHotfixRulesThatMakeNoSense(t *testing.T) {
 	data := strings.Replace(withParams, "HOTFIX", "", 1)
 	if _, err := Parse([]byte(strings.Replace(data, "checks: [quick]}", "checks: [quick], hotfix: {attest: [a]}}", 1))); err == nil || !strings.Contains(err.Error(), "to have an environment") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestTimeToLand(t *testing.T) {
+	file := "checks: {test: go test ./...}\nstages: [{name: fast, checks: [test]}]\ndials: {time-to-land: %s}\n"
+	if c, err := Parse(fmt.Appendf(nil, file, "10m")); err != nil || c.Dials.TimeToLand != 10*time.Minute {
+		t.Errorf("%+v %v", c, err)
+	}
+	for _, wrong := range []string{"-10m", "soon"} {
+		if _, err := Parse(fmt.Appendf(nil, file, wrong)); err == nil {
+			t.Errorf("%s is fine", wrong)
+		}
 	}
 }

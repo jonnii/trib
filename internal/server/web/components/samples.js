@@ -42,7 +42,7 @@ export function answered(fix) {
 }
 
 // dials are the measures that trib takes, all in their normal range except for what changes.
-export const dials = (change = {}) => Object.entries({ landing: { value: 194, limit: 900 }, wait: { value: 287, limit: 480 }, checks: { value: 206, limit: 342 }, first: { value: 9, of: 10, limit: 7 }, ready: { value: 0, limit: 1800 } })
+export const dials = (change = {}) => Object.entries({ landing: { value: 194, limit: 900 }, wait: { value: 287, limit: 684 }, checks: { value: 206, limit: 342 }, first: { value: 9, of: 10, limit: 7 }, ready: { value: 0, limit: 1800 } })
   .map(([name, d]) => ({ name, ...d, ...change[name] }));
 
 // landedBefore is what history.json has: two days of landings, busier in the evening, with a slow spell.

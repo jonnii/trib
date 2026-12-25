@@ -107,3 +107,25 @@ func (r Repo) pastLandings(head string) ([]PastLanding, error) {
 	slices.Reverse(past)
 	return past, nil
 }
+
+// checksOfLandings returns how long each check took that ran to land work since then.
+func (r Repo) checksOfLandings(head string, since time.Time) (map[string][]measured, error) {
+	out, err := r.git("log", "--first-parent", "--since="+since.Format(time.RFC3339), "--grep=^"+landedTrailer+": ", "-z", "--format=%cI%x00%B", "--end-of-options", head, "--")
+	if err != nil {
+		return nil, err
+	}
+	ran := map[string][]measured{}
+	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
+	for ; len(fields) >= 2; fields = fields[2:] {
+		at, err := time.Parse(time.RFC3339, fields[0])
+		if err != nil {
+			continue
+		}
+		for _, e := range parseTrailers(fields[1]) {
+			if e.run > 0 {
+				ran[e.check] = append(ran[e.check], measured{at, e.run})
+			}
+		}
+	}
+	return ran, nil
+}

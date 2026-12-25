@@ -107,7 +107,7 @@ function whatFailed(past) {
 export function view(data, dial, now = Date.now()) {
   const d = dialsOf(data).find(o => o.key === dial), past = known, later = data.stages.slice(1);
   if (!d) return [el("p", "none", "trib doesn’t measure this here.")];
-  const top = part(d.name, d.normal ? `${d.about} Normal is ${d.normal}. Now: ${d.value}.` : `${d.about} trib doesn’t know yet what is usual here.`);
+  const top = part(d.name, d.normal ? `${d.about} Normal is ${d.normal}. ${d.because ? `${d.because} ` : ""}Now: ${d.value}.` : `${d.about} trib doesn’t know yet what is usual here.`);
   const waits = past ? null : el("p", "none", problem || "Loading");
   const all = { landing: () => [past && eachHour(past, now), ...outages(data.stages.slice(0, 1))], wait: () => past ? [everyLanding(past, now), whereItGoes(past)] : [], checks: () => past ? [everyRun(past), whatEvidenceSaved(past)] : [],
     first: () => [past && whatFailed(past), ...data.stages.map(flakes)], ready: () => [...outages(later), ...timings(later.slice(0, later.findLastIndex(s => s.environment)), 5)] };

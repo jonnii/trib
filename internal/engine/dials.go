@@ -4,11 +4,13 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
-// Dials say whether trib runs as it should. Each is one measure with a normal range, and all
-// of them follow from the events, so whoever has those comes to the same answer.
+// Dials say whether trib runs as it should. Each is one measure with a normal range. The
+// measures follow from the events, and what is usual from the commits, which go back further.
+// So whoever has the repository comes to the same answer.
 
 // DialName identifies a measure. Readers may encounter new ones.
 type DialName string
@@ -36,17 +38,18 @@ type Dial struct {
 	// Limit is the end of the normal range: the most, or for a count the least. It is
 	// missing until trib knows what is usual, or as long as there is nothing to count.
 	Limit float64    `json:"limit,omitempty"`
+	Set   bool       `json:"set,omitempty"`   // trib.yaml says so
 	Off   bool       `json:"off,omitempty"`   // Value is outside that range
 	Since *time.Time `json:"since,omitempty"` // when that began
 	Why   string     `json:"why,omitempty"`   // the likely cause, if the events show one
 }
 
 const (
-	dialsLately = time.Hour        // what a measure looks back on
-	dialsUsual  = 24 * time.Hour   // what the usual comes from
-	dialsKnow   = 3                // the hours with landings that it takes
-	quietLimit  = 15 * time.Minute // without a landing, while work waits
-	readyLimit  = 30 * time.Minute // without a new version, while work lands
+	dialsLately = time.Hour          // what a measure looks back on
+	dialsUsual  = 7 * 24 * time.Hour // what the usual comes from
+	dialsKnow   = 3                  // the hours with landings that it takes
+	quietLimit  = 15 * time.Minute   // without a landing, while work waits
+	readyLimit  = 30 * time.Minute   // without a new version, while work lands
 	runsCounted = 10
 	runsNeeded  = 5
 	runsLanding = 7 // of runsCounted
@@ -278,16 +281,74 @@ func within(all []measured, t time.Time) (some []time.Duration) {
 // usually is the median of the hours before the last one, so that an hour in which a lot
 // happened counts as much as any other.
 func usually(all []measured, now time.Time) time.Duration {
-	var hours []time.Duration
-	for back := dialsLately; back < dialsUsual; back += dialsLately {
-		if some := within(all, now.Add(-back)); len(some) > 0 {
-			hours = append(hours, median(some))
+	hours := map[time.Duration][]time.Duration{}
+	for _, m := range all {
+		if back := now.Sub(m.at); back >= dialsLately && back < dialsUsual {
+			hours[back/dialsLately] = append(hours[back/dialsLately], m.takes)
 		}
 	}
 	if len(hours) < dialsKnow {
 		return 0
 	}
-	return median(hours)
+	var medians []time.Duration
+	for _, some := range hours {
+		medians = append(medians, median(some))
+	}
+	return median(medians)
+}
+
+// normal is what the ranges come from.
+type normal struct {
+	checks map[string]time.Duration // how long each of those that work needs to land usually takes
+	land   time.Duration            // the longest that landing should take, if a team said so
+}
+
+// slowest is how long the checks usually take when all have to run, as they run side by side.
+func (n normal) slowest() (longest time.Duration) {
+	for _, d := range n.checks {
+		longest = max(longest, d)
+	}
+	return longest
+}
+
+// toLand is the most that landing should take. A run can already be under way when work is
+// handed over, and then it needs its own. That leaves one to spare. It doesn't come from how
+// long landing took before, or a slow day would make the next one look fine.
+func (n normal) toLand() time.Duration {
+	if usual := n.slowest(); n.land == 0 && usual > 0 {
+		return max(3*usual, usual+time.Minute)
+	}
+	return n.land
+}
+
+// usualCache keeps what the commits up to one of them say, for an hour of them at most.
+type usualCache struct {
+	mu     sync.Mutex
+	head   string
+	at     time.Time
+	checks map[string][]measured
+}
+
+// usualChecks returns how long the checks usually take, by those that landed work up to a
+// commit. A check that is too new to tell is left out.
+func (t *Trib) usualChecks(head string, names []string, now time.Time) (map[string]time.Duration, error) {
+	c := t.usual
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.head != head || now.Sub(c.at) >= dialsLately {
+		ran, err := t.repo.checksOfLandings(head, now.Add(-dialsUsual))
+		if err != nil {
+			return nil, err
+		}
+		c.head, c.at, c.checks = head, now, ran
+	}
+	usual := map[string]time.Duration{}
+	for _, name := range names {
+		if d := usually(c.checks[name], now); d > 0 {
+			usual[name] = d
+		}
+	}
+	return usual, nil
 }
 
 // most is the limit for something that usually takes this long. What takes seconds may
@@ -396,9 +457,9 @@ func (f *flow) since(now time.Time, is func(time.Time) bool) *time.Time {
 }
 
 // dials measures how things are now. Without versions nobody promotes any.
-func (f *flow) dials(now time.Time, versions bool) []Dial {
+func (f *flow) dials(now time.Time, versions bool, n normal) []Dial {
 	seconds := func(d time.Duration) *float64 { s := d.Round(time.Millisecond).Seconds(); return &s }
-	usualWait, usualChecks := usually(f.landed, now), usually(f.checks, now)
+	usualChecks, toLand := n.slowest(), n.toLand()
 
 	quiet := f.quiet(now)
 	landing := Dial{Name: DialLanding, Value: seconds(quiet), Limit: max(quietLimit, 3*usualChecks).Seconds()}
@@ -407,11 +468,11 @@ func (f *flow) dials(now time.Time, versions bool) []Dial {
 		landing.Since, landing.Why = &since, f.whyQuiet(since, now)
 	}
 
-	wait := Dial{Name: DialWait, Limit: most(usualWait).Seconds()}
+	wait := Dial{Name: DialWait, Limit: toLand.Seconds(), Set: n.land > 0}
 	if took, ok := f.wait(now); ok {
 		wait.Value = seconds(took)
-		if wait.Off = usualWait > 0 && took > most(usualWait); wait.Off {
-			wait.Since = f.since(now, func(t time.Time) bool { took, _ := f.wait(t); return took > most(usualWait) })
+		if wait.Off = toLand > 0 && took > toLand; wait.Off {
+			wait.Since = f.since(now, func(t time.Time) bool { took, _ := f.wait(t); return took > toLand })
 			wait.Why = f.whyWait(now)
 		}
 	}
@@ -422,7 +483,7 @@ func (f *flow) dials(now time.Time, versions bool) []Dial {
 		checks.Value = seconds(took)
 		if checks.Off = usualChecks > 0 && took > most(usualChecks); checks.Off {
 			checks.Since = f.since(now, func(t time.Time) bool { return median(within(f.checks, t)) > most(usualChecks) })
-			checks.Why = f.whyChecks(now)
+			checks.Why = f.whyChecks(now, n)
 		}
 	}
 
@@ -493,11 +554,11 @@ func (f *flow) whyWait(now time.Time) string {
 }
 
 // whyChecks names the check that takes so much longer than it usually does.
-func (f *flow) whyChecks(now time.Time) string {
+func (f *flow) whyChecks(now time.Time, n normal) string {
 	var name string
 	var most, takes, usual time.Duration
 	for check, all := range f.slowest {
-		is, was := median(within(all, now)), usually(all, now)
+		is, was := median(within(all, now)), n.checks[check]
 		if was > 0 && (is-was > most || is-was == most && check < name) {
 			name, most, takes, usual = check, is-was, is, was
 		}
@@ -567,7 +628,11 @@ func (t *Trib) MeasureDials(branch string, s *Snapshot) error {
 		return nil
 	}
 	f.settle(s.Queue.Requests)
-	s.Dials = f.dials(s.Taken, len(beforePeople(config)) > 0)
+	usual, err := t.usualChecks(string(s.Commits[0].SHA), config.Stages[0].Checks, s.Taken)
+	if err != nil {
+		return err
+	}
+	s.Dials = f.dials(s.Taken, len(beforePeople(config)) > 0, normal{checks: usual, land: config.Dials.TimeToLand})
 	return nil
 }
 
