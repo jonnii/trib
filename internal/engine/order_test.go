@@ -60,11 +60,11 @@ func TestAQuickCheckFinishesAfterAFailure(t *testing.T) {
 				return Result{}, ctx.Err()
 			}
 		}}
-		for _, alone := range []bool{true, false} {
+		for _, telling := range []bool{true, false} {
 			checks := []plannedCheck{
-				{name: "slow", key: "slow", typical: 100, alone: alone},
-				{name: "other", key: "other", typical: 120, alone: alone},
-				{name: "quick", key: "quick", typical: 2, alone: alone},
+				{name: "slow", key: "slow", typical: 100, telling: telling},
+				{name: "other", key: "other", typical: 120, telling: telling},
+				{name: "quick", key: "quick", typical: 2, telling: telling},
 			}
 			machine := newTrib(a.repo, backend, io.Discard)
 
@@ -74,10 +74,10 @@ func TestAQuickCheckFinishesAfterAFailure(t *testing.T) {
 				t.Fatal(err)
 			}
 			failed, stopped := strings.Join(names(f.checks), " "), strings.Join(f.unfinished, " ")
-			if alone && (failed != "slow quick" || stopped != "other") || !alone && (failed != "slow" || stopped != "other quick") {
-				t.Errorf("alone %t: %s failed, %s stopped", alone, failed, stopped)
+			if telling && (failed != "slow quick" || stopped != "other") || !telling && (failed != "slow" || stopped != "other quick") {
+				t.Errorf("telling %t: %s failed, %s stopped", telling, failed, stopped)
 			}
-			if alone && quickest(f.checks).name != "quick" {
+			if telling && quickest(f.checks).name != "quick" {
 				t.Errorf("compares %s", quickest(f.checks).name)
 			}
 		}
@@ -85,7 +85,7 @@ func TestAQuickCheckFinishesAfterAFailure(t *testing.T) {
 }
 
 func TestOnlyWhatIsQuickerIsWorthwhile(t *testing.T) {
-	check := func(typical float64) plannedCheck { return plannedCheck{typical: typical, alone: true} }
+	check := func(typical float64) plannedCheck { return plannedCheck{typical: typical, telling: true} }
 	for _, c := range []struct {
 		typical float64
 		failed  []plannedCheck
