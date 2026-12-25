@@ -12,6 +12,7 @@ import { dialsOf } from "../dials.js";
 import { dials as drawDials } from "../parts/dials.js";
 import { headline as drawHeadline } from "../parts/headline.js";
 import { dot as sign, line } from "../parts/line.js";
+import { stats } from "../parts/stats.js";
 import { listMatches, listStretch, matcher, overview } from "../lists.js";
 import { logOf } from "../log.js";
 import { strandedFixes } from "../hotfixes.js";
@@ -247,6 +248,9 @@ const components = [
       ["Running", output({ state: "running" }, "=== RUN   TestCart\n--- PASS: TestCart (0.02s)\n=== RUN   TestCheckout\n    waiting for the payment service\n")],
       ["Nothing yet", output({ state: "running" }, "")], ["It failed", output({ state: "failed", seconds: 41 }, "--- FAIL: TestCheckout (30.00s)\n    no answer from the payment service\nFAIL\n")],
       ["Trib watch is away", output({ state: "running" }, "=== RUN   TestCart\n", "away")], ["It isn’t kept any more", output(null, "", "gone")]] },
+    { name: "Size of a change", about: "Its files, and the lines that it adds and cuts, in the colors of a diff. What is zero is left out.", code: "parts/stats.js", examples: [
+      ["In a list", () => listed([[8, 178, 28], [1, 6, 6], [1, 2, 0], [3, 0, 41], [2, 0, 0], [127, 12345, 9876]].map(([files, added, cut]) => line("div", { title: "Share deployment comparisons between promotion previews", by: [stats({ files, added, cut })], time: "7m" })))],
+      ["In a sentence", () => el("p", "detail", "5 changes · ", stats({ files: 32, added: 371, cut: 184 }))]] },
     { name: "Promotion review", about: "What a promotion would change, and the last question before it happens.", code: "promote.js view", examples: [
       ["To decide", review(quiet)], ["Asking once more", review(quiet, {}, "sure")], ["With the diff", review(quiet, {}, "diff")], ["It can’t be promoted", review(quiet, { refused: "0001 didn’t pass soak", changes: [] })],
       ["A hotfix, with what its maker answered", async () => { const d = states.hotfixReady(), [f] = d.stages.at(-1).environment.hotfix.fixes; return review(() => d, { verification: "hotfix", ...answered(f) })(); }],
@@ -280,7 +284,7 @@ function worker(data) {
 
 // What each variable is for. One that is missing here still shows up, without a text.
 const uses = { ground: "Behind everything", ink: "Text", quiet: "Text that says more about something", line: "Lines between things", edge: "Around what people can press or type in", bed: "The line of events, empty bars and places", shoal: "The river, and notices", hollow: "Work that isn’t handed over",
-  picked: "Behind what is picked or pointed at", new: "Commits that no stage has passed", water: "What is running or queued", done: "What has landed or passed", tag: "Behind the name of a stage", link: "Links", good: "Added lines in a diff, and only those",
+  picked: "Behind what is picked or pointed at", new: "Commits that no stage has passed", water: "What is running or queued", done: "What has landed or passed", tag: "Behind the name of a stage", link: "Links", good: "Added lines, in a diff or as a number, and only those",
   first: "Work that was put first", hotfix: "Hotfixes", bad: "Failed", "bad-ground": "Behind what failed", press: "The filled button", "on-press": "The words on it",
   "hotfix-fill": "Behind the name of a hotfix", "bad-fill": "Behind the name of a stage that failed", rim: "The ring of a dot, where checks haven’t passed yet", used: "What people use now, in the history" };
 

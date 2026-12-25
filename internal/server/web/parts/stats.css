@@ -1,0 +1,11 @@
+/* How much a change touches, drawn by stats.js. */
+.stats { white-space: nowrap; }
+.stats .plus { color: var(--good); }
+.stats .minus { color: var(--bad); }
+
+/* Where each line of a list takes one row, the numbers are below each other. */
+@container (min-width: 34rem) {
+  .line:not(.loud, [open] > *, [aria-pressed=true], :has(> .go)) > .by > .stats { display: grid; grid-template-columns: minmax(0, 1fr) 2.75rem 2.75rem; }
+  .line:not(.loud, [open] > *, [aria-pressed=true], :has(> .go)) > .by > .stats :is(.plus, .minus) { text-align: right; }
+  .line:not(.loud, [open] > *, [aria-pressed=true], :has(> .go)) > .by > .stats .minus { grid-column: 3; }
+}

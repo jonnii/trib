@@ -4,6 +4,7 @@ import { skipped, waitingFixes } from "./hotfixes.js";
 import { lanesOf } from "./lanes.js";
 import { more, releasesButton } from "./lists.js";
 import { line } from "./parts/line.js";
+import { stats } from "./parts/stats.js";
 import { age, el, list, plural, short, since } from "./words.js";
 
 const looking = { stage: null };
@@ -140,7 +141,7 @@ function proven(proofs) {
 // change draws a piece of work that a promotion brings, or brought. Its key starts with within, where the same one can be in several lists.
 export function change(c, within = "") {
   const d = more(`${within}change ${c.sha}`, line("summary", { title: c.title, time: age(since(c.time)).replace("under ", "<"),
-    by: c.gone ? "taken out again" : c.had ? "ran there already, as a hotfix" : c.proof.some(p => p.by === "none") ? "not proven" : `${plural(c.files.length, "file")}, +${c.added} −${c.cut}` }),
+    by: c.gone ? "taken out again" : c.had ? "ran there already, as a hotfix" : c.proof.some(p => p.by === "none") ? "not proven" : [stats({ ...c, files: c.files.length })] }),
     el("p", "detail", `${short(c.sha)} · ${c.made.join(" with ")}`),
     c.gone || c.proof.length ? el("p", "detail", c.gone || proven(c.proof)) : null,
     el("ul", "files", ...c.files.map(f => el("li", "", f))));
@@ -217,8 +218,7 @@ export function view(data) {
   choice.dataset.key = "choice";
   choice.setAttribute("aria-label", "Commit to promote");
   const relied = m.changes.filter(c => !c.gone && c.proof.length && c.proof.every(p => p.by === "commit")).length;
-  const sums = [`${plural(m.changes.length, "change")}, ${plural(m.files, "file")}, +${m.added} −${m.cut}`,
-    relied ? `${relied} ${relied === 1 ? "relies" : "rely"} on checks that whoever made them ran` : ""].filter(Boolean).join(". ");
+  const relies = relied ? ` · ${relied} ${relied === 1 ? "relies" : "rely"} on checks that whoever made them ran` : "";
   // The answers have a place of their own, so they aren't said again in a line.
   const told = attested(m), look = m.look.filter(l => !told.some(f => f.attested.answers.some(a => l.startsWith(`${a.question} Answer by `))));
   const busy = stage ? going(data, stage) : "", later = stage?.environment ? held(data, stage) : "";
@@ -234,12 +234,12 @@ export function view(data) {
       m.from === m.to.sha ? " · Current selection" : ` → ${short(m.to.sha)}${m.back ? " · Rollback" : ""}`),
     previous ? el("p", "detail", `Last deployed ${short(previous.commit)} · ${age(since(previous.ended))} ago · `, releasesButton(m.stage, "All releases")) : null,
     choice,
-    m.changes.length ? el("p", "detail", `${sums}.`) : null,
+    m.changes.length ? el("p", "detail", `${plural(m.changes.length, "change")} · `, stats(m), relies) : null,
     el("p", "detail", `This commit: ${proven(m.proof)}.`),
     ...(told.length ? [el("h3", "part", "About this hotfix"), ...told.map(f => answersOf(f, told.length > 1))] : []),
     ...(look.length ? [el("h3", "part", "Worth a look"), el("ul", "look", ...look.map(l => el("li", "", l)))] : []),
     busy ? el("p", "why", busy, " ", follow) : null, error, decide(data, m),
     later ? el("p", "detail", `What is newer isn’t ready for ${m.stage}: ${later}.`) : null,
-    ...(m.changes.length ? [el("h3", "part", m.back ? "It would take away" : "It would bring"), ...m.changes.map(change),
+    ...(m.changes.length ? [el("h3", "part", m.back ? "It would take away" : "It would bring"), ...m.changes.map(c => change(c)),
       looking.diff == null ? press("View diff", "diff", "fold") : el("div", "", el("h3", "part", "Diff"), ...byFile(looking.diff))] : [])];
 }

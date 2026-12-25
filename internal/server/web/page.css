@@ -3,6 +3,7 @@
 @import "parts/dials.css";
 @import "parts/headline.css";
 @import "parts/line.css";
+@import "parts/stats.css";
 :root {
   color-scheme: light dark;
   --ground: light-dark(#fff, #191919);
