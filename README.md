@@ -1190,6 +1190,38 @@ Checks run on the machine that runs `trib watch`, so they have to be able to rea
 the environment. A check that fails is tried again every 5 minutes, since an
 environment can recover without a new commit.
 
+### Release candidates by environment
+
+A commit is a release candidate for an environment when it meets that environment's
+requirements. The same commit can be ready for UAT while production still needs a
+comparison run and a person's approval. List environments in order, for example
+dev, QA, UAT, production. A stage like fast or soak with no `environment` moves
+a confidence tag and adds a requirement along the way.
+
+Give a destination its own [promotion hooks](ADAPTERS.md#promotion-hooks) to ask
+your team's tools about a commit before deploying it. Each required hook must pass.
+Advisory answers appear in the preview and leave the decision to whoever promotes.
+
+```yaml
+  - name: production
+    environment: https://www.example.com/version
+    checks: [production-up]
+    deploy: railway
+    promotion:
+      required: [backtest, compare-uat, sign-off]
+      advisory: [risk]
+```
+
+Here the watcher asks `trib-hook-sign-off` for a decision once the commit has passed
+the preceding stage. The hook can return pending until someone approves or declines
+in your team's review tool. An expensive check can start then, or its hook can look
+up a result your CI prepared earlier. `production-up` runs after deployment.
+
+Deploy a watcher that understands `promotion` before adding the setting. Install
+the programs on its PATH. The watcher enforces the requirements for deployments
+through trib, including rollbacks and hotfixes. An environment deployed outside
+trib needs its own enforcement.
+
 ### Promoting
 
 `trib promote production` shows what production would get if it ran the newest commit that
@@ -1205,7 +1237,9 @@ inspect the files before deciding whether to promote.
 [![Production preview with the current and proposed commits, check results and changes](doc/src/assets/demos/promotion.png)](doc/src/assets/demos/promotion.png)
 
 The preview and the page show what the previous stage knows about each
-candidate. In JSON, look at `verification` and `choices[].verification`.
+commit. In JSON, `verification` and `choices[].verification` describe that stage.
+For the selected commit, `candidate` says whether it qualifies for this destination.
+See `hooks` for individual answers and `refused` for what blocks promotion.
 
 | Status | What the previous stage recorded | Can it be promoted? |
 |---|---|---|
@@ -2169,6 +2203,9 @@ exit status is 0 either way. The output and the titles in it come from whoever w
 code, so a tool shouldn't take them for instructions.
 
 ## Hooks
+
+For checks and manual sign-off before a deployment, see
+[release candidates by environment](#release-candidates-by-environment).
 
 `trib watch` can run a program of yours when something happens: to tell people, open a ticket,
 or whatever else fits how you work. Name one for each event in `trib.yaml`:

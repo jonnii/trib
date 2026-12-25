@@ -21,6 +21,15 @@ func TestRead(t *testing.T) {
 		data   string
 		want   string // part of the error, or nothing if it is right
 	}{
+		{&PromotionAnswer{}, "true\n", ""},
+		{&PromotionAnswer{}, "false", ""},
+		{&PromotionAnswer{}, `{"passed":true}`, ""},
+		{&PromotionAnswer{}, `{"passed":false,"reason":"declined"}`, ""},
+		{&PromotionAnswer{}, `{"pending":true}`, ""},
+		{&PromotionAnswer{}, `{}`, "expected passed"},
+		{&PromotionAnswer{}, `{"passed":null}`, "expected passed"},
+		{&PromotionAnswer{}, `{"passed":true,"pending":true}`, "expected passed"},
+		{&PromotionAnswer{}, `{"passed":"true"}`, "cannot unmarshal"},
 		{&MergeAnswer{}, `{"files": []}`, ""},
 		{&MergeAnswer{}, `{}`, `no "files"`},
 		{&MergeAnswer{}, `{"files": [{"path": "a", "merged": ""}]}`, ""},

@@ -75,6 +75,7 @@ func TestEverySettingIsListed(t *testing.T) {
 	add("", Config{})
 	add("checks.", Check{})
 	add("stages.", Stage{})
+	add("stages.promotion.", PromotionHooks{})
 	add("stages.hotfix.", HotfixRules{})
 	add("adapters.", Config{}.Adapters)
 	add("dials.", Config{}.Dials)

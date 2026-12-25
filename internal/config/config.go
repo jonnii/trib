@@ -65,6 +65,8 @@ type Stage struct {
 	// Deploy is the name in trib-deploy-<name>, the adapter that puts a commit in the
 	// environment when somebody promotes it. Without one, trib only says what is ready.
 	Deploy string `yaml:"deploy"`
+	// Promotion names hooks for this destination, separate from the checks run there.
+	Promotion *PromotionHooks `yaml:"promotion"`
 	// Notice has patterns for the files that a person should hear about before they
 	// promote a change to them.
 	Notice []string `yaml:"notice"`
@@ -74,6 +76,29 @@ type Stage struct {
 	// Hotfix says what a hotfix for the environment needs. Without it, that is every check
 	// of the stages before this one that isn't about an environment.
 	Hotfix *HotfixRules `yaml:"hotfix"`
+}
+
+// PromotionHooks ask trib-hook-<name> about an exact change to an environment.
+type PromotionHooks struct {
+	Required []string `yaml:"required"`
+	Advisory []string `yaml:"advisory"`
+}
+
+func (h PromotionHooks) validate(stage Stage) error {
+	if stage.Environment == "" {
+		return fmt.Errorf("stage %q needs an environment for promotion hooks", stage.Name)
+	}
+	seen := map[string]bool{}
+	for _, name := range slices.Concat(h.Required, h.Advisory) {
+		if !validName.MatchString(name) || seen[name] {
+			return fmt.Errorf("invalid or duplicate promotion hook %q for %s", name, stage.Name)
+		}
+		seen[name] = true
+	}
+	if len(seen) == 0 {
+		return fmt.Errorf("promotion for %s needs required or advisory hooks", stage.Name)
+	}
+	return nil
 }
 
 // EvidenceOfAnyone is what Evidence is if it counts whoever brought it to the branch.
@@ -223,6 +248,11 @@ func (c *Config) validate() error {
 		}
 		if s.Deploy != "" && !validName.MatchString(s.Deploy) {
 			return fmt.Errorf("the adapter that deploys to %s must be a name of lowercase letters, digits, - or _, not %q", s.Name, s.Deploy)
+		}
+		if s.Promotion != nil {
+			if err := s.Promotion.validate(s); err != nil {
+				return err
+			}
 		}
 		if err := validPatterns(s.Notice); err != nil {
 			return fmt.Errorf("notice of stage %q %w", s.Name, err)

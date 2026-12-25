@@ -44,6 +44,10 @@ var settings = map[string]bool{
 	"dials.time-to-land":   true,
 	"hooks":                true,
 	"optional":             false,
+
+	"stages.promotion":          false,
+	"stages.promotion.required": false,
+	"stages.promotion.advisory": true,
 }
 
 func init() {
@@ -53,7 +57,7 @@ func init() {
 }
 
 // sections are the settings that hold others.
-var sections = []string{"checks", "stages", "stages.hotfix", "adapters", "dials", "hooks"}
+var sections = []string{"checks", "stages", "stages.hotfix", "stages.promotion", "adapters", "dials", "hooks"}
 
 // skipUnknown takes the settings that this version doesn't know out of a trib.yaml, and
 // returns their names. Each has to be in the file's list of optional ones: this version

@@ -1,6 +1,7 @@
 package adapter
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +22,15 @@ type Answer interface {
 // fails if anything that trib relies on is missing or unknown. Fields that trib doesn't
 // know are fine.
 func Read(data []byte, answer Answer) error {
+	// A promotion hook with nothing to explain can return just its verdict.
+	if a, ok := answer.(*PromotionAnswer); ok {
+		switch v := string(bytes.TrimSpace(data)); v {
+		case "true", "false":
+			passed := v == "true"
+			*a = PromotionAnswer{Passed: &passed}
+			return nil
+		}
+	}
 	if err := json.Unmarshal(data, answer); err != nil {
 		return err
 	}
@@ -34,18 +44,26 @@ func Read(data []byte, answer Answer) error {
 	return answer.check()
 }
 
-func (StacksAnswer) needs() string  { return "branches" }
-func (PullsAnswer) needs() string   { return "pulls" }
-func (DeployAnswer) needs() string  { return "state" }
-func (RunningAnswer) needs() string { return "services" }
-func (WorkersAnswer) needs() string { return "have" }
-func (MergeAnswer) needs() string   { return "files" }
-func (RiskAnswer) needs() string    { return "work" }
+func (StacksAnswer) needs() string    { return "branches" }
+func (PullsAnswer) needs() string     { return "pulls" }
+func (DeployAnswer) needs() string    { return "state" }
+func (RunningAnswer) needs() string   { return "services" }
+func (WorkersAnswer) needs() string   { return "have" }
+func (MergeAnswer) needs() string     { return "files" }
+func (PromotionAnswer) needs() string { return "" }
+func (RiskAnswer) needs() string      { return "work" }
 func (a NewsAnswer) needs() string {
 	if a.Refused {
 		return ""
 	}
 	return "news"
+}
+
+func (a PromotionAnswer) check() error {
+	if (a.Passed != nil) == a.Pending {
+		return errors.New("expected passed (true or false) or pending (true)")
+	}
+	return nil
 }
 
 func (a RiskAnswer) check() error {

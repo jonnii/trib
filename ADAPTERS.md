@@ -16,6 +16,7 @@ can say that one branch builds on another, but not that something should land.
 | [Forge](#forge) | which pull requests are open, and who approved what? | shows branches; anyone who can push can land | works, with GitHub |
 | [Builds](#builds) | run this check on this commit | runs it on this machine | design |
 | [Workers](#workers) | have this many machines ready for checks | uses the ones that connect | works, on one machine; Railway tried by hand |
+| [Promotion hooks](#promotion-hooks) | does this commit qualify for this environment? | uses stage evidence | works, with your own programs |
 | [Deployment](#deployment) | put this commit there | asks a URL what runs, and never deploys | works, with Railway |
 | [Merging](#merging) | can you merge these files, which git can't? | hands the work back | works, with Mergiraf |
 | [People](#people) | who is this, and what can they do in the repository? | asks for one password | built for GitHub, not tried with real accounts |
@@ -362,6 +363,48 @@ has only the second. To get the other one, build
 [your own image](README.md#for-your-own-project) from it, or run `cargo install --locked mergiraf`. Then
 `trib adapter check merge mergiraf` says whether it works there. `go install github.com/jonnii/trib/adapters/trib-merge-mergiraf@latest`
 gets the adapter if you don't use the image.
+
+## Promotion hooks
+
+For each name under a stage's [promotion settings](README.md#release-candidates-by-environment),
+the watcher runs `trib-hook-<name>` with one JSON question on standard input.
+It runs in the watcher's repository with the same environment as an adapter,
+including `TRIB_ADAPTER_*` variables. Use the supplied hashes to identify the change.
+The checked-out files may be for another commit.
+
+```json
+{"version":1,"event":"promotion","repo":"shop","branch":"main","stage":"production",
+ "from":"1f0aa9c2…","commit":"5db743e8…","config":"abe52ce9…"}
+```
+
+`repo` is the directory name. `stage` names the destination. `from` is what runs
+there (empty if unknown), `commit` the target, and `config` the Git blob ID of
+the branch's current `trib.yaml`. IDs are full length. Key a manual approval by
+the repository, branch, destination, both versions and config. Make repeated calls
+safe, including after a watcher restart.
+
+Exit successfully within 30 seconds and print one answer on standard output.
+A bare JSON `true` or `false` also works for a decision without a reason.
+
+| Example answer | State | Effect when required |
+|---|---|---|
+| `{"passed":true,"reason":"QA approved"}` | passed | Satisfies this requirement |
+| `{"passed":false,"reason":"Regression in backtest"}` | failed | Blocks deployment |
+| `{"pending":true,"reason":"Awaiting QA"}` | pending | Blocks while awaiting a decision |
+| Timeout, nonzero exit, empty or invalid output | unanswered | Blocks until the service answers |
+
+An advisory hook never blocks. Keep secrets out of `reason`, which goes into Git
+and the preview. The watcher runs up to four promotion hooks concurrently. It
+shows `checking` before the first answer and retries pending and unanswered hooks
+after at least 30 seconds. A yes or no is final for that review. The watcher keeps
+up to 50 recent reviews per destination for the current running version and
+config. Advancing the branch alone leaves decisions intact.
+
+The watcher starts with the newest preceding pass and eligible hotfixes. For
+a previously unreviewed older version, an explicit deployment request starts
+the review. The watcher checks every required answer again in the stored review
+before it starts deployment. If a request is refused, ask again once the checks
+pass. An approval alone never starts a deployment.
 
 ## Deployment
 

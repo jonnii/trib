@@ -351,3 +351,24 @@ type Risk struct {
 	Reason string `json:"reason,omitempty"`
 	Alone  bool   `json:"alone,omitempty"`
 }
+
+// PromotionRequest asks a hook about a change to one destination. The same
+// request may arrive again, including after the watcher restarts.
+type PromotionRequest struct {
+	Version int    `json:"version"`
+	Event   string `json:"event"` // promotion
+	Repo    string `json:"repo"`
+	Branch  string `json:"branch"`
+	Stage   string `json:"stage"`
+	From    string `json:"from"` // empty if unknown
+	Commit  string `json:"commit"`
+	Config  string `json:"config"` // Git blob ID of the policy in force
+}
+
+// PromotionAnswer has exactly one decision. No valid response is distinct
+// from both an explicit refusal and an answer that asks for more time.
+type PromotionAnswer struct {
+	Passed  *bool  `json:"passed,omitempty"`
+	Pending bool   `json:"pending,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+}
