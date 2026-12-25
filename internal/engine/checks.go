@@ -214,6 +214,10 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 				job.Forget = true
 			}
 			mu.Unlock()
+			if t.tapes != nil && err == nil {
+				job.Tape = t.tapes.open(job)
+				note(i, func(s *CheckStatus) { s.Tape = job.Tape.id })
+			}
 			doubted := false
 			if t.onFailure != nil {
 				job.Doubt = func(output []byte, took time.Duration) {

@@ -1,5 +1,6 @@
 // Draws the machines that run the checks, if trib watch hands them to others: how busy they
 // are, and for those who pick that, what each one runs and what waits.
+import { printedBy } from "./parts.js";
 import { gateOf } from "./rows.js";
 import { el, length, list, plural, short, since } from "./words.js";
 
@@ -41,7 +42,7 @@ function what(data, job) {
 }
 
 function jobLine(data, job, runs) {
-  const li = el("li", "job", place(data, runs ? job : null), el("span", "title", job.check, job.kind !== job.check ? el("span", "detail", ` for ${job.kind}`) : null),
+  const li = el("li", "job", place(data, runs ? job : null), el("span", "title", printedBy(job.check, job.tape), job.kind !== job.check ? el("span", "detail", ` for ${job.kind}`) : null),
     el("span", "time", length(Math.max(1, Math.floor(since(job.since))))), el("span", "detail by", what(data, job)));
   return li;
 }

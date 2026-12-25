@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -63,7 +64,7 @@ func (t *Trib) Work(ctx, closing context.Context, watcher, password string, take
 	local.numbers = &slotNumbers{}
 	// A machine that starts again is another worker, so that trib watch knows that it was gone.
 	host, _ := os.Hostname()
-	w := &workshop{Trib: t, client: workClient, callFor: workCall, beat: workBeat, password: password, base: strings.TrimSuffix(watcher, "/"),
+	w := &workshop{Trib: t, client: workClient, callFor: workCall, beat: workBeat, speak: workSpeak, password: password, base: strings.TrimSuffix(watcher, "/"),
 		offer: Offer{Name: fmt.Sprintf("%s-%s", host, strings.ToLower(rand.Text()[:6])), Take: take, Most: most}}
 	limit, _ := os.ReadFile("/sys/fs/cgroup/cpu.max")
 	cpuMax := strings.TrimSpace(string(limit))
@@ -126,6 +127,7 @@ type workshop struct {
 	password string
 	offer    Offer
 	beat     time.Duration // how often to say that a job goes on
+	speak    time.Duration // how often to pass on what it printed
 	callFor  time.Duration // how long to do that in one call
 	jobs     sync.WaitGroup
 
@@ -248,12 +250,22 @@ func (w *workshop) do(leaving, closing context.Context, sent *SentJob) {
 	}
 	beating, still := context.WithCancel(context.Background())
 	defer still()
+	var printed printer
+	if sent.Prints {
+		job.Tape = &printed.Tape
+	}
 	go func() {
 		say(JobNews{})
-		for ; ; say(JobNews{Closing: closing.Err() != nil}) {
-			pause(beating, w.beat)
+		said := time.Now()
+		for {
+			pause(beating, min(w.beat, cmp.Or(w.speak, w.beat)))
 			if beating.Err() != nil {
 				return
+			}
+			printed.pass(say)
+			if time.Since(said) >= w.beat {
+				say(JobNews{Closing: closing.Err() != nil})
+				said = time.Now()
 			}
 		}
 	}()
@@ -272,6 +284,7 @@ func (w *workshop) do(leaving, closing context.Context, sent *SentJob) {
 		res, err = w.backend.Run(ctx, job, &output)
 	}
 	still()
+	printed.pass(say)
 	switch {
 	case errors.Is(context.Cause(ctx), errNobody):
 		if logger != nil {
@@ -305,15 +318,40 @@ func (w *workshop) do(leaving, closing context.Context, sent *SentJob) {
 			}
 			fmt.Fprintf(w.out, "  %s  %-12s run %s, setup %s, queue %s\n", word, job.Check, round(res.Run), round(res.Setup), round(res.Queue))
 		}
-		printed := output.Bytes()
-		if cut := len(printed) - mostOutput; cut > 0 {
-			printed = append(fmt.Appendf(nil, "(%d bytes left out)\n", cut), printed[cut:]...)
+		all := output.Bytes()
+		if cut := len(all) - mostOutput; cut > 0 {
+			all = append(leftOut(cut), all[cut:]...)
 		}
-		say(JobNews{Result: &res, Output: printed})
+		say(JobNews{Result: &res, Output: all})
 	}
 	turn <- struct{}{}
 	to.end()
 }
+
+// printer passes on what a job prints while it runs.
+type printer struct {
+	Tape
+	mu sync.Mutex
+	at int64 // how much it has passed on
+}
+
+// pass says what is new, if anything is.
+func (p *printer) pass(say func(JobNews)) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	text, from, to, _ := p.Since(p.at)
+	if text == "" {
+		return
+	}
+	news := []byte(text)
+	if from > p.at {
+		news = append(leftOut(int(from-p.at)), news...)
+	}
+	p.at = to
+	say(JobNews{Printed: news})
+}
+
+func leftOut(n int) []byte { return fmt.Appendf(nil, "(%d bytes left out)\n", n) }
 
 // rest is how long to leave the work to others, after this machine couldn't run something.
 func (w *workshop) rest() time.Duration {

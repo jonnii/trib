@@ -70,6 +70,8 @@ type CheckStatus struct {
 	Evidence       string     `json:"evidence,omitempty"` // the commit that proves it, if it didn't have to run
 	Started        *time.Time `json:"started,omitempty"`
 	Seconds        float64    `json:"seconds,omitempty"`
+	// Tape is what the page can ask trib watch for, to see what the check printed so far.
+	Tape string `json:"tape,omitempty"`
 }
 
 // SearchStatus is a hunt for the commit that broke a check.

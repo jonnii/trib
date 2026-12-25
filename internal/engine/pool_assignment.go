@@ -135,6 +135,7 @@ func (p *Pool) offer(w *poolWorker) {
 
 func (p *Pool) give(t *task, w *poolWorker) {
 	t.id, t.worker, t.stop, t.given = attemptID(rand.Text()), w, nil, time.Now()
+	t.job.Tape.begin()
 	p.tell()
 	if t.job.Turn != nil {
 		t.job.Turn(true)
