@@ -1028,6 +1028,9 @@ network or a push fails, it keeps retrying without repeating checks that passed.
 far each stage has got, what is being checked now, and what broke, and `trib status
 -json` has all that the page shows, for programs and agents.
 
+Every part of the page is at http://127.0.0.1:7337/components/ too, drawn with made-up data, for
+people who change how it looks.
+
 The top of the page says how the branch is. Below that, the page lists what needs a person: pull requests to approve, commits left in
 quarantine, and work that was handed back and that nobody touched for three hours. What holds
 up the most other work comes first.
