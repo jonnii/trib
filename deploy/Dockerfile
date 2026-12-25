@@ -3,6 +3,9 @@
 #   docker build -f deploy/Dockerfile .
 FROM golang:1.27.5-trixie
 
+COPY --from=jdxcode/mise:2026.12.16 /usr/local/bin/mise /usr/local/bin/mise
+COPY --from=golangci/golangci-lint:v2.16.0 /usr/bin/golangci-lint /opt/lint/bin/golangci-lint
+
 # trib and the checks it runs leave orphans behind, which tini cleans up.
 RUN apt-get update && apt-get install -y --no-install-recommends tini && rm -rf /var/lib/apt/lists/*
 
@@ -19,6 +22,12 @@ RUN go build -o /usr/local/bin/ ./apps/trib ./adapters/trib-forge-github ./adapt
 RUN useradd --create-home checks \
 	&& find / -xdev -type f -perm /6000 -exec chmod a-s {} + \
 	&& git config --system safe.directory '*'
+
+# Register the bundled tools once so parallel checks can start offline.
+RUN setpriv --reuid=checks --regid=checks --clear-groups \
+	env -i PATH="$PATH" HOME=/home/checks sh -ec 'cd "$HOME" && \
+	mise link "go@$(go env GOVERSION | cut -c3-)" /usr/local/go && \
+	mise link "golangci-lint@$(/opt/lint/bin/golangci-lint version --short)" /opt/lint'
 
 # Fill their build cache, or the first check after every deploy compiles the
 # standard library. The environment has to match the one trib-start gives checks.
