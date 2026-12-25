@@ -197,14 +197,14 @@ const components = [
       ["The sign-in ended", () => own("#signed-out")],
       ["Something went wrong", () => own("#problem", n => { n.textContent = "git fetch: could not read from the remote repository"; })],
       ["Following a branch", () => place("div", "tracking", button("fold", "Following pay/wallet · In progress"), button("fold", "Stop following"))]] },
-    { name: "Headline", about: "How things are, in a few words. It is red if work can’t go on by itself.", code: "parts/headline.js, rows.js headline", examples: [
+    { name: "Headline", about: "How things are, in a few words. It is red if work can’t go on by itself, and not if it is only slow.", code: "parts/headline.js, rows.js headline", examples: [
       ["Healthy", state(states.healthy)], ["Work on its way", state(states.busy)], ["Broken", state(states.broken)], ["Broken, and the cause is known", state(states.found)], ["A later stage failed", state(states.stageFailed)],
       ["Work waits long", state(states.slow)], ["Nothing lands", state(states.outage)], ["In quarantine", state(states.quarantine)], ["The line is stopped", state(states.stopped)], ["Nothing verified yet", state(states.unverified)]] },
     { name: "While you were away", about: "For somebody who didn’t look for half an hour: what landed, and what went wrong and was fixed. What needs them is right below. It goes once they have seen it.", code: "away.js, parts/away.css", examples: [
       ["Something went wrong", absent(states.busy)], ["All went well", absent(states.nothingReady, () => missed(true))], ["All that happened", () => listed(away.listOf(missed(), states.busy()))],
       ["A session opened", () => looking({}, () => listed(opened("[data-key]:not([data-key='away rest'])", away.listOf(missed(true), states.busy()))))],
       ["They were away for longer than trib knows", () => listed(away.listOf({ ...missed(true), landed: [] }, states.busy(), ago(9e5)))]] },
-    { name: "Dials", about: "Whether work goes through as it should. The bar is the normal range, and the dot is how it is now.", code: "dials.js, parts/dials.js", examples: [
+    { name: "Dials", about: "Whether work goes through as it should. The bar is the normal range, and the dot is how it is now. One out of its range is orange, or red if it is by far or something is broken.", code: "dials.js, parts/dials.js", examples: [
       ["All in range", measured(states.healthy)], ["Work waits long", measured(states.slow)], ["Nothing lands", measured(states.outage)], ["Nothing happened lately", measured(states.idle)], ["A new project, where nothing is usual yet", measured(states.young)]] },
     { name: "A dial explained", about: "What a dial says to somebody who points at it: what it measures, how that is now, and what matters most about it.", code: "parts/dials.js explain", examples: [
       ["In range", pointed("landing", states.healthy)], ["Off", pointed("wait", states.slow)], ["Near its limit", pointed("checks", states.slow)], ["Nothing to measure", pointed("wait", states.idle)], ["Nothing is usual yet", pointed("wait", states.young)]] },
@@ -288,7 +288,7 @@ function worker(data) {
 // What each variable is for. One that is missing here still shows up, without a text.
 const uses = { ground: "Behind everything", ink: "Text", quiet: "Text that says more about something", line: "Lines between things", edge: "Around what people can press or type in", bed: "The line of events, empty bars and places", shoal: "The river, and notices", hollow: "Work that isn’t handed over",
   picked: "Behind what is picked or pointed at", new: "Commits that no stage has passed", water: "What is running or queued", done: "What has landed or passed", tag: "Behind the name of a stage", link: "Links", good: "Added lines in a diff, and only those",
-  first: "Work that was put first", hotfix: "Hotfixes", bad: "Failed", "bad-ground": "Behind what failed", press: "The filled button", "on-press": "The words on it",
+  first: "Work that was put first", hotfix: "Hotfixes", bad: "Failed", "bad-ground": "Behind what failed", late: "Slow, but not broken", "late-ground": "Behind what is slow", press: "The filled button", "on-press": "The words on it",
   "hotfix-fill": "Behind the name of a hotfix", "bad-fill": "Behind the name of a stage that failed", rim: "The ring of a dot, where checks haven’t passed yet", used: "What people use now, in the history" };
 
 function colors(box) {

@@ -107,7 +107,7 @@ function whatFailed(past) {
 
 // guidance says what to do before anything else, because that is what somebody opens a dial for.
 function guidance(d) {
-  if (d.causes.length) return part(d.off ? "Why, and what to do" : "What it comes from", "", causes(d.causes, d.off));
+  if (d.causes.length) return part(d.off ? "Why, and what to do" : "What it comes from", "", causes(d.causes, d.level));
   if (d.off) return part("Why, and what to do", "trib found nothing that explains it. See below when it began, and what else changed then.");
   return d.none || !d.normal ? null : el("p", "none", "Nothing to do: this is as it should be.");
 }

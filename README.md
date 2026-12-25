@@ -1386,8 +1386,9 @@ people who change how it looks.
 
 The top of the page says how the branch is, with a dial for each thing that shows whether work
 goes through as it should. The thick part of a dial is its normal range. If all are in it, there is
-nothing to look at. One that isn't is red, and below them it says why, if the events show it. A phone
-has short names for them:
+nothing to look at. One that isn't is orange, or red if it is by far, and the top says why and what to
+do, if trib knows. The top itself is only red if something is broken, so that work can't go on until
+somebody does something. A phone has short names for the dials:
 
 - **Waiting for a landing:** nothing landed or was handed back for this long while work is in line.
   Normal is up to 15 minutes, or three times what the checks usually take if that is longer.

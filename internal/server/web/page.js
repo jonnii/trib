@@ -222,9 +222,9 @@ function draw() {
   put($("state"), drawHeadline(h));
   const measured = dialsOf(data);
   colorLevels($("work"), data.stages);
-  put($("dials"), drawDials(measured, behind.dialOf(view.show)));
+  put($("dials"), drawDials(measured, behind.dialOf(view.show), h.dial));
   explained();
-  drawWork(h.bad && !h.slow, measured);
+  drawWork(h.bad && !h.dial, measured);
   put($("times"), measured.length ? [] : times(data)); // it is behind the dials
   $("more").hidden = !$("times").children.length;
   if (arrived) return;

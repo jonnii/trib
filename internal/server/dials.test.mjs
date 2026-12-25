@@ -41,12 +41,25 @@ test("what wasn’t measured has no needle, and what isn’t known yet no range"
 test("the headline names the worst of them, unless main is broken", () => {
   assert.equal(headline(states.healthy()).title, "Everything is running as it should");
   const slow = headline(states.slow()), out = headline(states.outage());
-  assert.deepEqual([slow.title, slow.bad, slow.slow], ["Work takes too long to land", true, true]);
-  assert.match(slow.text, /^Since /);
-  assert.equal(out.title, "Nothing is landing");
+  assert.deepEqual([slow.title, slow.bad, slow.dial], ["Work takes longer than usual to land", false, "wait"]);
+  assert.match(slow.text, /^Since .*\. 5 runs are being checked side by side/);
+  assert.match(slow.next, /^If nothing more is handed over/);
+  assert.deepEqual([out.title, out.bad, out.dial], ["Nothing is landing", true, "landing"]);
+  const both = { ...states.healthy(), dials: [{ name: "ready", value: 1900, limit: 1800, off: true }, { name: "wait", value: 1300, limit: 600, off: true }] };
+  assert.equal(headline(both).dial, "wait");
   const broken = states.broken();
   broken.dials = states.outage().dials;
   assert.equal(headline(broken).title, "test failed on main");
+});
+
+test("a dial is late, or bad if it is off by far or something is broken", () => {
+  const level = d => dialsOf({ dials: [{ limit: 600, off: true, ...d }] })[0].level;
+  assert.equal(level({ name: "wait", value: 700 }), "late");
+  assert.equal(level({ name: "wait", value: 1200 }), "bad");
+  assert.equal(level({ name: "wait", value: 700, causes: [{ kind: "workers", what: "No worker is connected." }] }), "bad");
+  assert.equal(level({ name: "wait", value: 700, causes: [{ kind: "busy", what: "All workers are busy." }] }), "late");
+  assert.deepEqual([6, 3].map(value => level({ name: "first", value, of: 10, limit: 7 })), ["late", "bad"]);
+  assert.equal(level({ name: "wait", value: 60, off: false }), "");
 });
 
 test("without measures the page is as before", () => {
