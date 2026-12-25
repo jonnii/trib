@@ -246,6 +246,12 @@ export const states = {
   }),
   nothingReady: () => snapshot((d, { soak, production, at }) => { back(soak, 5, at(5)); checking(soak, at(0), running("soak", 74)); Object.assign(production.environment, { ready: "", newer: 0 }); }),
   deploying: () => snapshot((d, { production, at }) => { production.environment.promotions.unshift({ commit: at(0), from: at(5), by: "ann on the page", time: ago(42), accepted: ago(40), started: true, state: "deploying" }); }),
+  manyStages: () => busy((d, { fast, soak, staging, production, at }) => {
+    const together = (name, checks) => ({ ...staging, name, checks: all(checks) });
+    d.stages = [fast, soak, { ...soak, name: "performance", checks: all(["compare"]) }, staging, together("qa", ["integration"]), together("demo", ["opens"]), together("canary", ["errors"]), production];
+    production.environment.after = "canary";
+    production.environment.promotions.unshift({ commit: at(0), from: at(5), by: "ann on the page", time: ago(42), accepted: ago(40), started: true, state: "deploying" });
+  }),
   deployFailed: () => snapshot((d, { production, at }) => { production.environment.promotions.unshift({ commit: at(0), from: at(5), by: "ann on the page", time: minutes(8), accepted: minutes(8), started: true, ended: minutes(6), state: "failed", why: "the new version never answered" }); }),
   flaky: () => busy(d => {
     d.stages[0].flaky = [70, 300, 2000].map((n, i) => ({ check: "test", by: i ? "commit" : "land", branch: i ? "" : "cart/total", commit: d.commits[i].sha, time: minutes(n), failed: 1, output: i ? "" : "--- FAIL: TestCartKeepsItsPrices (5.01s)\n    cart_test.go:88: timed out waiting until the cart is saved" }));

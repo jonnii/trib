@@ -70,7 +70,7 @@ const controls = root => [...root.querySelectorAll(".go, input, select")].filter
 
 function repetition(root) {
   const style = getComputedStyle(root), of = name => parseFloat(style.getPropertyValue(name)) * (style.getPropertyValue(name).trim().endsWith("rem") ? 16 : 1);
-  const sizes = ["--title", "--head", "--body", "--text", "--small"].map(of), high = of("--press-height"), odd = new Map();
+  const sizes = ["--title", "--head", "--body", "--text", "--small", "--label"].map(of), high = of("--press-height"), odd = new Map();
   for (const node of texts(root)) {
     const size = parseFloat(getComputedStyle(node).fontSize);
     if (!sizes.some(s => Math.abs(s - size) < .1)) odd.set(size, node);

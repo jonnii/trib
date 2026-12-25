@@ -370,6 +370,11 @@ $("work").addEventListener("click", e => {
   if (what) return void act(what);
   const wanted = e.target.closest("[data-release]")?.dataset.release;
   if (wanted) return void releases.act(wanted, draw);
+  if (e.target.closest("[data-labels]")) {
+    if (!view.open.delete("labels")) view.open.add("labels");
+    save();
+    return draw();
+  }
   if (promote) {
     openPromotion(promote, commit ?? null, drawPromotion);
     return show("promote", null, promote);

@@ -25,7 +25,7 @@ export function logOf(data, me, picked) {
     note: !gate ? "" : broken ? failed(gate) : ["stuck", "quiet"].includes(gate.state) ? doing[gate.state] : !gate.tagged ? "nothing has passed yet"
       : gate.behind && !lanes.some(l => l.gate) ? `${plural(gate.behind)} to check` : "" });
   stages.forEach((s, level) => {
-    const e = s.environment, is = { key: `stage ${s.name}`, name: s.name, level, live: isLive(stages, level), bad: troubled(s) }, lane = lanes.find(l => l.name === s.name);
+    const e = s.environment, is = { key: `stage ${s.name}`, name: s.name, level, environment: Boolean(e), live: isLive(stages, level), bad: troubled(s) }, lane = lanes.find(l => l.name === s.name);
     // How it is going is said where it is going.
     const next = lane && { ...is, key: `next ${s.name}`, show: is.key, next: lane.how, bad: lane.how === "failed", note: lane.note };
     if (s.name === gate?.name) {
@@ -93,9 +93,33 @@ const keysOf = line => [...(line.labels ?? []).map(l => l.next && l.show !== "ma
 // shows says whether something in the log can be chosen by this key.
 export const shows = (lines, key) => key !== "" && key !== "gate" && lines.some(l => keysOf(l).includes(key));
 
+// between is what is left free from one label to the next.
+const between = 4;
+
+// foldLabels returns the labels that a line has no room for in one row. Stages that nothing
+// runs go first, then the last environments. What people look for always stays: the branch,
+// what people use, what is broken, and what they picked.
+export function foldLabels(labels, wide, room, chosen) {
+  const here = labels.filter(l => !l.next && l.key !== "quarantine"), out = [];
+  const width = () => here.filter(l => !out.includes(l)).reduce((sum, l) => sum + between + wide(l.name), -between) + (out.length ? between + wide(`+ ${out.length}`) : 0);
+  const free = here.filter(l => !["main", "gate"].includes(l.key) && !l.live && !l.bad && !l.hotfix && l.key !== chosen);
+  for (const l of [...free.filter(l => !l.environment), ...free.filter(l => l.environment).reverse()]) {
+    if (width() <= room) break;
+    out.push(l);
+  }
+  return here.filter(l => out.includes(l));
+}
+
+// rowsOf says how many rows the labels take of what is at a commit already.
+export function rowsOf(line) {
+  const n = line.labels.filter(l => !l.next && l.key !== "quarantine").length;
+  return line.all ? n + 1 : Math.min(1, n);
+}
+
 // logLine draws one. Choosing a label shows what happened there, and the rest of the line
 // is about its commit. Spotted is whether an event points here. The label of a stage that is
-// on its way is at the end of its line, one of lanes, and the others are right of the branch.
+// on its way is at the end of its line, one of lanes. The others are in a row left of the
+// branch, or below each other once somebody asked for all.
 export function logLine(line, chosen, spotted, lanes) {
   const label = l => {
     const b = el("button", `label${l.live ? " live" : ""}${l.hotfix ? " hotfix" : ""}${l.bad ? " bad" : ""}${l.next ? ` next ${l.next}` : ""}`, el("b", "", l.name));
@@ -114,17 +138,28 @@ export function logLine(line, chosen, spotted, lanes) {
   };
   const labels = (line.labels ?? []).map(l => [l, label(l)]), beside = labels.filter(([l]) => l.key !== "quarantine");
   const notes = labels.map(([l]) => l.note).filter(Boolean), bad = labels.some(([l]) => l.bad);
-  beside.filter(([l]) => !l.next).forEach(([, b], i) => { b.style.setProperty("--out", 0); b.style.setProperty("--down", i); });
+  const folded = line.folded ?? [], here = beside.filter(([l]) => !l.next && !folded.includes(l)).map(([, b]) => b), next = beside.filter(([l]) => l.next).map(([, b]) => b);
+  if (folded.length || line.all) here.push(rest(folded));
   const node = el("div", `commit${labels.length ? " at" : ""}${keysOf(line).includes(chosen) ? " chosen" : ""}${spotted ? " spotted" : ""}${line.mine ? " mine" : ""}`,
-    beside.length ? el("span", "tags", ...beside.map(([, b]) => b)) : null,
+    beside.length ? el("span", "tags", here.length ? el("span", `here${line.all ? " all" : ""}`, ...here) : null, ...next) : null,
     ...labels.filter(l => !beside.includes(l)).map(([, b]) => b),
     line.title ? title(line) : null,
     line.brought ? el("span", "detail hotfix", "has the hotfix") : null,
     labels.length && (line.say || notes.length && !bad) ? el("span", "detail", [line.say, ...bad ? [] : notes].filter(Boolean).join(" · ")) : null,
     bad && notes.length ? el("span", "detail note bad", notes.join(" · ")) : null);
-  if (labels.length) node.style.setProperty("--rows", Math.max(1, beside.length));
+  if (labels.length) node.style.setProperty("--rows", Math.max(1, rowsOf(line) + next.length));
   node.dataset.show = line.show ? line.show : line.sha ? `commit ${line.sha}` : labels.length ? labels[0][0].show ?? labels[0][0].key : "main";
   return node;
+}
+
+// rest is the button for the labels that a row has no room for, or to put them back.
+function rest(folded) {
+  const b = el("button", "label rest", el("b", "", folded.length ? `+ ${folded.length}` : "fewer"));
+  b.type = "button";
+  b.dataset.key = b.dataset.labels = "labels";
+  b.title = folded.map(l => l.name).join(", ");
+  b.setAttribute("aria-label", folded.length ? `Also here: ${b.title}` : "Fewer labels");
+  return b;
 }
 
 function title(line) {
