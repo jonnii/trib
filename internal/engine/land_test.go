@@ -814,6 +814,34 @@ func TestObserverSeesRequestWithoutBranchMovement(t *testing.T) {
 	}
 }
 
+func TestWaitingFetchesOnlyQueueRefs(t *testing.T) {
+	a, b := twoMachines(t)
+	a.work("topic", "new", "")
+	head := a.git("rev-parse", "HEAD")
+	refs := []string{protocol.Queue + "main", protocol.Workers + "main", protocol.RequestPrefix("main") + "topic"}
+	event := protocol.Events + "main"
+	a.git("push", "-q", "origin", "topic", "HEAD:main", "HEAD:"+refs[0], "HEAD:"+refs[1], "HEAD:"+refs[2], "HEAD:"+event)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if err := b.await(ctx, "main", "topic", head, time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range append(refs, protocol.Branches+"topic", remoteBranchRef("main")) {
+		if got, err := b.repo.ref(ref); err != nil || got != head {
+			t.Errorf("waiting fetched %s at %s, want %s: %v", ref, got, head, err)
+		}
+	}
+	if got, err := b.repo.ref(event); err != nil || got != "" || b.repo.fetchedWithin(time.Minute) {
+		t.Fatalf("queue poll refreshed unrelated history or recorded a full fetch: %q, %v", got, err)
+	}
+	if err := b.repo.fetch(ctx, "main"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := b.repo.ref(event); err != nil || got != head {
+		t.Fatalf("full fetch missed event history: %q, %v", got, err)
+	}
+}
+
 func TestWaitingQueueSkipsBranchDetails(t *testing.T) {
 	a, b := twoMachines(t)
 	a.work("one", "one", "")

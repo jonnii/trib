@@ -27,11 +27,18 @@ const (
 // FetchRefspecs mirrors shared refs in place and keeps remote heads separate
 // from local work. Fetch only known namespaces so pruning spares local refs.
 func FetchRefspecs() []string {
+	return mirrors("refs/tags/confidence/", "refs/tags/env/", Passes, Live, Workers,
+		Requests, Queue, Events, Promote, Hotfixes)
+}
+
+// QueueRefspecs includes all branches for ordering, stacks and branch-only requests.
+func QueueRefspecs() []string {
+	return mirrors(Workers, Requests, Queue)
+}
+
+func mirrors(prefixes ...string) []string {
 	var specs []string
-	for _, prefix := range []string{
-		"refs/tags/confidence/", "refs/tags/env/", Passes, Live, Workers,
-		Requests, Queue, Events, Promote, Hotfixes,
-	} {
+	for _, prefix := range prefixes {
 		specs = append(specs, "+"+prefix+"*:"+prefix+"*")
 	}
 	return append(specs, "+refs/heads/*:"+Branches+"*")
