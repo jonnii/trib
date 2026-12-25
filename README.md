@@ -2191,6 +2191,7 @@ and record evidence.
 | `mise run lint:changed` | Lint changes since the branch split from `origin/main` |
 | `mise run test` | Run all Go tests |
 | `mise run test:engine:2` | Run just the second engine shard (1 through 4) |
+| `script/profile-engine` | Time all four engine shards together and show the longest and last tests (Python 3.11+) |
 | `mise run test:packages` | Run Go tests outside the engine package |
 | `mise run test:scripts` | Run the Python tests for repository scripts |
 | `mise run soak` | Run a minute of simulations with the current hour's seed |
