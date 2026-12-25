@@ -712,6 +712,9 @@ func (w *world) watch() {
 		ctx, cancel := context.WithCancel(w.ctx)
 		p.die = cancel
 		t := newTrib(p.repo, simBackend{party: p}, &voice{world: w, who: "watcher"})
+		if w.chance(50, "drain", n) {
+			t.drain = 20 * time.Second // as in production
+		}
 		closed := func() {}
 		if w.workers.Max > 0 {
 			closed = w.employ(t)

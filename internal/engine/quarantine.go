@@ -265,7 +265,7 @@ func (l *lander) tend(ctx context.Context, head string) error {
 		side := newTrib(l.repo, apart(l.backend), l.out) // so that landing doesn't wait for it
 		side.live, side.limits = l.live, l.limits        // it knows which checks can't be trusted
 		tr, items := &triage{done: make(chan struct{})}, f.undecided()
-		ctx, cancel := context.WithCancel(ctx)
+		ctx, cancel := context.WithCancel(l.lasting(ctx))
 		l.triage, l.stopTriage = tr, cancel
 		l.searches.wg.Go(func() {
 			defer close(tr.done)

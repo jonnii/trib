@@ -37,6 +37,10 @@ type lander struct {
 	examined string        // the newest commit, if it fails and the last verified one doesn't
 	every    time.Duration // how soon to try again whether a stopped line can start
 
+	// whole is what goes on after a turn uses, since a turn cancels its own context when it
+	// ends. Without it, there is only one turn.
+	whole context.Context
+
 	probes []*probe // whether the environment is why some work failed
 	probed bell     // rings when one of them has an answer
 	// learned is what second tries found out. Checks that run meanwhile use the history, so
@@ -912,3 +916,11 @@ func tail(output string) string {
 type discard struct{}
 
 func (discard) Write(p []byte) (int, error) { return len(p), nil }
+
+// lasting returns the context for what goes on after a turn.
+func (l *lander) lasting(turn context.Context) context.Context {
+	if l.whole != nil {
+		return l.whole
+	}
+	return turn
+}

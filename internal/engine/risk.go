@@ -122,7 +122,7 @@ func (l *lander) askRisk(ctx context.Context, head string, requests []Request) {
 	if r.mute == nil {
 		r.mute = map[string]string{}
 	}
-	ctx, r.stop = context.WithCancel(ctx)
+	ctx, r.stop = context.WithCancel(l.lasting(ctx))
 	found, done, repo := make(chan riskAnswer, 1), r.done, l.repo
 	r.began, r.found = time.Now(), found
 	go func() {

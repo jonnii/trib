@@ -73,7 +73,7 @@ func TestOtherWorkLandsDuringASecondTry(t *testing.T) {
 		t.Run(answer, func(t *testing.T) {
 			dir := t.TempDir()
 			a, b := healing(t, secondWaits(dir))
-			b.reverts, b.patience = false, 0
+			b.reverts, b.patience, b.drain = false, 0, time.Minute // as in production
 			a.work("bad", "bad", "")
 			if err := a.Prioritize(t.Context(), "main", "", Priority{By: "Ada"}); err != nil {
 				t.Fatal(err)
@@ -114,7 +114,7 @@ func TestASecondTryCountsIfNothingElseLanded(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, b := healing(t, secondWaits(dir))
-	b.reverts, b.patience = false, 0
+	b.reverts, b.patience, b.drain = false, 0, time.Minute // as in production
 	a.work("bad", "bad", "")
 	a.handOver()
 	stop := b.watch()

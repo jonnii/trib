@@ -156,7 +156,7 @@ func (l *lander) takeIn() {
 func (l *lander) beside(ctx context.Context, p *probe, find func(context.Context, *Trib)) *probe {
 	side := newTrib(l.repo, apart(l.backend), l.out) // so that landing doesn't wait for it
 	side.live, side.limits = l.live, l.limits
-	ctx, p.cancel = context.WithCancel(ctx)
+	ctx, p.cancel = context.WithCancel(l.lasting(ctx))
 	p.done = make(chan struct{})
 	l.probes = append(l.probes, p)
 	l.searches.wg.Go(func() {
