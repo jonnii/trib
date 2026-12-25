@@ -52,3 +52,34 @@ func Open(dir string, out io.Writer, opts Options) (*Trib, error) {
 	t.by = makerHere()
 	return t, nil
 }
+
+// watchTask shares the watcher's communication channels. Each task starts
+// with its own cache, reporting and verification state.
+func (t *Trib) watchTask(backend Backend) *Trib {
+	task := newTrib(t.repo, backend, t.out)
+	task.events, task.page = t.events, t.page
+	return task
+}
+
+// independentChecks starts an investigation without reusing passes.
+// The reporter knows which evidence is in doubt.
+func (t *Trib) independentChecks(backend Backend) *Trib {
+	side := newTrib(t.repo, backend, t.out)
+	side.live, side.limits = t.live, t.limits
+	return side
+}
+
+// parallelChecks snapshots history before the goroutine starts. Only the
+// input cache and reporter can be updated by both runs.
+func (t *Trib) parallelChecks(backend Backend) *Trib {
+	side := t.independentChecks(backend)
+	side.clean, side.inputs = t.clean, t.inputs
+	side.history = t.history.forGroup()
+	return side
+}
+
+// snapshotReader can inspect a private ref view without running checks or
+// publishing reports.
+func (t *Trib) snapshotReader() *Trib {
+	return &Trib{repo: t.repo, inputs: t.inputs, live: t.live, local: t.local}
+}

@@ -333,7 +333,6 @@ func (p Promotion) String() string {
 type promoter struct {
 	*Trib
 	branch string
-	page   *pageLink
 
 	told      bool      // the page says that somebody asked for something
 	collected time.Time // when it last said what
@@ -343,8 +342,7 @@ type promoter struct {
 
 // startPromoting does that until ctx is cancelled. The returned function waits for the end.
 func (t *Trib) startPromoting(ctx context.Context, branch string, every time.Duration) (wait func()) {
-	p := &promoter{Trib: newTrib(t.repo, t.backend, t.out), branch: branch, page: t.page}
-	p.events = t.events
+	p := &promoter{Trib: t.watchTask(t.backend), branch: branch}
 	var asked bell // nobody rings it without a page
 	if p.page != nil {
 		asked = p.page.asked

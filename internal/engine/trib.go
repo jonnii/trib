@@ -30,17 +30,14 @@ type Trib struct {
 	lookahead bool
 	limits    limits
 	patience  time.Duration // how long a run can take whose failure is made sure of right away
-	// stale are checks that failed and then passed from nothing, so that what earlier runs
-	// left may be why.
-	stale    map[string]bool
-	grace    time.Duration // how long other checks of work go on after one failed, at least
-	together int           // how many batches of work Watch tries at once
-	ahead    bool          // whether it tries the next one on top of those
-	repo     Repo
-	backend  Backend
-	out      io.Writer
-	logger   *slog.Logger
-	by       Makers // who runs this, for what it commits and hands over
+	grace     time.Duration // how long other checks of work go on after one failed, at least
+	together  int           // how many batches of work Watch tries at once
+	ahead     bool          // whether it tries the next one on top of those
+	repo      Repo
+	backend   Backend
+	out       io.Writer
+	logger    *slog.Logger
+	by        Makers // who runs this, for what it commits and hands over
 	// local keeps to this repository. Otherwise, a repository with an origin
 	// verifies origin's branch, and its tags are the ones that count.
 	local bool
@@ -53,20 +50,28 @@ type Trib struct {
 	quarantines bool
 	// clean runs every check from nothing. Otherwise checks can start from what
 	// earlier runs left, and Watch checks without that once every cleanEvery.
-	clean    bool
+	clean  bool
+	inputs *inputCache
+	live   *reporter
+	events *recorder // nil if nobody else would see them
+	page   *pageLink // where Watch hears of promotions besides the repository
+	runState
+}
+
+// Each concurrent task owns its own runState. It contains locks and mutable
+// maps, so start with the zero value and only copy history through forGroup.
+type runState struct {
+	// stale are checks that failed and then passed from nothing, so that what earlier runs
+	// left may be why.
+	stale    map[string]bool
 	schedule cleanSchedule
 	retry    verificationRetry
-
 	history  checkHistory
 	searches searches
-	live     *reporter
-	events   *recorder // nil if nobody else would see them
 	reading  struct {
 		mu  sync.Mutex
 		log *eventLog
 	}
-	page   *pageLink // where Watch hears of promotions besides the repository
-	inputs *inputCache
 }
 
 type inputCache struct {

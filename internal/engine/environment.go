@@ -264,8 +264,8 @@ func (fs *followers) tick(ctx context.Context, t *Trib, branch, ref string, shar
 			if stage.Environment != "" {
 				backend = apart(t.backend) // it looks at something that runs elsewhere
 			}
-			f = &follower{Trib: newTrib(t.repo, backend, t.out), stage: stage.Name, idle: make(chan struct{}, 1), wait: every}
-			f.reverts, f.events, f.page = t.reverts, t.events, t.page
+			f = &follower{Trib: t.watchTask(backend), stage: stage.Name, idle: make(chan struct{}, 1), wait: every}
+			f.reverts = t.reverts
 			f.clean, f.schedule.interval = t.clean, t.schedule.interval
 			f.stop = f.startReporting(ctx)
 			f.idle <- struct{}{}

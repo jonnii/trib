@@ -106,9 +106,8 @@ func (t *Trib) snapshot(branch, ref string, shared bool) (*Snapshot, error) {
 	// Share one ref walk between the queue, evidence and all stages. Use
 	// a private reader so a concurrent fetch or landing never sees this view.
 	if all, ok := t.repo.refs(); ok {
-		repo := t.repo
-		repo.view = &all
-		t = &Trib{repo: repo, inputs: t.inputs, live: t.live, local: t.local}
+		t = t.snapshotReader()
+		t.repo.view = &all
 	}
 	head, err := t.repo.commit(ref)
 	if err != nil {

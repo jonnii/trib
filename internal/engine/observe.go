@@ -71,8 +71,7 @@ func (k *knownWork) take(e Event) {
 // startObserving does that until ctx is cancelled. The returned function waits for the end.
 func (t *Trib) startObserving(ctx context.Context, branch string, every time.Duration) (o *observer, wait func()) {
 	// It is a Trib of its own, because checks can keep the other one busy.
-	o = &observer{Trib: newTrib(t.repo, t.backend, t.out), branch: branch}
-	o.events, o.page = t.events, t.page
+	o = &observer{Trib: t.watchTask(t.backend), branch: branch}
 	var nudged bell
 	if o.page != nil {
 		nudged = o.page.seen

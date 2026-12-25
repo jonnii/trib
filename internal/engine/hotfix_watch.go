@@ -38,8 +38,7 @@ type stageHotfixes struct {
 
 // startHotfixing does that until ctx is cancelled. The returned function waits for the end.
 func (t *Trib) startHotfixing(ctx context.Context, branch string, every time.Duration) (wait func()) {
-	h := &hotfixer{Trib: newTrib(t.repo, inHurry(t.backend), t.out), branch: branch, every: every, by: map[string]*stageHotfixes{}, unhurried: behindOf(t.backend)}
-	h.events, h.page = t.events, t.page
+	h := &hotfixer{Trib: t.watchTask(inHurry(t.backend)), branch: branch, every: every, by: map[string]*stageHotfixes{}, unhurried: behindOf(t.backend)}
 	poll := pollLoop{stagger: every / 3, every: every, problem: "trouble with hotfixes"}
 	waitForPoll := poll.start(ctx, h.out, func(bool) (bool, error) { return h.round(ctx) })
 	return func() {
@@ -88,10 +87,9 @@ func (h *hotfixer) stage(ctx context.Context, ref, name, firstStage string) (*st
 	}
 	branch := hotfixBranch(name)
 	s := &stageHotfixes{lander: &lander{
-		Trib:   newTrib(h.repo, h.backend, h.out),
+		Trib:   h.watchTask(h.backend),
 		branch: branch, hotfix: name, main: ref, every: h.every,
 	}, unhurried: h.unhurried}
-	s.events, s.page = h.events, h.page
 	s.live = &reporter{wake: make(chan struct{}, 1)}
 	s.live.open(h.repo, firstStage, false)
 	if err := h.events.claim(ctx, strings.TrimPrefix(protocol.Queue, protocol.Root)+branch); err != nil {
