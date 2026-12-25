@@ -66,7 +66,7 @@ func (c command) usage() string {
 		return c.help + ref
 	case "promote", "serve", "adapter":
 		return c.help + ref + local
-	case "reconcile", "status", "conflicts", "explain", "times", "events":
+	case "reconcile", "status", "conflicts", "explain", "times", "events", "evidence":
 		return c.help + local
 	}
 	return c.help
@@ -189,6 +189,11 @@ var commands = []command{
       -n 50                              how many of the last ones
       -follow                            keep showing them as they happen
 `, inspectCommand},
+	{"evidence", `  trib evidence [-ref main] [commit]     show which checks passed on a commit, or else on
+                                         HEAD, and where that is written down
+      -in-toto                           print an in-toto test result for each pass, for
+                                         other tools to sign or to check
+`, evidenceCommand},
 	{"explain", `  trib explain [-ref main] [-json]       show all there is to know about what is
                                          broken or was handed back: the output, the
                                          suspects and how to reproduce it
