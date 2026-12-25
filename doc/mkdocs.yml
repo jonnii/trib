@@ -1,5 +1,5 @@
 site_name: TRIB
-site_description: Verify Git commits, reuse evidence and land branches through a self-hosted merge queue.
+site_description: Self-hosted CI and a Git merge queue for teams working with coding agents. Reuse passing checks, test changes together and see what is ready to release.
 site_url: https://jonnii.github.io/trib/
 repo_url: https://github.com/jonnii/trib
 repo_name: jonnii/trib
@@ -14,6 +14,7 @@ validation:
 nav:
   - Home: index.md
   - Get started:
+      - Why TRIB?: why.md
       - Your first verified commit: quickstart.md
       - Install and configure: setup.md
   - Guides:
@@ -58,7 +59,7 @@ plugins:
   - llmstxt:
       full_output: llms-full.txt
       sections:
-        Get started: [quickstart.md, setup.md]
+        Get started: [why.md, quickstart.md, setup.md]
         Guides: [checks.md, landing.md, agents.md, stages.md, monitoring.md, recovery.md, hooks.md]
         Reference: [cli.md, adapters.md, development.md]
 hooks: [pages.py]

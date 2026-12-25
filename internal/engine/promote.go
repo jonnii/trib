@@ -242,9 +242,7 @@ func (t *Trib) deploys(ref, name string) error {
 // PreviewPromotion already fetched the repository. Leave the full fetch
 // timestamp alone when polling a subset of refs.
 func (r Repo) fetchPromotion(ctx context.Context, branch string) error {
-	defer r.lockRefs()()
-	_, err := r.commands().Remote(ctx, fetchArgs(branch, protocol.PromotionRefspecs())...)
-	return err
+	return r.fetchRefs(ctx, fetchArgs(branch, protocol.PromotionRefspecs()))
 }
 
 func (t *Trib) awaitPromotion(ctx context.Context, branch, stage, commit, id string, every time.Duration) error {

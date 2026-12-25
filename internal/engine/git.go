@@ -158,11 +158,21 @@ func (r Repo) lockRefs() (unlock func()) {
 }
 
 func fetchArgs(branch string, specs []string) []string {
-	args := []string{"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--prune", remoteName}
-	if !isHotfixBranch(branch) { // which may not be there, and comes with the copies below
-		args = append(args, "+refs/heads/"+branch+":"+remoteBranchRef(branch))
+	if !isHotfixBranch(branch) { // hotfixes may be absent and come with the mirrors
+		specs = append([]string{"+" + git.Branch(branch).String() + ":" + remoteBranchRef(branch)}, specs...)
 	}
-	return append(args, specs...)
+	return mirrorFetchArgs(specs)
+}
+
+func mirrorFetchArgs(specs []string) []string {
+	return append([]string{"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--prune", remoteName}, specs...)
+}
+
+// fetchRefs updates a subset of origin's refs without recording a full fetch.
+func (r Repo) fetchRefs(ctx context.Context, args []string) error {
+	defer r.lockRefs()()
+	_, err := r.commands().Remote(ctx, args...)
+	return err
 }
 
 // Waiting follows a full sync. Poll only what answer reads, without marking
@@ -171,9 +181,7 @@ func (r Repo) fetchQueue(ctx context.Context, branch string) error {
 	if isHotfixBranch(branch) {
 		return r.fetch(ctx, branch)
 	}
-	defer r.lockRefs()()
-	_, err := r.commands().Remote(ctx, fetchArgs(branch, protocol.QueueRefspecs())...)
-	return err
+	return r.fetchRefs(ctx, fetchArgs(branch, protocol.QueueRefspecs()))
 }
 
 // fetch updates the remote's branch and makes the local tags, progress reports and copies of its branches match the remote's. It has to force the tags,
