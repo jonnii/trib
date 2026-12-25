@@ -1,0 +1,21 @@
+/* What dials.js draws: a line for each measure, or beside each other where there is room. */
+.dial { display: grid; grid-template: "name gauge value" auto "why why why" auto / minmax(0, 10.5rem) minmax(3rem, 1fr) 6rem; align-items: center; column-gap: .75rem; padding: var(--near) 0; font-size: var(--text); }
+.dial > .value { grid-area: value; color: var(--quiet); text-align: right; white-space: nowrap; }
+.dial > .gauge { grid-area: gauge; }
+.dial > .detail { grid-area: why; margin-bottom: var(--near); overflow-wrap: anywhere; }
+.dial.bad > .name, .dial.bad > .value { font-weight: 600; }
+.dial.bad > .value { color: var(--bad); }
+.gauge { position: relative; height: 12px; }
+.gauge::before { content: ""; position: absolute; inset: 5.5px 0 auto; border-top: 1px solid var(--bed); }
+.gauge .range { position: absolute; top: 2px; height: 8px; border-radius: 4px; background: var(--bed); }
+.gauge .needle { position: absolute; top: 0; left: clamp(0px, var(--at) - 6px, 100% - 12px); width: 12px; height: 12px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 2px var(--ground); transition: left .6s; }
+.gauge.off .needle { background: var(--bad); }
+@media (prefers-reduced-motion: reduce) { .gauge .needle { transition: none; } }
+@container (min-width: 56rem) {
+  .dials { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); column-gap: var(--apart); }
+  .dial { grid-template: "name" auto "value" auto "gauge" auto "why" 1fr / minmax(0, 1fr); align-content: start; align-items: start; row-gap: 2px; }
+  .dial > .name { font-size: var(--small); }
+  .dial > .value { color: var(--ink); font-size: var(--head); font-weight: 600; text-align: left; }
+  .dial.unmeasured > .value { color: var(--quiet); font-weight: 400; }
+  .dial > .detail { margin-top: var(--near); }
+}

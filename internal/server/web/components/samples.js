@@ -26,7 +26,7 @@ export function snapshot(change = () => {}) {
   const soak = stage("soak", 0, ["soak"], [0, 2, 5].map(i => took(i, "run", { soak: 220 - 15 * i })));
   const staging = { ...stage("staging", 0, ["opens"], []), environment: environment(0, { after: "soak" }) };
   const production = { ...stage("production", 5, ["opens"], []), environment: environment(5, { after: "staging", deploys: true, ready: at(0), newer: 5 }) };
-  const data = { repo: "shop", branch: "origin/main", page: "", promotes: true, commits, stages: [fast, soak, staging, production],
+  const data = { repo: "shop", branch: "origin/main", page: "", promotes: true, dials: dials(), commits, stages: [fast, soak, staging, production],
     queue: { worker: { state: "online", checks: [] }, branches: [], requests: [], landed: [], together: 32, forge: { from: "forge" } } };
   change(data, { fast, soak, staging, production, at, queue: data.queue });
   return data;
@@ -40,6 +40,10 @@ export function answered(fix) {
     changes: [{ ...fix, time: minutes(4), made: ["Claude", "Kim"], files: ["login/session.go"], added: 4, cut: 1, proof: [{ name: "test", by: "land" }] }],
     hotfixes: [{ ...fix, attested: { person: "Kim", agent: { name: "Claude" }, answers } }] };
 }
+
+// dials are the measures that trib takes, all in their normal range except for what changes.
+export const dials = (change = {}) => Object.entries({ landing: { value: 194, limit: 900 }, wait: { value: 287, limit: 480 }, checks: { value: 206, limit: 342 }, first: { value: 9, of: 10, limit: 7 }, ready: { value: 0, limit: 1800 } })
+  .map(([name, d]) => ({ name, ...d, ...change[name] }));
 
 const checking = (stage, sha, ...running) => Object.assign(stage, { state: "checking", target: sha, checks: running });
 const running = (name, seconds) => ({ name, state: "running", started: ago(seconds), tape: name });
@@ -99,6 +103,14 @@ const fix = (d, stage, fixes, more) => {
 export const states = {
   healthy: () => snapshot(),
   busy: () => busy(),
+  slow: () => busy(d => { d.dials = dials({ wait: { value: 1053, off: true, since: minutes(42), why: "The last 6 runs landed at most 3 pieces each, while up to 16 waited." } }); }),
+  outage: () => busy(d => {
+    d.dials = dials({ landing: { value: 187200, off: true, since: minutes(3120), why: "trib keeps trying the same work and stops each time, 28 times so far. It says “context canceled”." },
+      wait: { value: 187500, off: true, since: minutes(3110) }, checks: { value: undefined }, first: { value: 0, off: true, since: minutes(3119), why: "test failed in 10 of the 10 that didn’t land." },
+      ready: { value: 2460, off: true, since: minutes(41), why: "soak failed 3 times." } });
+  }),
+  idle: () => snapshot(d => { d.dials = dials({ landing: { value: 0 }, wait: { value: undefined }, checks: { value: undefined }, first: { value: undefined, of: undefined, limit: undefined } }); }),
+  young: () => snapshot(d => { d.dials = [{ name: "landing", value: 40, limit: 900 }, { name: "wait", value: 95 }, { name: "checks", value: 61 }, { name: "first" }]; }),
   waiting: () => snapshot((d, { fast, soak, at, queue }) => {
     back(fast, 2, at(2));
     checking(fast, at(0), ...all(["format", "vet"]), running("test", 40));

@@ -5,6 +5,8 @@
 // draws it: it returns nodes, or puts them in the box that it is given if it has to measure them.
 import * as events from "../events.js";
 import { dot } from "../flow.js";
+import { dialsOf } from "../dials.js";
+import { dials as drawDials } from "../parts/dials.js";
 import { headline as drawHeadline } from "../parts/headline.js";
 import { dot as sign, line } from "../parts/line.js";
 import { listMatches, listStretch, matcher, overview } from "../lists.js";
@@ -68,6 +70,7 @@ const state = data => () => {
   if (h.bad) node.className = "bad";
   return node;
 };
+const measured = data => () => place("section", "dials", el("ul", "dials", ...drawDials(dialsOf(data()))));
 const offer = (data, draw = offered) => () => place("div", "offers", ...offers(data()).map(draw));
 const attention = (data, change, draw = asks) => () => looking(change, () => {
   const d = data(), stranded = strandedFixes(d);
@@ -172,7 +175,9 @@ const components = [
       ["Following a branch", () => place("div", "tracking", button("fold", "Following pay/wallet · In progress"), button("fold", "Stop following"))]] },
     { name: "Headline", about: "How things are, in a few words. It is red if work can’t go on by itself.", code: "parts/headline.js, rows.js headline", examples: [
       ["Healthy", state(states.healthy)], ["Work on its way", state(states.busy)], ["Broken", state(states.broken)], ["Broken, and the cause is known", state(states.found)], ["A later stage failed", state(states.stageFailed)],
-      ["In quarantine", state(states.quarantine)], ["The line is stopped", state(states.stopped)], ["Nothing verified yet", state(states.unverified)]] },
+      ["Work waits long", state(states.slow)], ["Nothing lands", state(states.outage)], ["In quarantine", state(states.quarantine)], ["The line is stopped", state(states.stopped)], ["Nothing verified yet", state(states.unverified)]] },
+    { name: "Dials", about: "Whether work goes through as it should. The bar is the normal range, and the dot is how it is now.", code: "dials.js, parts/dials.js", examples: [
+      ["All in range", measured(states.healthy)], ["Work waits long", measured(states.slow)], ["Nothing lands", measured(states.outage)], ["Nothing happened lately", measured(states.idle)], ["A new project, where nothing is usual yet", measured(states.young)]] },
     { name: "Promote", about: "What can go to an environment now, or why nothing can. It is always there.", code: "parts.js offered, offeredShort", examples: [
       ["Ready", offer(states.healthy)], ["A hotfix and main are ready", offer(states.hotfixReady)], ["A promotion would send back a hotfix", offer(states.hotfixChecked)], ["Nothing is ready", offer(states.nothingReady)], ["It lacks a hotfix", offer(states.lacks)],
       ["Deploying", offer(states.deploying)], ["Deploying failed", offer(states.deployFailed)],

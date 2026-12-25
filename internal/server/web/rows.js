@@ -10,6 +10,7 @@
 //   water  "bad" or "maybe" where the branch was or may be broken, "moving" where it is
 //          being checked
 //   mark   what its dot shows, count included
+import { verdict } from "./dials.js";
 import { age, day, length, list, plural, short, since } from "./words.js";
 import { baseOf, hotfixesOf, runsHotfix } from "./hotfixes.js";
 import { going } from "./promote.js";
@@ -106,7 +107,10 @@ export function headline(data) {
   const idle = q?.worker?.pool?.wanted == null && q?.worker?.pool?.workers.length === 0;
   if (gate && !gate.tagged) return say("Nothing is verified yet", false, idle ? "No workers are connected, so no checks run until one is." : "", ...todo);
   const pending = gate?.behind && gate.state !== "passed" ? `${plural(gate.behind)} ${gate.behind > 1 ? "aren’t" : "isn’t"} checked yet.` : "";
-  return say(`${name} is healthy`, false, pending, landing(data), ...todo);
+  // Main is fine, so what matters is whether work goes through. Nobody has to look at main for that.
+  const flows = verdict(data);
+  if (flows?.off) return { ...say(flows.title, true, flows.text, pending, ...todo), slow: true };
+  return say(flows?.title ?? `${name} is healthy`, false, pending, landing(data), ...todo);
 }
 
 const lacks = check => `${check} needs files that it doesn’t declare, so it gets all of them until its files or what to ignore in trib.yaml change.`;
