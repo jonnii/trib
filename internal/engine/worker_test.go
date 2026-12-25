@@ -68,27 +68,65 @@ func TestTypicalDuration(t *testing.T) {
 	}
 }
 
-func TestQueueRecoversActiveAttempt(t *testing.T) {
+func TestQueueReportOwnsCheckingState(t *testing.T) {
 	a, b := twoMachines(t)
 	a.work("active", "file", "content")
 	a.handOver()
-	q := a.queued().Requests[0]
+	id := a.queued().Requests[0].id()
 	now := time.Now()
+	started := now.Add(-time.Second)
+	verdict := Verdict{Request: id, Time: started}
+	worker := Worker{Updated: now, Request: id, Checks: []CheckStatus{{Name: "test", State: CheckStateRunning, Started: &now}}}
+	data, err := json.Marshal(worker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.repo.publish(t.Context(), protocol.Workers+"main", string(data), true); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
-		id    RequestID
-		age   time.Duration
-		state QueueState
+		name   string
+		report QueueReport
+		state  QueueState
 	}{
-		{q.id(), 0, "checking"}, {"previous", 0, "waiting"}, {q.id(), quietAfter, "waiting"},
+		{"active attempt", QueueReport{Checking: &verdict}, QueueStateChecking},
+		{"heartbeat only", QueueReport{}, QueueStateWaiting},
+		{"hold", QueueReport{Held: []Verdict{verdict}}, QueueStateHeld},
+		{"return", QueueReport{Returned: []Verdict{verdict}}, QueueStateReturned},
 	} {
-		data, _ := json.Marshal(Worker{Updated: now.Add(-tc.age), Request: tc.id, Checks: []CheckStatus{{Name: "test", State: "running", Started: &now}}})
-		if err := b.repo.publish(context.Background(), protocol.Workers+"main", string(data), true); err != nil {
+		data, err := json.Marshal(tc.report)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := b.repo.publish(t.Context(), protocol.Queue+"main", string(data), true); err != nil {
 			t.Fatal(err)
 		}
 		got := a.queued()
-		if got.Requests[0].State != tc.state || (len(got.Worker.Checks) > 0) != (tc.state == "checking") {
-			t.Fatalf("%+v: %+v, %+v", tc, got.Requests, got.Worker)
+		if len(got.Requests) != 1 || got.Requests[0].State != tc.state {
+			t.Fatalf("%s: requests = %+v, want %s", tc.name, got.Requests, tc.state)
 		}
+		if got.Worker == nil {
+			t.Fatalf("%s: missing worker", tc.name)
+		}
+		if tc.state == QueueStateChecking {
+			if !got.Requests[0].Since.Equal(started) || got.Worker.State != WorkerStateChecking || got.Worker.Request != id || len(got.Worker.Checks) != 1 {
+				t.Fatalf("%s: %+v, worker = %+v", tc.name, got.Requests[0], got.Worker)
+			}
+		} else if got.Worker.State != WorkerStateOnline || got.Worker.Request != "" || len(got.Worker.Checks) != 0 {
+			t.Fatalf("%s: worker = %+v", tc.name, got.Worker)
+		}
+	}
+}
+
+func TestWorkerQuietBoundary(t *testing.T) {
+	now := time.Unix(100, 0)
+	worker := Worker{Updated: now, Request: "active", Checks: []CheckStatus{{State: CheckStateRunning}}, Pool: &PoolStatus{}}
+	checking := &Verdict{Request: "active"}
+	if got := worker.status(now.Add(quietAfter), checking); got.State != WorkerStateChecking || len(got.Checks) != 1 || got.Pool == nil {
+		t.Fatalf("at boundary: %+v", got)
+	}
+	if got := worker.status(now.Add(quietAfter+time.Nanosecond), checking); got.State != WorkerStateQuiet || len(got.Checks) != 0 || got.Pool != nil {
+		t.Fatalf("after boundary: %+v", got)
 	}
 }
 

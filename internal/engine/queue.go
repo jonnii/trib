@@ -264,7 +264,7 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 			requests[i].First = &f
 		}
 	}
-	worker := t.repo.workerStatus(branch, rep.Checking, requests...)
+	worker := t.repo.workerStatus(branch, rep.Checking)
 	q := &Queue{Worker: worker, Stopped: rep.Stopped, Requests: requests, Error: rep.Error, Together: maxTogether, unlanded: u}
 	for i := range requests {
 		if details {
