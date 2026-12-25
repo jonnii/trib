@@ -94,7 +94,7 @@ func (l *lander) reportWorker(ctx context.Context, lands bool) func() {
 		if pool != nil {
 			jobs = pool.changes()
 		}
-		claimed := !lands
+		claimed := !lands || l.events == nil || l.events.log.writer == nil
 		for {
 			select {
 			case <-ctx.Done():
@@ -108,10 +108,7 @@ func (l *lander) reportWorker(ctx context.Context, lands bool) func() {
 			case <-timer.C:
 			}
 			name := strings.TrimPrefix(protocol.Workers, protocol.Root) + l.branch
-			if !claimed {
-				claimed = l.events.claim(ctx, name) == nil
-			}
-			if l.events.takenOver(name) {
+			if claimed && l.events.takenOver(name) {
 				timer.Reset(beat)
 				continue
 			}
@@ -126,7 +123,10 @@ func (l *lander) reportWorker(ctx context.Context, lands bool) func() {
 				report.Pool = pool.status()
 			}
 			data, err := json.Marshal(report)
-			if err == nil {
+			if err == nil && !claimed {
+				err = l.events.claimWorker(ctx, name, data)
+				claimed = err == nil
+			} else if err == nil {
 				err = l.repo.publish(ctx, protocol.Workers+l.branch, string(data), true)
 			}
 			if err != nil && ctx.Err() == nil {
@@ -247,4 +247,10 @@ func (w *Worker) remaining(now time.Time) time.Duration {
 		}
 	}
 	return longest.Round(time.Second)
+}
+
+// claimWorker sends the first heartbeat alongside the claim. Only the
+// writer goes into the event log, so idle heartbeats stay disposable.
+func (r *recorder) claimWorker(ctx context.Context, name string, data []byte) error {
+	return r.flush(ctx, nil, Event{Kind: Noted, claims: name, now: data})
 }
