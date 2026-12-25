@@ -11,6 +11,7 @@ type batchPolicy struct {
 	failed     []EvidenceKey // what the checks that failed for those had seen, as evidence keys
 	brokenHead string        // isolate fixes while this commit is the target
 	from       string        // the run that failed and led to any of this
+	narrowed   bool          // the suspects were found with a quick check, so failures are cheap
 }
 
 func (b *batchPolicy) retain(waiting []Request) {
@@ -107,9 +108,10 @@ func (b batchPolicy) afterFailedLanding(a *attempt) (batchPolicy, landingAction)
 			b.size = b.most() // nothing failed together, so that says little about the size
 		}
 	}
+	narrowed := b.narrowed && b.searching(a.work)
 	b.forget()
 	if len(a.work) == 1 {
-		if len(a.before) == 0 {
+		if len(a.before) == 0 && !narrowed {
 			// One bad piece says little about the rest, so only halve what failed. If much
 			// of the work is bad, that fails too, and so on.
 			b.limit = max(2, b.size/2)
@@ -127,7 +129,11 @@ func (b batchPolicy) afterFailedLanding(a *attempt) (batchPolicy, landingAction)
 	for _, c := range a.failed {
 		b.failed = append(b.failed, c.key)
 	}
+	b.narrowed = a.narrowed
 	for _, q := range a.work {
+		if contains(a.unsure, q.SHA) {
+			continue
+		}
 		if len(a.suspects) == 0 || contains(a.suspects, q.SHA) {
 			b.suspects = append(b.suspects, q.SHA)
 		} else {
@@ -138,4 +144,4 @@ func (b batchPolicy) afterFailedLanding(a *attempt) (batchPolicy, landingAction)
 }
 
 // forget starts over with whatever is in line.
-func (b *batchPolicy) forget() { b.suspects, b.cleared = nil, nil }
+func (b *batchPolicy) forget() { b.suspects, b.cleared, b.narrowed = nil, nil, false }

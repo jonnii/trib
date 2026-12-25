@@ -50,7 +50,7 @@ const quickCheck = 30 * time.Second
 // worthwhile says whether a check can still show sooner than those that failed whether work
 // is to blame.
 func (c plannedCheck) worthwhile(failed []plannedCheck) bool {
-	return c.alone && c.typical > 0 && c.typical <= quickCheck.Seconds() &&
+	return c.telling && c.typical > 0 && c.typical <= quickCheck.Seconds() &&
 		!slices.ContainsFunc(failed, func(f plannedCheck) bool { return f.typical > 0 && f.typical <= c.typical })
 }
 

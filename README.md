@@ -550,9 +550,17 @@ Work that is queued at the same time lands together, up to 32 branches on one ru
 the checks. Each still gets a merge of its own. If the checks fail, trib tries half of
 them, and so on until it has found the one to hand back. If the check that failed declares
 its files, only work that changes some of those can be to blame, or work that changes
-trib.yaml. The rest lands first, and doesn't wait for the search. After handing something back,
-trib tries half as many at once as had failed together. If one of those is bad too, it halves
-again, and each batch that lands doubles it. A stack isn't cut there if the rest of it comes
+trib.yaml. The rest lands first, and doesn't wait for the search.
+
+Trying halves takes long if each half that is fine has to pass every check. So if a check
+failed that usually takes at most 30 seconds, and a quarter of what the slowest one takes,
+trib looks for the work to hand back with only that check. The rest then lands on one run of
+all of them. With a check that compiles the code, such as `go vet`, this soon finds changes
+that git merges but that don't compile together.
+
+After handing something back that it found by trying halves, trib tries half as many at once
+as had failed together. If one of those is bad too, it halves again, and each batch that
+lands doubles it. A stack isn't cut there if the rest of it comes
 next in line. The commits in between weren't checked by themselves: only the
 last merge carries the evidence.
 
