@@ -387,6 +387,7 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 		ref, shared, err := t.keepUp(ctx, branch)
 		if err == nil {
 			seen.look(ctx, every) // if that fails, it says so when it looks by itself
+			hooks.begin(ctx, branch, ref, shared)
 		}
 		if err == nil {
 			p, more, landErr, err = t.watchRound(ctx, queue, ref, shared, land)
