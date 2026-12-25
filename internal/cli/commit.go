@@ -62,6 +62,6 @@ func commitCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 		if err != nil {
 			self = os.Args[0]
 		}
-		return exec.Command(self, "commit", "-worker", "-stage", opts.Stage, "-jobs", strconv.Itoa(jobs), fmt.Sprintf("-clean=%t", clean), "-skip", opts.Skip, "-why", opts.Why)
+		return exec.Command(self, "commit", "-worker", "-stage", opts.Stage, "-jobs", strconv.Itoa(jobs), fmt.Sprintf("-clean=%t", clean), "-skip", opts.Skip, "-why", opts.Why, "-ref", opts.Target)
 	})
 }

@@ -217,7 +217,7 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 	}
 	history.ref, history.passes[before.Name] = ref, passes
 	history.line = on
-	if history.found, _, err = t.repo.evidence(to); err != nil {
+	if history.found, _, err = t.evidence(to); err != nil {
 		return nil, err
 	}
 	mine := config
@@ -261,7 +261,7 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 	// Use evidence up to its newest commit for every change in the range.
 	if m.Back {
 		history.line = on
-		if history.found, _, err = t.repo.evidence(high); err != nil {
+		if history.found, _, err = t.evidence(high); err != nil {
 			return nil, err
 		}
 	}

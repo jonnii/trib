@@ -835,6 +835,7 @@ func TestOthersSeeWhatBroke(t *testing.T) {
 
 func TestTimingsAreSharedAndOutliveTheProcess(t *testing.T) {
 	a, b := timedMachines(t)
+	a.believesAnyone()
 	run := func() {
 		t.Helper()
 		again := newTrib(b.repo, b.backend, b.out) // knows only what was published

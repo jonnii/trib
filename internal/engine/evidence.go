@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	cfg "github.com/jonnii/trib/internal/config"
 )
 
 const trailerName = "Trib-Evidence"
@@ -83,6 +85,7 @@ type pastCommit struct {
 	when      time.Time
 	proofs    []evidence
 	parents   []string
+	committer string // the address
 	message   string
 }
 
@@ -91,7 +94,7 @@ const mostPast = 1000
 
 // recent has the arguments of git for the recent history of a commit.
 func recent(ref string) []string {
-	return []string{"log", fmt.Sprint("--max-count=", mostPast), "--format=%H%n%T%n%P%n%cI%n%B%x00", ref}
+	return []string{"log", fmt.Sprint("--max-count=", mostPast), "--format=%H%n%T%n%P%n%cI%n%ce%n%B%x00", ref}
 }
 
 // past lists the recent history of a commit, itself first.
@@ -143,13 +146,13 @@ func (h *historyIndex) lookup(entry string) *pastCommit {
 
 	// A single retained commit must not keep the entire log alive.
 	entry = strings.Clone(entry)
-	f := strings.SplitN(entry, "\n", 5)
-	if len(f) != 5 {
+	f := strings.SplitN(entry, "\n", 6)
+	if len(f) != 6 {
 		return nil
 	}
 	when, _ := time.Parse(time.RFC3339, f[3])
-	message := strings.TrimSpace(f[4])
-	c = &pastCommit{sha: f[0], tree: f[1], parents: strings.Fields(f[2]), when: when, message: message, proofs: parseTrailers(message)}
+	message := strings.TrimSpace(f[5])
+	c = &pastCommit{sha: f[0], tree: f[1], parents: strings.Fields(f[2]), when: when, committer: f[4], message: message, proofs: parseTrailers(message)}
 	if len(entry) > historyBytes {
 		return c
 	}
@@ -167,13 +170,106 @@ func (h *historyIndex) lookup(entry string) *pastCommit {
 	return c
 }
 
-// evidence maps each key recorded in recent history to the commit recording it. It
-// also returns how long those checks took, newest first.
-func (r Repo) evidence(ref string) (found map[EvidenceKey]string, timings []Timing, err error) {
-	past, err := r.past(ref)
+// evidence maps each key recorded in the recent history of a commit of the branch, or of what
+// is about to land there, to the commit recording it. It also returns how long those checks
+// took, newest first. Commits that reached the branch without trib don't count.
+func (t *Trib) evidence(ref string) (found map[EvidenceKey]string, timings []Timing, err error) {
+	return t.evidenceBeyond(ref, "")
+}
+
+// evidenceBeyond is like evidence, for a commit that may be on another branch. What that
+// has on top of the given one counts too, because it hasn't reached that.
+func (t *Trib) evidenceBeyond(ref, branch string) (found map[EvidenceKey]string, timings []Timing, err error) {
+	past, err := t.repo.past(ref)
 	if err != nil {
 		return nil, nil, err
 	}
+	anyone, err := t.trustsAnyone(ref)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !anyone {
+		own := func(*pastCommit) bool { return false }
+		if branch != "" {
+			tip, err := t.repo.ref(t.repo.at(branch))
+			if err != nil {
+				return nil, nil, err
+			}
+			on := map[string]bool{}
+			if tip != "" {
+				line, err := t.repo.mainline(tip)
+				if err != nil {
+					return nil, nil, err
+				}
+				for _, sha := range line {
+					on[sha] = true
+				}
+			}
+			own = func(c *pastCommit) bool { return !on[c.sha] }
+		}
+		past = landed(past, own)
+	}
+	found, timings = collect(past)
+	return found, timings, nil
+}
+
+// trustsAnyone says whether evidence counts whoever brought it to the branch. It does in a
+// repository that nobody else pushes to.
+func (t *Trib) trustsAnyone(ref string) (bool, error) {
+	if remote, err := t.repo.hasRemote(); err != nil || !remote || t.local {
+		return err == nil, err
+	}
+	config, err := t.repo.config(ref)
+	return err == nil && config.Evidence == cfg.EvidenceOfAnyone, nil // without one there is nothing to check
+}
+
+// tribAddress is who commits what trib puts on a branch.
+const tribAddress = "trib@localhost"
+
+// landed returns the commits that trib brought to a branch, out of the recent history of its
+// newest one. Each commit goes by the first one on the branch itself that has it in its
+// history: if that is a merge somebody else made, or a commit pushed there directly, then
+// anyone may have written the message. Who committed it can only be made up in a commit that
+// is pushed to the branch as it is, since a forge that merges, squashes or rebases a pull
+// request commits the result itself.
+func landed(past []*pastCommit, counts func(*pastCommit) bool) []*pastCommit {
+	if len(past) == 0 {
+		return nil
+	}
+	known := make(map[string]*pastCommit, len(past))
+	for _, c := range past {
+		known[c.sha] = c
+	}
+	var line []*pastCommit
+	for c := past[0]; c != nil; {
+		line = append(line, c)
+		if len(c.parents) == 0 {
+			break
+		}
+		c = known[c.parents[0]]
+	}
+	trusted := make(map[string]bool, len(past))
+	for _, first := range slices.Backward(line) {
+		trust := first.committer == tribAddress || counts(first)
+		for next := []*pastCommit{first}; len(next) > 0; {
+			c := next[len(next)-1]
+			next = next[:len(next)-1]
+			if _, seen := trusted[c.sha]; seen {
+				continue
+			}
+			trusted[c.sha] = trust
+			for _, p := range c.parents {
+				if known[p] != nil {
+					next = append(next, known[p])
+				}
+			}
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(past), func(c *pastCommit) bool { return !trusted[c.sha] })
+}
+
+// collect returns the evidence in some commits, see evidence.
+func collect(past []*pastCommit) (found map[EvidenceKey]string, timings []Timing) {
 	found = map[EvidenceKey]string{}
 	for _, c := range past {
 		commit, message := c.sha, c.message
@@ -195,7 +291,7 @@ func (r Repo) evidence(ref string) (found map[EvidenceKey]string, timings []Timi
 			timings = append(timings, timing)
 		}
 	}
-	return found, timings, nil
+	return found, timings
 }
 
 func round(d time.Duration) time.Duration {

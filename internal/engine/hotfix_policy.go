@@ -191,7 +191,7 @@ func (t *Trib) unproven(ref, stage, commit string) (string, error) {
 	if err != nil {
 		return err.Error(), nil
 	}
-	found, _, err := t.repo.evidence(commit)
+	found, _, err := t.evidence(commit)
 	if err != nil {
 		return "", err
 	}

@@ -238,7 +238,7 @@ func (t *Trib) planCommit(target string, config *Config, stage Stage) (*plan, er
 	if err != nil {
 		return nil, err
 	}
-	found, timings, err := t.repo.evidence(target)
+	found, timings, err := t.evidence(target)
 	if err != nil {
 		return nil, err
 	}
