@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,6 +46,8 @@ type Request struct {
 	Log   string     `json:"output,omitempty"` // the end of what the failing checks printed
 	// Checks are the ones that failed, if it was handed back for that or is about to be.
 	Checks []string `json:"checks,omitempty"`
+	// Tries is how often trib tried it by itself without an answer, if it is held for that.
+	Tries int `json:"tries,omitempty"`
 	// Among is how much work it is tried with, if that is beside what is landing.
 	Among int    `json:"among,omitempty"`
 	Ahead int    `json:"ahead,omitempty"` // how much unlanded work it is tried on top of
@@ -126,7 +129,11 @@ type QueueReport struct {
 	Held  []Verdict       `json:"held,omitempty"`
 	// Probing is work that failed, though the environment may be why.
 	Probing []Verdict `json:"probing,omitempty"`
-	Behind  []Verdict `json:"behind,omitempty"` // held for a branch below it, or for an approval
+	// Aside is work that trib tried again and again without an answer. Unanswered counts that.
+	Aside      []Verdict                `json:"aside,omitempty"`
+	Unanswered map[RequestID]unanswered `json:"unanswered,omitempty"`
+
+	Behind []Verdict `json:"behind,omitempty"` // held for a branch below it, or for an approval
 	// Joined is work that is tried together with the branch below it. Like what is Behind,
 	// it says what that was, in case the branch changes.
 	Joined     []Verdict        `json:"joined,omitempty"`
@@ -341,6 +348,7 @@ const (
 	heldDirectly holdReason = iota
 	heldForProbe
 	heldBehind
+	heldAside
 )
 
 // hold looks up the reason for a wait in display order.
@@ -351,7 +359,10 @@ func (rep *QueueReport) hold(id RequestID) (*Verdict, holdReason) {
 	if v := verdict(rep.Probing, id); v != nil {
 		return v, heldForProbe
 	}
-	return verdict(rep.Behind, id), heldBehind
+	if v := verdict(rep.Behind, id); v != nil {
+		return v, heldBehind
+	}
+	return verdict(rep.Aside, id), heldAside
 }
 
 func (rep *QueueReport) returned(id RequestID) *Verdict {
@@ -402,6 +413,8 @@ func (rep *QueueReport) applyVerdict(q *Request) {
 			q.Log = wait.Log
 		case heldForProbe:
 			q.Log, q.Checks = wait.Log, wait.Checks
+		case heldAside:
+			q.Tries = rep.Unanswered[id].Times
 		case heldBehind:
 			q.BlockedBy, q.Restack = wait.BlockedBy, wait.Restack
 			if wait.Refused {
@@ -434,6 +447,9 @@ func (r *QueueReport) trackRequests(requests []Request) map[RequestID]Request {
 		}
 	}
 	r.Retried = retried
+	left := maps.Clone(r.Unanswered)
+	maps.DeleteFunc(left, func(id RequestID, _ unanswered) bool { _, ok := current[id]; return !ok })
+	r.Unanswered = left
 	return current
 }
 
@@ -451,6 +467,7 @@ func (r *QueueReport) reconcile(requests []Request) (current map[RequestID]Reque
 	current = r.trackRequests(requests)
 	r.Held = pruneVerdicts(r.Held, current)
 	r.Probing = pruneVerdicts(r.Probing, current)
+	r.Aside = pruneVerdicts(r.Aside, current)
 	// Behind is rebuilt by holdBack on each scan.
 	return current, slices.DeleteFunc(requests, r.blocked)
 }
@@ -463,8 +480,8 @@ func (r *QueueReport) blocked(q Request) bool {
 	if r.returned(id) != nil {
 		return true
 	}
-	wait, _ := r.hold(id)
-	return wait != nil
+	wait, reason := r.hold(id)
+	return wait != nil && reason != heldAside // the lander looks at that each time
 }
 
 func verdict(among []Verdict, request RequestID) *Verdict {

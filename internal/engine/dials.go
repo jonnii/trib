@@ -161,8 +161,9 @@ func flowOf(events []Event, before []string) *flow {
 			w.enter(e.Time)
 			f.work, bySHA[e.Commit] = append(f.work, w), w
 		case WorkHeld:
-			// Work whose checks failed is only set aside for a moment.
-			if w := bySHA[e.Commit]; w != nil && len(e.Checks) == 0 {
+			// Work whose checks failed is only set aside for a moment. What trib gets no answer
+			// about still waits, or nothing would look wrong if that is all there is.
+			if w := bySHA[e.Commit]; w != nil && len(e.Checks) == 0 && e.State != asideState {
 				w.leave(e.Time)
 			}
 		case WorkReleased, WorkChecking:
@@ -254,7 +255,7 @@ func (f *flow) handed(name string) *lined {
 func (f *flow) settle(requests []Request) {
 	inLine := map[string]Request{}
 	for _, q := range requests {
-		if q.State == QueueStateWaiting || q.State == QueueStateChecking || q.State == QueueStateHeld && len(q.Checks) > 0 {
+		if q.State == QueueStateWaiting || q.State == QueueStateChecking || q.State == QueueStateHeld && (len(q.Checks) > 0 || q.Tries > 0) {
 			inLine[q.SHA] = q
 		}
 	}
