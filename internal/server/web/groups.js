@@ -16,7 +16,8 @@ const whoOf = o => personOf(o) || "Unknown person";
 const kinds = {
   author: o => [{ id: [whoOf(o)], name: whoOf(o) }],
   session: o => (o.agents?.length ? o.agents : [alone]).map(a => ({ id: [whoOf(o), a.name, a.session ?? ""], person: whoOf(o), agent: a })),
-  folder: o => o.folders?.length ? o.folders.map(f => ({ id: [f], name: folderName(f) })) : [{ id: [""], name: "No files yet", last: true }],
+  // Files at the top, such as a README, often change along with a folder. Then that says where work is.
+  folder: o => o.folders?.length ? (o.folders.length > 1 ? o.folders.filter(f => f !== ".") : o.folders).map(f => ({ id: [f], name: folderName(f) })) : [{ id: [""], name: "No files yet", last: true }],
 };
 export const several = { author: "Several people", session: "Several sessions", folder: "Several folders" };
 
