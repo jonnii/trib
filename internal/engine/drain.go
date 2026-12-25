@@ -37,10 +37,10 @@ func (l *lander) turn(ctx context.Context, ref string) (bool, error) {
 // Persist only successful checks from the interrupted attempt. Nothing here
 // is a queue decision. Rebuild the merge and re-evaluate policy on restart.
 type interruptedBatch struct {
-	At       time.Time                `json:"at"`
-	Tree     string                   `json:"tree"`
-	Requests []RequestID              `json:"requests"`
-	Passed   map[string]time.Duration `json:"passed"`
+	At       time.Time                     `json:"at"`
+	Tree     string                        `json:"tree"`
+	Requests []RequestID                   `json:"requests"`
+	Passed   map[EvidenceKey]time.Duration `json:"passed"`
 }
 
 func batchIDs(work []Request) []RequestID {
@@ -55,7 +55,7 @@ func (l *lander) saveChecks(a *attempt, checks []plannedCheck) {
 	if l.hotfix != "" || l.clean {
 		return
 	}
-	saved := &interruptedBatch{At: time.Now(), Tree: a.tree, Requests: batchIDs(a.work), Passed: map[string]time.Duration{}}
+	saved := &interruptedBatch{At: time.Now(), Tree: a.tree, Requests: batchIDs(a.work), Passed: map[EvidenceKey]time.Duration{}}
 	for _, c := range checks {
 		if took, ok := l.history.passed[c.key]; ok && !l.doubts(c) {
 			saved.Passed[c.key] = took

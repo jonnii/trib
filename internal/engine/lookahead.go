@@ -8,7 +8,7 @@ import (
 // A preview belongs to one active batch. Only its owner reads the result,
 // after the ordinary checks have stopped writing to the pass cache.
 type previewCheck struct {
-	key    string
+	key    EvidenceKey
 	done   chan struct{}
 	result Result
 }

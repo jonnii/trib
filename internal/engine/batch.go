@@ -4,13 +4,13 @@ import "slices"
 
 // batchPolicy tracks how much work to try together on one target branch.
 type batchPolicy struct {
-	limit      int      // zero starts at maxTogether
-	size       int      // how much failed together before the search among these began
-	suspects   []string // tips that failed together, in queue order
-	cleared    []string // tips that failed with those, but can't be to blame
-	failed     []string // what the checks that failed for those had seen, as evidence keys
-	brokenHead string   // isolate fixes while this commit is the target
-	from       string   // the run that failed and led to any of this
+	limit      int           // zero starts at maxTogether
+	size       int           // how much failed together before the search among these began
+	suspects   []string      // tips that failed together, in queue order
+	cleared    []string      // tips that failed with those, but can't be to blame
+	failed     []EvidenceKey // what the checks that failed for those had seen, as evidence keys
+	brokenHead string        // isolate fixes while this commit is the target
+	from       string        // the run that failed and led to any of this
 }
 
 func (b *batchPolicy) retain(waiting []Request) {

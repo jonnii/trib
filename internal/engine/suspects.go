@@ -11,18 +11,22 @@ import (
 // hint about what to try next, since other work can fail by itself once it is without
 // the work that it shares commits with.
 func (l *lander) suspects(head string, a *attempt, trees []string) ([]Request, error) {
-	seen := func(tree string) ([]string, error) {
+	type inputs struct {
+		settings string
+		keys     []EvidenceKey
+	}
+	seen := func(tree string) (inputs, error) {
 		// Without the file there is no commit to land on, so that is somebody else's error.
 		settings, _ := l.repo.git("rev-parse", "--verify", "--quiet", tree+":"+config.File)
-		keys := []string{settings}
+		keys := make([]EvidenceKey, 0, len(a.failed))
 		for _, c := range a.failed {
 			in, err := l.input(c, tree)
 			if err != nil {
-				return nil, err
+				return inputs{}, err
 			}
 			keys = append(keys, in.key(c))
 		}
-		return keys, nil
+		return inputs{settings, keys}, nil
 	}
 	before, err := l.repo.tree(head)
 	if err != nil {
@@ -40,7 +44,7 @@ func (l *lander) suspects(head string, a *attempt, trees []string) ([]Request, e
 		}
 		// What builds on a suspect can't land without it.
 		on := slices.ContainsFunc(l.below[q.SHA], func(p Request) bool { return contains(found, p.SHA) })
-		if on || !slices.Equal(was, now) {
+		if on || was.settings != now.settings || !slices.Equal(was.keys, now.keys) {
 			found = append(found, q)
 		}
 		was = now

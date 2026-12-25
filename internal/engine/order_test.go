@@ -16,7 +16,7 @@ func TestLongChecksGetTheFirstFreeWorker(t *testing.T) {
 	log := a.log
 	checks := []plannedCheck{}
 	for i, name := range []string{"short", "long", "middle"} {
-		checks = append(checks, plannedCheck{name: name, key: name, kind: "fast", typical: []float64{1, 12, 5}[i], Run: "echo " + name + " >> " + log})
+		checks = append(checks, plannedCheck{name: name, key: EvidenceKey(name), kind: "fast", typical: []float64{1, 12, 5}[i], Run: "echo " + name + " >> " + log})
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()

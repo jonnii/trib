@@ -151,7 +151,7 @@ type plannedCheck struct {
 	name    string
 	Check
 	all      bool            // whether it gets all files, whatever it declares
-	key      string          // of its evidence
+	key      EvidenceKey     // of its evidence
 	note     string          // why it gets all files, if that isn't what trib.yaml says
 	evidence string          // commit holding passing evidence, or empty
 	keep     bool            // whether it may start from what earlier runs left
@@ -251,7 +251,7 @@ func (t *Trib) planCommit(target string, config *Config, stage Stage) (*plan, er
 	return p, t.passedThere(p)
 }
 
-func (t *Trib) planChecks(config *Config, stage Stage, commit string, found map[string]string) ([]plannedCheck, error) {
+func (t *Trib) planChecks(config *Config, stage Stage, commit string, found map[EvidenceKey]string) ([]plannedCheck, error) {
 	var checks []plannedCheck
 	rank := slices.IndexFunc(config.Stages, func(s Stage) bool { return s.Name == stage.Name })
 	for _, name := range stage.Checks {

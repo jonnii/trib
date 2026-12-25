@@ -33,7 +33,7 @@ func (r Repo) remembered() (checkHistory, error) {
 	}
 	for line := range strings.Lines(string(data)) {
 		if key, ok := strings.CutPrefix(strings.TrimSpace(line), failedNote); ok {
-			history.recordFailure(plannedCheck{key: key}, "")
+			history.recordFailure(plannedCheck{key: EvidenceKey(key)}, "")
 		}
 	}
 	return history, nil
@@ -92,7 +92,7 @@ func (r Repo) memory() (string, error) {
 // claimCheck serializes local commits with the same evidence key until
 // the winner records its answer. A bounded set of locks avoids leaving a
 // file per version. Collisions only delay a check: reuse needs the full key.
-func (r Repo) claimCheck(ctx context.Context, key string) (*os.File, error) {
+func (r Repo) claimCheck(ctx context.Context, key EvidenceKey) (*os.File, error) {
 	path, err := r.memory()
 	if err != nil {
 		return nil, err
@@ -101,7 +101,7 @@ func (r Repo) claimCheck(ctx context.Context, key string) (*os.File, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	name := filepath.Join(dir, key[:3])
+	name := filepath.Join(dir, string(key[:3]))
 	for {
 		f, err := tryLock(name)
 		if err != nil || f != nil {

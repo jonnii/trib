@@ -12,17 +12,20 @@ import (
 
 const trailerName = "Trib-Evidence"
 
+// EvidenceKey identifies the inputs of a check, independent of the commit recording its result.
+type EvidenceKey string
+
 // evidenceKey identifies a command run against exact file contents. It uses the
 // tree, not the commit, because a commit can't contain its own hash. That also
 // keeps evidence valid when a commit is reworded, or rebased without changing
 // its files.
-func evidenceKey(tree, command string) string {
+func evidenceKey(tree, command string) EvidenceKey {
 	sum := sha256.Sum256([]byte("trib-v1\x00" + tree + "\x00" + command))
-	return fmt.Sprintf("%x", sum[:16])
+	return EvidenceKey(fmt.Sprintf("%x", sum[:16]))
 }
 
 // trailer records that a check passed. Failures are never written to commits.
-func trailer(check, key string, run time.Duration) string {
+func trailer(check string, key EvidenceKey, run time.Duration) string {
 	return fmt.Sprintf("%s: %s passed key=%s run=%s", trailerName, check, key, round(run))
 }
 
@@ -36,9 +39,10 @@ func afterFailures(trailer string, failed int) string {
 
 // evidence is what one trailer says.
 type evidence struct {
-	check, key string
-	run        time.Duration // zero if the trailer doesn't say
-	failed     int           // how often it failed before that
+	check  string
+	key    EvidenceKey
+	run    time.Duration // zero if the trailer doesn't say
+	failed int           // how often it failed before that
 }
 
 // parseTrailers returns the passing evidence in a commit message.
@@ -59,7 +63,7 @@ func parseTrailers(message string) []evidence {
 		for _, f := range fields[2:] {
 			switch name, value, _ := strings.Cut(f, "="); name {
 			case "key":
-				e.key = value
+				e.key = EvidenceKey(value)
 			case "run":
 				e.run, _ = time.ParseDuration(value)
 			case "failed":
@@ -165,12 +169,12 @@ func (h *historyIndex) lookup(entry string) *pastCommit {
 
 // evidence maps each key recorded in recent history to the commit recording it. It
 // also returns how long those checks took, newest first.
-func (r Repo) evidence(ref string) (found map[string]string, timings []Timing, err error) {
+func (r Repo) evidence(ref string) (found map[EvidenceKey]string, timings []Timing, err error) {
 	past, err := r.past(ref)
 	if err != nil {
 		return nil, nil, err
 	}
-	found = map[string]string{}
+	found = map[EvidenceKey]string{}
 	for _, c := range past {
 		commit, message := c.sha, c.message
 		timing := Timing{Commit: commit, By: "commit"}

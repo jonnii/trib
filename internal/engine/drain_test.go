@@ -64,14 +64,14 @@ func TestInterruptedEvidenceScope(t *testing.T) {
 	checks := []plannedCheck{{name: "test", key: "expected"}}
 	for _, bad := range []string{"request", "tree", "command", "old", "clean"} {
 		l := lander{Trib: newTrib(a.repo, a.backend, a.out)}
-		saved := &interruptedBatch{At: time.Now(), Tree: "tree", Requests: []RequestID{"request"}, Passed: map[string]time.Duration{"expected": time.Second}}
+		saved := &interruptedBatch{At: time.Now(), Tree: "tree", Requests: []RequestID{"request"}, Passed: map[EvidenceKey]time.Duration{"expected": time.Second}}
 		switch bad {
 		case "request":
 			saved.Requests[0] = "other"
 		case "tree":
 			saved.Tree = "other"
 		case "command":
-			saved.Passed = map[string]time.Duration{"old": time.Second}
+			saved.Passed = map[EvidenceKey]time.Duration{"old": time.Second}
 		case "old":
 			saved.At = time.Now().Add(-time.Hour)
 		case "clean":

@@ -39,11 +39,11 @@ func TestBatchPolicy(t *testing.T) {
 }
 
 func TestBatchFailureDecision(t *testing.T) {
-	b := batchPolicy{failed: []string{"previous", "other"}}
+	b := batchPolicy{failed: []EvidenceKey{"previous", "other"}}
 	for _, test := range []struct {
 		name   string
 		size   int
-		key    string // of what failed
+		key    EvidenceKey // of what failed
 		twice  bool
 		before []string
 		want   failureDecision
@@ -90,7 +90,7 @@ func TestFailedLandingPolicy(t *testing.T) {
 		{"all new failures", 2, 0, splitBatch, 8},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			b := batchPolicy{limit: 8, suspects: []string{"old"}, cleared: []string{"prior"}, failed: []string{"prior-key"}}
+			b := batchPolicy{limit: 8, suspects: []string{"old"}, cleared: []string{"prior"}, failed: []EvidenceKey{"prior-key"}}
 			a := &attempt{head: "target", work: []Request{{SHA: "a"}, {SHA: "b"}}[:tc.size], before: []string{"test", "lint"}[:tc.previous], failed: []plannedCheck{{key: "test"}, {key: "lint"}}}
 			next, action := b.afterFailedLanding(a)
 			if action != tc.action || next.limit != tc.limit {

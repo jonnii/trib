@@ -14,10 +14,10 @@ const overtakeEvery = 3 * time.Second
 type overtaking struct {
 	preview *previewCheck
 	*lander
-	head  string          // where the branch is now
-	batch string          // the batch, merged with all that has overtaken it
-	runs  map[string]bool // the evidence that the batch will have if it passes
-	seen  map[string]bool // what couldn't overtake, by request and head
+	head  string               // where the branch is now
+	batch string               // the batch, merged with all that has overtaken it
+	runs  map[EvidenceKey]bool // the evidence that the batch will have if it passes
+	seen  map[string]bool      // what couldn't overtake, by request and head
 	quit  chan struct{}
 	ask   context.Context // ends when the batch doesn't have to wait any more
 	done  chan struct{}
@@ -27,7 +27,7 @@ type overtaking struct {
 // to run. That takes checks that declare their files, since the others have to run
 // again after any change. The returned function stops it and gives the branch's newest commit.
 func (l *lander) overtake(ctx context.Context, head, batch string, checks []plannedCheck) (stop func() string) {
-	o := &overtaking{lander: l, head: head, batch: batch, runs: map[string]bool{}, seen: map[string]bool{},
+	o := &overtaking{lander: l, head: head, batch: batch, runs: map[EvidenceKey]bool{}, seen: map[string]bool{},
 		quit: make(chan struct{}), done: make(chan struct{})}
 	ask, stopAsking := context.WithCancel(ctx)
 	o.ask = ask
@@ -236,7 +236,7 @@ func (c *overtakeCandidate) ready() bool {
 
 // with merges a candidate and plans its checks. A candidate that needs more
 // checks can still be used for a preview.
-func (o *overtaking) with(commit string, q Request, running map[string]bool) (*overtakeCandidate, error) {
+func (o *overtaking) with(commit string, q Request, running map[EvidenceKey]bool) (*overtakeCandidate, error) {
 	tree, why, err := o.repo.merge(commit, q.SHA, o.branch)
 	if err != nil || why != "" {
 		return nil, err

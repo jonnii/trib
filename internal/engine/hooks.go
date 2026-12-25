@@ -120,7 +120,7 @@ func (h *hooks) compare(ctx context.Context, config *Config, branch, ref string,
 	}
 	for _, st := range s.Stages {
 		for _, f := range st.Flaky {
-			see("flaky", st.Name+" "+f.Key, f.explain(st.Name, config))
+			see("flaky", st.Name+" "+string(f.Key), f.explain(st.Name, config))
 		}
 	}
 	for key, b := range h.known {

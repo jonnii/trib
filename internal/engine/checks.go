@@ -301,7 +301,7 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 				fmt.Fprintf(&printed, "%s:\n%s\n", c.name, output.Bytes())
 				t.history.recordFailure(c, output.String())
 				if t.persist {
-					if err := t.repo.remember(failedNote + c.key); err != nil {
+					if err := t.repo.remember(failedNote + string(c.key)); err != nil {
 						fmt.Fprintf(t.out, "        couldn't note that it failed: %v\n", err)
 					}
 				}
