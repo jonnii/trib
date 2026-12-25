@@ -43,6 +43,8 @@ type Trib struct {
 	// verifies origin's branch, and its tags are the ones that count.
 	local bool
 	drain time.Duration // grace period for an active landing during shutdown
+	// During checks, look for work that can go first and changes to pull requests.
+	overtakeEvery time.Duration
 	// reverts takes commits that break a check out of the branch again. Only
 	// Watch does that, and only if it lands work.
 	reverts bool
@@ -95,7 +97,10 @@ func newTrib(repo Repo, backend Backend, out io.Writer) *Trib {
 	if logger == nil {
 		logger = slog.New(lineHandler{w})
 	}
-	return &Trib{grace: failGrace, patience: waitsForSecond, limits: watchLimits, repo: repo, inputs: &inputCache{}, backend: backend, out: w, logger: logger}
+	return &Trib{
+		grace: failGrace, patience: waitsForSecond, overtakeEvery: 3 * time.Second,
+		limits: watchLimits, repo: repo, inputs: &inputCache{}, backend: backend, out: w, logger: logger,
+	}
 }
 
 // lockedWriter lets checks and searches print at the same time.

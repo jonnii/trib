@@ -273,7 +273,9 @@ func TestProvenWorkOvertakesWhatIsBeingChecked(t *testing.T) {
 				hand("api/two") // would need the api check to run with api/one
 				a.git("fetch", "-q", "origin")
 			}, func() bool { return strings.Contains(files(), "readme") && strings.Contains(files(), "api/one") }, new(sync.Once)}
-			if err := b.tick(); err != nil {
+			machine := newTrib(b.repo, b.backend, b.out)
+			machine.overtakeEvery = 100 * time.Millisecond
+			if err := tickWith(machine); err != nil {
 				t.Fatal(err)
 			}
 			got := files()
