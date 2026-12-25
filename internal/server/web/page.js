@@ -7,7 +7,7 @@ import { strandedFixes } from "./hotfixes.js";
 import { logOf, shows } from "./log.js";
 import * as output from "./output.js";
 import { headline as drawHeadline } from "./parts/headline.js";
-import { asks, offered, put, row, times } from "./parts.js";
+import { askedShort, asks, offered, offeredShort, put, row, times } from "./parts.js";
 import { drawStream, tipOf, upperOf } from "./stream.js";
 import { view as viewWorkers } from "./workers.js";
 import { colorLevels, drawRiver } from "./river.js";
@@ -114,13 +114,15 @@ function drawWork(bad) {
   if (!view.show) start(bad && !mobile.matches ? "main" : "events");
   follow(upper);
   const running = view.show.startsWith("run "); // a landing run is one of the events
-  if (!["promote", "events"].includes(view.show) && !running && !output.tapeOf(view.show) && !upper.some(b => b.key === view.show) && !shows(log, view.show) && !data.commits.some(c => view.show === `commit ${c.sha}`) && !data.stages.some(s => view.show === `stage ${s.name}`)) view.show = "main";
+  if (view.show === "needs" && !mobile.matches) view.show = "events"; // all of it is there already
+  if (!["promote", "events", "needs"].includes(view.show) && !running && !output.tapeOf(view.show) && !upper.some(b => b.key === view.show) && !shows(log, view.show) && !data.commits.some(c => view.show === `commit ${c.sha}`) && !data.stages.some(s => view.show === `stage ${s.name}`)) view.show = "main";
   put($("tracking"), tracking(upper));
   $("work").hidden = false;
   const stranded = strandedFixes(data);
   const wanted = [...stranded, ...needs(data, pieces.filter(p => !stranded.some(f => f.branch === p.name)))];
-  put($("offers"), offers(data).map(offered));
-  put($("asks"), asks(wanted));
+  // On a phone both are lines, so that the whole river is on the first screen.
+  put($("offers"), offers(data).map(mobile.matches ? offeredShort : offered));
+  put($("asks"), mobile.matches ? askedShort(wanted) : asks(wanted));
 
   const matches = upper.length ? matcher(view.find) : null, stretch = upper.find(s => s.key === view.show);
   const about = pickedOf(matches);
@@ -135,7 +137,7 @@ function drawWork(bad) {
   if (cursor) tip(plan.dots.find(d => d.piece.name === cursor && d.band === document.activeElement.dataset.show));
   else if (!$("tip").hidden && !$("flow").matches(":hover")) tip();
 
-  const promoting = !matches && view.show === "promote";
+  const promoting = !matches && view.show === "promote", needing = !matches && view.show === "needs";
   const nothing = !matches && (view.show === "events" || running);
   $("work").classList.toggle("picked", !nothing);
   const all = nothing && !running && !mobile.matches ? overview(upper, pieces, new Set(wanted.map(n => n.piece))) : [];
@@ -146,12 +148,12 @@ function drawWork(bad) {
   put($("happened"), events.draw(spot));
   $("raise").textContent = view.open.has("events") ? "Show less" : "All events";
   document.documentElement.classList.toggle("raised", view.open.has("events"));
-  const content = promoting ? viewPromotion(data) : matches ? listMatches([...upper, { key: "closed", name: "Closed pull requests", pieces: closedOf(pieces) }], matches, view.by)
+  const content = promoting ? viewPromotion(data) : needing ? wanted.length ? asks(wanted, true) : [el("p", "none", "Nothing needs anybody right now.")] : matches ? listMatches([...upper, { key: "closed", name: "Closed pull requests", pieces: closedOf(pieces) }], matches, view.by)
     : stretch ? [...listStretch(data, stretch, pieces, view.by), ...stretch.places ? viewWorkers(data) : []] : all;
   put($("list"), content);
   output.follow(matches ? "" : output.tapeOf(view.show), draw);
   output.draw($("output"), data);
-  const history = !matches && !stretch && !promoting && !nothing && !output.tapeOf(view.show);
+  const history = !matches && !stretch && !promoting && !needing && !nothing && !output.tapeOf(view.show);
   $("river").hidden = !history;
   drawn = history ? rows(data, view.unfold) : [];
   if (!history) return;
@@ -163,6 +165,9 @@ function drawWork(bad) {
 // pin keeps the river in sight while people read what is beside it, or its lower end if it
 // is higher than the window. On a phone nothing is beside it.
 function pin() {
+  // What needs people comes first on a phone.
+  const [first, second] = mobile.matches ? [$("asks"), $("offers")] : [$("offers"), $("asks")];
+  if (first.nextElementSibling !== second) first.after(second);
   $("flow").style.top = mobile.matches ? "" : `${Math.min(16, innerHeight - $("flow").offsetHeight - 16)}px`;
 }
 
