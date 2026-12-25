@@ -27,7 +27,6 @@ func (f *failure) Is(target error) bool { return target == ErrChecksFailed }
 // Trib ties a repository to a backend and somewhere to print.
 type Trib struct {
 	lookahead bool
-	aside     bool          // nobody waits for what this runs on the side
 	grace     time.Duration // how long other checks of work go on after one failed, at least
 	together  int           // how many batches of work Watch tries at once
 	ahead     bool          // whether it tries the next one on top of those

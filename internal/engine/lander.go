@@ -128,7 +128,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 			return false, err
 		}
 		if good != head {
-			s, err := l.environment(ctx, good, l.stage, nil)
+			s, _, err := l.environment(ctx, good, l.stage, nil)
 			if err != nil {
 				return false, err
 			}
@@ -582,15 +582,12 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 	if a.work[0].reverts == "" && l.hotfix == "" {
 		stop = l.overtake(ctx, head, tip, p.checks)
 	}
-	fresh := l.unproven(p.checks)
-	began := time.Now()
 	run := l.runLanding
 	if a.work[0].reverts != "" {
 		run = l.runChecks // it can land if others fail, so all of them have to finish
 	}
 	trailers, err := run(checks, tip, p.checks, note)
 	a.head = stop()
-	l.proves(began, slices.DeleteFunc(fresh, func(c plannedCheck) bool { _, ok := l.history.passed[c.key]; return !ok }))
 	if ctx.Err() != nil {
 		l.saveChecks(a, p.checks)
 	}
@@ -657,16 +654,6 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 		owner: l, run: a.run, head: head, work: slices.Clone(a.work),
 		trees: batch.trees, trailers: trailers,
 	}, nil
-}
-
-// unproven returns the checks that have to run.
-func (l *lander) unproven(checks []plannedCheck) (found []plannedCheck) {
-	for _, c := range checks {
-		if _, passed := l.history.passed[c.key]; !passed && c.evidence == "" {
-			found = append(found, c)
-		}
-	}
-	return found
 }
 
 // confirm runs checks again that failed for some work. They go by themselves, since the
