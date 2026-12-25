@@ -111,6 +111,12 @@ export const pool = more => ({ wanted: 2, waiting: { fast: 1 }, next: [job("vet"
   { name: "worker-7f9c", most: 3, take: { fast: 2, other: 1 }, jobs: [job("test", "fast", "e".repeat(40), 40, { tape: "test" }), job("test", "fast", "f".repeat(40), 31)] },
   { name: "worker-b21d", most: 3, take: { fast: 2, other: 1 }, jobs: [job("soak", "soak", "0001".repeat(10), 74)] }], ...more });
 
+// crew is this many workers, of which every fifth has nothing to do, and one check seems stuck.
+export const crew = n => ({ wanted: n, workers: Array.from({ length: n }, (_, i) => {
+  const jobs = [["test", 400], ["lint", 7], ["vet", 3], ["test", 50], ["test", 22]].map(([check, seconds], k) => job(check, "fast", "f".repeat(40), i ? seconds % 60 + k : seconds));
+  return { name: `worker-${(0x7f9c + i * 4099).toString(16)}`, most: 4 - i % 2, take: { fast: 3, other: 1 }, jobs: i % 5 === 4 ? [] : [jobs[i % 5], ...i % 3 ? [jobs[(i + 2) % 5]] : []] };
+}) });
+
 export const pooled = more => snapshot((d, { queue }) => { queue.worker.pool = pool(more); });
 
 const fix = (d, stage, fixes, more) => {
@@ -124,6 +130,9 @@ const fix = (d, stage, fixes, more) => {
 export const states = {
   healthy: () => snapshot(),
   busy: () => busy(),
+  fourWorkers: () => busy((d, { queue }) => { queue.worker.pool = pool(crew(4)); }),
+  manyWorkers: () => busy((d, { queue }) => { queue.worker.pool = pool(crew(16)); }),
+  hugeCrew: () => busy((d, { queue }) => { queue.worker.pool = pool(crew(80)); }),
   batches: () => snapshot((d, { queue: q }) => {
     q.requests = [
       request("cart/total", "Round totals in the cart", "sam", "checking", { run: "land", since: minutes(12) }),
