@@ -2162,6 +2162,14 @@ five samples per event benchmark. It retains logs and reports for 30 days.
 It has read-only access and does not move confidence tags or deploy anything.
 A failed run leaves logs instead of a passing report.
 
+The report includes Git process counts and CPU time by command from the
+engine test profiler. Coverage varies by night, so the workflow also runs
+seed `202612251002` on main and its first parent (`--git-baseline HEAD^1`).
+It compares these runs only when event counts by kind and check counts
+match. It flags increases of at least 5% in processes or 10% in CPU for
+investigation. These are advisory. See `fixed.log` and `baseline.log` for
+costs by caller. Use `soak.log` for the full run.
+
 To run it locally, use Python 3.9 or newer, Go, Git and tar. Run from the
 repository root and give each run a new directory. The script runs code from
 a temporary archive of the named revision (default HEAD), so use trusted
@@ -2174,9 +2182,10 @@ script/verify review /tmp/candidate --baseline /tmp/running
 ```
 
 Review reads the current production preview with `script/trib promote -json
-production`. It checks both revisions before comparing median time per
-operation. Positive percentages mean slower. Use the same machine and Go
-version under similar load. A difference is a reason to repeat the measurement.
+production`. It checks both revisions before comparing fixed-seed Git costs and
+median time per operation. Positive percentages mean higher costs. Use the same
+machine and Go version under similar load. Repeat the measurement to
+confirm a difference.
 Omit `--baseline` to review only the candidate, for example when production
 predates the benchmarks. Use `--stage` to review another environment.
 
