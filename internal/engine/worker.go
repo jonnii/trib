@@ -136,37 +136,17 @@ func (l *lander) reportWorker(ctx context.Context, lands bool) func() {
 	return func() { cancel(); <-done }
 }
 
-func (r Repo) workerStatus(branch string, checking *Verdict, requests ...Request) *Worker {
+func (r Repo) workerStatus(branch string, checking *Verdict) *Worker {
 	var w Worker
 	if err := r.readReport(protocol.Workers+branch, &w); err != nil || w.Updated.IsZero() {
 		return nil
 	}
-	return w.status(time.Now(), checking, requests)
+	return w.status(time.Now(), checking)
 }
 
-// status reconciles a heartbeat with the reported batch. It may mark a
-// waiting request as checking when an older watcher omitted the batch.
-func (w Worker) status(now time.Time, checking *Verdict, requests []Request) *Worker {
-	quiet := now.Sub(w.Updated) > quietAfter
+// status shows progress only for the queue report's current attempt.
+func (w Worker) status(now time.Time, checking *Verdict) *Worker {
 	w.State = WorkerStateOnline
-	// Older watchers cleared Checking when unrelated work overtook a batch.
-	// Only recover a live check for this exact attempt. Holds and returns win.
-	if checking == nil && w.Request != "" && !quiet {
-		for i := range requests {
-			q := &requests[i]
-			if q.id() != w.Request || q.State != QueueStateWaiting {
-				continue
-			}
-			for _, c := range w.Checks {
-				if c.State == CheckStateRunning && c.Started != nil && !c.Started.After(w.Updated) {
-					if checking == nil || c.Started.Before(checking.Time) {
-						checking = &Verdict{Request: w.Request, Time: *c.Started}
-						q.State, q.Since = QueueStateChecking, checking.Time
-					}
-				}
-			}
-		}
-	}
 	if checking == nil || checking.Request != w.Request {
 		w.Checks = nil
 		w.Request = ""
@@ -174,7 +154,7 @@ func (w Worker) status(now time.Time, checking *Verdict, requests []Request) *Wo
 	if checking != nil {
 		w.State = WorkerStateChecking
 	}
-	if quiet {
+	if now.Sub(w.Updated) > quietAfter {
 		w.State = WorkerStateQuiet
 		w.Checks, w.Pool = nil, nil
 	}

@@ -39,37 +39,6 @@ func TestQueueVerdictPrecedence(t *testing.T) {
 	}
 }
 
-func TestHeartbeatRecoveryAtQuietBoundary(t *testing.T) {
-	now := time.Unix(100, 0)
-	earlier := now.Add(-time.Second)
-	worker := Worker{Request: "current", Updated: now, Checks: []CheckStatus{
-		{State: CheckStateRunning, Started: &now}, {State: CheckStateRunning, Started: &earlier},
-	}}
-	for _, tc := range []struct {
-		state QueueState
-		age   time.Duration
-		want  WorkerState
-	}{
-		{QueueStateWaiting, quietAfter, WorkerStateChecking},
-		{QueueStateWaiting, quietAfter + time.Nanosecond, WorkerStateQuiet},
-		{QueueStateHeld, 0, WorkerStateOnline},
-		{QueueStateReturned, 0, WorkerStateOnline},
-	} {
-		requests := []Request{{SHA: "tip", marker: "old", State: QueueStateWaiting}, {SHA: "tip", marker: "current", State: tc.state}}
-		w := worker.status(now.Add(tc.age), nil, requests)
-		if w.State != tc.want || requests[0].State != QueueStateWaiting {
-			t.Fatalf("%+v: %+v, %+v", tc, w, requests)
-		}
-		if tc.want == WorkerStateChecking {
-			if requests[1].State != QueueStateChecking || requests[1].Since != earlier {
-				t.Fatalf("recovered: %+v", requests[1])
-			}
-		} else if requests[1].State != tc.state || len(w.Checks) > 0 {
-			t.Fatalf("stale check: %+v, %+v", w, requests)
-		}
-	}
-}
-
 func TestRequestIDsStayStringsOnTheWire(t *testing.T) {
 	const previous = `{"gateWait":{"retry":1000},"checking":{"request":"retry"},"with":["other"]}`
 	var report QueueReport
