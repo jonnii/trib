@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"iter"
 	"maps"
 	"slices"
 	"strings"
@@ -153,6 +154,25 @@ func (u *unlanded) reach(commit string) map[string]bool {
 	}
 	u.below[commit] = seen
 	return seen
+}
+
+// orderedWork visits reachable commits in topological order, with children
+// before parents. It collects positions only for included commits.
+func (u *unlanded) orderedWork(tip string, exclude map[string]bool) iter.Seq[workCommit] {
+	return func(yield func(workCommit) bool) {
+		var positions []int
+		for sha := range u.reach(tip) {
+			if c, ok := u.commits[sha]; ok && !exclude[sha] {
+				positions = append(positions, c.at)
+			}
+		}
+		slices.Sort(positions)
+		for _, at := range positions {
+			if !yield(u.work[at]) {
+				return
+			}
+		}
+	}
 }
 
 // finished returns the last commit of the work on a branch. That is the newest, except

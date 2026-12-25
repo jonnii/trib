@@ -194,12 +194,5 @@ func (u *unlanded) own(tip, on string) []workCommit {
 	if on != "" {
 		below = u.reach(u.tips[on])
 	}
-	var found []workCommit
-	for sha := range u.reach(tip) {
-		if c, ok := u.commits[sha]; ok && !below[sha] {
-			found = append(found, c)
-		}
-	}
-	slices.SortFunc(found, func(a, b workCommit) int { return a.at - b.at })
-	return found
+	return slices.Collect(u.orderedWork(tip, below))
 }
