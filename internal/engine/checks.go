@@ -29,6 +29,7 @@ func (t *Trib) runChecks(ctx context.Context, commit string, checks []plannedChe
 // across invocations. A watcher only reuses passes within its own process.
 type checkRun struct {
 	*Trib
+	shared    *runningChecks
 	persist   bool
 	onFailure func(check string)
 	// grace is how long the other checks still get after one has failed, or as long as the
@@ -148,6 +149,10 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 			if err == nil {
 				if queued != nil {
 					job.TypicalSeconds = c.typical
+				}
+				if t.shared != nil && !c.outside && !job.Forget && job.Hurry == nil {
+					res, err = t.shared.run(ctx, t.backend, queue, job, &output, queued)
+				} else if queued != nil {
 					res, err = queue.runQueued(ctx, job, &output, queued)
 				} else {
 					res, err = t.backend.Run(ctx, job, &output)

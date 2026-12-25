@@ -64,9 +64,10 @@ type Trib struct {
 }
 
 type inputCache struct {
-	mu    sync.Mutex
-	known map[string]input // by tree and patterns
-	since time.Time
+	mu        sync.Mutex
+	known     map[string]input  // by tree and patterns
+	checkouts map[string]string // filtered tree to synthetic checkout commit
+	since     time.Time
 }
 
 func newTrib(repo Repo, backend Backend, out io.Writer) *Trib {
