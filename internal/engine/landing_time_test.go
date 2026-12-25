@@ -85,6 +85,11 @@ func TestLandingRecordsFailedTries(t *testing.T) {
 						a.work(file, file, "")
 						a.handOver()
 					}
+					// Git has the real time, and this clock stood still while git ran. Work
+					// can't be tried before it was handed over.
+					for _, r := range a.queued().Requests {
+						time.Sleep(time.Until(r.Time.Add(time.Second)))
+					}
 					stop := b.watch()
 					patiently(t, "the queue is done", func() bool {
 						a.git("fetch", "-q", "origin")
