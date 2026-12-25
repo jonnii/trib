@@ -181,20 +181,22 @@ func TestBranchesThatOthersNeedStay(t *testing.T) {
 // A branch can land with another on top of it, without having been handed over.
 func TestAStackGoesWithItsTop(t *testing.T) {
 	a, b := twoMachines(t)
-	stop := b.watch()
-	a.onTop("bottom", "origin/main", "one")
-	pushed := func(branch string) bool {
-		a.git("fetch", "-q", "origin", "+refs/trib/events/*:refs/trib/events/*")
-		events, err := newTrib(a.repo, a.backend, a.out).Events("main")
-		return err == nil && slices.ContainsFunc(events, func(e Event) bool { return e.Kind == WorkPushed && e.Branch == branch })
-	}
-	eventually(t, "there is an event about it", func() bool { return pushed("bottom") })
-	a.onTop("top", "bottom", "two")
-	if err := a.land(); err != nil {
-		t.Fatal(err)
-	}
-	stop()
-	b.wantLeft(b.later(61*time.Minute), "")
+	onFakeClock(t, func(t *testing.T) {
+		stop := b.watch()
+		a.onTop("bottom", "origin/main", "one")
+		pushed := func(branch string) bool {
+			a.git("fetch", "-q", "origin", "+refs/trib/events/*:refs/trib/events/*")
+			events, err := newTrib(a.repo, a.backend, a.out).Events("main")
+			return err == nil && slices.ContainsFunc(events, func(e Event) bool { return e.Kind == WorkPushed && e.Branch == branch })
+		}
+		eventually(t, "there is an event about it", func() bool { return pushed("bottom") })
+		a.onTop("top", "bottom", "two")
+		if err := a.land(); err != nil {
+			t.Fatal(err)
+		}
+		stop()
+		b.wantLeft(b.later(61*time.Minute), "")
+	}, a, b)
 }
 
 func TestABranchWhoseWorkWasTakenOutStays(t *testing.T) {

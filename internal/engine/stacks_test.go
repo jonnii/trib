@@ -206,32 +206,34 @@ func TestAStackIsSearchedFromTheBottomUp(t *testing.T) {
 
 func TestGroupsKeepAStackTogether(t *testing.T) {
 	a, b := twoMachines(t)
-	a.onTop("one", "origin/main", "1")
-	for i, branch := range []string{"two", "three", "four", "five", "six"} {
-		a.onTop(branch, []string{"one", "two", "three", "four", "five"}[i], []string{"2", "3", "4", "broken", "6"}[i])
-	}
-	for _, branch := range []string{"six", "five", "four", "three", "two", "one"} {
-		a.handOverBranch(branch)
-	}
-	for i := range 6 {
-		a.onTop(fmt.Sprint("other", i), "origin/main", fmt.Sprint("other", i))
-		a.handOver()
-	}
-	b.together, b.ahead = 4, true
-	stop := b.watch()
-	defer stop()
-	patiently(t, "all below the broken one lands", func() bool {
-		got := strings.Fields(a.landed())
-		return len(got) == 10 && slices.Contains(got, "four")
-	})
-	patiently(t, "that comes back, and what builds on it waits", func() bool {
-		a.git("fetch", "-q", "origin")
-		q := a.queued().Requests
-		return len(q) == 2 && q[0].Branch == "five" && q[0].State == "returned" && q[1].State == "held"
-	})
-	if t.Failed() {
-		t.Log(b.said())
-	}
+	onFakeClock(t, func(t *testing.T) {
+		a.onTop("one", "origin/main", "1")
+		for i, branch := range []string{"two", "three", "four", "five", "six"} {
+			a.onTop(branch, []string{"one", "two", "three", "four", "five"}[i], []string{"2", "3", "4", "broken", "6"}[i])
+		}
+		for _, branch := range []string{"six", "five", "four", "three", "two", "one"} {
+			a.handOverBranch(branch)
+		}
+		for i := range 6 {
+			a.onTop(fmt.Sprint("other", i), "origin/main", fmt.Sprint("other", i))
+			a.handOver()
+		}
+		b.together, b.ahead = 4, true
+		stop := b.watch()
+		defer stop()
+		patiently(t, "all below the broken one lands", func() bool {
+			got := strings.Fields(a.landed())
+			return len(got) == 10 && slices.Contains(got, "four")
+		})
+		patiently(t, "that comes back, and what builds on it waits", func() bool {
+			a.git("fetch", "-q", "origin")
+			q := a.queued().Requests
+			return len(q) == 2 && q[0].Branch == "five" && q[0].State == "returned" && q[1].State == "held"
+		})
+		if t.Failed() {
+			t.Log(b.said())
+		}
+	}, a, b)
 }
 
 // A child contains its parent, so landing it would take along what isn't handed over any more.
