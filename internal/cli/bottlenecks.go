@@ -139,6 +139,8 @@ func writeLandingShare(out io.Writer, l *engine.LandingShare) error {
 	}
 	parts := []part{
 		{"its own checks", l.Checks},
+		{"checks again after they had passed", l.Again},
+		{"passed, but trib was busy", l.Idle},
 		{"in line behind other work", l.Line},
 		{"runs with it that failed", l.Failed},
 		{"runs with it that were given up", l.Stopped},
