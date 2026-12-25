@@ -26,6 +26,9 @@ checks:
     files: *engine
   test-packages:
     mise: test:packages
+  page:
+    mise: test:page
+    files: [go.mod, go.sum, mise.toml, internal/httpx, internal/server/design, internal/server/web]
   # Simulations, other ones each hour. The budget is real time, and what still runs when it is
   # over is given up, once one is through. It gives way to checks of new work, and gets
   # through less while there are some. So it does one at a time, and has a limit of its own for
@@ -45,7 +48,7 @@ checks:
 
 stages:
   - name: fast
-    checks: [format, vet, lint, test, test-2, test-3, test-4, test-packages]
+    checks: [format, vet, lint, test, test-2, test-3, test-4, test-packages, page]
   - name: soak
     checks: [soak]
   - name: staging
