@@ -104,6 +104,22 @@ func (t *Trib) hotfixLine(ref, stage string, q *Queue) (*HotfixLine, error) {
 	return line, nil
 }
 
+// startsOver says which hotfixes are on their way to a stage and would have to be checked
+// again if it got a commit now, because they go on top of what it runs.
+func (t *Trib) startsOver(ref, stage, to string) ([]string, error) {
+	said := []string{}
+	line, err := t.hotfixLine(ref, stage, nil)
+	if err != nil || line == nil {
+		return said, err
+	}
+	for _, r := range line.Requests {
+		if r.State == QueueStateChecking {
+			said = append(said, fmt.Sprintf("A hotfix is being checked on top of what %s runs now: %s (%s). If you promote %s first, it has to start over on top of that.", stage, r.Title, r.Branch, short(to)))
+		}
+	}
+	return said, nil
+}
+
 // SkippedResults says how the skipped checks did afterwards.
 func (f Hotfix) SkippedResults() string {
 	by := map[CheckState][]string{}

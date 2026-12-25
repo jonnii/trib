@@ -58,3 +58,10 @@ test("the branch isn't offered while it lacks a hotfix that is live, and it says
   live.hotfix.fixes[0].in = "9".repeat(40); // too long ago to be in the report
   assert.deepEqual(offers(report(live))[0].from.map(f => f.name), ["main"]);
 });
+
+test("a hotfix that is being checked would start over, and the offer says so", () => {
+  const checked = state => offers(report({ hotfix: { fixes: [], requests: [{ title: "Mend it", state }] } }))[0];
+  assert.match(checked("checking").caution, /“Mend it” is being checked on top of what production runs now/);
+  assert.deepEqual(checked("checking").from.map(f => f.name), ["main"]);
+  assert.equal(checked("returned").caution, "");
+});

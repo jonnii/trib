@@ -48,7 +48,7 @@ function offered(o) {
   const other = press("fold", "Other versions", o.runs, "other");
   return el("section", "offer",
     el("div", "top", el("h2", "", `Promote to ${o.stage}`, el("span", "detail", o.runs ? ` now ${short(o.runs)}` : "")), other),
-    o.on ? el("p", "detail", o.on) : null,
+    o.caution ? el("p", "caution", o.caution) : null,
     o.news ? el("p", o.bad ? "why trouble" : "detail", o.news) : null,
     o.from.length ? el("ul", "", ...o.from.map(f => {
       const go = press("go", `Promote ${f.name}`, f.commit, f.name), label = el("span", `label${f.hotfix ? " hotfix" : ""}`, el("b", "", f.name));
