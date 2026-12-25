@@ -455,6 +455,10 @@ body { font-variant-numeric: tabular-nums; }
   .offer + .offer { margin-top: 0; }
   #find { margin-top: var(--beside); }
   #flow { margin-top: var(--beside); }
+  #bands.compact { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: var(--beside); }
+  #bands.compact .band { width: auto; min-height: var(--press-height); justify-content: center; margin: 0; padding: 0; }
+  #bands.compact b { font-size: var(--small); }
+  #bands.compact:not(:empty) + #log { margin-top: var(--beside); }
 }
 @media (pointer: coarse) { :root { --press-height: 44px; } #list summary, .fold, .event > * > .line, .event > .line { min-height: 44px; } }
 #person { display: flex; align-items: center; gap: var(--beside); }

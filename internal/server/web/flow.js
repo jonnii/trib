@@ -135,7 +135,7 @@ export function drawFlow(svg, plan, lit, track, me) {
   const { bands, dots, ties, middle, log } = plan, branchAt = branchOf(plan), sideAt = branchAt + 16, water = [], commits = log.filter(l => !l.nowhere && !l.side);
   const spot = l => l.y + (l.labels ? 22 : 13), head = spot(commits[0]);
   const flow = (d, stroke, width, more) => water.push(svgNode("path", { d, fill: "none", stroke, "stroke-width": width, ...more }));
-  if (bands.length) {
+  if (bands.length && !plan.compact) {
     water.push(svgNode("path", { d: banks(plan), fill: "var(--shoal)" }));
     // It is level above the first labels, not behind them.
     const y = plan.height - 1, end = spot(log[0]) - 12, half = (y + end) / 2;
