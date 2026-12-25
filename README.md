@@ -424,8 +424,8 @@ Trib-Evidence: test passed key=5f0c… run=3.2s failed=2
 command. It still counts as a pass, and nothing is held up. But the check may not be reliable, or
 it needed something that the machine didn't have at first.
 
-- `trib times` lists which checks do it most, out of the last 50 times. The page has the same at
-  "How long things took".
+- `trib times` lists which checks do it most, out of the last 50 times. The page has the same
+  behind "Landed on the first try".
 - The [hook](#hooks) `flaky` runs a program of yours when it happens.
 - It counts tries of `trib commit`, landing, later stages, and checks from nothing. It
   leaves out environments, which can break and recover with the same commit in them.
@@ -1289,6 +1289,10 @@ least a minute more than that. trib needs three hours with landings to know what
 an approval or for other work doesn't count, and nothing is off just because nobody hands over work.
 `trib status -json` has them as `dials`.
 
+Pick a dial to see what is behind it: every landing of the last three days and what its time went on,
+every run of each check and what evidence saved, which runs landed nothing, and when a stage was
+broken.
+
 Below that, the page lists what needs a person: pull requests to approve, commits left in
 quarantine, and work that was handed back and that nobody touched for three hours. What holds
 up the most other work comes first.
@@ -1408,7 +1412,7 @@ under `refs/trib/live/` and `refs/trib/queue/` is the sum of that, kept up to da
 push so that nobody has to add it up. A landing is one push too: the branch, the event and
 the queue change together, or not at all.
 
-`trib times` lists how long recent checks took, and the page shows the same. Use it
+`trib times` lists how long recent checks took, and the page shows that behind its dials. Use it
 to see whether a change made your checks faster:
 
 ```

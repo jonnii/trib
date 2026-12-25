@@ -6,6 +6,7 @@ import { act, offers, open as openPromotion, shownCommit, view as viewPromotion 
 import { strandedFixes } from "./hotfixes.js";
 import { logOf, shows } from "./log.js";
 import * as output from "./output.js";
+import * as behind from "./behind.js";
 import { dialsOf } from "./dials.js";
 import { dials as drawDials } from "./parts/dials.js";
 import { headline as drawHeadline } from "./parts/headline.js";
@@ -69,7 +70,9 @@ function sheet(open) {
   } else {
     pane.removeAttribute("role");
     pane.removeAttribute("aria-modal");
-    opener?.focus({ preventScroll: true });
+    // What led here may have been drawn again since.
+    const again = opener?.isConnected ? opener : [...document.querySelectorAll("[data-key]")].find(n => n.dataset.key === opener?.dataset.key);
+    again?.focus({ preventScroll: true });
   }
 }
 
@@ -107,7 +110,7 @@ function drawNames(pieces) {
 const stackOf = piece => p => p === piece || piece.group != null && p.group === piece.group;
 
 // drawWork draws the river of all work and the list beside it.
-function drawWork(bad) {
+function drawWork(bad, measured) {
   const pieces = piecesOf(data);
   const upper = upperOf(data, pieces, view.show), checking = upper.find(s => s.key === "checking"), log = logOf(data, view.me);
   if (view.show === "workers" && checking) view.show = "checking"; // older links
@@ -117,7 +120,7 @@ function drawWork(bad) {
   follow(upper);
   const running = view.show.startsWith("run "); // a landing run is one of the events
   if (view.show === "needs" && !mobile.matches) view.show = "events"; // all of it is there already
-  if (!["promote", "events", "needs"].includes(view.show) && !running && !output.tapeOf(view.show) && !upper.some(b => b.key === view.show) && !shows(log, view.show) && !data.commits.some(c => view.show === `commit ${c.sha}`) && !data.stages.some(s => view.show === `stage ${s.name}`)) view.show = "main";
+  if (!["promote", "events", "needs"].includes(view.show) && !running && !output.tapeOf(view.show) && !measured.some(d => d.key === behind.dialOf(view.show)) && !upper.some(b => b.key === view.show) && !shows(log, view.show) && !data.commits.some(c => view.show === `commit ${c.sha}`) && !data.stages.some(s => view.show === `stage ${s.name}`)) view.show = "main";
   put($("tracking"), tracking(upper));
   $("work").hidden = false;
   const stranded = strandedFixes(data);
@@ -150,12 +153,14 @@ function drawWork(bad) {
   put($("happened"), events.draw(spot));
   $("raise").textContent = view.open.has("events") ? "Show less" : "All events";
   document.documentElement.classList.toggle("raised", view.open.has("events"));
-  const content = promoting ? viewPromotion(data) : needing ? wanted.length ? asks(wanted, true) : [el("p", "none", "Nothing needs anybody right now.")] : matches ? listMatches([...upper, { key: "closed", name: "Closed pull requests", pieces: closedOf(pieces) }], matches, view.by)
+  const dial = matches ? "" : behind.dialOf(view.show);
+  behind.follow(dial, data, draw);
+  const content = dial ? behind.view(data, dial) : promoting ? viewPromotion(data) : needing ? wanted.length ? asks(wanted, true) : [el("p", "none", "Nothing needs anybody right now.")] : matches ? listMatches([...upper, { key: "closed", name: "Closed pull requests", pieces: closedOf(pieces) }], matches, view.by)
     : stretch ? [...listStretch(data, stretch, pieces, view.by), ...stretch.places ? viewWorkers(data) : []] : all;
   put($("list"), content);
   output.follow(matches ? "" : output.tapeOf(view.show), draw);
   output.draw($("output"), data);
-  const history = !matches && !stretch && !promoting && !needing && !nothing && !output.tapeOf(view.show);
+  const history = !matches && !stretch && !promoting && !needing && !nothing && !dial && !output.tapeOf(view.show);
   $("river").hidden = !history;
   drawn = history ? rows(data, view.unfold) : [];
   if (!history) return;
@@ -207,11 +212,11 @@ function draw() {
   const h = headline(data);
   $("state").className = h.bad ? "bad" : "";
   put($("state"), drawHeadline(h));
-  const measures = drawDials(dialsOf(data));
-  put($("dials"), measures.length ? [el("ul", "dials", ...measures)] : []);
+  const measured = dialsOf(data);
   colorLevels($("work"), data.stages);
-  drawWork(h.bad && !h.slow);
-  put($("times"), times(data));
+  put($("dials"), measured.length ? [el("ul", "dials", ...drawDials(measured, behind.dialOf(view.show)))] : []);
+  drawWork(h.bad && !h.slow, measured);
+  put($("times"), measured.length ? [] : times(data)); // it is behind the dials
   $("more").hidden = !$("times").children.length;
   if (arrived) return;
   arrived = true;
@@ -301,6 +306,13 @@ function drawPromotion() {
   draw();
 }
 
+// Picking the same again lets go of it.
+$("dials").addEventListener("click", e => {
+  const to = e.target.closest("[data-show]")?.dataset.show;
+  if (!to) return;
+  show(to === view.show && !view.find ? "events" : to);
+  if (view.show === to && !mobile.matches) $("pane").scrollIntoView({ block: "nearest" });
+});
 $("tracking").addEventListener("click", e => {
   const to = e.target.closest("[data-show]")?.dataset;
   if (to) { show(to.show, to.piece); revealRow(); }

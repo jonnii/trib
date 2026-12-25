@@ -12,6 +12,8 @@ const phone = [
   ["Close", "#close", () => !sheet() && document.activeElement.dataset.key === "needs"],
   ["the line about promoting", "#offers .line", () => sheet() && text($("list")).includes("to production")],
   ["Close", "#close", () => !sheet()],
+  ["a dial", ".dials li:nth-child(2) .dial", () => sheet() && Boolean($("list").querySelector(".chart .spot"))],
+  ["Close", "#close", () => !sheet() && document.activeElement.dataset.key === "dial wait"],
   ["a stretch of the river", ".band", () => sheet() && Boolean($("list").querySelector(".piece"))],
   ["Close", "#close", () => !sheet()],
   ["All events", "#raise", () => document.documentElement.classList.contains("raised")],
@@ -20,6 +22,8 @@ const phone = [
 const wide = [
   ["Other versions", "#offers .fold", () => text($("list")).includes("to production")],
   ["Close", "#close", () => !text($("list")).includes("to production")],
+  ["a dial", ".dials li:nth-child(3) .dial", () => Boolean($("list").querySelector(".strip"))],
+  ["the same dial again", ".dials li:nth-child(3) .dial", () => !$("list").querySelector(".strip")],
   ["a stretch of the river", ".band", () => Boolean($("list").querySelector(".piece"))],
   ["work in that list", "#list .piece > summary", () => Boolean($("list").querySelector(".piece[open]"))],
   ["back", () => history.back(), () => !$("list").querySelector(".piece[open]")],

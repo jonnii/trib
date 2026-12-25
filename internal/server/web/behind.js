@@ -1,0 +1,116 @@
+// Shows what is behind a dial: how it was before, and what it comes from. The past comes from
+// history.json, which is only asked for while somebody looks.
+import { dialsOf, took } from "./dials.js";
+import { dayStart, hours, kinds, landings, runs, saved, ticks } from "./history.js";
+import { flakes, outages, timings } from "./parts.js";
+import { dot, line } from "./parts/line.js";
+import { columns, key, measure, scatter, small, strip } from "./parts/chart.js";
+import { clock, el, list, plural } from "./words.js";
+
+let known = null, head = "", asking = "", problem = "";
+
+// dialOf returns which dial a view is about, or "".
+export const dialOf = show => show.startsWith("dial ") ? show.slice(5) : "";
+
+// follow gets the past if somebody looks at a dial, and again once something else landed.
+export async function follow(dial, data, changed) {
+  const now = data.commits[0]?.sha ?? "";
+  if (!dial || head === now || asking) return;
+  asking = now;
+  try {
+    const reply = await fetch("history.json", { signal: AbortSignal.timeout(60_000) });
+    if (!reply.ok) throw new Error((await reply.text()).trim() || reply.status);
+    known = await reply.json();
+    problem = "";
+  } catch (err) {
+    problem = `Can’t get what was before: ${err.message}`;
+  }
+  head = asking; // not over and over if it can't be had
+  asking = "";
+  changed();
+}
+
+// show uses a past that somebody has already.
+export const show = past => { known = past; };
+
+const hour = 3600e3;
+const dayName = (day, now) => day === dayStart(now) ? "Today" : day === dayStart(dayStart(now) - 1) ? "Yesterday" : new Date(day).toLocaleDateString([], { weekday: "short" });
+const hourName = at => new Date(at).toLocaleTimeString([], { hour: "numeric" }).replace(/\s?([ap])\.?m\.?$/i, (_, half) => half.toLowerCase());
+const levelsOf = (most, text = took) => {
+  const all = ticks(most), top = all.at(-1);
+  return { top, levels: all.map(s => ({ y: s / top, text: text(s) })) };
+};
+const part = (title, text, ...what) => el("section", "behind", title ? el("h2", "", title) : null, text ? el("p", "detail", text) : null, ...what);
+
+function everyLanding(past, now) {
+  const c = landings(past.landings, now);
+  if (!c) return part("Every landing", "Nothing landed in the last three days.");
+  const { top, levels } = levelsOf(c.slowest.seconds), x = at => .012 + .976 * (at - c.from) / Math.max(1, c.to - c.from), y = s => s / top;
+  const [today, ...before] = c.days.toReversed(), said = d => `${took(d.usual)} ${["today", "yesterday"][[now, dayStart(now) - 1].findIndex(t => dayStart(t) === d.day)] ?? `on ${new Date(d.day).toLocaleDateString([], { weekday: "long" })}`}`;
+  // A day's name needs room, so one that just began or is almost over has none.
+  const marks = c.days.map(d => ({ x: Math.max(0, x(d.day)), text: dayName(d.day, now) })).filter((m, i, all) => (all[i + 1]?.x ?? 1.05) - m.x > .16);
+  const text = `Half of the work landed within ${said(today)}${before.length ? `. Before that it was ${list(before.map(said))}` : ""}.`;
+  return part("Every landing", text,
+    scatter({ says: text, levels, marks, dots: c.dots.map(d => ({ x: x(d.at), y: y(d.seconds), title: `${d.title}: ${took(d.seconds)}, ${clock(d.at)}` })),
+      lines: c.lines.map(l => l.map(u => ({ x: x(u.at), y: y(u.seconds) }))), note: { x: x(c.slowest.at), y: y(c.slowest.seconds), text: `slowest, ${took(c.slowest.seconds)}` } }),
+    key([["", "one piece of work"], ["usual", "usual"]]));
+}
+
+function whereItGoes(past) {
+  const c = hours(past.landings);
+  if (!c) return null;
+  const { top, levels } = levelsOf(Math.max(1, ...c.hours.map(h => h.total)) * 1.12), there = kinds.filter(([k]) => c.whole[k] >= 1), whole = Math.max(.001, c.whole.total);
+  const text = `${Math.round(100 * c.whole.queue / whole)}% is waiting in line. Work took ${took(c.whole.total)} on average in these hours, and the checks were ${took(c.whole.checks)} of that.`;
+  return part("Where that time goes", text,
+    columns({ says: text, levels, all: c.hours.map(h => ({ at: hourName(h.at), apart: h.apart, text: h.total < 60 ? took(h.total) : `${Math.round(h.total / 60)}m`, title: there.map(([k, name]) => `${took(h[k])} ${name}`).join(", "),
+      parts: kinds.map(([k]) => ({ kind: k, size: h[k] / top })) })) }),
+    key(there.toReversed().map(([k, name]) => [k, name])));
+}
+
+function eachHour(past, now) {
+  const last = new Date(now).setMinutes(0, 0, 0), all = Array.from({ length: 10 }, (_, i) => last - (9 - i) * hour);
+  const counts = all.map(at => past.landings.filter(l => new Date(l.time).setMinutes(0, 0, 0) === at).length), most = Math.max(4, ...counts) * 1.15;
+  const text = `${plural(counts.reduce((a, b) => a + b, 0), "piece")} of work landed in the last ten hours.`;
+  return part("Landed each hour", text, columns({ says: text, levels: [], all: all.map((at, i) => ({ at: hourName(at), text: counts[i] || "", parts: [{ kind: "", size: counts[i] / most }] })) }));
+}
+
+function everyRun(past) {
+  const all = runs(past.landings, past.checks);
+  if (!all.length) return part("Every run of each check", "Landing ran no checks in the last three days.");
+  return part("Every run of each check", "When landing ran them, oldest first. The time is the usual one of the last ten, and each has its own scale.",
+    el("ul", "measures", ...all.map(c => {
+      const x = i => (i + .5) / c.runs.length, y = s => .9 * s / c.slowest;
+      return measure(c.name, took(c.usual), `slowest ${took(c.slowest)}`, small({ says: `${c.name} ran ${plural(c.runs.length, "time")}, the last in ${took(c.last)}`,
+        dots: c.runs.map((r, i) => ({ x: x(i), y: y(r.seconds), odd: r.odd, title: `${took(r.seconds)}, ${clock(r.time)}` })), lines: [c.runs.map((r, i) => ({ x: x(i), y: y(r.usual) }))] }));
+    })),
+    key([["", "one run"], ["usual", "usual"], ["odd", "far slower than usual"]]));
+}
+
+function whatEvidenceSaved(past) {
+  const c = saved(past.landings, past.checks), all = c.ran + c.kept, most = Math.max(1, ...c.each.map(o => o.ran + o.kept));
+  if (!c.runs || !all) return null;
+  return part("What evidence saved", `Landing didn’t have to run ${took(c.kept)} of checks, ${Math.round(100 * c.kept / all)}% of them, because they had passed on the same files already. ${c.none} of ${plural(c.runs, "run")} had nothing left to check.`,
+    el("ul", "measures", ...c.each.map(o => measure(o.name, took(o.kept), `of ${took(o.ran + o.kept)}`, strip(`${took(o.kept)} not run again, ${took(o.ran)} run`, [{ kind: "kept", size: o.kept / most }, { kind: "ran", size: o.ran / most }])))),
+    key([["kept", "not run again"], ["ran", "had to run"]]));
+}
+
+function whatFailed(past) {
+  if (!past.failed.length) return part("Runs that landed nothing", "None, as far as the events go back.");
+  return part("Runs that landed nothing", "", el("ul", "", ...past.failed.map(f => {
+    const b = line(f.run ? "button" : "div", { sign: dot("trouble"), title: f.among > 1 ? `${f.among} pieces of work together` : f.title, by: f.checks?.length ? `${list(f.checks)} failed` : "", time: clock(f.time), loud: true });
+    if (f.run) Object.assign(b, { type: "button" }).dataset.show = b.dataset.key = `run ${f.run}`;
+    return el("li", "", b);
+  })));
+}
+
+// view draws all that is behind a dial.
+export function view(data, dial, now = Date.now()) {
+  const d = dialsOf(data).find(o => o.key === dial), past = known, later = data.stages.slice(1);
+  if (!d) return [el("p", "none", "trib doesn’t measure this here.")];
+  const top = part(d.name, d.normal ? `${d.about} Normal is ${d.normal}. Now: ${d.value}.` : `${d.about} trib doesn’t know yet what is usual here.`);
+  const waits = past ? null : el("p", "none", problem || "Loading");
+  const all = { landing: () => [past && eachHour(past, now), ...outages(data.stages.slice(0, 1))], wait: () => past ? [everyLanding(past, now), whereItGoes(past)] : [], checks: () => past ? [everyRun(past), whatEvidenceSaved(past)] : [],
+    first: () => [past && whatFailed(past), ...data.stages.map(flakes)], ready: () => [...outages(later), ...timings(later.slice(0, later.findLastIndex(s => s.environment)), 5)] };
+  return [top, dial === "ready" ? null : waits, ...all[dial]()].filter(Boolean);
+}
+
