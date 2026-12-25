@@ -1759,8 +1759,8 @@ the line stops.
 
 Work waits for that answer beside the line, and what is behind it gets checked meanwhile.
 `trib land` prints what failed right away. If several checks failed, trib only runs the one
-that is usually the quickest: if it passes, the work is to blame for that at least. It is
-also handed back once the same check passes for other work.
+that is usually the quickest: if it passes, the work is to blame for that at least. If it
+fails and then passes, the environment may just have recovered, so the work is tried again.
 
 When the line stops, `trib status` says so:
 

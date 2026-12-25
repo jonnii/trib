@@ -8,13 +8,20 @@ import (
 	"time"
 )
 
-// asideBackend never answers what nobody waits for.
-type asideBackend struct{ Backend }
+// probeBackend holds up checks of one commit until it may go on.
+type probeBackend struct {
+	Backend
+	commit string
+	open   chan struct{}
+}
 
-func (b asideBackend) Run(ctx context.Context, job Job, out io.Writer) (Result, error) {
-	if job.Aside {
-		<-ctx.Done()
-		return Result{}, ctx.Err()
+func (b probeBackend) Run(ctx context.Context, job Job, out io.Writer) (Result, error) {
+	if job.Commit == b.commit {
+		select {
+		case <-ctx.Done():
+			return Result{}, ctx.Err()
+		case <-b.open:
+		}
 	}
 	return b.Backend.Run(ctx, job, out)
 }
@@ -24,7 +31,8 @@ func TestOtherWorkIsCheckedWhileTheEnvironmentIs(t *testing.T) {
 	if err := b.run(); err != nil {
 		t.Fatal(err)
 	}
-	b.backend = asideBackend{b.backend}
+	open := make(chan struct{})
+	b.backend = probeBackend{b.backend, a.remoteMain(), open}
 	a.work("bad", "broken", "")
 	a.handOver()
 	stop := b.watch()
@@ -35,8 +43,11 @@ func TestOtherWorkIsCheckedWhileTheEnvironmentIs(t *testing.T) {
 	a.git("switch", "-q", "main")
 	a.work("good", "fine", "")
 	a.handOver()
-	// The same check passes for that, so it isn't the environment.
 	eventually(t, "the other lands", func() bool { return strings.Contains(a.files(), "fine") })
+	if r := a.request("bad"); r.State != QueueStateHeld {
+		t.Errorf("without an answer: %+v", r)
+	}
+	close(open)
 	eventually(t, "it is handed back", func() bool { return a.request("bad").State == QueueStateReturned })
 	stop()
 	if r := a.request("bad"); strings.Contains(r.Why, "environment") || len(r.Checks) != 1 {
@@ -49,7 +60,7 @@ func TestWithdrawnWorkIsNotHandedBack(t *testing.T) {
 	if err := b.run(); err != nil {
 		t.Fatal(err)
 	}
-	b.backend = asideBackend{b.backend}
+	b.backend = probeBackend{b.backend, a.remoteMain(), nil}
 	a.work("bad", "broken", "")
 	a.handOver()
 	stop := b.watch()
@@ -121,7 +132,7 @@ func TestWorkOnTopOfWhatFailedWaitsWithIt(t *testing.T) {
 	if err := b.run(); err != nil {
 		t.Fatal(err)
 	}
-	b.backend = asideBackend{b.backend}
+	b.backend = probeBackend{b.backend, a.remoteMain(), nil}
 	a.work("parent", "broken", "")
 	a.handOver()
 	stop := b.watch()
@@ -135,5 +146,35 @@ func TestWorkOnTopOfWhatFailedWaitsWithIt(t *testing.T) {
 	stop()
 	if strings.Contains(a.files(), "fine") {
 		t.Errorf("the child landed:\n%s", b.out)
+	}
+}
+
+// recoverBackend has the environment recover once a commit has failed because of it.
+type recoverBackend struct {
+	Backend
+	commit string
+	mend   func()
+}
+
+func (b recoverBackend) Run(ctx context.Context, job Job, out io.Writer) (Result, error) {
+	res, err := b.Backend.Run(ctx, job, out)
+	if err == nil && !res.Passed && job.Commit == b.commit {
+		b.mend()
+	}
+	return res, err
+}
+
+func TestWorkIsNotBlamedForAnOutageThatJustEnded(t *testing.T) {
+	a, b, down := dependent(t)
+	a.work("one", "one", "")
+	a.handOver()
+	down(true)
+	b.backend = recoverBackend{b.backend, a.remoteMain(), func() { down(false) }}
+	stop := b.watch()
+	eventually(t, "the work lands", func() bool { return a.files() == "one trib.yaml" })
+	stop()
+	unharmed(t, b)
+	if !strings.Contains(b.out.String(), "tried again") {
+		t.Errorf("got:\n%s", b.out)
 	}
 }
