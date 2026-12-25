@@ -272,6 +272,25 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(data)
 	})
+	mux.HandleFunc("GET /away.json", func(w http.ResponseWriter, r *http.Request) {
+		from, err := time.Parse(time.RFC3339, r.FormValue("from"))
+		to, err2 := time.Parse(time.RFC3339, r.FormValue("to"))
+		if err != nil || err2 != nil {
+			http.Error(w, "from and to have to be times", http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		refresh(refreshEvery)
+		snapshot := reply.Snapshot
+		mu.Unlock()
+		away, err := t.Away(branch, snapshot, from, to)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(away)
+	})
 	mux.HandleFunc("GET "+engine.WatchPath, live.watcher)
 	mux.HandleFunc("POST "+engine.NewsPath, func(w http.ResponseWriter, _ *http.Request) {
 		live.poke()

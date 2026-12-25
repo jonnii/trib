@@ -17,8 +17,10 @@ type History struct {
 
 // PastLanding is how one piece of work got onto the branch. Times are in seconds.
 type PastLanding struct {
-	Commit  string    `json:"commit"`
-	Title   string    `json:"title"`
+	Commit string `json:"commit"`
+	Title  string `json:"title"`
+	Author string `json:"author"`
+	Makers
 	Time    time.Time `json:"time"`
 	Seconds float64   `json:"seconds"` // from the handover
 	Run     string    `json:"run,omitempty"`
@@ -76,25 +78,25 @@ func (t *Trib) History(branch, head string) (*History, error) {
 
 func (r Repo) pastLandings(head string) ([]PastLanding, error) {
 	out, err := r.git("log", "--first-parent", fmt.Sprint("--max-count=", historyMost), "--since="+time.Now().Add(-historyTime).Format(time.RFC3339),
-		"--grep=^"+landedTrailer+": ", "-z", "--format=%H%x00%cI%x00"+trailers(landedTrailer)+"%x00%B", "--end-of-options", head, "--")
+		"--grep=^"+landedTrailer+": ", "-z", "--format=%H%x00%cI%x00%an%x00"+trailers(landedTrailer)+"%x00%B", "--end-of-options", head, "--")
 	if err != nil {
 		return nil, err
 	}
 	past := []PastLanding{}
 	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
-	for ; len(fields) >= 4; fields = fields[4:] {
+	for ; len(fields) >= 5; fields = fields[5:] {
 		var l Landing
-		if !l.read(fields[2]) || l.Request == "" {
+		if !l.read(fields[3]) || l.Request == "" {
 			continue
 		}
-		_, body, _ := strings.Cut(fields[3], "\n")
+		_, body, _ := strings.Cut(fields[4], "\n")
 		title, _, _ := strings.Cut(strings.TrimSpace(body), "\n")
-		p := PastLanding{Commit: fields[0], Title: title, Seconds: l.Waited, Run: l.Run}
+		p := PastLanding{Commit: fields[0], Title: title, Author: fields[2], Makers: readMakers(said(fields[4], agentTrailer), said(fields[4], personTrailer)).or(fields[2]), Seconds: l.Waited, Run: l.Run}
 		p.Time, _ = time.Parse(time.RFC3339, fields[1])
-		if in := readPhases(fields[2], l.Waited); in != nil {
+		if in := readPhases(fields[3], l.Waited); in != nil {
 			p.Phases = &PastPhases{Approval: in.Approval.Seconds(), Queue: (in.Queue - in.Retries).Seconds(), Again: in.Retries.Seconds(), Checks: (in.Verification + in.Merge).Seconds()}
 		}
-		for _, e := range parseTrailers(fields[3]) {
+		for _, e := range parseTrailers(fields[4]) {
 			if e.run > 0 {
 				if p.Ran == nil {
 					p.Ran = map[string]float64{}

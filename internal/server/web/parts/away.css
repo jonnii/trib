@@ -1,0 +1,8 @@
+/* What happened while somebody was away, under the headline. */
+#away { margin-top: 1rem; padding-top: .75rem; border-top: 1px solid var(--line); }
+#away:empty { display: none; }
+#away .top { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+#away h2 { font-size: var(--text); }
+#away .acts { display: flex; flex: none; gap: 1rem; }
+#away .facts { margin-top: var(--near); }
+#away dd { white-space: normal; }

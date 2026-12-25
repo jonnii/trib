@@ -5,6 +5,7 @@
 // draws it: it returns nodes, or puts them in the box that it is given if it has to measure them.
 import * as events from "../events.js";
 import { dot } from "../flow.js";
+import * as away from "../away.js";
 import * as behind from "../behind.js";
 import { dialsOf } from "../dials.js";
 import { dials as drawDials } from "../parts/dials.js";
@@ -24,7 +25,7 @@ import { needs, piecesOf } from "../work.js";
 import { el } from "../words.js";
 import { places, view as workers } from "../workers.js";
 import { faultsOf, report } from "./design.js";
-import { answered, ago, busy, diff, events as happened, manifest, marks, landedBefore, pool, pooled, snapshot, states, toReview } from "./samples.js";
+import { answered, ago, busy, diff, events as happened, manifest, marks, landedBefore, missed, pool, pooled, snapshot, states, toReview } from "./samples.js";
 
 const text = async path => (await fetch(path)).text();
 const [css, html] = await Promise.all([text("../page.css"), text("../index.html")]);
@@ -78,6 +79,7 @@ const deep = (dial, data = states.times, was = landedBefore) => () => {
   box.append(...behind.view(d, dial));
   return place("section", "pane", box);
 };
+const absent = (data, was = missed) => () => looking({}, () => { const d = data(), a = was(); return place("section", "away", ...away.draw(a.from, away.factsOf(a, d, needs(d, piecesOf(d))))); });
 const offer = (data, draw = offered) => () => place("div", "offers", ...offers(data()).map(draw));
 const attention = (data, change, draw = asks) => () => looking(change, () => {
   const d = data(), stranded = strandedFixes(d);
@@ -183,6 +185,10 @@ const components = [
     { name: "Headline", about: "How things are, in a few words. It is red if work can’t go on by itself.", code: "parts/headline.js, rows.js headline", examples: [
       ["Healthy", state(states.healthy)], ["Work on its way", state(states.busy)], ["Broken", state(states.broken)], ["Broken, and the cause is known", state(states.found)], ["A later stage failed", state(states.stageFailed)],
       ["Work waits long", state(states.slow)], ["Nothing lands", state(states.outage)], ["In quarantine", state(states.quarantine)], ["The line is stopped", state(states.stopped)], ["Nothing verified yet", state(states.unverified)]] },
+    { name: "While you were away", about: "For somebody who didn’t look for half an hour: what landed, what went wrong and was fixed, and what needs them. It goes once they have seen it.", code: "away.js, parts/away.css", examples: [
+      ["Something went wrong", absent(states.busy)], ["All went well", absent(states.nothingReady, () => missed(true))], ["All that happened", () => listed(away.listOf(missed(), states.busy()))],
+      ["A session opened", () => looking({}, () => listed(opened("[data-key]:not([data-key='away rest'])", away.listOf(missed(true), states.busy()))))],
+      ["They were away for longer than trib knows", () => listed(away.listOf({ ...missed(true), landed: [] }, states.busy(), ago(9e5)))]] },
     { name: "Dials", about: "Whether work goes through as it should. The bar is the normal range, and the dot is how it is now.", code: "dials.js, parts/dials.js", examples: [
       ["All in range", measured(states.healthy)], ["Work waits long", measured(states.slow)], ["Nothing lands", measured(states.outage)], ["Nothing happened lately", measured(states.idle)], ["A new project, where nothing is usual yet", measured(states.young)]] },
     { name: "Behind a dial", about: "What somebody gets who picks one: how it was before, and what it comes from.", code: "behind.js, history.js, parts/chart.js", examples: [

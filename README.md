@@ -1303,6 +1303,12 @@ Pick a dial to see what is behind it: every landing of the last three days and w
 every run of each check and what evidence saved, which runs landed nothing, and when a stage was
 broken.
 
+If you didn't look at the page for half an hour, it says above the dials what happened while you were
+away: how much landed and from how many agents, what went wrong and was fixed, and what needs you now.
+"See all" lists it, by agent session. It goes once you have closed that list or hidden it, or after ten
+minutes. The browser remembers when you last looked, so a phone and a laptop each have their own
+absence. It goes back three days at most, or 600 landings.
+
 Below that, the page lists what needs a person: pull requests to approve, commits left in
 quarantine, and work that was handed back and that nobody touched for three hours. What holds
 up the most other work comes first.
