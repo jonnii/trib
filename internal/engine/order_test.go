@@ -3,9 +3,11 @@ package engine
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -41,28 +43,45 @@ func TestLongChecksGetTheFirstFreeWorker(t *testing.T) {
 // The quickest check that fails is the one that gets compared with the branch, so it is
 // worth a moment.
 func TestAQuickCheckFinishesAfterAFailure(t *testing.T) {
-	a, _ := twoMachines(t)
-	for _, alone := range []bool{true, false} {
-		checks := []plannedCheck{
-			{name: "slow", key: "slow", typical: 100, alone: alone, Run: "exit 1"},
-			{name: "other", key: "other", typical: 120, alone: alone, Run: "sleep 60"},
-			{name: "quick", key: "quick", typical: 2, alone: alone, Run: "sleep 2; exit 1"},
+	a := newFixture(t)
+	head := a.git("rev-parse", "HEAD")
+	synctest.Test(t, func(t *testing.T) {
+		// Slow fails first. Quick would finish just past the grace period,
+		// while other would outlast even the extension for worthwhile checks.
+		durations := map[CheckName]time.Duration{
+			"slow": time.Second, "quick": failGrace + 2*time.Second, "other": time.Minute,
 		}
-		machine := newTrib(a.repo, apart(a.backend), a.out)
-		machine.grace = 10 * time.Millisecond
-		_, err := machine.runLanding(t.Context(), a.git("rev-parse", "HEAD"), checks, nil)
-		var f *failure
-		if !errors.As(err, &f) {
-			t.Fatal(err)
+		backend := hookBackend{run: func(ctx context.Context, job Job, _ io.Writer) (Result, error) {
+			d := durations[job.Check]
+			select {
+			case <-time.After(d):
+				return Result{Run: d, Twice: true}, nil
+			case <-ctx.Done():
+				return Result{}, ctx.Err()
+			}
+		}}
+		for _, alone := range []bool{true, false} {
+			checks := []plannedCheck{
+				{name: "slow", key: "slow", typical: 100, alone: alone},
+				{name: "other", key: "other", typical: 120, alone: alone},
+				{name: "quick", key: "quick", typical: 2, alone: alone},
+			}
+			machine := newTrib(a.repo, backend, io.Discard)
+
+			_, err := machine.runLanding(t.Context(), head, checks, nil)
+			var f *failure
+			if !errors.As(err, &f) {
+				t.Fatal(err)
+			}
+			failed, stopped := strings.Join(names(f.checks), " "), strings.Join(f.unfinished, " ")
+			if alone && (failed != "slow quick" || stopped != "other") || !alone && (failed != "slow" || stopped != "other quick") {
+				t.Errorf("alone %t: %s failed, %s stopped", alone, failed, stopped)
+			}
+			if alone && quickest(f.checks).name != "quick" {
+				t.Errorf("compares %s", quickest(f.checks).name)
+			}
 		}
-		failed, stopped := strings.Join(names(f.checks), " "), strings.Join(f.unfinished, " ")
-		if alone && (failed != "slow quick" || stopped != "other") || !alone && (failed != "slow" || stopped != "other quick") {
-			t.Errorf("alone %t: %s failed, %s stopped", alone, failed, stopped)
-		}
-		if alone && quickest(f.checks).name != "quick" {
-			t.Errorf("compares %s", quickest(f.checks).name)
-		}
-	}
+	})
 }
 
 func TestOnlyWhatIsQuickerIsWorthwhile(t *testing.T) {
