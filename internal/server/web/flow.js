@@ -8,7 +8,7 @@ import { personOf } from "./words.js";
 // that conflicts, and nothing else is red. What people put first and
 // hotfixes have colors of their own, and a hotfix that was put first has both.
 // Dots are as close as rings allow.
-const step = 18, sizes = [3, 4.25, 5.5], ring = 2.25, thick = 1.5, gap = 8, trunk = 4, laneAt = 15, apart = 14, stacked = 28;
+const step = 18, sizes = [3, 4.25, 5.5], ring = 2.25, thick = 1.5, gap = 8, trunk = 4, folded = 30, laneAt = 15, apart = 14, stacked = 28;
 // Changes of up to this many lines are small, and up to that many middling.
 const small = 50, middling = 400;
 const mostFar = 8;
@@ -63,7 +63,7 @@ export function layout(width, bands) {
   const placed = bands.map(b => {
     const left = b.side ? middle + 26 : label + 10, per = Math.max(1, Math.floor((b.side ? label + room - left - 2 : room - 20) / step));
     const blocks = b.blocks.map(block => rowsOf(block, per)), lines = blocks.reduce((n, rows) => n + rows.length, 0);
-    const tall = lines * step + (b.blocks.length - 1) * gap, height = Math.max(b.least ?? 56, tall + 26);
+    const tall = Math.max(0, lines * step + (b.blocks.length - 1) * gap), height = b.folded ? folded : Math.max(b.least ?? 56, tall + 26);
     let at = y + (height - tall) / 2 + step / 2, widest = 0;
     for (const rows of blocks) {
       for (const line of rows) {
@@ -74,7 +74,7 @@ export function layout(width, bands) {
       }
       at += gap;
     }
-    const band = { ...b, y, height, left, tall, widest, half: b.side ? 11 : Math.max(11, widest / 2 + 9) };
+    const band = { ...b, y, height, left, tall, widest, half: b.folded ? 6 : b.side ? 11 : Math.max(11, widest / 2 + 9) };
     y += height;
     return band;
   });
@@ -83,7 +83,7 @@ export function layout(width, bands) {
 
 // banks draws the water, as wide as the dots on it.
 function banks({ bands, middle: x, height }) {
-  const edge = [...bands.map(b => [b.y + 8, b.y + b.height - 8, b.half]), [height, height, trunk]];
+  const inset = b => b.folded ? 4 : 8, edge = [...bands.map(b => [b.y + inset(b), b.y + b.height - inset(b), b.half]), [height, height, trunk]];
   const bend = (from, to, y1, y2) => `C${from} ${(y1 + y2) / 2} ${to} ${(y1 + y2) / 2} ${to} ${y2}`;
   let right = "", left = "";
   edge.forEach(([top, bottom, half], i) => {
@@ -91,8 +91,8 @@ function banks({ bands, middle: x, height }) {
     right += `V${bottom}` + (next ? bend(x + half, x + next[2], bottom, next[0]) : "");
     left = (i ? `V${top}` : `V${top + 10}`) + (before ? bend(x - half, x - before[2], top, before[1]) : "") + left;
   });
-  const [top, , half] = edge[0];
-  return `M${x} ${top}H${x + half - 10}q10 0 10 10${right}H${x - trunk}${left}Q${x - half} ${top} ${x - half + 10} ${top}Z`;
+  const [top, , half] = edge[0], round = Math.min(10, half);
+  return `M${x} ${top}H${x + half - round}q${round} 0 ${round} 10${right}H${x - trunk}${left}Q${x - half} ${top} ${x - half + round} ${top}Z`;
 }
 
 const drawn = new WeakMap(); // the dots of each river, by piece
