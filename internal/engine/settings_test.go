@@ -21,50 +21,52 @@ func (f *fixture) addSetting(more string) {
 
 func TestAnOlderWatcherGoesWithoutAnOptionalSetting(t *testing.T) {
 	a, b := twoMachines(t)
-	before := a.git("show", "main:trib.yaml")
-	stop := b.watch()
-	a.work("work", "x", "")
-	a.addSetting("\noptional: [someday]\nsomeday: [x]\n")
-	if err := a.land(); err != nil {
-		t.Fatalf("%v\n%s", err, b.said())
-	}
-	skipped := func() string {
-		s, err := a.Snapshot(context.Background(), "main")
+	onFakeClock(t, func(t *testing.T) {
+		before := a.git("show", "main:trib.yaml")
+		stop := b.watch()
+		a.work("work", "x", "")
+		a.addSetting("\noptional: [someday]\nsomeday: [x]\n")
+		if err := a.land(); err != nil {
+			t.Fatalf("%v\n%s", err, b.said())
+		}
+		skipped := func() string {
+			s, err := a.Snapshot(context.Background(), "main")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return strings.Join(s.Skipped, " ")
+		}
+		eventually(t, "it says what it goes without", func() bool { return skipped() == "someday" })
+
+		// Work still lands, and it is over once there is nothing to skip.
+		a.work("more", "y", "")
+		a.write("trib.yaml", before+"\n")
+		a.git("commit", "-q", "-am", "without it")
+		if err := a.land(); err != nil {
+			t.Fatalf("%v\n%s", err, b.said())
+		}
+		eventually(t, "nothing is skipped", func() bool { return skipped() == "" })
+		stop()
+		if n := strings.Count(b.said(), "this version of trib doesn't know someday"); n != 1 {
+			t.Errorf("said it %d times:\n%s", n, b.said())
+		}
+		if _, _, err := a.sync(context.Background(), "main"); err != nil {
+			t.Fatal(err)
+		}
+		events, err := a.Events("main")
 		if err != nil {
 			t.Fatal(err)
 		}
-		return strings.Join(s.Skipped, " ")
-	}
-	eventually(t, "it says what it goes without", func() bool { return skipped() == "someday" })
-
-	// Work still lands, and it is over once there is nothing to skip.
-	a.work("more", "y", "")
-	a.write("trib.yaml", before+"\n")
-	a.git("commit", "-q", "-am", "without it")
-	if err := a.land(); err != nil {
-		t.Fatalf("%v\n%s", err, b.said())
-	}
-	eventually(t, "nothing is skipped", func() bool { return skipped() == "" })
-	stop()
-	if n := strings.Count(b.said(), "this version of trib doesn't know someday"); n != 1 {
-		t.Errorf("said it %d times:\n%s", n, b.said())
-	}
-	if _, _, err := a.sync(context.Background(), "main"); err != nil {
-		t.Fatal(err)
-	}
-	events, err := a.Events("main")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var kinds []string
-	for _, e := range events {
-		if e.Kind == SettingsSkipped || e.Kind == SettingsKnown {
-			kinds = append(kinds, e.String())
+		var kinds []string
+		for _, e := range events {
+			if e.Kind == SettingsSkipped || e.Kind == SettingsKnown {
+				kinds = append(kinds, e.String())
+			}
 		}
-	}
-	if len(kinds) != 2 || !strings.HasPrefix(kinds[0], "settings skipped: trib watch doesn't know someday") || kinds[1] != "no settings are skipped any more: someday" {
-		t.Errorf("events = %q", kinds)
-	}
+		if len(kinds) != 2 || !strings.HasPrefix(kinds[0], "settings skipped: trib watch doesn't know someday") || kinds[1] != "no settings are skipped any more: someday" {
+			t.Errorf("events = %q", kinds)
+		}
+	}, a, b)
 }
 
 func TestAnOlderWatcherHandsBackASettingThatIsNotOptional(t *testing.T) {

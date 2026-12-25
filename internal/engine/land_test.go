@@ -76,39 +76,41 @@ func (f *fixture) remoteMain() string {
 
 func TestLandReusesEvidence(t *testing.T) {
 	a, b := twoMachines(t)
-	base := a.remoteMain()
-	a.git("switch", "-q", "-c", "work")
-	a.write("x", "")
-	if err := a.Commit(context.Background(), CommitOptions{}, []string{"-m", "add x", "--author", "Ann <ann@example.com>"}); err != nil {
-		t.Fatal(err)
-	}
-	stop := b.watch()
-	if err := a.land(); err != nil {
-		t.Fatalf("%v\n%s", err, b.out)
-	}
-	landed := a.remoteMain()
-	eventually(t, "the tag follows", func() bool { return a.sharedTag() == landed })
-	stop()
-	// b may have checked the first commit before the work arrived.
-	if a.runs() > 2 {
-		t.Errorf("ran the check %d times, want no more for landing", a.runs())
-	}
-	if got, want := a.git("log", "-1", "--format=%P", landed), base+" "+a.git("rev-parse", "work"); got != want {
-		t.Errorf("parents = %s, want %s", got, want)
-	}
-	q := a.queued()
-	if len(q.Requests) != 0 || len(q.Landed) != 1 || q.Landed[0].Commit != landed || q.Landed[0].Branch != "work" || q.Landed[0].Title != "add x" {
-		t.Errorf("queue = %+v", q)
-	}
-	if out := a.out.String(); !strings.Contains(out, "landed on main as "+short(landed)) {
-		t.Errorf("got:\n%s", out)
-	}
-	if err := a.land(); err != nil { // again, with nothing new
-		t.Error(err)
-	}
-	if a.remoteMain() != landed {
-		t.Error("landed the same work twice")
-	}
+	onFakeClock(t, func(t *testing.T) {
+		base := a.remoteMain()
+		a.git("switch", "-q", "-c", "work")
+		a.write("x", "")
+		if err := a.Commit(context.Background(), CommitOptions{}, []string{"-m", "add x", "--author", "Ann <ann@example.com>"}); err != nil {
+			t.Fatal(err)
+		}
+		stop := b.watch()
+		if err := a.land(); err != nil {
+			t.Fatalf("%v\n%s", err, b.out)
+		}
+		landed := a.remoteMain()
+		eventually(t, "the tag follows", func() bool { return a.sharedTag() == landed })
+		stop()
+		// b may have checked the first commit before the work arrived.
+		if a.runs() > 2 {
+			t.Errorf("ran the check %d times, want no more for landing", a.runs())
+		}
+		if got, want := a.git("log", "-1", "--format=%P", landed), base+" "+a.git("rev-parse", "work"); got != want {
+			t.Errorf("parents = %s, want %s", got, want)
+		}
+		q := a.queued()
+		if len(q.Requests) != 0 || len(q.Landed) != 1 || q.Landed[0].Commit != landed || q.Landed[0].Branch != "work" || q.Landed[0].Title != "add x" {
+			t.Errorf("queue = %+v", q)
+		}
+		if out := a.out.String(); !strings.Contains(out, "landed on main as "+short(landed)) {
+			t.Errorf("got:\n%s", out)
+		}
+		if err := a.land(); err != nil { // again, with nothing new
+			t.Error(err)
+		}
+		if a.remoteMain() != landed {
+			t.Error("landed the same work twice")
+		}
+	}, a, b)
 }
 
 // The connection can go down after a push got there, but before trib land hears of it.
@@ -172,32 +174,34 @@ func TestWorkInLineLandsTogether(t *testing.T) {
 
 func TestOnlyTheBrokenWorkOfABatchIsHandedBack(t *testing.T) {
 	a, b := twoMachines(t)
-	for _, name := range []string{"w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8"} {
-		file, content := name, ""
-		switch name {
-		case "w4":
-			file = "broken"
-		case "w2", "w6":
-			file, content = "same", name+"\n" // only the first of them can land
+	onFakeClock(t, func(t *testing.T) {
+		for _, name := range []string{"w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8"} {
+			file, content := name, ""
+			switch name {
+			case "w4":
+				file = "broken"
+			case "w2", "w6":
+				file, content = "same", name+"\n" // only the first of them can land
+			}
+			a.work(name, file, content)
+			a.handOver()
 		}
-		a.work(name, file, content)
-		a.handOver()
-	}
-	stop := b.watch()
-	eventually(t, "the queue is done", func() bool {
-		q := a.queued()
-		return len(q.Landed) == 6 && len(q.Requests) == 2 && q.Requests[0].State == "returned" && q.Requests[1].State == "returned"
-	})
-	stop()
-	for _, r := range a.queued().Requests {
-		want := map[string]string{"w4": "good failed", "w2": "conflicts with main", "w6": "conflicts with main"}[r.Branch]
-		if want == "" || !strings.Contains(r.Why, want) {
-			t.Errorf("%s was handed back: %s", r.Branch, r.Why)
+		stop := b.watch()
+		eventually(t, "the queue is done", func() bool {
+			q := a.queued()
+			return len(q.Landed) == 6 && len(q.Requests) == 2 && q.Requests[0].State == "returned" && q.Requests[1].State == "returned"
+		})
+		stop()
+		for _, r := range a.queued().Requests {
+			want := map[string]string{"w4": "good failed", "w2": "conflicts with main", "w6": "conflicts with main"}[r.Branch]
+			if want == "" || !strings.Contains(r.Why, want) {
+				t.Errorf("%s was handed back: %s", r.Branch, r.Why)
+			}
 		}
-	}
-	if _, err := a.repo.git("cat-file", "-e", a.remoteMain()+":broken"); err == nil {
-		t.Error("broken work landed")
-	}
+		if _, err := a.repo.git("cat-file", "-e", a.remoteMain()+":broken"); err == nil {
+			t.Error("broken work landed")
+		}
+	}, a, b)
 }
 
 // flakyBackend fails the first few runs whatever they check.
@@ -233,41 +237,43 @@ func TestAFlukeIsNotHandedBack(t *testing.T) {
 
 func TestConflictIsHandedBackUntilFixed(t *testing.T) {
 	a, b := twoMachines(t)
-	a.work("one", "same", "1\n")
-	a.handOver()
-	a.git("switch", "-q", "main")
-	a.work("two", "same", "2\n")
-	if err := b.tick(); err != nil {
-		t.Fatal(err)
-	}
-	a.handOver()
-	landed := a.remoteMain()
-	for range 2 { // each a new process
+	onFakeClock(t, func(t *testing.T) {
+		a.work("one", "same", "1\n")
+		a.handOver()
+		a.git("switch", "-q", "main")
+		a.work("two", "same", "2\n")
 		if err := b.tick(); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if n := strings.Count(b.out.String(), "handed back"); n != 1 {
-		t.Errorf("handed back %d times, want 1:\n%s", n, b.out)
-	}
-	if a.remoteMain() != landed {
-		t.Error("main moved")
-	}
-	q := a.queued()
-	if len(q.Requests) != 1 || q.Requests[0].State != "returned" || !strings.Contains(q.Requests[0].Why, "conflicts with main") || !strings.HasSuffix(q.Requests[0].Why, " in same") {
-		t.Fatalf("queue = %+v", q)
-	}
+		a.handOver()
+		landed := a.remoteMain()
+		for range 2 { // each a new process
+			if err := b.tick(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if n := strings.Count(b.out.String(), "handed back"); n != 1 {
+			t.Errorf("handed back %d times, want 1:\n%s", n, b.out)
+		}
+		if a.remoteMain() != landed {
+			t.Error("main moved")
+		}
+		q := a.queued()
+		if len(q.Requests) != 1 || q.Requests[0].State != "returned" || !strings.Contains(q.Requests[0].Why, "conflicts with main") || !strings.HasSuffix(q.Requests[0].Why, " in same") {
+			t.Fatalf("queue = %+v", q)
+		}
 
-	a.repo.git("merge", "-q", "origin/main") // conflicts
-	a.write("same", "2\n")                   // keep ours, which leaves the files as they were
-	if err := a.Commit(context.Background(), CommitOptions{}, []string{"-m", "merge main"}); err != nil {
-		t.Fatal(err)
-	}
-	stop := b.watch()
-	if err := a.land(); err != nil {
-		t.Errorf("%v\n%s", err, b.out)
-	}
-	stop()
+		a.repo.git("merge", "-q", "origin/main") // conflicts
+		a.write("same", "2\n")                   // keep ours, which leaves the files as they were
+		if err := a.Commit(context.Background(), CommitOptions{}, []string{"-m", "merge main"}); err != nil {
+			t.Fatal(err)
+		}
+		stop := b.watch()
+		if err := a.land(); err != nil {
+			t.Errorf("%v\n%s", err, b.out)
+		}
+		stop()
+	}, a, b)
 }
 
 func TestAConflictIsHandedBackBeforeOtherWorkIsChecked(t *testing.T) {
@@ -310,50 +316,54 @@ func (stuckBackend) Run(context.Context, Job, io.Writer) (Result, error) {
 
 func TestFailingWorkIsHandedBackAndTheRestLands(t *testing.T) {
 	a, b := twoMachines(t)
-	a.work("bad", "broken", "")
-	a.handOver()
-	a.work("good", "fine", "")
-	stop := b.watch()
-	if err := a.land(); err != nil {
-		t.Errorf("%v\n%s", err, b.out)
-	}
-	a.git("switch", "-q", "bad")
-	a.git("commit", "-q", "--allow-empty", "-m", "try again")
-	if err := a.land(); !errors.Is(err, ErrReturned) {
-		t.Errorf("err = %v, want ErrReturned", err)
-	}
-	stop()
-	if out := a.out.String(); !strings.Contains(out, "handed back: good failed once merged with main at") || strings.Contains(out, "without this work") {
-		t.Errorf("got:\n%s", out)
-	}
-	if _, err := a.repo.git("cat-file", "-e", a.remoteMain()+":broken"); err == nil {
-		t.Error("broken work landed")
-	}
+	onFakeClock(t, func(t *testing.T) {
+		a.work("bad", "broken", "")
+		a.handOver()
+		a.work("good", "fine", "")
+		stop := b.watch()
+		if err := a.land(); err != nil {
+			t.Errorf("%v\n%s", err, b.out)
+		}
+		a.git("switch", "-q", "bad")
+		a.git("commit", "-q", "--allow-empty", "-m", "try again")
+		if err := a.land(); !errors.Is(err, ErrReturned) {
+			t.Errorf("err = %v, want ErrReturned", err)
+		}
+		stop()
+		if out := a.out.String(); !strings.Contains(out, "handed back: good failed once merged with main at") || strings.Contains(out, "without this work") {
+			t.Errorf("got:\n%s", out)
+		}
+		if _, err := a.repo.git("cat-file", "-e", a.remoteMain()+":broken"); err == nil {
+			t.Error("broken work landed")
+		}
+	}, a, b)
 }
 
 func TestBrokenMainIsNotBlamedOnTheWorkAndCanBeFixed(t *testing.T) {
 	a, b := twoMachines(t)
-	if err := b.run(); err != nil {
-		t.Fatal(err)
-	}
-	a.push("broken") // straight past the queue
-	a.work("innocent", "x", "")
-	a.handOver()
-	a.work("bystander", "y", "")
-	a.handOver()
-	a.git("switch", "-q", "-c", "fix", "origin/main")
-	a.git("rm", "-q", "broken")
-	a.git("commit", "-q", "-m", "fix")
-	stop := b.watch()
-	if err := a.land(); err != nil {
-		t.Errorf("%v\n%s", err, b.out)
-	}
-	stop()
-	for _, r := range a.queued().Requests {
-		if r.State == "returned" && !strings.Contains(r.Why, "good fails without this work too") {
-			t.Errorf("%s was handed back: %s", r.Branch, r.Why)
+	onFakeClock(t, func(t *testing.T) {
+		if err := b.run(); err != nil {
+			t.Fatal(err)
 		}
-	}
+		a.push("broken") // straight past the queue
+		a.work("innocent", "x", "")
+		a.handOver()
+		a.work("bystander", "y", "")
+		a.handOver()
+		a.git("switch", "-q", "-c", "fix", "origin/main")
+		a.git("rm", "-q", "broken")
+		a.git("commit", "-q", "-m", "fix")
+		stop := b.watch()
+		if err := a.land(); err != nil {
+			t.Errorf("%v\n%s", err, b.out)
+		}
+		stop()
+		for _, r := range a.queued().Requests {
+			if r.State == "returned" && !strings.Contains(r.Why, "good fails without this work too") {
+				t.Errorf("%s was handed back: %s", r.Branch, r.Why)
+			}
+		}
+	}, a, b)
 }
 
 func TestChangingTheCommitTakesWorkBack(t *testing.T) {
@@ -433,28 +443,30 @@ func TestLandOnTopOfWhatTheWorkBuildsOn(t *testing.T) {
 
 func TestRefusedLandingIsShownAndDoesNotStopVerifying(t *testing.T) {
 	a, b := twoMachines(t)
-	remote := a.git("remote", "get-url", "origin")
-	hook := filepath.Join(remote, "hooks", "update")
-	os.MkdirAll(filepath.Dir(hook), 0o755)
-	if err := os.WriteFile(hook, []byte("#!/bin/sh\ntest $1 != refs/heads/main\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	main := a.remoteMain()
-	a.work("work", "x", "")
-	a.handOver()
-	stop := b.watch()
-	eventually(t, "the reason shows", func() bool { return strings.Contains(a.queued().Error, "hook declined") })
-	eventually(t, "main is verified anyway", func() bool { return a.sharedTag() == main })
-	os.Remove(hook)
-	eventually(t, "the work lands", func() bool { q := a.queued(); return len(q.Landed) == 1 && q.Error == "" })
-	stop()
-	if a.runs() != 2 {
-		t.Errorf("ran the check %d times, want 2", a.runs())
-	}
-	// The pass was remembered across attempts, and so was its evidence.
-	if msg := a.git("log", "-1", "--format=%B", a.remoteMain()); !strings.Contains(msg, trailerName+": good passed") {
-		t.Errorf("no evidence in:\n%s", msg)
-	}
+	onFakeClock(t, func(t *testing.T) {
+		remote := a.git("remote", "get-url", "origin")
+		hook := filepath.Join(remote, "hooks", "update")
+		os.MkdirAll(filepath.Dir(hook), 0o755)
+		if err := os.WriteFile(hook, []byte("#!/bin/sh\ntest $1 != refs/heads/main\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		main := a.remoteMain()
+		a.work("work", "x", "")
+		a.handOver()
+		stop := b.watch()
+		eventually(t, "the reason shows", func() bool { return strings.Contains(a.queued().Error, "hook declined") })
+		eventually(t, "main is verified anyway", func() bool { return a.sharedTag() == main })
+		os.Remove(hook)
+		eventually(t, "the work lands", func() bool { q := a.queued(); return len(q.Landed) == 1 && q.Error == "" })
+		stop()
+		if a.runs() != 2 {
+			t.Errorf("ran the check %d times, want 2", a.runs())
+		}
+		// The pass was remembered across attempts, and so was its evidence.
+		if msg := a.git("log", "-1", "--format=%B", a.remoteMain()); !strings.Contains(msg, trailerName+": good passed") {
+			t.Errorf("no evidence in:\n%s", msg)
+		}
+	}, a, b)
 }
 
 func TestBrokenConfigIsHandedBack(t *testing.T) {
