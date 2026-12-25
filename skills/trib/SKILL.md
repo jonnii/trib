@@ -20,7 +20,7 @@ says what to do next, so follow that where it differs from this. `trib help` has
    It stops at the first failure. If that makes no sense, or to see how the other checks did,
    run the same command again.
 3. `trib land` hands the branch over to be merged into main, says where it is in line, and
-   returns. Go on with what comes next, on this branch or one on top of it if it needs this work.
+   returns. Leave the queue to trib while you build. Go on with what comes next, on this branch or one on top of it if it needs this work.
    If the work is handed back, the next `trib` command that you run says so. Where the project
    defaults to landing, submit ready work without asking for separate confirmation. Honor
    requests to hold work or leave it for review. Before you report that something landed,
@@ -38,7 +38,7 @@ and run `trib land` there. Then restack what you built on it, or merge that bran
 `trib land -again` hands over the same commits once more, for when the reason wasn't in them.
 
 Both warn if the work conflicts with main, or with someone else's. If it is main, merge that
-before you go on, or restack if the branch is part of a stack, since the work can't land
+before submitting, or restack if the branch is part of a stack, since the work can't land
 otherwise and the checks have to run again after it. If it is other work, go on, and expect to
 merge once that has landed. `trib conflicts` looks again.
 
@@ -71,7 +71,9 @@ the tip can land unsubmitted ancestors with it. Without `progressive-stacks`,
 keep developing but wait for the parent to land before submitting a child
 for a separate release.
 
-Follow the stack with `trib status`. If a parent is handed back, fix it and
+Check the stack with `trib status` when reporting results or when the next step
+depends on a landing. While developing, skip queue polling and leave the stack
+alone when main advances. If a parent is handed back, fix it and
 restack its descendants. Check and resubmit changed tips in order. Commits
 on top leave a request in line. Changing or removing its commits withdraws it.
 
