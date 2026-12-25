@@ -38,6 +38,10 @@ type Config struct {
 	Approval []string `yaml:"approval"`
 	// Cleanup is how long after work landed trib deletes its branch, or "never".
 	Cleanup string `yaml:"cleanup"`
+	// Dials have the ends of normal ranges that a team chose itself, see engine.Dial.
+	Dials struct {
+		TimeToLand time.Duration `yaml:"time-to-land"`
+	} `yaml:"dials"`
 	// Hooks are programs that Watch runs when something happens, by event. Like an
 	// adapter's, these are only the names: a hook called x runs trib-hook-x.
 	Hooks map[string]string `yaml:"hooks"`
@@ -156,6 +160,9 @@ func (c *Config) validate() error {
 		if a[1] != "" && !validName.MatchString(a[1]) {
 			return fmt.Errorf("the adapter for %s must be a name of lowercase letters, digits, - or _, not %q", a[0], a[1])
 		}
+	}
+	if c.Dials.TimeToLand < 0 {
+		return fmt.Errorf("dials: time-to-land must be how long landing normally takes at most, such as 10m, not %v", c.Dials.TimeToLand)
 	}
 	if err := validPatterns(c.Ignore); err != nil {
 		return fmt.Errorf("ignore %w", err)

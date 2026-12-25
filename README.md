@@ -1279,15 +1279,25 @@ nothing to look at. One that isn't is red, and says since when and, if the event
 - **Waiting for a landing:** nothing landed or was handed back for this long while work is in line.
   Normal is up to 15 minutes, or three times what the checks usually take if that is longer.
 - **Time to land:** the median of the last hour, or of the work still in line if that waits longer.
-- **Checks take:** the longest check of a run that landed, as the median of the last hour.
+  Normal is up to three times what the checks usually take: the run that is under way, the work's
+  own, and one to spare.
+- **Checks take:** the longest check of a run that landed, as the median of the last hour. Normal is
+  up to one and a half times the usual, and at least a minute more than that.
 - **Landed on the first try:** of the last 10 runs in the last hour. Normal is 7 or more.
 - **Newest version:** how long work has landed since a commit last passed all that comes before the
   last environment. Normal is up to 30 minutes.
 
-For the second and third, normal is up to one and a half times the usual of the last day, and at
-least a minute more than that. trib needs three hours with landings to know what is usual. Work that is held for
-an approval or for other work doesn't count, and nothing is off just because nobody hands over work.
+What the checks usually take is the time of the slowest one that work needs to land, by the landings
+of the last seven days. trib needs three hours with landings to know it. Work that is held for an
+approval or for other work doesn't count, and nothing is off just because nobody hands over work.
 `trib status -json` has them as `dials`.
+
+You can say yourself how long landing should take at most:
+
+```yaml
+dials:
+  time-to-land: 10m
+```
 
 Pick a dial to see what is behind it: every landing of the last three days and what its time went on,
 every run of each check and what evidence saved, which runs landed nothing, and when a stage was

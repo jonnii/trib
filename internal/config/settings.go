@@ -39,6 +39,8 @@ var settings = map[string]bool{
 	"evidence":             true,  // it runs checks again, or it always believed anyone
 	"approval":             false,
 	"cleanup":              true, // it doesn't delete any branches
+	"dials":                true, // it goes by what is usual
+	"dials.time-to-land":   true,
 	"hooks":                true,
 	"optional":             false,
 }
@@ -50,7 +52,7 @@ func init() {
 }
 
 // sections are the settings that hold others.
-var sections = []string{"checks", "stages", "stages.hotfix", "adapters", "hooks"}
+var sections = []string{"checks", "stages", "stages.hotfix", "adapters", "dials", "hooks"}
 
 // skipUnknown takes the settings that this version doesn't know out of a trib.yaml, and
 // returns their names. Each has to be in the file's list of optional ones: this version

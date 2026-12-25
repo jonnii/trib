@@ -62,11 +62,15 @@ func humming() *day {
 }
 
 func (d *day) at(m float64, requests ...Request) map[DialName]Dial {
+	return d.with(normal{checks: map[string]time.Duration{"test": 3 * time.Minute, "vet": time.Minute}}, m, requests...)
+}
+
+func (d *day) with(n normal, m float64, requests ...Request) map[DialName]Dial {
 	slices.SortStableFunc(d.events, func(a, b Event) int { return a.Time.Compare(b.Time) })
 	f := flowOf(d.events, []string{"soak", "staging"})
 	f.settle(requests)
 	all := map[DialName]Dial{}
-	for _, dial := range f.dials(minute(m), true) {
+	for _, dial := range f.dials(minute(m), true, n) {
 		all[dial.Name] = dial
 	}
 	return all
@@ -92,7 +96,7 @@ const fine = -1
 func TestDialsAreQuietWhenAllIsWell(t *testing.T) {
 	all := humming().at(300)
 	wantDial(t, all[DialLanding], 0, 900, fine, "")
-	wantDial(t, all[DialWait], 300, 450, fine, "")
+	wantDial(t, all[DialWait], 300, 540, fine, "")
 	wantDial(t, all[DialChecks], 180, 270, fine, "")
 	wantDial(t, all[DialFirst], 6, 5, fine, "")
 	wantDial(t, all[DialReady], 0, 1800, fine, "")
@@ -123,7 +127,7 @@ func TestDialsShowThatNothingLands(t *testing.T) {
 	q.State, q.Checks = QueueStateHeld, []string{"test"}
 	all := d.at(320, q)
 	wantDial(t, all[DialLanding], 24*60, 900, 296, "10 times so far. It says “context canceled”")
-	wantDial(t, all[DialWait], 24*60, 450, 304, "10 of the last 10 runs failed")
+	wantDial(t, all[DialWait], 24*60, 540, 306, "10 of the last 10 runs failed")
 	wantDial(t, all[DialFirst], 0, 7, 304, "test failed in 10 of the 10")
 }
 
@@ -141,7 +145,7 @@ func TestDialsShowALongQueue(t *testing.T) {
 	}
 	all := d.at(321, line...)
 	wantDial(t, all[DialLanding], 60, 900, fine, "")
-	wantDial(t, all[DialWait], 21*60, 450, 308, "landed one piece each, while up to 12 waited")
+	wantDial(t, all[DialWait], 21*60, 540, 310, "landed one piece each, while up to 12 waited")
 }
 
 func TestDialsShowSlowChecks(t *testing.T) {
@@ -205,11 +209,47 @@ func TestDialsNeedToKnowWhatIsUsual(t *testing.T) {
 	d := &day{}
 	d.hand(0, "first")
 	d.land(50, 40, "first")
-	all := d.at(55)
+	all := d.with(normal{}, 55)
 	for _, name := range []DialName{DialWait, DialChecks} {
 		if all[name].Limit != 0 || all[name].Off || all[name].Value == nil {
 			t.Errorf("%+v", all[name])
 		}
+	}
+}
+
+func TestATeamSaysHowLongLandingTakes(t *testing.T) {
+	d := humming()
+	d.hand(296, "slow")
+	for _, n := range []normal{{land: 2 * time.Minute}, {land: 2 * time.Minute, checks: map[string]time.Duration{"test": time.Hour}}} {
+		if wait := d.with(n, 300)[DialWait]; !wait.Off || !wait.Set || wait.Limit != 120 {
+			t.Errorf("%+v", wait)
+		}
+	}
+	if wait := d.at(300)[DialWait]; wait.Set {
+		t.Errorf("%+v", wait)
+	}
+}
+
+func TestWhatIsUsual(t *testing.T) {
+	var all []measured
+	add := func(hours float64, takes ...time.Duration) {
+		for _, d := range takes {
+			all = append(all, measured{midnight.Add(-time.Duration(hours * float64(time.Hour))), d})
+		}
+	}
+	add(0.5, time.Hour)     // is what gets compared with it
+	add(8*24, 0, 0, 0)      // too long ago
+	add(2.5, 9, 9, 9, 9, 9) // a lot in one hour
+	add(30.5, 1, 2, 3)      // counts as much as a little in another
+	if d := usually(all, midnight); d != 0 {
+		t.Errorf("knows %d from two hours", d)
+	}
+	add(100.5, 4)
+	if d := usually(all, midnight); d != 4 {
+		t.Errorf("%d", d)
+	}
+	if d := (normal{checks: map[string]time.Duration{"quick": time.Second}}).toLand(); d != 61*time.Second {
+		t.Errorf("checks that take no time leave %v", d)
 	}
 }
 
@@ -242,5 +282,20 @@ func TestMeasureDials(t *testing.T) {
 	}
 	if err := a.MeasureDials("main", s); err != nil || len(s.Dials) != 4 || s.Dials[0].Off || s.Dials[1].Value == nil {
 		t.Fatalf("%+v %v", s.Dials, err)
+	}
+	// What is usual is in the commits, by the check, and only of the ones that are needed.
+	head := string(s.Commits[0].SHA)
+	ran, err := a.repo.checksOfLandings(head, time.Now().Add(-time.Hour))
+	if err != nil || len(ran) == 0 {
+		t.Fatalf("%v %v", ran, err)
+	}
+	a.usual.head, a.usual.at, a.usual.checks = head, time.Now(), map[string][]measured{}
+	for back := range 3 {
+		at := time.Now().Add(-time.Duration(back+2) * time.Hour)
+		a.usual.checks["test"] = append(a.usual.checks["test"], measured{at, time.Minute})
+		a.usual.checks["gone"] = append(a.usual.checks["gone"], measured{at, time.Hour})
+	}
+	if usual, err := a.usualChecks(head, []string{"test", "new"}, time.Now()); err != nil || len(usual) != 1 || usual["test"] != time.Minute {
+		t.Errorf("%v %v", usual, err)
 	}
 }

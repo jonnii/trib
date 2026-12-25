@@ -55,6 +55,7 @@ type Trib struct {
 	// earlier runs left, and Watch checks without that once every cleanEvery.
 	clean  bool
 	inputs *inputCache
+	usual  *usualCache
 	live   *reporter
 	events *recorder // nil if nobody else would see them
 	page   *pageLink // where Watch hears of promotions besides the repository
@@ -99,7 +100,7 @@ func newTrib(repo Repo, backend Backend, out io.Writer) *Trib {
 	}
 	return &Trib{
 		grace: failGrace, patience: waitsForSecond, overtakeEvery: 3 * time.Second,
-		limits: watchLimits, repo: repo, inputs: &inputCache{}, backend: backend, out: w, logger: logger,
+		limits: watchLimits, repo: repo, inputs: &inputCache{}, usual: &usualCache{}, backend: backend, out: w, logger: logger,
 	}
 }
 
