@@ -187,7 +187,8 @@ var commands = []command{
 	{"events", `  trib events [-ref main] [-json]        show what happened, oldest first: work, checks,
                                          landings, tags and promotions
       -n 50                              how many of the last ones
-      -follow                            keep showing them as they happen
+      -follow                            keep showing them as they happen; with the page's
+                                         address in TRIB_PAGE, it listens there
 `, inspectCommand},
 	{"evidence", `  trib evidence [-ref main] [commit]     show which checks passed on a commit, or else on
                                          HEAD, and where that is written down
@@ -220,6 +221,8 @@ var commands = []command{
 `, adapterCommand},
 	{"serve", `  trib serve [-addr 127.0.0.1:7337]      show the same on a web page; to let other
                                          machines in, set TRIB_PASSWORD
+      -people name                       let people sign in with their own account, with
+                                         the adapter trib-people-<name>
 `, inspectCommand},
 	{"host", `  trib host [-addr 127.0.0.1:7337]       look after several projects, with one page for
                                          all; each has its own trib watch, and workers

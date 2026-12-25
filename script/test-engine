@@ -4,10 +4,13 @@
 # that every test is in exactly one, including those added later. Vet runs separately.
 set -eu
 output=${2:-}
+# The two clean-check regressions would otherwise put both long watcher
+# runs in the first shard. Keep the exception in one place.
+clean='^TestACleanCheckCatches'
 case "${1:-}" in
-    1) set -- -run '^Test[A-B]' ;;
+    1) set -- -run '^Test[A-B]' -skip "$clean" ;;
     2) set -- -run '^Test[C-H]' ;;
-    3) set -- -run '^Test[I-R]' ;;
+    3) set -- -run "^Test[I-R]|$clean" ;;
     4) set -- -skip '^Test[A-R]' ;;
     *) echo "usage: script/test-engine 1|2|3|4" >&2; exit 2 ;;
 esac

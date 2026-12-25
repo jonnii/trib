@@ -18,6 +18,7 @@ can say that one branch builds on another, but not that something should land.
 | [Workers](#workers) | have this many machines ready for checks | uses the ones that connect | works, on one machine; Railway tried by hand |
 | [Deployment](#deployment) | put this commit there | asks a URL what runs, and never deploys | works, with Railway |
 | [Merging](#merging) | can you merge these files, which git can't? | hands the work back | works, with Mergiraf |
+| [People](#people) | who is this, and what can they do in the repository? | asks for one password | built for GitHub, not tried with real accounts |
 | [Manifest](#manifest) | what else should a person know before promoting this? | goes by the commits and their evidence | design |
 
 A seam is settled once two real tools use it. Until then, expect it to change.
@@ -432,6 +433,27 @@ is, and `env` has more variables for them. All begin with `TRIB_ADAPTER_`. What 
 to the project's page, whose forge adapter looks at the signature again.
 
 `adapter/connect.go` has the fields, and `adapter.Connector` answers them in Go.
+
+## People
+
+`trib serve -people github` lets people sign in to the page with their account on GitHub. It runs
+`trib-people-github`, which answers three questions. The name isn't in `trib.yaml`, because whoever
+changes that could then let others in.
+
+| `ask` | Asks for | Answer |
+|---|---|---|
+| `sign-in` | where to send someone, who comes back to `back` with `state` | `tool`, its name, and `url` |
+| `signed-in` | who that is, given the `query` that they came back with | `id`, which never changes, and `name` |
+| `person` | what the account with that `id` and `name` can do in the repository of `remote` | `can`, which is `nothing`, `read` or `push`, and `public`, which says whether anyone can read it |
+
+`challenge` and `verifier` are for [PKCE](https://datatracker.ietf.org/doc/html/rfc7636), with
+SHA-256. trib checks `state`. It also asks `sign-in` when it starts, and doesn't start if the adapter
+can't answer, so say there what setting is missing. If the name belongs to an account with another
+`id` now, that person can do `nothing`. Don't keep what someone's sign-in gives access to.
+
+What somebody can do on the page is up to trib: `push` lets them promote, and `read` lets them look
+unless the repository is public. `adapter/people.go` has the fields, and `adapter.People` answers
+them in Go. The [README](README.md#signing-in-with-github) says how to set it up for GitHub.
 
 ## Manifest
 

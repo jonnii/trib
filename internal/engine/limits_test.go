@@ -119,15 +119,17 @@ func TestASecondTryCountsIfNothingElseLanded(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, b := healing(t, secondWaits(dir))
-	b.reverts, b.patience, b.drain = false, 0, time.Minute // as in production
-	a.work("bad", "bad", "")
-	a.handOver()
-	stop := b.watch()
-	eventually(t, "it lands", func() bool { return strings.Contains(a.files(), "bad") })
-	stop()
-	if ran := a.ran(); ran != "other" {
-		t.Errorf("ran %q, want other once\n%s", ran, b.out)
-	}
+	onFakeClock(t, func(t *testing.T) {
+		b.reverts, b.patience, b.drain = false, 0, time.Minute // as in production
+		a.work("bad", "bad", "")
+		a.handOver()
+		stop := b.watch()
+		eventually(t, "it lands", func() bool { return strings.Contains(a.files(), "bad") })
+		stop()
+		if ran := a.ran(); ran != "other" {
+			t.Errorf("ran %q, want other once\n%s", ran, b.out)
+		}
+	}, a, b)
 }
 
 func TestWorkIsHandedBackIfItCanNotBeTriedOnceMore(t *testing.T) {

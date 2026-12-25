@@ -6,16 +6,11 @@ package main
 import (
 	"cmp"
 	"context"
-	"crypto"
 	"crypto/hmac"
 	"crypto/rand"
-	"crypto/rsa"
 	"crypto/sha256"
-	"crypto/x509"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"net/http"
@@ -23,6 +18,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -116,27 +112,9 @@ func (a app) connected(ctx context.Context, q adapter.ConnectedRequest) (answer 
 	return adapter.ConnectedAnswer{Name: cmp.Or(made.Owner.Login, made.Name), Manage: made.HTMLURL + "/installations/new", Kept: data}, err
 }
 
-// signed makes the token that shows GitHub that this is the app, for the next minutes. See
-// https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-json-web-token-jwt-for-a-github-app.
+// signed makes the token that shows GitHub that this is the app.
 func (k kept) signed(now time.Time) (string, error) {
-	block, _ := pem.Decode([]byte(k.Key))
-	if block == nil {
-		return "", errors.New("the app's key can't be read")
-	}
-	key, err := x509.ParsePKCS1PrivateKey(block.Bytes)
-	if err != nil {
-		other, err2 := x509.ParsePKCS8PrivateKey(block.Bytes)
-		var ok bool
-		if key, ok = other.(*rsa.PrivateKey); err2 != nil || !ok {
-			return "", errors.New("the app's key can't be read") // and an error could show some of it
-		}
-	}
-	part := base64.RawURLEncoding.EncodeToString
-	claims := fmt.Sprintf(`{"iat":%d,"exp":%d,"iss":"%d"}`, now.Add(-time.Minute).Unix(), now.Add(8*time.Minute).Unix(), k.ID)
-	text := part([]byte(`{"alg":"RS256","typ":"JWT"}`)) + "." + part([]byte(claims))
-	sum := sha256.Sum256([]byte(text))
-	signature, err := rsa.SignPKCS1v15(nil, key, crypto.SHA256, sum[:])
-	return text + "." + part(signature), err
+	return github.SignApp(strconv.FormatInt(k.ID, 10), k.Key, now)
 }
 
 func (a app) open(data json.RawMessage) (k kept, as github.Repo, err error) {

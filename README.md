@@ -1109,7 +1109,9 @@ The page has this at the top, under "Promote to production": what is ready from 
 ready as a hotfix, each with its own button, and what newer commits still wait for. A button shows
 the same as above first, with every changed line. **Other versions** is for going back. To let people promote from it too, give
 `trib watch` its address with `-page https://…` and its password in `TRIB_PASSWORD`. Then
-everybody with that password can promote, and trib notes the user name they gave. The page
+everybody with that password can promote, and trib notes the user name they gave. If people
+[sign in with GitHub](#signing-in-with-github), only those who can push can promote, and trib notes
+their account. The page
 still can't write to the repository: `trib watch` asks it what people decided.
 
 What was promoted before trib could do this can't promote anything itself. So don't put trib
@@ -1410,6 +1412,62 @@ Two addresses answer without the password, so that a stage can check the page it
 `/version` gives the commit it was built from, and `/health` says whether it can read
 the repository. If it was built without git's information, put the commit in
 `TRIB_VERSION`.
+
+### Signing in with GitHub
+
+With one password for everybody, nobody can be shut out alone, and a promotion only has the name
+that somebody typed. `trib serve -people github` lets people sign in with their GitHub account
+instead:
+
+| Access to the repository on GitHub | On the page |
+|---|---|
+| write, maintain or admin | see everything, and promote |
+| read, if the repository is private | see everything |
+| read, if it is public, since everybody has that | nothing |
+
+A promotion then has the name of the account. trib asks GitHub what somebody can do every 5
+minutes, and right before they promote something. Signing in lasts 12 hours. While GitHub can't be
+asked, whoever is signed in can go on looking for an hour.
+
+`TRIB_PASSWORD` is still needed, because `trib watch` uses it. It is also the way in while GitHub
+is down, and a promotion made that way says so. To sign everybody out, change it.
+
+It takes a GitHub App of your own, which may only read what the repository is called and who has
+access to it:
+
+1. Open this address with that of your page in place of `trib.example.com`, both times, and create
+   the app: `https://github.com/settings/apps/new?name=trib-sign-in&url=https://trib.example.com&callback_urls[]=https://trib.example.com/signed-in&public=true&webhook_active=false&metadata=read`.
+   Names of apps are unique on GitHub, so you may need another one. The app has to be public,
+   because GitHub only lets the owner sign in to a person's private app. That lets nobody into your
+   page. If only members of an organization need to sign in, it can be a private app of that
+   organization. An app for several pages has a callback URL for each.
+2. Generate a client secret and a private key on the app's page, and install the app on the
+   repository.
+3. Give `trib serve` the client ID, the client secret and the whole private key, as
+   `TRIB_ADAPTER_GITHUB_SIGN_IN_ID`, `TRIB_ADAPTER_GITHUB_SIGN_IN_SECRET` and
+   `TRIB_ADAPTER_GITHUB_SIGN_IN_KEY`. In the image, also set `TRIB_PEOPLE` to `github`, which
+   adds `-people github`. Otherwise `trib-people-github` has to be on the `PATH`.
+
+It works for repositories on github.com, and not yet for the pages of `trib host`. For another
+tool, [write an adapter](ADAPTERS.md#people).
+
+### Listening instead of asking
+
+`trib land -wait` and `trib events -follow` ask the remote every 3 seconds whether there is
+something new. With many agents that adds up. Give them the page's address, and they ask only
+when the page says that something happened, or every 30 seconds in case they missed it:
+
+```sh
+export TRIB_PAGE=https://trib.example.org
+export TRIB_NEWS_TOKEN=...   # the same as on the page
+```
+
+`trib land -wait` only hears about its own branch. Set `TRIB_NEWS_TOKEN` to a separate random
+secret of at least 20 characters where `trib serve` runs too. It opens only `/changes.jsonl`,
+which says that something happened and not what, so agents don't need the page's password, with
+which they could promote. What happened still comes from the repository. If the page can't be
+reached or refuses, the commands go on asking the remote as before. A page of `trib host` has no
+such token, and the queue of a hotfix isn't on the page, so for those they ask the remote too.
 
 ### Scraping metrics
 
@@ -1937,9 +1995,10 @@ flaky: trib-hook-tell-us is done
   from checks.
 - Nothing waits for a hook. If it fails or isn't installed, the log says so and work goes on
   landing. It can run for an hour, and four can run at once, in any order.
-- Each event runs its hook once at most. What happens while `trib watch` is down or
-  restarting is missed, but `trib explain` still shows what is broken, and `trib times` which
-  checks are flaky.
+- Each event runs its hook once at most. After a restart, `trib watch` also tells of what
+  happened while it was down, if nobody had checked that yet. What was known by then isn't told
+  again, so what others had found out meanwhile is missed. `trib explain` still shows what is broken, and
+  `trib times` which checks are flaky.
 - It starts in trib's own clone. To change files, make a checkout elsewhere.
 - If a hook hands over work, that can come back and run the hook again. Keep count.
 - A `trib watch` from before `flaky` and `disproved` refuses a file that names them, unless you

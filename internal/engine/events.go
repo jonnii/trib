@@ -194,7 +194,12 @@ func (t *Trib) StreamEvents(ctx context.Context, branch string, every time.Durat
 	} else if !shared {
 		return fmt.Errorf("there is no %s, and only what happens to a shared branch is written down", remoteName)
 	}
-	last := int64(0)
+	last, news := int64(0), (*ear)(nil)
+	if every > 0 {
+		listening, stop := context.WithCancel(ctx)
+		defer stop()
+		news = t.hearChanges(listening, branch, "")
+	}
 	for first := true; ; first = false {
 		if first {
 			if _, _, err := t.sync(ctx, branch); err != nil {
@@ -224,10 +229,8 @@ func (t *Trib) StreamEvents(ctx context.Context, branch string, every time.Durat
 		if every <= 0 {
 			return nil
 		}
-		select {
-		case <-ctx.Done():
+		if news.pause(ctx, every); ctx.Err() != nil {
 			return nil
-		case <-time.After(every):
 		}
 	}
 }

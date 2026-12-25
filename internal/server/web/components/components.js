@@ -157,9 +157,16 @@ const components = [
       n.querySelector("#repo").textContent = "shop";
       n.querySelector("#fresh").textContent = "Live";
       n.querySelector("#me").append(new Option("Highlight my work"));
+    })], ["Somebody signed in", () => own("header", n => {
+      n.querySelector("#repo").textContent = "shop";
+      n.querySelector("#fresh").textContent = "Live";
+      n.querySelector("#me").append(new Option("Highlight my work"));
+      n.querySelector("#person").hidden = false;
+      n.querySelector("#person span").textContent = "ann";
     })]] },
-    { name: "Notices", about: "About the page itself, above everything else.", code: "#outdated #problem #tracking", examples: [
+    { name: "Notices", about: "About the page itself, above everything else.", code: "#outdated #signed-out #problem #tracking", examples: [
       ["The page is out of date", () => own("#outdated")],
+      ["The sign-in ended", () => own("#signed-out")],
       ["Something went wrong", () => own("#problem", n => { n.textContent = "git fetch: could not read from the remote repository"; })],
       ["Following a branch", () => place("div", "tracking", button("fold", "Following pay/wallet · In progress"), button("fold", "Stop following"))]] },
     { name: "Headline", about: "How things are, in a few words. It is red if work can’t go on by itself.", code: "rows.js headline", examples: [
