@@ -108,6 +108,7 @@ func simulate(t *testing.T, o simOptions) (w *world) {
 			seedCosts.Store(dir, w.gitCosts)
 			defer seedCosts.Delete(dir)
 		}
+		defer w.originRefs.close()
 		if o.production {
 			w.staging, w.live = w.site("staging"), w.site("production")
 			defer w.staging.close()

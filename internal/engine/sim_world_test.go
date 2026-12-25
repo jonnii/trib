@@ -67,6 +67,8 @@ type world struct {
 	minutes  *atomic.Int64 // the clock has moved on by this much
 	cut      bool          // it was given up, because the real time for it was over
 
+	originRefs simRefWriter
+
 	mu            sync.Mutex
 	log           []string
 	wrong         []string
@@ -315,7 +317,7 @@ func (p *party) start(cmd *exec.Cmd) error {
 		if cmd.Args[1] == "fetch" && p.fetchMirrors(cmd.Args[1:]) {
 			return nil
 		}
-		if cmd.Args[1] == "push" && p.pushVerification(cmd.Args[2:]) {
+		if cmd.Args[1] == "push" && p.pushTransaction(cmd.Args[2:]) {
 			return nil
 		}
 		if p.name == "watcher" && cmd.Args[1] == "update-ref" {
@@ -324,10 +326,10 @@ func (p *party) start(cmd *exec.Cmd) error {
 				if err != nil {
 					return err
 				}
-				return p.refs.update(p, cmd, string(data))
+				return p.refs.update(p, cmd.Dir, cmd.Env, string(data))
 			}
 			if len(cmd.Args) == 4 && isReport(cmd.Args[2]) && isID(cmd.Args[3]) {
-				return p.refs.update(p, cmd, "update "+cmd.Args[2]+" "+cmd.Args[3]+"\n")
+				return p.refs.update(p, cmd.Dir, cmd.Env, "update "+cmd.Args[2]+" "+cmd.Args[3]+"\n")
 			}
 		}
 		p.count("git commands")
