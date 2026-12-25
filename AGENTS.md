@@ -105,8 +105,9 @@ there in light, dark and at phone width. When you add a part or a new state of o
 `mise run test:page` opens the parts and the whole page in Chromium or Chrome, and fails with
 what breaks the rules below. What it measures is in `components/design.js`, and `?check` in the
 address shows the same on the page. `/components/whole.html?state=busy` is the whole page in one
-of the states of `samples.js`. The page of trib host has the same styles, so it opens that too,
-with what is in `internal/server/design/testdata`.
+of the states of `samples.js`. It also presses its way through that, see `components/taps.js`.
+The page of trib host has the same styles, so it opens that too, with what is in
+`internal/server/design/testdata`.
 
 What several views draw goes in `internal/server/web/parts/`, a file for each part with its
 styles beside it. A part draws what it is given and knows nothing about queues or promotions.

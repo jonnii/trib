@@ -1,0 +1,46 @@
+// Presses its way through the whole page as people do, and says what didn't happen. Only
+// whole.js uses it, for whole.html?check&press.
+const $ = id => document.getElementById(id);
+const settled = () => new Promise(done => setTimeout(done, 100));
+const text = node => node?.textContent ?? "";
+const sheet = () => $("pane").classList.contains("sheet");
+
+const phone = [
+  ["what needs people", "#asks .line", () => sheet() && text($("list")).includes("Needs attention") && Boolean($("list").querySelector(".next .go"))],
+  ["work in that list", "#list .line", () => sheet() && Boolean($("list").querySelector(".piece[open]"))],
+  ["back", () => history.back(), () => sheet() && text($("list")).includes("Needs attention")],
+  ["Close", "#close", () => !sheet() && document.activeElement.dataset.key === "needs"],
+  ["the line about promoting", "#offers .line", () => sheet() && text($("list")).includes("to production")],
+  ["Close", "#close", () => !sheet()],
+  ["a stretch of the river", ".band", () => sheet() && Boolean($("list").querySelector(".piece"))],
+  ["Close", "#close", () => !sheet()],
+  ["All events", "#raise", () => document.documentElement.classList.contains("raised")],
+  ["Show less", "#raise", () => !document.documentElement.classList.contains("raised")],
+];
+const wide = [
+  ["Other versions", "#offers .fold", () => text($("list")).includes("to production")],
+  ["Close", "#close", () => !text($("list")).includes("to production")],
+  ["a stretch of the river", ".band", () => Boolean($("list").querySelector(".piece"))],
+  ["work in that list", "#list .piece > summary", () => Boolean($("list").querySelector(".piece[open]"))],
+  ["back", () => history.back(), () => !$("list").querySelector(".piece[open]")],
+  ["a stage", "#log .label", () => !$("river").hidden],
+  ["Close", "#close", () => $("river").hidden],
+];
+
+export async function pressed() {
+  for (const [what, where, happened] of matchMedia("(max-width: 899px)").matches ? phone : wide) {
+    if (typeof where === "function") where();
+    else {
+      const node = document.querySelector(where);
+      if (!node) return [`Pressing: ${what} isn’t there`];
+      node.scrollIntoView({ block: "center" });
+      const { left, top, width, height } = node.getBoundingClientRect(), at = document.elementFromPoint(left + width / 2, top + height / 2);
+      if (!node.contains(at)) return [`Pressing: ${what} is covered by ${at?.id || at?.className || "nothing"}`];
+      node.focus();
+      at.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    }
+    await settled();
+    if (!happened()) return [`Pressing: ${what} didn’t do what it should`];
+  }
+  return [];
+}

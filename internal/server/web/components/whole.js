@@ -1,6 +1,7 @@
 // Shows the whole page in one of the states of samples.js, such as whole.html?state=busy. It
 // is the page itself, only what it asks trib serve for is made up.
 import { faultsOf, pageFaults, report } from "./design.js";
+import { pressed } from "./taps.js";
 import { diff, events, manifest, states } from "./samples.js";
 
 const asked = new URLSearchParams(location.search), broken = [];
@@ -24,5 +25,6 @@ await import("../page.js");
 if (asked.has("check")) {
   // It draws again once the events are there and it knows how wide it is.
   await new Promise(done => setTimeout(done, 500));
-  report([...broken, ...faultsOf(document.body), ...pageFaults()]);
+  const faults = asked.has("press") ? await pressed() : [...faultsOf(document.body), ...pageFaults()];
+  report([...broken, ...faults]);
 }
