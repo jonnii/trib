@@ -163,11 +163,12 @@ func (l *lander) recheck(ctx context.Context, head string, work []Request) (bool
 	if !stacked && (l.report.Pulls == nil || time.Since(l.askPulls.at) < recentAnswer && !l.page.asksPulls(l.askPulls.at)) {
 		return true, nil
 	}
-	requests, _, err := l.repo.scan(l.branch, head)
+	scan, err := l.repo.scan(l.branch, head)
 	if err != nil {
 		return false, err
 	}
-	u, err := l.repo.unlanded(l.branch, head, requests)
+	requests := scan.requests
+	u, err := l.repo.indexTips(l.branch, head, scan)
 	if err != nil {
 		return false, err
 	}

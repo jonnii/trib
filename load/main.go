@@ -445,7 +445,7 @@ func (l *load) land(ctx context.Context, at string, w *work) error {
 
 // handOver runs trib land, and returns why the work was handed back if it was.
 func (l *load) handOver(ctx context.Context, at string, w *work) (why string, err error) {
-	cmd := l.command(ctx, at, l.trib, "land", "-m", "Add "+w.name)
+	cmd := l.command(ctx, at, l.trib, "land", "-wait", l.stop.String(), "-m", "Add "+w.name)
 	out, err := cmd.CombinedOutput()
 	if l.verbose {
 		for line := range strings.Lines(string(out)) {

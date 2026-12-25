@@ -118,11 +118,12 @@ const manyLeft = () => busy((d, { queue }) => { for (const r of queue.requests) 
 const components = [
   ["Basics", [
     { name: "Colors", about: "The variables at the top of page.css, light on the left and dark on the right. The levels are worked out from the water’s three colors, one for each stage.", draw: colors },
-    { name: "Text", about: "Four sizes, and one for code.", examples: [["", sizes]] },
+    { name: "Text", about: "Five sizes, and one for code. Who made something, how many and how long are gray, so that names stand out.", examples: [["", sizes]] },
+    { name: "Gaps", about: "The closer two things are, the more they belong together.", examples: [["", gaps]] },
     { name: "Corners", about: "Boxes, buttons, fields and labels share one.", code: "--round", examples: [["", () => { const node = el("div", ""); Object.assign(node.style, { width: "8rem", height: "4rem", background: "var(--shoal)", borderRadius: "var(--round)" }); return node; }]] },
     { name: "Buttons", about: "Only a promotion is a filled button, so that it stands out. Everything else is a quiet one or a link.", code: ".go .fold", examples: [
       ["Promotion", () => button("go", "Promote main")],
-      ["Quiet", () => place("section", "asks", el("ul", "", el("li", "", button("go", "See why"))))],
+      ["Quiet", () => place("section", "asks", button("go", "See why"))],
       ["Link", () => button("fold", "Other versions")],
       ["Link that can’t be used", () => button("fold", "Following pay/wallet · No recent activity", { disabled: true })]] },
     { name: "Fields", code: "#find #me #by #choice", examples: [
@@ -170,7 +171,7 @@ const components = [
   ]],
   ["Lists", [
     { name: "Work", about: "A line for each piece of work. Work that builds on other work is joined to it.", code: "lists.js listStretch", examples: [
-      ["In progress", stretch("drafts")], ["Queued, with a stack and work that was put first", stretch("line")], ["Handed back, one opened", stretch("back", "stock/api")], ["To approve", stretch("review")], ["A hotfix goes first", stretch("line", "", {}, states.urgent)], ["A check failed", stretch("checking", "stock/api", {}, states.urgent)], ["Being checked, opened", stretch("checking", "cart/total")],
+      ["In progress", stretch("drafts")], ["Queued, with a stack and work that was put first", stretch("line")], ["Handed back, one opened", stretch("back", "stock/api")], ["To approve", stretch("review")], ["A hotfix goes first", stretch("line", "", {}, states.urgent)], ["A check failed", stretch("aside", "stock/api", {}, states.urgent)], ["Being checked, opened", stretch("checking", "cart/total")],
       ["By author", stretch("drafts", "", { by: "author" })], ["What a search finds", () => looking({ find: "search" }, () => { const d = busy(); return listed(listMatches(upperOf(d, piecesOf(d)), matcher("search"), "")); })],
       ["A search without matches", () => looking({ find: "x" }, () => listed(listMatches([], () => false, "")))],
       ["All work at a glance", () => looking({}, () => { const d = busy(), pieces = piecesOf(d); return listed(overview(upperOf(d, pieces), pieces, new Set())); })]] },
@@ -213,7 +214,7 @@ function worker(data) {
 }
 
 // What each variable is for. One that is missing here still shows up, without a text.
-const uses = { ground: "Behind everything", ink: "Text", quiet: "Text that says more about something", line: "Borders", bed: "The line of events, empty bars and places", shoal: "Shallow water, and notices", hollow: "Work that isn’t handed over",
+const uses = { ground: "Behind everything", ink: "Text", quiet: "Text that says more about something", line: "Lines between things", edge: "Around what people can press or type in", bed: "The line of events, empty bars and places", shoal: "Shallow water, and notices", hollow: "Work that isn’t handed over",
   picked: "Behind what is picked or pointed at", new: "Commits that no stage has passed", shallow: "The first stage", water: "Passed or landed, and stages in the middle", deep: "The last stage", link: "Links", good: "Added lines in a diff, and only those",
   first: "Work that was put first", hotfix: "Hotfixes", bad: "Failed", "bad-ground": "Behind what failed", press: "The filled button" };
 
@@ -225,6 +226,17 @@ function colors(box) {
     paint.style.setProperty("--paint", `var(${name})`);
     return el("div", "swatch", paint, el("b", "", name), el("div", "", use), value ? el("code", "", value) : null);
   })));
+}
+
+function gaps(box) {
+  const lines = [["--near", "Within a line, or from a heading to its list"], ["--beside", "Above and below each line of a list"], ["--apart", "Between groups"], ["--far", "Between sections"], ["--indent", "From the edge to the text, with the dot in between"]].map(([name, use]) => {
+    const bar = el("i", ""), li = el("li", "", el("code", "", name), bar, el("span", "detail", use));
+    Object.assign(li.style, { display: "grid", gridTemplateColumns: "9rem 3.5rem 1fr", alignItems: "center", padding: "var(--beside) 0" });
+    Object.assign(bar.style, { width: `var(${name})`, height: "1rem", background: "var(--water)" });
+    return li;
+  });
+  box.append(el("ul", "", ...lines));
+  for (const li of lines) li.firstChild.append(`, ${li.children[1].offsetWidth}px`);
 }
 
 function sizes(box) {

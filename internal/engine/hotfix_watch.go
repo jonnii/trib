@@ -24,7 +24,6 @@ type hotfixer struct {
 	moved  bool                      // it has pushed something since the last fetch
 	// unhurried runs what hotfixes landed without. It gives way to landing.
 	unhurried Backend
-	said      string // the last problem, so that it is only mentioned once
 }
 
 // stageHotfixes tracks one environment and its background checks.
@@ -41,40 +40,14 @@ type stageHotfixes struct {
 func (t *Trib) startHotfixing(ctx context.Context, branch string, every time.Duration) (wait func()) {
 	h := &hotfixer{Trib: newTrib(t.repo, inHurry(t.backend), t.out), branch: branch, every: every, by: map[string]*stageHotfixes{}, unhurried: behindOf(t.backend)}
 	h.events, h.page = t.events, t.page
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		// This and promoting take turns with the rest of Watch, instead of all at once.
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(every / 3):
+	poll := pollLoop{stagger: every / 3, every: every, problem: "trouble with hotfixes"}
+	waitForPoll := poll.start(ctx, h.out, func(bool) (bool, error) { return h.round(ctx) })
+	return func() {
+		waitForPoll()
+		for _, s := range h.by {
+			s.wg.Wait()
 		}
-		for {
-			busy, err := h.round(ctx)
-			problem := ""
-			if err != nil {
-				problem = err.Error()
-			}
-			if problem != "" && problem != h.said && ctx.Err() == nil {
-				fmt.Fprintf(h.out, "trouble with hotfixes: %s\n", problem)
-			}
-			h.said = problem
-			pause := every
-			if busy && err == nil {
-				pause = 0
-			}
-			select {
-			case <-ctx.Done():
-				for _, s := range h.by {
-					s.wg.Wait()
-				}
-				return
-			case <-time.After(pause):
-			}
-		}
-	}()
-	return func() { <-done }
+	}
 }
 
 func (h *hotfixer) round(ctx context.Context) (busy bool, err error) {
@@ -263,11 +236,12 @@ func (s *stageHotfixes) keep(ctx context.Context, rep hotfixReport, with git.Tra
 // landNext lands the oldest hotfix that was handed over, or hands it back. They go one at a
 // time, because each can skip other checks.
 func (s *stageHotfixes) landNext(ctx context.Context, config *Config, ref, head string) (busy bool, err error) {
-	requests, stale, err := s.repo.scan(s.branch, head)
+	scan, err := s.repo.scan(s.branch, head)
 	if err != nil {
 		return false, err
 	}
-	s.cleanRequests(ctx, stale)
+	s.cleanRequests(ctx, scan.stale)
+	requests := scan.requests
 	s.about = map[RequestID]Request{}
 	for _, q := range requests {
 		s.about[q.id()] = q
@@ -278,7 +252,7 @@ func (s *stageHotfixes) landNext(ctx context.Context, config *Config, ref, head 
 	if len(requests) == 0 {
 		return false, nil
 	}
-	u, err := s.repo.unlanded(s.branch, head, requests)
+	u, err := s.repo.indexTips(s.branch, head, scan)
 	if err != nil {
 		return false, err
 	}

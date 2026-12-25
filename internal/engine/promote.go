@@ -5,10 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net"
-	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -205,9 +201,9 @@ func (t *Trib) Promote(ctx context.Context, opts PromoteOptions) error {
 }
 
 // ErrRefused and ErrPromoting end trib promote if its answer isn't yes.
-var (
-	ErrRefused   = errors.New("it wasn't promoted")
-	ErrPromoting = errors.New("still under way; run the same command again to go on waiting")
+const (
+	ErrRefused   RejectionError = "it wasn't promoted"
+	ErrPromoting PendingError   = "still under way; run the same command again to go on waiting"
 )
 
 // asked returns the last Ask for a stage, and its ID.
@@ -338,7 +334,6 @@ type promoter struct {
 	*Trib
 	branch string
 	page   *pageLink
-	said   string // the last problem, so that it is only mentioned once
 
 	told      bool      // the page says that somebody asked for something
 	collected time.Time // when it last said what
@@ -354,34 +349,13 @@ func (t *Trib) startPromoting(ctx context.Context, branch string, every time.Dur
 	if p.page != nil {
 		asked = p.page.asked
 	}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(every * 2 / 3): // see startHotfixing
+	poll := pollLoop{stagger: every * 2 / 3, every: every, wake: asked, problem: "can't promote"}
+	return poll.start(ctx, p.out, func(woken bool) (bool, error) {
+		if woken {
+			p.told = true
 		}
-		for {
-			err := p.round(ctx, every)
-			problem := ""
-			if err != nil {
-				problem = err.Error()
-			}
-			if problem != "" && problem != p.said && ctx.Err() == nil {
-				fmt.Fprintf(p.out, "can't promote: %s\n", problem)
-			}
-			p.said = problem
-			select {
-			case <-ctx.Done():
-				return
-			case <-asked:
-				p.told = true
-			case <-time.After(every):
-			}
-		}
-	}()
-	return func() { <-done }
+		return false, p.round(ctx, every)
+	})
 }
 
 func (p *promoter) round(ctx context.Context, every time.Duration) error {
@@ -567,52 +541,14 @@ func (p *promoter) refuse(config *Config, ref string, stage Stage, a Ask) (strin
 	return "", nil
 }
 
-// StageAsk is an Ask for one of several stages.
-type StageAsk struct {
-	Stage string `json:"stage"`
-	Ask
-}
-
-// pageAsks is where trib watch hears what people decided on the page. The page can't write
-// to the repository, and trib watch listens to nobody, so it asks.
-type pageAsks struct {
-	base, password string // the page's address has no slash at the end
-}
-
-func newPageAsks(page, password string) (*pageAsks, error) {
-	u, err := url.Parse(page)
-	if err != nil || u.Host == "" || u.Scheme != "https" && (u.Scheme != "http" || !Loopback(u.Hostname())) {
-		return nil, fmt.Errorf("-page needs an https address, not %q", page)
-	}
-	if password == "" {
-		return nil, fmt.Errorf("-page needs the page's password, in %s", PasswordVariable)
-	}
-	return &pageAsks{strings.TrimSuffix(page, "/"), password}, nil
-}
-
-// pageClient doesn't follow redirects, since it brings the password along.
-var pageClient = &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-
 func (p *promoter) collect(ctx context.Context, config *Config) error {
 	if p.page == nil || !p.told && p.page.connected() && time.Since(p.collected) < catchUp {
 		return nil
 	}
 	p.told = true // until this works
-	req, err := p.page.request(ctx, http.MethodGet, AskedPath)
+	asks, err := p.page.stageAsks(ctx)
 	if err != nil {
 		return err
-	}
-	res, err := pageClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("asking the page: %w", err)
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("asking the page: it answered %s", res.Status)
-	}
-	var asks []StageAsk
-	if err := json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&asks); err != nil {
-		return fmt.Errorf("asking the page: %w", err)
 	}
 	for _, a := range asks {
 		stage, err := config.Stage(a.Stage)
@@ -632,27 +568,4 @@ func (p *promoter) collect(ctx context.Context, config *Config) error {
 	}
 	p.told, p.collected = false, time.Now()
 	return nil
-}
-
-// AskedPath is where the page has what people decided there.
-const AskedPath = "/asked.json"
-
-// PasswordVariable is the environment variable holding the page's password. It isn't
-// a flag, because every user of a machine can see its processes' flags.
-const PasswordVariable = "TRIB_PASSWORD"
-
-// MetricsTokenVariable grants read-only access to the metrics endpoint.
-const MetricsTokenVariable = "TRIB_METRICS_TOKEN"
-
-func Loopback(host string) bool {
-	ip := net.ParseIP(host)
-	return host == "localhost" || ip != nil && ip.IsLoopback()
-}
-
-func (t *Trib) WatchPage(page, password string) error {
-	client, err := newPageAsks(page, password)
-	if err == nil {
-		t.page = newPageLink(client)
-	}
-	return err
 }

@@ -4,6 +4,8 @@
   --ink: light-dark(#191919, #efefef);
   --quiet: light-dark(#5f6368, #a3a7ab);
   --line: light-dark(#e2e2e2, #343434);
+  /* Around what people can press or type in, so that it is seen as that. */
+  --edge: light-dark(#868e96, #747b82);
   --bed: light-dark(#d5d9de, #41464c);
   --shoal: light-dark(#e6f0fb, #1d2c3c);
   --hollow: light-dark(#7d8894, #8b96a1);
@@ -12,7 +14,7 @@
   /* The water gets deeper with each stage that it has passed. */
   --shallow: light-dark(#7fb8f5, #9accff);
   --water: light-dark(#257de0, #4a9bf0);
-  --deep: light-dark(#0f4c97, #2b69b5);
+  --deep: light-dark(#0f4c97, #3b7ccb);
   --link: light-dark(#1b66bd, #6db1f7);
   --good: light-dark(#006c10, #35bd49);
   --first: light-dark(#9333c9, #d49bff);
@@ -23,7 +25,16 @@
   /* Text is one of four sizes: the headline, 1rem for headings, and these for lines and what is said about them. */
   --text: .9375rem;
   --small: .8125rem;
+  --head: 1.125rem;
   --round: 7px;
+  /* Gaps: within a line, between lines that belong together, between groups, between sections. */
+  --near: .25rem;
+  --beside: .5rem;
+  --apart: 1.5rem;
+  --far: 2.5rem;
+  /* Every list has its dots and its text at the same places. */
+  --indent: 1.75rem;
+  --press-height: 40px;
 }
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
@@ -52,27 +63,32 @@ a { color: var(--link); }
 :focus-visible { outline: 2px solid var(--water); outline-offset: 2px; }
 
 /* What can be promoted, and from where. */
-#offers { margin-top: 1.25rem; }
+#offers { margin-top: var(--apart); }
 #offers:empty { display: none; }
 .offer + .offer { margin-top: 1rem; }
-.offer .top { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.offer .top { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; }
 .offer li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .375rem 0; overflow-wrap: anywhere; }
 .offer .fold { flex: none; }
-.caution { color: var(--hotfix); font-size: var(--small); }
+.caution { margin-block: var(--near) var(--beside); color: var(--hotfix); font-size: var(--small); }
 .offer .from { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .5rem; }
 .offer .from .label { min-height: 0; padding: 0; cursor: default; font-size: var(--text); }
 .offer .title { font-size: var(--text); font-weight: 500; }
 .offer .go { min-width: 9.5rem; justify-content: center; white-space: nowrap; }
 @media (max-width: 480px) { .offer .go { min-width: 0; } .offer h2 .detail { display: none; } }
 
-#asks { margin-top: 1.25rem; }
-h2 { font-size: 1rem; line-height: 1.4; }
-#asks li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .5rem 0; overflow-wrap: anywhere; }
-.go { flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 .875rem; border: 0; border-radius: var(--round); background: var(--press); color: #fff; font: inherit; font-size: var(--text); font-weight: 600; text-decoration: none; cursor: pointer; }
+#asks { margin-top: var(--far); }
+h2 { font-size: var(--head); line-height: 1.35; }
+.number { color: var(--quiet); font-weight: 400; }
+.bad > b .number { color: inherit; }
+#asks li { display: grid; grid-template-columns: var(--indent) minmax(0, 1fr) auto; align-items: center; padding: var(--beside) 0; overflow-wrap: anywhere; }
+.go { flex: none; display: inline-flex; align-items: center; min-height: var(--press-height); padding: 0 .75rem; border: 1px solid transparent; border-radius: var(--round); background: var(--press); color: #fff; font: inherit; font-size: var(--text); font-weight: 600; text-decoration: none; cursor: pointer; }
 
 /* Only a promotion is a filled button, so that it stands out. */
-#asks .go { min-height: 40px; padding: 0 .75rem; border: 1px solid var(--line); background: none; color: var(--link); font-size: var(--small); }
-#asks .go:hover { background: var(--picked); }
+#asks .go, #outdated .go { border-color: var(--edge); background: var(--ground); color: var(--link); }
+#asks li .go { margin-left: .75rem; }
+#asks .go:hover, #outdated .go:hover { background: var(--picked); }
+#asks .dot { align-self: start; margin-top: .375rem; }
+#asks > .fold { margin-left: var(--indent); }
 
 /* All work: a dot for each piece, over buttons for each stretch of the river. */
 #flow { position: relative; margin-top: 1.25rem; }
@@ -95,7 +111,7 @@ h2 { font-size: 1rem; line-height: 1.4; }
 .band > * { flex: none; max-width: 7.875rem; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .band b { font-size: var(--text); }
 .band.bad b { color: var(--bad); }
-.band .places { max-width: none; margin-top: .3125rem; }
+.band .places { max-width: none; margin-block: var(--near); }
 /* The branch and its stages, like git log with its tags. */
 #bands:not(:empty) + #log { margin-top: 2.25rem; }
 #log { position: relative; }
@@ -110,16 +126,16 @@ h2 { font-size: 1rem; line-height: 1.4; }
 .commit.at:not(:has(.say)) .title { flex-basis: 3.5rem; margin-top: 0; padding-block: .375rem; }
 .commit.mine .title.title, .piece.mine > summary .title, .row.mine > .head .title { color: var(--ink); font-weight: 600; }
 .commit .detail.hotfix { flex: none; }
-#key { margin-top: .75rem; }
+#key { margin-top: var(--apart); }
 #key li { padding: .1875rem 0; color: var(--quiet); font-size: var(--small); }
-#me { max-width: 11rem; min-height: 36px; padding: 0 .5rem; border: 1px solid var(--line); border-radius: var(--round); background: var(--ground); color: inherit; font: inherit; font-size: var(--small); }
+#me { max-width: 11rem; min-height: var(--press-height); padding: 0 .5rem; border: 1px solid var(--edge); border-radius: var(--round); background: var(--ground); color: inherit; font: inherit; font-size: var(--small); }
 .commit:not(.at) .title { color: var(--quiet); }
 .commit .note { flex-basis: 100%; margin-top: -.375rem; padding-bottom: .5rem; }
 .commit .note + .note { margin-top: -.5rem; }
 .commit .note.bad { color: var(--bad); }
 .labels { display: flex; flex-wrap: wrap; max-width: 100%; }
 .label { min-height: 44px; padding: 0 .25rem 0 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-.label b { display: block; padding: .0625rem .4375rem; border-radius: var(--round); color: #fff; background: color-mix(in oklab, var(--level) 62%, #04234a); overflow-wrap: anywhere; }
+.label b { display: block; padding: .0625rem .4375rem; border-radius: var(--round); color: #fff; background: color-mix(in oklab, var(--level) 54%, #04234a); overflow-wrap: anywhere; }
 /* A stage isn't there yet, so its label is only an outline, left of the line that leads there. */
 /* Its label takes no room in the line. */
 .coming { display: contents; }
@@ -134,30 +150,33 @@ h2 { font-size: 1rem; line-height: 1.4; }
 #tip > * { display: block; }
 #tip { position: absolute; z-index: 2; pointer-events: none; max-width: 15rem; padding: .25rem .5rem; border-radius: var(--round); background: var(--ink); color: var(--ground); font-size: var(--small); line-height: 1.35; }
 
-#pane { margin-top: 1.25rem; scroll-margin-top: 1rem; }
+#pane { margin-top: var(--apart); scroll-margin-top: 1rem; }
 #tools { float: right; position: relative; z-index: 1; display: flex; gap: 1rem; margin: -.625rem 0 .25rem 1rem; }
 #close { min-height: 44px; }
-#find { display: block; width: 100%; margin-top: 1.75rem; }
-#find, #by { min-height: 44px; padding: 0 .75rem; border: 1px solid var(--line); border-radius: var(--round); background: var(--ground); color: inherit; font: inherit; }
+#find { display: block; width: 100%; margin-top: var(--far); }
+#find, #by { min-height: var(--press-height); padding: 0 .75rem; border: 1px solid var(--edge); border-radius: var(--round); background: var(--ground); color: inherit; font: inherit; }
+#by { padding: 0 .5rem; font-size: var(--small); }
 #find::placeholder { color: var(--quiet); opacity: 1; }
-.part { padding: 1rem 0 .25rem; font-size: var(--small); font-weight: 600; color: var(--quiet); }
-#work.picked #list > h2:first-child { min-height: 2.25rem; }
+.part { padding: var(--apart) 0 var(--near); font-size: var(--text); font-weight: 600; }
+h2 + .part, #happened > .part:first-child { padding-top: var(--beside); }
+#work.picked #list > h2:first-child { min-height: 2.5rem; }
 #list > * + h2 { margin-top: 1.5rem; }
 .none { padding: .75rem 0; color: var(--quiet); font-size: var(--text); }
-#list summary { min-height: 44px; overflow-wrap: anywhere; }
+#list summary { min-height: 32px; overflow-wrap: anywhere; }
+#list > details:not(.piece) > summary { margin-left: var(--indent); }
 .piece { overflow-wrap: anywhere; }
-#list .piece > summary { display: grid; grid-template-columns: 1.375rem minmax(0, 1fr) auto; column-gap: .375rem; align-items: baseline; align-content: center; padding: .375rem 0; border-radius: var(--round); color: inherit; font-size: var(--text); }
+#list .piece > summary { display: grid; grid-template-columns: 1.375rem minmax(0, 1fr) auto; column-gap: .375rem; align-items: baseline; align-content: center; padding: var(--beside) 0; border-radius: var(--round); color: inherit; font-size: var(--text); }
 .piece .time { grid-area: 1 / 3; }
 .piece .by { grid-column: 2 / -1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .piece.bad .by { color: var(--bad); }
-.piece > :not(summary) { margin-left: 1.75rem; }
+.piece > :not(summary) { margin-left: var(--indent); }
 .piece > :last-child:not(summary) { margin-bottom: .75rem; }
 .dot { margin-left: 4.5px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--c); background: var(--c); --c: var(--water); }
 .dot.draft, .dot.held, .dot.closed { background: none; }
 .dot.draft, .dot.closed { --c: var(--hollow); }
 .dot.dormant { border-style: dotted; }
 .dot.review { --c: var(--ink); }
-.dot.back { --c: var(--ink); }
+.dot.back, .dot.aside { --c: var(--ink); }
 .dot.checking { --c: var(--deep); }
 .piece.first .dot { --c: var(--first); }
 .piece.first .by { color: var(--first); }
@@ -183,30 +202,37 @@ html:not(.raised) #happened .part { display: none; }
 /* A dot for each on one line, like the commits of the branch. */
 .events { position: relative; }
 .event { position: relative; font-size: var(--text); overflow-wrap: anywhere; }
-.event > :is(button, div), .event summary { display: flex; align-items: baseline; gap: .75rem; width: 100%; min-height: 0; padding: .4375rem .25rem .4375rem 1.75rem; border: 0; border-radius: var(--round); background: none; color: inherit; font: inherit; text-align: left; }
-.events > .event::before { content: ""; position: absolute; left: .5rem; top: 0; bottom: 0; width: 3px; background: var(--bed); }
+.event > :is(button, div), .event summary { display: flex; align-items: baseline; gap: .75rem; width: 100%; min-height: 0; padding: var(--beside) 0 var(--beside) var(--indent); border: 0; border-radius: var(--round); background: none; color: inherit; font: inherit; text-align: left; }
+.events > .event::before { content: ""; position: absolute; left: 8.5px; top: 0; bottom: 0; width: 2px; background: var(--bed); }
 .events > .event:first-child::before { top: 1.125rem; }
 .events > .event:last-child::before { bottom: auto; height: 1.125rem; }
 .events > .event:only-child::before { display: none; }
-.knot { position: absolute; left: calc(.5rem - 3.5px); top: calc(.4375rem + .725em - 5px); width: 10px; height: 10px; border: 2px solid var(--hollow); border-radius: 50%; background: var(--ground); }
+.knot { position: absolute; left: 4.5px; top: calc(var(--beside) + .725em - 5px); width: 10px; height: 10px; border: 2px solid var(--hollow); border-radius: 50%; background: var(--ground); }
 .good > * .knot { border-color: var(--water); background: var(--water); }
 .bad > * .knot { border-color: var(--bad); background: var(--bad); }
 .event button, .event summary { cursor: pointer; }
 .event button:hover, .event summary:hover { background: var(--picked); }
-.event button[aria-pressed=true] { background: var(--picked); box-shadow: inset 0 0 0 2px var(--water); }
-.event > p { margin-top: -.25rem; padding: 0 .25rem .4375rem 1.75rem; }
+.event button[aria-pressed=true] { background: var(--picked); box-shadow: 0 0 0 4px var(--picked), 0 0 0 6px var(--water); }
+.event > p { margin-top: -.25rem; padding: 0 0 var(--beside) var(--indent); }
+.event .text > * { display: block; }
+.event > :is(details:not([open]), button:not([aria-pressed=true])) .text:has(.said) { display: block; }
+.event > :is(details:not([open]), button:not([aria-pressed=true])) .text > .title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.event .said { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.event [aria-pressed=true] .said, .event [open] .said { white-space: normal; }
+.event.routine .text { color: var(--quiet); }
+#happened > .fold { margin-left: var(--indent); }
 .event .time { width: 4.25rem; text-align: right; line-height: inherit; }
 .event .text { flex: 1; }
 /* What happened is said in full when people open or pick it. */
 .event > details:not([open]) .text, .event > :is(button, div):not([aria-pressed=true]) .text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .event .count { flex: none; }
-.event.bad > * > .text, .event.bad > details > summary > .text, .event > .failure { color: var(--bad); }
+.event.bad .said, .event.bad .text:not(:has(.said)), .event > .failure { color: var(--bad); }
 .event ol { margin: 0 0 .5rem; padding: 0; list-style: none; }
 .event ol .event > div { padding-block: .1875rem; font-size: var(--small); }
 /* A landing run, and what it did. */
 .event .names { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; padding-bottom: 0; border-bottom: .4375rem solid transparent; }
 .run[open] + .names { display: none; }
-.run .what { padding: .125rem .25rem .75rem 1.75rem; }
+.run .what { padding: var(--near) 0 .75rem var(--indent); }
 .run section { margin-bottom: .75rem; }
 .run h4 { margin: 0; }
 .run section > ul:not(.checks) > li { padding: .125rem 0; }
@@ -215,7 +241,8 @@ html:not(.raised) #happened .part { display: none; }
 .run .why { font-size: var(--small); margin: .125rem 0 .5rem; }
 .run .steps > summary { min-height: 32px; padding: 0; color: var(--link); }
 .run .steps ol { margin-left: -1.75rem; }
-@media (max-width: 899px) { html:not(.raised) .event .text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
+@media (max-width: 899px) { html:not(.raised) .event .said { display: none; }
+  html:not(.raised) .event .text, html:not(.raised) .event .text.text > .title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
 
 #pane { container-type: inline-size; }
 @container (min-width: 40rem) {
@@ -227,16 +254,16 @@ html:not(.raised) #happened .part { display: none; }
 @media (min-width: 900px) {
   html, .raised { scroll-padding: 1rem 0; }
   body, .raised body { max-width: 74rem; padding: 1.5rem 2rem 4rem; }
-  #work { display: grid; grid-template: "flow offers" auto "flow asks" auto "flow find" auto "flow pane" auto "flow events" 1fr / 27rem minmax(0, 1fr); gap: 0 3.5rem; margin-top: .5rem; }
+  #flow { margin-top: 0; }
+  #work { display: grid; grid-template: "flow offers" auto "flow asks" auto "flow find" auto "flow pane" auto "flow events" 1fr / 27rem minmax(0, 1fr); gap: 0 3.5rem; margin-top: var(--apart); }
   #flow { grid-area: flow; align-self: start; position: sticky; }
-  #offers { grid-area: offers; margin-top: .25rem; }
+  #offers { grid-area: offers; margin-top: .3125rem; }
   #asks { grid-area: asks; }
   #find { grid-area: find; }
   /* What is picked must not push the events out of sight. */
-  #pane { grid-area: pane; margin-top: 1.25rem; }
+  #pane { grid-area: pane; margin-top: var(--apart); }
   .picked #pane { max-height: 60dvh; margin-top: .625rem; padding-top: .625rem; overflow: auto; }
-  #find { margin-top: 1.25rem; }
-  #events, .raised #events { grid-area: events; position: static; display: block; height: auto; margin-top: 1.25rem; padding: 0; border: 0; box-shadow: none; }
+  #events, .raised #events { grid-area: events; position: static; display: block; height: auto; margin-top: var(--far); padding: 0; border: 0; box-shadow: none; }
   html:not(.raised) #happened .part { display: block; }
   #happened, .raised #happened { overflow: visible; }
   #raise { display: none; }
@@ -249,7 +276,7 @@ html:not(.raised) #happened .part { display: none; }
 #water .mark { font-size: 12px; font-weight: 600; }
 .group + .row { clear: both; }
 .group { padding: 0 0 .375rem var(--side); overflow-wrap: anywhere; }
-.row { padding: 0 .5rem 0 var(--side); border-radius: var(--round); font-size: var(--text); overflow-wrap: anywhere; }
+.row { padding: 0 0 0 var(--side); border-radius: var(--round); font-size: var(--text); overflow-wrap: anywhere; }
 .row.picked { padding-bottom: .625rem; background: var(--picked); }
 .head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .625rem; }
 .row .title { flex: 1 1 0; padding: .3125rem 0; border: 0; background: none; color: inherit; font: inherit; line-height: 22px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -297,7 +324,7 @@ summary { list-style: none; }
 summary::-webkit-details-marker { display: none; }
 
 /* What a promotion would change. */
-#choice { width: 100%; min-height: 44px; margin: .5rem 0; padding: 0 .75rem; border: 1px solid var(--line); border-radius: var(--round); background: var(--ground); color: inherit; font: inherit; }
+#choice { width: 100%; min-height: var(--press-height); margin: var(--beside) 0; padding: 0 .75rem; border: 1px solid var(--edge); border-radius: var(--round); background: var(--ground); color: inherit; font: inherit; }
 .answers dt { font-size: var(--small); color: var(--quiet); margin-top: .5rem; }
 .answers dd { margin: 0; font-size: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
 .look li { padding: .1875rem 0 .1875rem .75rem; border-left: 3px solid var(--water); margin-top: .25rem; font-size: var(--text); overflow-wrap: anywhere; }
@@ -378,4 +405,7 @@ body { font-variant-numeric: tabular-nums; }
 .member { display: grid; grid-template-columns: 1.375rem minmax(0, 1fr); column-gap: .375rem; align-items: baseline; padding: .375rem 0; font-size: var(--text); }
 .piece.member > .dot { margin-left: 4.5px; }
 .piece.member > .title, .piece.member > .detail { grid-column: 2; margin: 0; }
-.elsewhere .title { color: var(--quiet); }
+.stack > details:not(.piece) > summary { margin-left: var(--indent); }
+.fold:is(:disabled, [aria-disabled=true]) { color: var(--quiet); cursor: default; }
+@media (max-width: 899px) { :root { --far: 1.75rem; } }
+@media (pointer: coarse) { :root { --press-height: 44px; } #list summary, .fold { min-height: 44px; } }

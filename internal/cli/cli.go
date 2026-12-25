@@ -34,16 +34,16 @@ func Main() {
 // exitCode distinguishes an unsuccessful result (1) from an error running
 // the command (2) and work that continues after the caller stops waiting (3).
 func exitCode(err error) int {
-	switch {
-	case err == nil, errors.Is(err, flag.ErrHelp):
+	if err == nil || errors.Is(err, flag.ErrHelp) {
 		return 0
-	case errors.Is(err, engine.ErrChecksFailed), errors.Is(err, engine.ErrReturned), errors.Is(err, engine.ErrRefused), errors.Is(err, engine.ErrAdapter):
-		return 1
-	case errors.Is(err, engine.ErrWaiting), errors.Is(err, engine.ErrChecking), errors.Is(err, engine.ErrPromoting):
-		return 3
-	default:
-		return 2
 	}
+	if _, ok := errors.AsType[engine.RejectionError](err); ok {
+		return 1
+	}
+	if _, ok := errors.AsType[engine.PendingError](err); ok {
+		return 3
+	}
+	return 2
 }
 
 type command struct {
@@ -66,7 +66,7 @@ func (c command) usage() string {
 		return c.help + ref
 	case "promote", "serve", "adapter":
 		return c.help + ref + local
-	case "status", "conflicts", "explain", "times", "events":
+	case "reconcile", "status", "conflicts", "explain", "times", "events":
 		return c.help + local
 	}
 	return c.help
@@ -170,6 +170,10 @@ var commands = []command{
       -with "mise exec --"               run each check through this command, which gives
                                          it the tools that the project asks for
 `, workCommand},
+	{"reconcile", `  trib reconcile [-ref main] [-json] [branch ...]
+                                         refresh the queue and show local tips and their
+                                         pending ancestors. Defaults to the current branch.
+`, reconcileCommand},
 	{"status", `  trib status [-ref main] [-json]        show each stage's tag, what's missing,
                                          what is being checked, what is waiting and
                                          what is being worked on

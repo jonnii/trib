@@ -232,14 +232,6 @@ func (l *pageLink) tell() {
 	}
 }
 
-func (l *pageLink) request(ctx context.Context, method, path string) (*http.Request, error) {
-	req, err := http.NewRequestWithContext(ctx, method, l.base+path, nil)
-	if err == nil {
-		req.SetBasicAuth("trib-watch", l.password)
-	}
-	return req, err
-}
-
 // start talks with the page until ctx is cancelled. The returned function waits for the end.
 func (l *pageLink) start(ctx context.Context) (wait func()) {
 	if l == nil {

@@ -22,7 +22,6 @@ type observer struct {
 	mu     sync.Mutex
 	known  *knownWork
 	looked string // the refs it last looked at
-	said   string // the last problem, so that it is only mentioned once
 }
 
 // knownWork is what events say about the refs they come from.
@@ -78,27 +77,10 @@ func (t *Trib) startObserving(ctx context.Context, branch string, every time.Dur
 	if o.page != nil {
 		nudged = o.page.seen
 	}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for {
-			problem := ""
-			if err := o.look(ctx, every); err != nil {
-				problem = err.Error()
-			}
-			if problem != "" && problem != o.said && ctx.Err() == nil {
-				fmt.Fprintf(o.out, "can't tell what happened: %s\n", problem)
-			}
-			o.said = problem
-			select {
-			case <-ctx.Done():
-				return
-			case <-nudged:
-			case <-time.After(every):
-			}
-		}
-	}()
-	return o, func() { <-done }
+	poll := pollLoop{every: every, wake: nudged, problem: "can't tell what happened"}
+	return o, poll.start(ctx, o.out, func(bool) (bool, error) {
+		return false, o.look(ctx, every)
+	})
 }
 
 // look writes down what is new. Watch does that before it acts on something, so that the
@@ -257,15 +239,12 @@ func (o *observer) arrived(from, to string) (events []Event, err error) {
 
 // changed says what happened on branches with work, going by what was on them before.
 func (o *observer) changed(before, handed map[string]string, head string, first bool) (events []Event, err error) {
-	tips, err := o.repo.tips(head)
+	scan, err := o.repo.scan(o.branch, head)
 	if err != nil {
 		return nil, err
 	}
-	requests, err := o.repo.requests(o.branch, head)
-	if err != nil {
-		return nil, err
-	}
-	u, err := o.repo.unlanded(o.branch, head, requests)
+	requests := scan.requests
+	u, err := o.repo.indexTips(o.branch, head, scan)
 	if err != nil {
 		return nil, err
 	}
@@ -274,8 +253,8 @@ func (o *observer) changed(before, handed map[string]string, head string, first 
 		asks[q.Branch+" "+q.SHA] = q
 	}
 	gone := maps.Clone(before)
-	for _, tip := range tips {
-		if tip.branch == o.branch {
+	for _, tip := range scan.tips {
+		if tip.of != "" || tip.branch == o.branch {
 			continue
 		}
 		delete(gone, tip.branch)

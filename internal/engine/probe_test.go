@@ -206,6 +206,7 @@ stages:
 func TestAFailureStopsSlowerChecks(t *testing.T) {
 	a, b := healing(t, quickAndSlow)
 	b.reverts, b.grace = false, 100*time.Millisecond
+	b.logger = serviceLogger(b.Trib.out, "watcher")
 	a.work("bad", "broken", "")
 	a.write("wait", "")
 	a.git("commit", "-q", "-m", "slow")
@@ -213,6 +214,9 @@ func TestAFailureStopsSlowerChecks(t *testing.T) {
 	stop := b.watch()
 	eventually(t, "it is handed back", func() bool { return a.request("bad").State == QueueStateReturned })
 	stop()
+	if logs := b.out.String(); !strings.Contains(logs, `"event":"check.canceled"`) || !strings.Contains(logs, `"failed_checks":["quick"]`) {
+		t.Errorf("missing cancellation cause in %s", logs)
+	}
 	if r := a.request("bad"); strings.Join(r.Checks, " ") != "quick" || !strings.Contains(r.Why, "trib stopped slow early") {
 		t.Errorf("returned = %+v", r)
 	}
@@ -294,4 +298,30 @@ func TestWorkIsNotBlamedForAnOutageThatJustEnded(t *testing.T) {
 	if !strings.Contains(b.out.String(), "tried again") {
 		t.Errorf("got:\n%s", b.out)
 	}
+}
+
+func TestAProbeGetsTheNextFreeWorker(t *testing.T) {
+	_, b := twoMachines(t)
+	p, _ := pooled(t, b)
+	head := b.git("rev-parse", "HEAD")
+	l := &lander{Trib: b.Trib, branch: "main", stage: "fast", probed: make(bell, 1)}
+	config, err := b.repo.config(head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage, err := config.Stage("fast")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks, err := b.planChecks(config, stage, head, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.startProbe(t.Context(), &probe{commit: head, check: checks[0]})
+	defer func() { l.dropProbes(); l.searches.wg.Wait() }()
+	eventually(t, "it waits, as urgent", func() bool {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return len(p.waiting) == 1 && p.waiting[0].job.Urgent
+	})
 }

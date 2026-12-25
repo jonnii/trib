@@ -47,13 +47,11 @@ func openRepo(dir string) (Repo, error) {
 }
 
 func (r Repo) commit(ref string) (string, error) {
-	if all, ok := r.refs(); ok {
-		// Git doesn't let a branch hold anything but a commit.
-		if name, id := all.Resolve(ref); name.IsBranch() {
+	// Verify object IDs directly (a tag may need peeling). The answer
+	// cache already remembers successful verification by object ID.
+	if !isID(ref) && !strings.ContainsAny(ref, "^~:") {
+		if name, id := r.resolve(ref); name.IsBranch() {
 			return id, nil
-		}
-		if isID(ref) && branchAt(all, ref) {
-			return ref, nil
 		}
 	}
 	return r.git(git.Revision(ref).VerifyCommit()...)

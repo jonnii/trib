@@ -32,7 +32,8 @@ const apart = group => group.every(p => p.state === "draft" && !p.pull);
 function brief(p) {
   if (p.madeWay || p.putFirst) return [p.mends, p.madeWay || p.putFirst, p.madeWay ? "" : p.trouble].filter(Boolean).join(" · ");
   if (p.mends) return [p.mends, p.trouble || p.why || (p.state === "draft" ? p.commits ? plural(p.commits) : "no commits yet" : "")].filter(Boolean).join(" · ");
-  if (p.state === "checking" && p.trouble) return p.failed ? `${p.trouble}, ruling out other causes` : p.trouble;
+  if (p.state === "aside") return `finding out why ${p.trouble}`;
+  if (p.state === "checking" && p.trouble) return p.trouble;
   if (p.restack) return "needs restacking";
   if (p.group && !p.trouble && !apart(p.group)) return [p.pull ? `#${p.pull.number}` : "", standing(p)].filter(Boolean).join(" · ");
   if (p.blockedBy) return `waits for ${p.blockedBy}`;
@@ -54,7 +55,7 @@ export function runLink(run, from) {
 
 function progress(p) {
   if (p.state === "closed") return p.handed ? "handed over, but doesn’t land" : "its branch is still there";
-  if (p.handed) return { back: `handed back ${age(since(p.at))} ago`, held: `held for ${age(since(p.at))}`, checking: p.failed ? `failed ${age(since(p.at))} ago` : `being checked for ${length(Math.max(1, Math.floor(since(p.at))))}`,
+  if (p.handed) return { back: `handed back ${age(since(p.at))} ago`, held: `held for ${age(since(p.at))}`, aside: `failed ${age(since(p.at))} ago`, checking: `being checked for ${length(Math.max(1, Math.floor(since(p.at))))}`,
     review: "lands once it is approved" }[p.state] ?? `waiting for ${age(since(p.at))}`;
   return [p.started ? `started ${age(since(p.started))} ago` : "", p.commits ? plural(p.commits) : "no commits yet",
     p.quiet || p.dormant ? `no activity for ${age(since(p.at))}` : p.commits || !p.started ? `last active ${age(since(p.at))} ago` : ""].filter(Boolean).join(" · ");
@@ -68,7 +69,7 @@ const approvalOf = stack => ({
 
 const sessionName = a => a.session ? `${a.name} · ${a.session}` : `${a.name} (session unknown)`;
 
-function line(p, here) {
+function line(p) {
   const note = brief(p), dot = el("i", `dot ${p.state}${p.dormant ? " dormant" : ""}${p.trouble ? " trouble" : ""}`);
   dot.setAttribute("aria-hidden", "true");
   const track = el("button", "fold", view.track === p.name ? "Stop following" : "Follow branch");
@@ -92,16 +93,28 @@ function line(p, here) {
     p.why ? el("p", "why", p.why) : null,
     p.next ? el("p", "detail", p.next) : null,
     p.output ? more(`output ${p.name}`, "Output", el("pre", "", p.output)) : null);
-  d.className = `piece${p.trouble ? " bad" : `${p.mends ? " hotfix" : ""}${p.first ? " first" : ""}`}${here && !here(p) ? " elsewhere" : ""}${view.me && personOf(p) === view.me ? " mine" : ""}`;
+  d.className = `piece${p.trouble ? " bad" : `${p.mends ? " hotfix" : ""}${p.first ? " first" : ""}`}${view.me && personOf(p) === view.me ? " mine" : ""}`;
   d.firstElementChild.append(dot, el("span", "title", p.title), el("span", "detail by", [p.author, note].filter(Boolean).join(" · ")), el("span", "time", age(since(p.at)).replace("under ", "<")));
   return d;
 }
 
-// stack draws the work that builds on each other as one, from its base up, wherever in the
-// river each piece is. Here says which ones are in the stretch that this is about.
-function stack(group, here) {
+const places = { draft: "in progress", back: "handed back", review: "to approve", held: "held", ready: "queued", aside: "set aside", checking: "being checked" };
+
+// elsewhere says where the rest of a stack is.
+export function elsewhere(rest) {
+  const counts = new Map();
+  for (const p of rest) counts.set(places[p.state], (counts.get(places[p.state]) ?? 0) + sizeOf([p]));
+  const n = sizeOf(rest), [[place]] = counts;
+  return `${n} more of this stack ${counts.size > 1 ? `: ${[...counts].map(([where, m]) => `${m} ${where}`).join(", ")}` : `${n > 1 ? "are" : "is"} ${place}`}`.replace(" :", ":");
+}
+
+// stack draws the work that builds on each other as one, from its base up. What of it isn't
+// listed here is in another stretch, so it is folded and doesn't count here.
+function stack(key, group, here) {
   const held = holder(group), why = apart(group) ? "not handed over" : held ? held.why : "on its way";
-  return el("section", "stack", el("h4", "", `Stack of ${sizeOf(group)}`, el("span", "detail", ` ${why}`)), ...group.flatMap(p => [...others(p).map(m => member(p, m)), line(p, here)]));
+  const draw = pieces => pieces.flatMap(p => [...others(p).map(m => member(p, m)), line(p)]), rest = group.filter(p => !here.includes(p));
+  return el("section", "stack", el("h4", "", `Stack of ${sizeOf(group)}`, el("span", "detail", ` ${why}`)), ...draw(group.filter(p => here.includes(p))),
+    rest.length ? more(`stack ${key} ${group[0].name}`, elsewhere(rest), ...draw(rest)) : null);
 }
 
 // member draws a pull request that lands as a part of other work.
@@ -111,19 +124,17 @@ function member(p, m) {
   return el("div", "piece member", dot, el("span", "title", m.title || m.branch), link);
 }
 
-// lines lists work, and the whole stack of what is in one. Seen has what is listed already.
-function lines(key, pieces, { first = atFirst, seen = new Set(), here = p => pieces.includes(p) } = {}) {
-  const parts = [];
+// lines lists exactly these pieces, and those of one stack together.
+function lines(key, pieces, first = atFirst) {
+  const parts = [], seen = new Set();
   let shown = 0, left = 0;
-  const all = pieces.filter(p => !seen.has(p));
-  for (const p of all) {
+  for (const p of pieces) {
     if (seen.has(p)) continue;
-    const group = p.group ?? [p], joined = p.group || p.stack;
-    for (const o of group) seen.add(o);
-    const part = joined ? stack(group, here) : line(p);
-    parts.push([part, shown >= first]);
-    if (shown >= first) left += p.group ? group.filter(here).length : 1;
-    shown += p.group ? group.filter(here).length : 1;
+    const group = p.group ?? [p], here = group.filter(o => pieces.includes(o));
+    for (const o of here) seen.add(o);
+    parts.push([p.group || p.stack ? stack(key, group, here) : line(p), shown >= first]);
+    if (shown >= first) left += here.length;
+    shown += here.length;
   }
   const rest = parts.filter(([, later]) => later).map(([part]) => part);
   return [...parts.filter(([, later]) => !later).map(([part]) => part), rest.length ? more(`rest ${key}`, `Show ${left} more`, ...rest) : null];
@@ -165,19 +176,17 @@ export function listStretch(data, stretch, pieces, by) {
   const left = stretch.key === "drafts" ? closed(pieces) : [];
   if (!of.length) return [title, none("Nothing here right now."), ...left];
   if (by) return [title, ...grouped(of, by)];
-  const whole = { seen: new Set(), here: p => of.includes(p) };
   if (stretch.key === "line") {
-    const alone = of.filter(p => p.state === "held" && !p.group?.some(o => o.state === "ready"));
+    const held = of.filter(p => p.state === "held");
     return [title, ...runsOf(data, pieces).runs.flatMap((r, i) => [
-      heading(["Next run", "The run after that"][i] ?? `Run ${i + 1}`, [r.note, r.pieces.length > 1 ? `${r.pieces.length} together` : ""].filter(Boolean).join(", ")), ...lines(`run ${i}`, r.pieces, whole)]),
-    // What is held may be listed already, with the stack that it is in.
-    ...(alone.length ? [heading("Held", "until something else happens"), ...lines("held", alone, whole)] : [])];
+      heading(["Next run", "The run after that"][i] ?? `Run ${i + 1}`, [r.note, r.pieces.length > 1 ? `${r.pieces.length} together` : ""].filter(Boolean).join(", ")), ...lines(`run ${i}`, r.pieces)]),
+    ...(held.length ? [heading("Held", "until something else happens"), ...lines("held", held)] : [])];
   }
   if (stretch.key === "drafts") {
     const asleep = of.filter(p => p.dormant), stacks = data.queue.stacks;
     const source = stacks && (stacks.error ? `can’t ask ${stacks.from} about stacks: ${stacks.error}` : `stacks from ${stacks.from}`);
-    return [title, source ? el("p", "detail", source) : null, ...lines("drafts", of.filter(p => !p.dormant), whole),
-      asleep.length ? more("dormant", `${asleep.length === 1 ? "1 branch" : `${asleep.length} branches`} with nothing new for over a day`, ...lines("asleep", asleep, { first: asleep.length, ...whole })) : null, ...left];
+    return [title, source ? el("p", "detail", source) : null, ...lines("drafts", of.filter(p => !p.dormant)),
+      asleep.length ? more("dormant", `${asleep.length === 1 ? "1 branch" : `${asleep.length} branches`} with nothing new for over a day`, ...lines("asleep", asleep, asleep.length)) : null, ...left];
   }
   const forge = data.queue.forge;
   const warning = stretch.key === "review" && forge?.error ? el("p", "why", `can’t ask ${forge.from}: ${forge.error}`) : null;
@@ -198,10 +207,9 @@ export function matcher(text) {
 // overview lists some of all work that is on its way, the closest to landing first. Asked is
 // the work that is listed under what needs a person.
 export function overview(upper, pieces, asked) {
-  const of = closedOf(pieces), seen = new Set();
+  const of = closedOf(pieces);
   if (view.by && pieces.length) return [el("h2", "", "Work"), ...grouped(pieces, view.by)];
-  // A stack is listed as a whole, so that it shows what belongs together.
-  const rest = upper.toReversed().map(s => [s, lines(s.key, s.pieces.filter(p => p.group || !asked.has(p)), { first: 3, seen }).filter(Boolean)]).filter(([, listed]) => listed.length);
+  const rest = upper.toReversed().map(s => [s, lines(s.key, s.pieces.filter(p => p.group || !asked.has(p)), 3).filter(Boolean)]).filter(([, listed]) => listed.length);
   if (!of.length && !rest.length) return [];
   return [el("h2", "", "Work"),
     ...rest.flatMap(([s, listed]) => [heading(s.name, s.note), ...listed]),

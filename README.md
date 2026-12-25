@@ -51,6 +51,7 @@ trib commit -m "Add a thing"   # check the staged files, then commit them
 trib land                      # hand over this branch to be merged into main
 trib run                       # check origin's main and move confidence/fast
 trib watch                     # keep doing that as new commits arrive
+trib reconcile                 # show this tip and outstanding requests below it
 trib status                    # show the tag, what is missing and what is running
 trib explain                   # show what is broken, and how to reproduce it
 trib events                    # show what happened, one line for each thing
@@ -264,6 +265,27 @@ helped by any of this, with or without `files`.
 The search for what broke skips commits that changed nothing the check gets to see. A
 stage with an `environment` ignores `files`.
 
+## Checks that hang
+
+A check that never ends would keep everything behind it from landing. So `trib watch` stops
+one in the first stage that takes three times as long as it usually does, but not before it
+had 5 minutes. That counts as a failure. It gets a second try, like all of them, for twice the
+usual time. The usual time is the middle one of the times it passed, so there is no limit until
+it has passed three times.
+
+You can set the limit, which then also counts in later stages and when you run checks yourself:
+
+```yaml
+checks:
+  test:
+    run: go test ./...
+    limit: 20m
+```
+
+What stops the check is the signal `QUIT` at first. Go and Java programs answer that with what
+each of their threads was doing, so the output usually shows where it hung. After 5 seconds
+the rest is killed.
+
 ## What a check gets from your shell
 
 Checks run with the environment of whoever starts them, so one can pass for you and fail
@@ -430,9 +452,19 @@ Work that is queued at the same time lands together, up to 32 branches on one ru
 the checks. Each still gets a merge of its own. If the checks fail, trib tries half of
 them, and so on until it has found the one to hand back. If the check that failed declares
 its files, only work that changes some of those can be to blame, or work that changes
-trib.yaml. The rest lands first, and doesn't wait for the search. When work fails often,
-trib tries fewer at once. The commits in between weren't checked by themselves: only the
+trib.yaml. The rest lands first, and doesn't wait for the search. After handing something back,
+trib tries half as many at once as had failed together. If one of those is bad too, it halves
+again, and each batch that lands doubles it. A stack isn't cut there if the rest of it comes
+next in line. The commits in between weren't checked by themselves: only the
 last merge carries the evidence.
+
+Keep building after submitting. When you finish, run `trib reconcile` to refresh the
+queue once and see the current branch's committed tip and outstanding requests in
+its history. Name local branches together, as in `trib reconcile base feature`, to
+include their tips even after they land. A tip marked `landed` is already in the
+target's history. An `unsubmitted` tip has no matching request on that branch.
+The command prints reasons and next steps for blocked work. It leaves local branches
+and files alone. Use `-json` for the same results as data.
 
 If the work conflicts or a check fails, it is handed back: `trib land` prints why
 and exits with status 1, and the rest goes ahead. Fix the branch and run
@@ -445,7 +477,14 @@ that a flaky one rarely does.
 Once a check has failed, nothing can land with it, so trib doesn't wait for the slow ones.
 The others get 10 more seconds, or as long as it took until then if that is more, so that
 you hear about whatever else fails as quickly. trib says which checks it stopped, since
-those may fail too.
+those may fail too. For work that is checked by itself, a check that
+usually takes under 30 seconds can go on for that long, if it is quicker than those that
+failed. If it fails too, it is the one that trib runs on main, and it says so sooner.
+
+The second try of work that failed by itself doesn't hold up the others. If the first one took
+more than half a minute, the work waits beside the line, even if somebody put it first, and
+what is behind it goes on. If the second try passes, the work is back in its place. It needs
+its checks once more if something else landed meanwhile.
 
 A [merge tool](ADAPTERS.md#merging) can settle some of the conflicts that git can't, before
 work is handed back for them. There is none unless `trib.yaml` names one.
@@ -920,8 +959,12 @@ production: running d5f8ce69, which passed
 
 Then deploy 5db743e8 to production in your usual way, or have trib do it (see below), and
 trib checks it there too.
-An environment running something that skipped the stage before it is reported, and
-isn't checked until that has passed.
+
+An environment can run a commit that hasn't passed the stage before yet, such as when
+staging deploys main right away and a slower stage comes before it. trib checks it there at
+once, and remembers a pass. `confidence/staging` only moves to that commit once it has passed
+the stage before too, even if staging runs something newer by then. A commit that the stage
+before skipped can't pass, and isn't checked.
 
 Checks run on the machine that runs `trib watch`, so they have to be able to reach
 the environment. A check that fails is tried again every 5 minutes, since an
@@ -1140,7 +1183,8 @@ The river shows all work, with a dot for each piece, so that it still fits on a 
 hundreds of them. The river is as wide as the work in it: first what nobody has handed over
 yet, then what is queued, in groups that land on the
 same run of the checks, and then what is being checked. Work that was handed back or that
-waits for an approval sits at the side.
+waits for an approval sits at the side. So does work whose checks failed while trib makes sure that
+nothing else is to blame, as "Set aside".
 
 What people put first is purple, at the left end of the queue, and work that made way for it says so.
 A branch whose pull request was closed isn't in the river any more, even if nobody deleted it.
@@ -1154,8 +1198,8 @@ with what has landed. A dashed one had nothing new for a day.
 
 Joined dots are a stack: each builds on the next, also where they are in different stretches.
 With more than a few of those, point at a dot or pick it to see the rest of its stack. The
-lists show a stack as one, from its base up, wherever each part of it is, and say what holds
-it up.
+lists show a stack as one, from its base up, and say what holds it up. Each stretch lists
+only the work that it counts, and says where the rest of the stack is; pick that to see it.
 
 Point at a dot to see what it is, whose and how old, and pick it for the rest. Pick a
 stretch to list what is in it, or search for a title, an author or a folder to see where it

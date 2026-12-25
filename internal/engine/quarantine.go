@@ -106,20 +106,28 @@ func (l *lander) unverified(head string) (base string, suspects []string, err er
 		return "", nil, err
 	}
 	out, err := l.repo.git("log", "--first-parent", "--reverse",
-		"--format=%H %(trailers:key="+quarantineTrailer+",valueonly,separator=%x2C)", base+".."+head)
+		"--format=%H%x09%P%x09%(trailers:key="+quarantineTrailer+",valueonly,separator=%x2C)", base+".."+head)
 	if err != nil {
 		return "", nil, err
 	}
-	tagged := base
-	for line := range strings.Lines(out) {
-		commit, quarantined, _ := strings.Cut(strings.TrimSpace(line), " ")
-		if len(suspects) == 0 {
-			// The tag can be on a branch that was merged since.
-			if first, err := l.repo.commit(commit + "^1"); err != nil || base == tagged && first != tagged {
-				return "", nil, err
-			}
+	return quarantineRange(base, out)
+}
+
+// quarantineRange reads the first-parent log oldest first. A tag on a merged
+// side branch does not establish a safe rollback point on the main line.
+func quarantineRange(base, history string) (string, []string, error) {
+	var suspects []string
+	for line := range strings.Lines(history) {
+		commit, rest, _ := strings.Cut(line, "\t")
+		parents, trailers, ok := strings.Cut(rest, "\t")
+		first, _, _ := strings.Cut(parents, " ")
+		if !ok || commit == "" || first == "" {
+			return "", nil, fmt.Errorf("incomplete first-parent history at %q", commit)
 		}
-		if quarantined != "" {
+		if len(suspects) == 0 && first != base {
+			return "", nil, nil
+		}
+		if strings.TrimSpace(trailers) != "" {
 			base, suspects = commit, nil // it has files that passed, even if the tag isn't there yet
 			continue
 		}
@@ -263,9 +271,9 @@ func (l *lander) tend(ctx context.Context, head string) error {
 			return nil
 		}
 		side := newTrib(l.repo, apart(l.backend), l.out) // so that landing doesn't wait for it
-		side.live = l.live                               // it knows which checks can't be trusted
+		side.live, side.limits = l.live, l.limits        // it knows which checks can't be trusted
 		tr, items := &triage{done: make(chan struct{})}, f.undecided()
-		ctx, cancel := context.WithCancel(ctx)
+		ctx, cancel := context.WithCancel(l.lasting(ctx))
 		l.triage, l.stopTriage = tr, cancel
 		l.searches.wg.Go(func() {
 			defer close(tr.done)
@@ -428,6 +436,15 @@ func (t *Trib) tryAll(ctx context.Context, commit, stageName string, want func(p
 	if err != nil {
 		return nil, "", nil, err
 	}
+	if t.limits.times > 0 {
+		_, timings, err := t.repo.evidence(commit)
+		if err != nil {
+			return nil, "", nil, err
+		}
+		for i := range checks {
+			checks[i].typical = typicalDuration(checks[i].name, timings)
+		}
+	}
 	if want != nil {
 		checks = slices.DeleteFunc(checks, func(c plannedCheck) bool { return !want(c) })
 	}
@@ -445,6 +462,7 @@ func (t *Trib) tryAll(ctx context.Context, commit, stageName string, want func(p
 	wg.Wait()
 	for i, c := range checks {
 		if !results[i].Passed {
+			c.late = results[i].Late
 			failed = append(failed, c)
 			output += fmt.Sprintf("%s:\n%s\n", c.name, outputs[i].Bytes())
 		}

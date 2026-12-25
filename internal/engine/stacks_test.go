@@ -103,7 +103,11 @@ func (f *fixture) landed() string {
 
 // lander returns what lands one batch after another, as a watcher does that keeps running.
 func (f *fixture) lander() (round func()) {
-	l := &lander{Trib: newTrib(f.repo, f.backend, f.out), branch: "main"}
+	return f.landerWith(batchPolicy{})
+}
+
+func (f *fixture) landerWith(batch batchPolicy) (round func()) {
+	l := &lander{Trib: newTrib(f.repo, f.backend, f.out), branch: "main", batch: batch}
 	return func() {
 		f.t.Helper()
 		ref, _, err := l.sync(f.t.Context(), "main")
@@ -132,6 +136,32 @@ func TestAStackLandsFromTheBottomUp(t *testing.T) {
 	}
 	if n := strings.Count(b.out.String(), "landed 2 together (bottom, top)"); n != 1 {
 		t.Errorf("not in one run:\n%s", b.out)
+	}
+}
+
+// A failure before makes trib try less at once, but that doesn't take a stack apart.
+func TestASmallBatchTakesAWholeStack(t *testing.T) {
+	for name, first := range map[string]bool{"in line": false, "put first": true} {
+		t.Run(name, func(t *testing.T) {
+			a, b := twoMachines(t)
+			a.onTop("one", "origin/main", "1")
+			a.onTop("two", "one", "2")
+			a.onTop("three", "two", "3")
+			a.onTop("four", "three", "4")
+			for _, branch := range []string{"one", "two", "three", "four"} {
+				a.handOverBranch(branch)
+			}
+			a.onTop("other", "origin/main", "other")
+			a.handOver()
+			if first {
+				a.prioritize("four", Priority{By: "Ann"})
+			}
+			b.landerWith(batchPolicy{limit: 2})()
+			a.wantLanded("one two three four")
+			if !strings.Contains(b.out.String(), "landed 4 together") {
+				t.Errorf("not in one run:\n%s", b.out)
+			}
+		})
 	}
 }
 
@@ -451,7 +481,20 @@ func TestRewrittenParentRequiresRestackingWaitingChild(t *testing.T) {
 	if r := a.queued().Requests; len(r) != 1 || r[0].BlockedBy != "base" || !r[0].Restack || r[0].State != "held" {
 		t.Fatalf("waiting child = %+v", r)
 	}
+	a.git("switch", "-q", "-c", "next", "top")
+	out, err := a.saying(func() error { return a.Start(t.Context(), "main", "more work") })
+	if err != nil || strings.Contains(out, "handed back:") {
+		t.Fatalf("start: %v, %s", err, out)
+	}
+	wantAll(t, out, "restack needed on top", "from base", "run trib land again")
 	a.git("rebase", "--onto", "base", strings.TrimSpace(old), "top")
+	out, _ = a.saying(func() error {
+		a.tellCameBack(a.out, "main", "")
+		return nil
+	})
+	if strings.Contains(out, "restack needed") {
+		t.Fatalf("warning after restacking: %s", out)
+	}
 	a.git("push", "-q", "--force", "origin", "top")
 	b.mustTick()
 	a.wantLanded("base")

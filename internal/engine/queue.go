@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -20,9 +19,9 @@ const requestTrailer = "Trib-Land"
 // was and how long it waited.
 const landedTrailer = "Trib-Landed"
 
-var (
-	ErrReturned = errors.New("the work was handed back")
-	ErrWaiting  = errors.New("the work hasn't landed yet")
+const (
+	ErrReturned RejectionError = "the work was handed back"
+	ErrWaiting  PendingError   = "the work hasn't landed yet"
 )
 
 // Request is work that was handed over and hasn't landed.
@@ -248,11 +247,12 @@ func (t *Trib) queue(branch, head string) (*Queue, error) {
 // A waiting client needs the same order, verdicts and instructions as status,
 // but never displays past landings or a catalogue of unfinished branches.
 func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
-	requests, err := t.repo.requests(branch, head)
+	scan, err := t.repo.scan(branch, head)
 	if err != nil {
 		return nil, err
 	}
-	u, err := t.repo.unlanded(branch, head, requests)
+	requests := scan.requests
+	u, err := t.repo.indexTips(branch, head, scan)
 	if err != nil {
 		return nil, err
 	}

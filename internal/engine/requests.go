@@ -319,18 +319,33 @@ func (r Repo) emptyCommit(ctx context.Context, head, message string) (string, er
 	return r.commands().Input(ctx, message, "-c", "commit.gpgSign=false", "commit-tree", head+"^{tree}", "-p", head)
 }
 
+// Keep a scan together so the queue and its dependency graph use the
+// same tips, even if another fetch completes between the two reads.
+type queueScan struct {
+	tips     []tip
+	requests []Request
+	stale    []marker
+}
+
 // scan matches requests only to unmerged branch tips. A push or deletion
 // withdraws the request, even if no client was there to clear its ref.
-func (r Repo) scan(target, head string) (found []Request, stale []marker, err error) {
+func (r Repo) scan(target, head string) (queueScan, error) {
 	defer r.lockRefs()()
-	tips, err := r.tipsFor(target, head)
+	tips, err := r.tips(head)
 	if err != nil {
-		return nil, nil, err
+		return queueScan{}, err
 	}
 	markers, err := r.markers(target)
 	if err != nil {
-		return nil, nil, err
+		return queueScan{}, err
 	}
+	if !isHotfixBranch(target) {
+		tips, err = r.includeEarlier(target, head, tips, markers)
+		if err != nil {
+			return queueScan{}, err
+		}
+	}
+	var found []Request
 	used := map[string]bool{}
 	var hotfixes []Request
 	for _, tip := range tips {
@@ -341,7 +356,7 @@ func (r Repo) scan(target, head string) (found []Request, stale []marker, err er
 			}
 			fixes, err := r.missing(tip.sha, head)
 			if err != nil {
-				return nil, nil, err
+				return queueScan{}, err
 			}
 			if len(fixes) > 0 {
 				hotfixes = append(hotfixes, Request{SHA: tip.sha, Branch: tip.branch, Author: tip.author, email: tip.email, Time: tip.time,
@@ -365,12 +380,16 @@ func (r Repo) scan(target, head string) (found []Request, stale []marker, err er
 		}
 	}
 	slices.SortStableFunc(found, func(a, b Request) int { return a.Time.Compare(b.Time) })
-	return append(hotfixes, found...), slices.DeleteFunc(markers, func(m marker) bool { return used[m.ref] }), nil
+	return queueScan{
+		tips:     tips,
+		requests: append(hotfixes, found...),
+		stale:    slices.DeleteFunc(markers, func(m marker) bool { return used[m.ref] }),
+	}, nil
 }
 
 func (r Repo) requests(target, head string) ([]Request, error) {
-	found, _, err := r.scan(target, head)
-	return found, err
+	scan, err := r.scan(target, head)
+	return scan.requests, err
 }
 
 // Clean up withdrawn or independently merged work. A concurrent resubmission

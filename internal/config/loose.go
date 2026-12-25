@@ -18,6 +18,18 @@ var miseConfigs = []string{
 	"mise/config.toml", ".mise/config.toml", ".config/mise/config.toml", ".config/mise/mise.toml",
 }
 
+// ToolFiles lists the distinct files LooseTools may read from one tree.
+func ToolFiles() []string {
+	files := slices.Clone(miseConfigs)
+	for _, name := range miseConfigs {
+		lock := path.Join(path.Dir(name), "mise.lock")
+		if !slices.Contains(files, lock) {
+			files = append(files, lock)
+		}
+	}
+	return files
+}
+
 // LooseTools warns if machines may run different versions of the tools in a project's mise
 // configuration, or returns nothing. files reads a file of the project, and returns nothing
 // if it isn't there.

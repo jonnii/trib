@@ -338,7 +338,9 @@ func (w *workshop) get(ctx context.Context, sent *SentJob) error {
 	if has() {
 		return nil // another job was after the same one
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute) // the first time, that is everything
+	// If nobody waits for the job any more, this still goes on. Git leaves its locks behind
+	// when it is killed, and then no later fetch here could update those refs.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute) // the first time, that is everything
 	defer cancel()
 	// The password goes along in the environment, where checks that run as somebody else
 	// can't see it, and it isn't sent on to another address.
@@ -354,6 +356,10 @@ func (w *workshop) get(ctx context.Context, sent *SentJob) error {
 		"+"+own+"*:"+own+"*", "^"+own+"HEAD",
 		"+refs/tags/confidence/*:refs/tags/confidence/*",
 		"+refs/tags/env/*:refs/tags/env/*")
+	if err != nil && has() {
+		fmt.Fprintf(w.out, "got %s, but not all branches and tags: %v\n", short(sent.Job.Commit), err)
+		return nil
+	}
 	return err
 }
 

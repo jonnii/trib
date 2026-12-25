@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-var ErrChecksFailed = errors.New("checks failed")
+const ErrChecksFailed RejectionError = "checks failed"
 
 // failure is an ErrChecksFailed that says which checks, and what they printed.
 type failure struct {
@@ -22,20 +22,25 @@ type failure struct {
 	unfinished []string
 }
 
-func (f *failure) Error() string        { return ErrChecksFailed.Error() }
-func (f *failure) Is(target error) bool { return target == ErrChecksFailed }
+func (f *failure) Error() string { return ErrChecksFailed.Error() }
+func (f *failure) Unwrap() error { return ErrChecksFailed }
 
 // Trib ties a repository to a backend and somewhere to print.
 type Trib struct {
 	lookahead bool
-	grace     time.Duration // how long other checks of work go on after one failed, at least
-	together  int           // how many batches of work Watch tries at once
-	ahead     bool          // whether it tries the next one on top of those
-	repo      Repo
-	backend   Backend
-	out       io.Writer
-	logger    *slog.Logger
-	by        Makers // who runs this, for what it commits and hands over
+	limits    limits
+	patience  time.Duration // how long a run can take whose failure is made sure of right away
+	// stale are checks that failed and then passed from nothing, so that what earlier runs
+	// left may be why.
+	stale    map[string]bool
+	grace    time.Duration // how long other checks of work go on after one failed, at least
+	together int           // how many batches of work Watch tries at once
+	ahead    bool          // whether it tries the next one on top of those
+	repo     Repo
+	backend  Backend
+	out      io.Writer
+	logger   *slog.Logger
+	by       Makers // who runs this, for what it commits and hands over
 	// local keeps to this repository. Otherwise, a repository with an origin
 	// verifies origin's branch, and its tags are the ones that count.
 	local bool
@@ -77,7 +82,7 @@ func newTrib(repo Repo, backend Backend, out io.Writer) *Trib {
 	if !ok {
 		w = &lockedWriter{w: out}
 	}
-	return &Trib{grace: failGrace, repo: repo, inputs: &inputCache{}, backend: backend, out: w, logger: w.logger}
+	return &Trib{grace: failGrace, patience: waitsForSecond, limits: watchLimits, repo: repo, inputs: &inputCache{}, backend: backend, out: w, logger: w.logger}
 }
 
 // lockedWriter lets checks and searches print at the same time.
@@ -136,6 +141,7 @@ type plan struct {
 	tagged   string // the commit it leads to
 	pending  int    // commits from the tag to the target, or one for an unchecked rollback
 	rollback bool
+	early    bool // whether the stage before hasn't passed target yet, so this can't either
 	checks   []plannedCheck
 	timings  []Timing // from the evidence in history
 }
@@ -149,7 +155,10 @@ type plannedCheck struct {
 	note     string          // why it gets all files, if that isn't what trib.yaml says
 	evidence string          // commit holding passing evidence, or empty
 	keep     bool            // whether it may start from what earlier runs left
+	alone    bool            // whether it is for one piece of work, which its failure can be blamed on
 	once     bool            // whether to believe it if that fails
+	second   bool            // whether it runs to make sure that it fails
+	late     time.Duration   // when it was stopped, if it failed by going on for too long
 	kind     string          // the stage it is for
 	beside   bool            // whether it runs next to the landing, which goes first
 	turn     <-chan struct{} // if it isn't nil, nobody waits for it until that is closed
@@ -173,9 +182,12 @@ func (t *Trib) plan(ref, stageName string) (*plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	target, waiting, err := t.reached(config, stage, head)
+	target, waiting, early, err := t.reached(config, stage, head)
 	if err != nil {
 		return nil, err
+	}
+	if early {
+		return t.planEarly(target, waiting, config, stage)
 	}
 	if waiting != "" {
 		p := &plan{waiting: waiting, stage: stage}
@@ -185,13 +197,33 @@ func (t *Trib) plan(ref, stageName string) (*plan, error) {
 	return t.planCommit(target, config, stage)
 }
 
-func (t *Trib) planCommit(target string, config *Config, stage Stage) (*plan, error) {
+// place starts a plan with where a commit is from the stage's tag. Only an environment can
+// go back to one behind the tag.
+func (t *Trib) place(target string, stage Stage) (*plan, error) {
 	p := &plan{target: target, stage: stage}
 	var err error
-	if p.tagRaw, p.tagged, err = t.repo.tag(p.stage.Tag()); err != nil {
+	if p.tagRaw, p.tagged, err = t.repo.tag(stage.Tag()); err != nil {
 		return nil, err
 	}
 	if p.pending, err = t.repo.count(p.tagged, target); err != nil {
+		return nil, err
+	}
+	if stage.Environment != "" && p.pending == 0 && target != p.tagged {
+		past, err := t.repo.previousPasses(stage.Name)
+		if err != nil {
+			return nil, err
+		}
+		if !past[target] {
+			p.rollback = true
+			p.pending = 1
+		}
+	}
+	return p, nil
+}
+
+func (t *Trib) planCommit(target string, config *Config, stage Stage) (*plan, error) {
+	p, err := t.place(target, stage)
+	if err != nil {
 		return nil, err
 	}
 	found, timings, err := t.repo.evidence(target)
@@ -209,16 +241,6 @@ func (t *Trib) planCommit(target string, config *Config, stage Stage) (*plan, er
 			}
 		}
 		return p, err
-	}
-	if p.pending == 0 && target != p.tagged {
-		past, err := t.repo.previousPasses(stage.Name)
-		if err != nil {
-			return nil, err
-		}
-		if !past[target] {
-			p.rollback = true
-			p.pending = 1
-		}
 	}
 	if _, p.running, err = t.repo.tag(stage.EnvironmentTag()); err != nil {
 		return nil, err
@@ -262,6 +284,7 @@ func (t *Trib) planChecks(config *Config, stage Stage, commit string, found map[
 // Run verifies the newest commit that has reached a stage, running only the checks with no
 // evidence, and moves the stage's tag to it if they all pass.
 func (t *Trib) Run(ctx context.Context, branch, stageName string) error {
+	t.limits = limits{} // somebody is watching, and this machine may be slower
 	if remote, err := t.repo.hasRemote(); err == nil && remote && !t.local {
 		defer t.startRecording(ctx, branch)()
 	}
@@ -401,7 +424,7 @@ func (t *Trib) watchRound(ctx context.Context, queue *lander, ref string, shared
 
 // step verifies what has reached a stage, unless it failed already.
 func (t *Trib) step(ctx context.Context, branch, ref, stageName string, shared bool) (*plan, error) {
-	p, err := t.look(ctx, ref, stageName, shared)
+	p, err := t.look(ctx, branch, ref, stageName, shared)
 	if err != nil {
 		return p, err
 	}
@@ -443,7 +466,7 @@ func (t *Trib) reportOutcome(p *plan, err error, wait time.Duration) {
 }
 
 // look plans a stage, after asking its environment what is running if it has one.
-func (t *Trib) look(ctx context.Context, ref, stageName string, shared bool) (*plan, error) {
+func (t *Trib) look(ctx context.Context, branch, ref, stageName string, shared bool) (*plan, error) {
 	config, err := t.repo.config(ref)
 	if err != nil {
 		return nil, err
@@ -457,6 +480,9 @@ func (t *Trib) look(ctx context.Context, ref, stageName string, shared bool) (*p
 		fmt.Fprintln(t.out, saySkipped("this version of trib", config.Skipped))
 	}
 	if stage.Environment != "" {
+		if err := t.countEarly(ctx, branch, config, stage, shared); err != nil {
+			return nil, err
+		}
 		if err := t.observe(ctx, ref, stage, shared); err != nil {
 			return nil, err
 		}
@@ -469,7 +495,7 @@ func (t *Trib) next(ctx context.Context, branch, stageName string) (p *plan, sha
 	if err != nil {
 		return nil, false, err
 	}
-	p, err = t.look(ctx, ref, stageName, shared)
+	p, err = t.look(ctx, branch, ref, stageName, shared)
 	return p, shared, err
 }
 
@@ -518,26 +544,32 @@ func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) 
 		return err
 	}
 	t.live.mended(p.target)
+	if p.early {
+		t.live.passedEarly(p)
+		fmt.Fprintf(t.out, "%s passed %s early, which counts once the stage before passes it too\n", short(p.target), p.stage.Name)
+	} else if err := t.pass(ctx, branch, p, shared); err != nil {
+		return err
+	}
+	t.live.state("passed")
+	return nil
+}
+
+// pass records that a commit passed a stage, and moves its tag there unless that is ahead.
+func (t *Trib) pass(ctx context.Context, branch string, p *plan, shared bool) error {
 	if p.rollback {
 		if err := t.repo.recordRollback(ctx, p.stage, p.target, shared); err != nil {
 			return err
 		}
 		fmt.Fprintf(t.out, "%s passed %s, keeping %s at %s\n", short(p.target), p.stage.Name, p.stage.Tag(), short(p.tagged))
-		t.live.state("passed")
 		return nil
 	}
 	if shared {
-		if err := t.share(ctx, branch, p); err != nil {
-			return err
-		}
-		t.live.state("passed")
-		return nil
+		return t.share(ctx, branch, p)
 	}
 	if err := t.repo.advanceConfidence(ctx, p.stage, p.target, p.tagRaw, false); err != nil {
 		return err
 	}
 	fmt.Fprintf(t.out, "moved %s to %s\n", p.stage.Tag(), short(p.target))
-	t.live.state("passed")
 	return nil
 }
 

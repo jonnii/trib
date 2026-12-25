@@ -160,3 +160,27 @@ func packedRefs(data, filter string) iter.Seq2[string, string] {
 		}
 	}
 }
+
+// ResolveRef handles an exact ref or the worktree's HEAD. Leave shorthand,
+// symbolic chains and ambiguous missing names to the snapshot resolver.
+func (d Directories) ResolveRef(name string) (Ref, string) {
+	if name == "HEAD" {
+		data, err := os.ReadFile(filepath.Join(d.Worktree, "HEAD"))
+		if err != nil {
+			return "", ""
+		}
+		value := strings.TrimSpace(string(data))
+		if IsID(value) && d.fileRefs() {
+			return "HEAD", value
+		}
+		target, ok := strings.CutPrefix(value, "ref: ")
+		if !ok {
+			return "", ""
+		}
+		name = target
+	}
+	if id, ok := d.ReadRef(Ref(name)); ok && id != "" {
+		return Ref(name), id
+	}
+	return "", ""
+}

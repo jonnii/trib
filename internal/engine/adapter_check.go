@@ -15,7 +15,7 @@ import (
 )
 
 // ErrAdapter says that an adapter breaks a rule. What it was is in the output.
-var ErrAdapter = errors.New("the adapter doesn't keep to the contract in ADAPTERS.md")
+const ErrAdapter RejectionError = "the adapter doesn't keep to the contract in ADAPTERS.md"
 
 // adapterCheck puts an adapter to the test. It only asks questions that change nothing.
 type adapterCheck struct {

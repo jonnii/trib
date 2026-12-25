@@ -46,11 +46,13 @@ export function logOf(data, me) {
     else unknown.push({ ...is, note: `${s.name} ${e ? "isn’t known to run anything" : "has passed nothing yet"}` });
   });
   // Where each environment parts from the branch. Hotfixes on top of that come and go.
-  const homes = stages.filter(s => s.environment?.running).map(s => ({ name: s.name, at: baseOf(data, s) }));
+  const homes = stages.filter(s => s.environment?.running).map(s => ({ name: s.name, at: baseOf(data, s), same: data.commits.findIndex(c => c.sha === s.environment.same) }));
   const say = (i, labels) => {
     const here = homes.filter(h => labels.some(l => l.key === `stage ${h.name}`)).at(-1), next = here ? homes[homes.indexOf(here) + 1] : homes[0];
     if (!here && !labels.some(l => l.key === "main")) return labels.some(l => !l.next && l.key !== "main") ? "has passed from here down" : "";
-    const ahead = next && next.at > i ? `${next.at - i} ahead of ${next.name}` : "";
+    // Some commits change nothing there, such as one that brings a hotfix that it runs already.
+    const from = next && next.same >= 0 ? Math.min(next.same, next.at) : next?.at;
+    const ahead = from > i ? `${from - i} ahead of ${next.name}` : next?.at > i ? `nothing new for ${next.name}` : "";
     return ahead || (here ? next ? "runs this too" : "runs this and all below" : "");
   };
   const level = i => stages.findLastIndex(s => s.tagged && i >= s.behind);

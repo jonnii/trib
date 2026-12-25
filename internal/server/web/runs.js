@@ -89,3 +89,13 @@ export function noteOf(c) {
   const took = c.seconds ? `${c.state} in ${length(c.seconds)}` : c.state;
   return c.state === "passed" && c.failed ? `failed, then ${took}` : c.state === "running" && c.failed ? "failed, trying again" : took;
 }
+
+// aside returns what a text says about something besides its title and branch, or "" if it
+// doesn't name it.
+export function aside(text, title, branch = "") {
+  const at = text.indexOf(title);
+  if (at < 0) return "";
+  const before = text.slice(0, at).replace(/:?\s*$/, "").toLowerCase();
+  const after = text.slice(at + title.length).replace(branch ? ` (${branch})` : "", "").replace(/^[:,]?\s+/, "");
+  return [before, after].filter(Boolean).join(after.startsWith("as ") ? " " : ": ");
+}

@@ -41,6 +41,17 @@ type checkRun struct {
 // failGrace is that for work that is about to land.
 const failGrace = 10 * time.Second
 
+// quickCheck is how long a check can usually take to go on after that, and how long it then
+// gets. If it fails too, it is the one that trib compares with the branch.
+const quickCheck = 30 * time.Second
+
+// worthwhile says whether a check can still show sooner than those that failed whether work
+// is to blame.
+func (c plannedCheck) worthwhile(failed []plannedCheck) bool {
+	return c.alone && c.typical > 0 && c.typical <= quickCheck.Seconds() &&
+		!slices.ContainsFunc(failed, func(f plannedCheck) bool { return f.typical > 0 && f.typical <= c.typical })
+}
+
 // runLanding runs checks that decide whether work can land, which it can't if any fails.
 func (t *Trib) runLanding(ctx context.Context, commit string, checks []plannedCheck, note func(int, func(*CheckStatus))) ([]string, error) {
 	return checkRun{Trib: t, grace: t.grace}.execute(ctx, commit, checks, note)
@@ -56,21 +67,43 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 		printed  strings.Builder
 		trailers = make([]string, len(checks))
 		started  = time.Now()
-		cut      bool // the checks that still run are stopped
+		late     bool // the checks that still run are stopped, unless they are worthwhile
+		cut      = make([]bool, len(checks))
 		stopped  []string
 	)
 	whole := ctx
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	ctxs, stops := make([]context.Context, len(checks)), make([]func(), len(checks))
+	for i := range checks {
+		ctxs[i], stops[i] = context.WithCancel(ctx)
+	}
+	trim := func(all bool) { // needs the lock
+		for i, c := range checks {
+			if all || !c.worthwhile(failed) {
+				cut[i] = true
+				stops[i]()
+			}
+		}
+	}
 	hurry := func() { // needs the lock
+		if late {
+			trim(false)
+		}
 		if t.grace == 0 || len(failed) != 1 {
 			return
 		}
-		time.AfterFunc(max(t.grace, time.Since(started)), func() {
-			mu.Lock()
-			defer mu.Unlock()
-			cut = true
-			cancel()
+		later := func(d time.Duration, do func()) {
+			time.AfterFunc(d, func() {
+				mu.Lock()
+				defer mu.Unlock()
+				do()
+			})
+		}
+		later(max(t.grace, time.Since(started)), func() {
+			late = true
+			trim(false)
+			later(quickCheck, func() { trim(true) })
 		})
 	}
 	if note == nil {
@@ -140,6 +173,7 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 			queued = make(chan struct{})
 		}
 		wg.Go(func() {
+			ctx := ctxs[i]
 			// Wait before taking a local slot. A concurrent commit in another
 			// worktree may have passed since we read the history. Only a pass
 			// can replace our own run, and only under the usual trust rules.
@@ -147,7 +181,7 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 				lock, err := t.repo.claimCheck(ctx, c.key)
 				if err != nil {
 					mu.Lock()
-					if cut && whole.Err() == nil {
+					if cut[i] && whole.Err() == nil {
 						stopped = append(stopped, c.name)
 					} else {
 						errs = append(errs, fmt.Errorf("waiting for %s: %w", c.name, err))
@@ -172,7 +206,14 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 				logger = logger.With("job_commit", job.Commit)
 			}
 			job.Turn = turn
-			job.Keep, job.Once, job.Forget = c.keep && !t.clean && !distrusted, c.once, distrusted
+			// To make sure of a failure, it has to happen without what earlier runs left.
+			job.Keep, job.Once, job.Forget = c.keep && !t.clean && !distrusted && !c.second, c.once, distrusted
+			mu.Lock()
+			if t.stale[c.name] && !c.second {
+				delete(t.stale, c.name)
+				job.Forget = true
+			}
+			mu.Unlock()
 			doubted := false
 			if t.onFailure != nil {
 				job.Doubt = func(output []byte, took time.Duration) {
@@ -201,9 +242,13 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 			}
 			mu.Lock()
 			defer mu.Unlock()
-			if err != nil && cut && whole.Err() == nil {
+			if err != nil && cut[i] && whole.Err() == nil {
 				stopped = append(stopped, c.name)
-				fmt.Fprintf(t.out, "  stop  %-12s because %s failed\n", c.name, strings.Join(names(failed), ", "))
+				if logger != nil {
+					logger.Info("Stopped after another check failed", "event", "check.canceled", "failed_checks", names(failed))
+				} else {
+					fmt.Fprintf(t.out, "  stop  %-12s because %s failed\n", c.name, strings.Join(names(failed), ", "))
+				}
 				note(i, func(s *CheckStatus) { s.State, s.Started = CheckStateWaiting, nil })
 				return
 			}
@@ -218,6 +263,10 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 				errs = append(errs, fmt.Errorf("%s: %w", c.name, err))
 				note(i, func(s *CheckStatus) { s.State, s.Started = CheckStateWaiting, nil })
 				return
+			}
+			if res.Late > 0 {
+				c.late = res.Late
+				fmt.Fprintf(&output, "%s\n", c.cutOff())
 			}
 			word, state := "pass", CheckStatePassed
 			if !res.Passed {
@@ -267,6 +316,12 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 			before := t.history.failed[c.key]
 			if before.count > 0 {
 				t.live.flaked(t.flake(c, commit, before))
+			}
+			if c.second && c.keep && !t.clean {
+				if t.stale == nil {
+					t.stale = map[string]bool{}
+				}
+				t.stale[c.name] = true
 			}
 			t.history.recordPass(c.key, res.Run)
 			trailers[i] = afterFailures(trailer(c.name, c.key, res.Run), before.count)
