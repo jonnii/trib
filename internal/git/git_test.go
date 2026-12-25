@@ -84,3 +84,39 @@ func TestRemoteRefs(t *testing.T) {
 		t.Fatal("missing remote treated as a changed tip")
 	}
 }
+
+func TestTreeFilesPackedAndMissing(t *testing.T) {
+	ctx := t.Context()
+	r := Repository{Dir: t.TempDir()}
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := r.Run(ctx, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	run("init", "-qb", "main")
+	if err := os.Mkdir(filepath.Join(r.Dir, "nested"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"empty": "", "nested/a b": "a\x00b\n\n", "last": "end\n"}
+	for path, data := range want {
+		if err := os.WriteFile(filepath.Join(r.Dir, path), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("add", ".")
+	run("-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgSign=false", "commit", "-qm", "files")
+	tree := run("rev-parse", "HEAD^{tree}")
+	run("repack", "-adq")
+	runs := 0
+	r.Exec = func(cmd *exec.Cmd) error {
+		runs++
+		return cmd.Run()
+	}
+	got, err := r.TreeFiles(ctx, tree, []string{"empty", "missing", "nested", "nested/a b", "last"})
+	if err != nil || !maps.Equal(got, want) || runs != 1 {
+		t.Fatalf("files = %q, err = %v, Git calls = %d", got, err, runs)
+	}
+}
