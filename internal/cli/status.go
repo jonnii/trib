@@ -60,8 +60,8 @@ func writeStuck(out io.Writer, dials []engine.Dial) {
 			said = "nothing has landed or was handed back for " + took + ", though work is in line"
 		case engine.DialReady:
 			said = "work has landed for " + took + " without a new version ready to promote"
-		default:
-			continue
+		case engine.DialWait, engine.DialChecks, engine.DialFirst:
+			continue // slow, but not stuck
 		}
 		if d.Why != "" {
 			said += ". " + d.Why
