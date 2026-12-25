@@ -11,8 +11,16 @@ import (
 	"github.com/jonnii/trib/internal/protocol"
 )
 
+// HotfixOptions says how to hand a hotfix over.
+type HotfixOptions struct {
+	Title   string
+	Answers []string // to what the stage asks, in that order
+	Wait    WaitOptions
+}
+
 // LandHotfix is Land for work that goes on top of what a stage's environment runs.
-func (t *Trib) LandHotfix(ctx context.Context, main, stage, title string, wait WaitOptions) error {
+func (t *Trib) LandHotfix(ctx context.Context, main, stage string, opts HotfixOptions) error {
+	wait := opts.Wait
 	branch, err := t.repo.commands().CurrentBranch(ctx)
 	if err != nil || branch == main {
 		return fmt.Errorf("a hotfix needs a branch of its own; make one with trib hotfix %s fix/something", stage)
@@ -44,11 +52,31 @@ func (t *Trib) LandHotfix(ctx context.Context, main, stage, title string, wait W
 	if len(skipped) > 0 && why == "" {
 		return fmt.Errorf("this skips %s and doesn't say why; add a trailer %s: with the reason", strings.Join(skipped, ", "), reasonTrailer)
 	}
+	rules, err := t.repo.hotfixRules(ref, stage, base)
+	if err != nil {
+		return err
+	}
+	if why := rules.refuses(skipped); why != "" {
+		return errors.New("this can't become a hotfix: " + why)
+	}
 	target := hotfixBranch(stage)
+	var trailers []string
+	fresh := false
+	if landed, err := t.repo.contains(base, head); err != nil {
+		return err
+	} else if !landed {
+		var a *Attestation
+		if a, fresh, err = t.attest(target, branch, head, stage, rules.asks, opts.Answers); err != nil {
+			return err
+		}
+		for _, line := range a.trailers() {
+			trailers = append(trailers, line+"\n")
+		}
+	}
 	request, err := t.submit(ctx, submission{
 		Head: git.CommitID(head), Base: git.Revision(base),
-		Branch: git.BranchName(branch), Target: git.BranchName(target), Title: title,
-	})
+		Branch: git.BranchName(branch), Target: git.BranchName(target), Title: opts.Title, Anew: fresh,
+	}, trailers...)
 	if err != nil {
 		return err
 	}
@@ -111,6 +139,18 @@ func (t *Trib) StartHotfix(ctx context.Context, main, name, branch string) (base
 		return "", false, err
 	}
 	return base, running != base, nil
+}
+
+// HotfixNeeds says what the next hotfix of a stage has to have, for whoever makes one: the
+// checks, if the stage has its own rules for that, and the questions to answer.
+func (t *Trib) HotfixNeeds(main, stage, base string) (checks, questions []string, err error) {
+	rules, err := t.repo.hotfixRules(t.Here(main), stage, base)
+	if rules.limited {
+		for _, use := range rules.uses {
+			checks = append(checks, use.String())
+		}
+	}
+	return checks, rules.asks, err
 }
 
 // HotfixStatus returns the commit to build on and the stage's hotfixes, if any.

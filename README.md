@@ -125,6 +125,31 @@ something else, or Ctrl-C, stops the checks. So does nobody asking for half an h
 If you don't want to run slow checks yourself, use plain `git commit`. The machine that
 lands your work then runs them.
 
+### Checks with parameters
+
+A check can take parameters, so that one check serves as a quick look in one place and a
+thorough one in another:
+
+```yaml
+checks:
+  soak:
+    run: ./soak --for "$budget"
+    with: {budget: 5m}
+stages:
+  - name: fast
+    checks: [test, { soak: { budget: 30s } }]
+  - name: soak
+    checks: [soak]
+```
+
+`with` lists all parameters and what they usually are. The command gets them as environment
+variables. A stage or the rules for [hotfixes](#hotfixes) can set others where they use the
+check, but only ones that `with` has, so a typo is an error.
+
+The parameters are part of the command that evidence is about. So a pass with `30s` never
+counts for `5m`, and neither does it the other way round, because trib can't know which of
+them says more.
+
 ## What stays between runs
 
 A check's checkout stays on the machine for its next run. trib changes only the
@@ -951,7 +976,7 @@ $ trib promote production
 `trib watch -land` lands it on `trib/hotfix/production`, a branch that it makes when the first
 hotfix comes. More hotfixes go on top of each other there. They need the checks of all
 stages before production, except for those of stages with an environment, such as staging,
-which never run a hotfix. An open pull request holds a hotfix like any other work.
+which never run a hotfix. You can [ask for less, or for more](#what-a-hotfix-needs). An open pull request holds a hotfix like any other work.
 `trib promote production` then proposes the newest hotfix, and a person still decides. The page
 lists it beside what is ready from main.
 
@@ -969,6 +994,8 @@ That puts `Trib-Skip` and `Trib-Skip-Reason` trailers in the commit, which you c
 by hand. They only count on the hotfix branch. trib runs the skipped checks once the hotfix has
 landed there, without holding it up, and `trib status` and `trib promote` say how they did.
 
+With workers, the checks of a hotfix get the next one that has room, before any other work.
+
 Main needs every hotfix too, or the next promotion would undo it:
 
 - trib merges each one into main as soon as it lands, first in the queue and with all of main's
@@ -984,6 +1011,43 @@ Main needs every hotfix too, or the next promotion would undo it:
 Once production runs a commit from main again, the hotfix branch is gone. Going back to what
 production ran before takes a hotfix away, and `trib promote` warns about that. `trib hotfix
 production` shows the hotfixes there are and whether main has them.
+
+#### What a hotfix needs
+
+A stage with an environment can have rules for its hotfixes:
+
+```yaml
+stages:
+  - name: production
+    environment: https://www.example.com/version
+    checks: [production-up]
+    hotfix:
+      checks: [fast, { soak: { budget: 1m } }]
+      attest:
+        - What is broken in production?
+        - How did you check that this fixes it?
+        - What could it break, and how would we undo it?
+```
+
+- `checks` names stages, single checks, or checks with other
+  [parameters](#checks-with-parameters). A hotfix waits only for those, and can't skip them.
+  The rest runs once it has landed, and gives way to other work. `trib promote` says how that
+  went. Without `checks`, a hotfix needs all of them, and can skip some as above.
+- `attest` has questions for whoever makes the hotfix, often an agent. `trib land -hotfix
+  production` lists them and doesn't go on without an answer to each:
+
+  ```
+  trib land -hotfix production -answer "Nobody can log in" -answer "Logged in with it" \
+    -answer "Only the login page. Go back to d5f8ce69"
+  ```
+
+  The answers are in the commit on the hotfix branch, with who gave them, and `trib promote`
+  shows them to whoever decides. They are somebody's word and no proof, so ask for checks as
+  well. New commits need new answers, and handing over the same ones again doesn't.
+
+The rules are those of the commit from main that production runs or that its hotfixes are on
+top of. So a hotfix can't change them for itself, and new rules count once a commit that has
+them is promoted.
 
 Hotfixes go through `trib watch`, so they need it to work. If that is what broke, deploy in your
 usual way.
@@ -1823,13 +1887,15 @@ Workers can take several minutes to start or run out of disk space during a chec
 Half of the simulations have a production, some with a staging in front of it. Somebody
 promotes what trib offers and now and then goes back, while others put hotfixes on top of
 what runs there. Some of those skip checks, are broken, or conflict with main, and then
-main needs them in another form. Deployments take a while and can fail.
+main needs them in another form. In half of those, hotfixes have rules of their own, and
+somebody has to answer for each. Deployments take a while and can fail.
 
 ```
 go test ./internal/engine -run '^TestCombinedSimulation$' -v    # six stack landing schedules
 go test ./internal/engine -run '^TestCombinedSimulation$' -sim.seed 3 # replay a conflicting push
 go test ./internal/engine -run TestSimulation -v                # a few, as part of the tests
 go test ./internal/engine -run TestSimulation -v -sim.for 10m   # as many as fit in 10 minutes
+go test ./internal/engine -run TestSimulation -v -sim.budget 1m # the same, but stop in the middle of one
 go test ./internal/engine -run TestSimulation -sim.seed 7       # one, and all that happened in it
 ```
 

@@ -257,7 +257,7 @@ func (t *Trib) handedBack(onto string, r Request, config *Config) Break {
 func brokenChecks(config *Config, names []string) (found []BrokenCheck) {
 	for _, name := range names {
 		if c, ok := config.Checks[name]; ok {
-			found = append(found, BrokenCheck{name, c.Run, c.Files, c.Env})
+			found = append(found, BrokenCheck{name, c.Script(), c.Files, c.Env})
 		}
 	}
 	return found

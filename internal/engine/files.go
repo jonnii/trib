@@ -69,7 +69,7 @@ func (t *Trib) checkInput(c plannedCheck, commit string, checkout bool) (input, 
 
 // jobFor keeps clean and incremental runs on the same check and worker lane.
 func (c plannedCheck) jobFor(commit string) Job {
-	return Job{Check: CheckName(c.name), Command: c.Run, Commit: commit, Env: c.Env, Kind: StageName(c.kind), Rank: c.rank}
+	return Job{Check: CheckName(c.name), Command: c.Script(), Commit: commit, Env: c.Env, Kind: StageName(c.kind), Rank: c.rank}
 }
 
 // job prepares a check to run on a commit.

@@ -21,8 +21,11 @@ func hotfix(ctx context.Context, w io.Writer, t *engine.Trib, main, name, branch
 		if pending {
 			fmt.Fprint(out, " with the hotfixes that wait to go there")
 		}
-		fmt.Fprintf(out, "\nmend it there, then run\n  trib commit -m \"what it does\"\n  trib land -hotfix %s\n"+
-			"if there is no time for a check, skip it for now with trib commit -skip name -why \"the reason\"\n", name)
+		checks, questions, err := t.HotfixNeeds(main, name, base)
+		if err != nil {
+			return err
+		}
+		writeHotfixNeeds(out, name, checks, questions)
 	} else {
 		base, line, err := t.HotfixStatus(ctx, main, name)
 		if err != nil {
@@ -31,6 +34,25 @@ func hotfix(ctx context.Context, w io.Writer, t *engine.Trib, main, name, branch
 		writeHotfixStatus(out, name, base, line)
 	}
 	return out.Flush()
+}
+
+func writeHotfixNeeds(out io.Writer, name string, checks, questions []string) {
+	fmt.Fprintf(out, "\nmend it there, then run\n  trib commit -m \"what it does\"\n  trib land -hotfix %s", name)
+	for i := range questions {
+		fmt.Fprintf(out, " -answer \"%d ...\"", i+1)
+	}
+	fmt.Fprintln(out)
+	if len(questions) > 0 {
+		fmt.Fprintln(out, "with an answer to each of these, in that order:")
+		for i, question := range questions {
+			fmt.Fprintf(out, "  %d. %s\n", i+1, question)
+		}
+	}
+	if len(checks) > 0 {
+		fmt.Fprintf(out, "it lands once it passes %s; the other checks run after that\n", strings.Join(checks, ", "))
+	} else {
+		fmt.Fprintln(out, "if there is no time for a check, skip it for now with trib commit -skip name -why \"the reason\"")
+	}
 }
 
 func writeHotfixStatus(out io.Writer, name, base string, line *engine.HotfixLine) {
@@ -67,6 +89,13 @@ func writeHotfixes(out io.Writer, stage string, h *engine.HotfixLine) {
 		fmt.Fprintf(out, "  hotfix %s %s\n           it %s; %s\n", short(f.SHA), f.Title, where, has)
 		if len(f.Skipped) > 0 {
 			fmt.Fprintf(out, "           skipped %s: %s%s\n", strings.Join(f.Skipped, ", "), f.Why, f.SkippedResults())
+		} else if len(f.Later) > 0 {
+			fmt.Fprintf(out, "           didn't have to wait for %s%s\n", strings.Join(f.Later, ", "), f.SkippedResults())
+		}
+		if f.Attested != nil && !f.Live { // whoever decides needs them, and nobody later
+			for _, said := range f.Attested.Answers {
+				fmt.Fprintf(out, "           %s %s\n", said.Question, said.Answer)
+			}
 		}
 	}
 }

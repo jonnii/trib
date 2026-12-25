@@ -221,7 +221,7 @@ func (t *Trib) planChecks(config *Config, stage Stage, commit string, found map[
 	var checks []plannedCheck
 	rank := slices.IndexFunc(config.Stages, func(s Stage) bool { return s.Name == stage.Name })
 	for _, name := range stage.Checks {
-		c := plannedCheck{name: name, Check: config.Checks[name], keep: stage.Environment == "", kind: stage.Name, rank: rank, outside: stage.Environment != ""}
+		c := plannedCheck{name: name, Check: config.Used(stage, name), keep: stage.Environment == "", kind: stage.Name, rank: rank, outside: stage.Environment != ""}
 		if t.live.short(name, c.Check) {
 			c.all, c.note = true, "it needs files that it doesn't declare, so it got all of them"
 		}

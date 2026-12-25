@@ -72,6 +72,8 @@ type Request struct {
 	// skipped and why are about the checks that this goes without, if it is a hotfix itself.
 	skipped []string
 	why     string
+	// attested has the answers to what the stage of a hotfix asks.
+	attested *Attestation
 }
 
 // Landing is work that landed.

@@ -11,6 +11,9 @@ import (
 // hotfixes returns the hotfixes that a stage runs or that wait to go there, as far as the
 // commit from which they are counted has them. It returns nil if there are none.
 func (t *Trib) hotfixes(ref, stage, tip string) (line *HotfixLine, err error) {
+	if tip == "" {
+		return nil, nil // nobody has seen yet what runs there
+	}
 	base, own, err := t.repo.offLine(tip, ref)
 	if err != nil || base == "" || len(own) == 0 {
 		return nil, err
@@ -31,6 +34,9 @@ func (t *Trib) hotfixes(ref, stage, tip string) (line *HotfixLine, err error) {
 	for _, c := range commits {
 		fix := Hotfix{Commit: c}
 		if fix.Skipped, fix.Why, err = t.repo.skips(c.SHA); err != nil {
+			return nil, err
+		}
+		if fix.Later, fix.Attested, err = t.repo.hotfixTerms(ref, stage, c.SHA, fix.Skipped); err != nil {
 			return nil, err
 		}
 		if run := rep.run(c.SHA); run != nil {
@@ -104,7 +110,29 @@ func (t *Trib) hotfixLine(ref, stage string, q *Queue) (*HotfixLine, error) {
 	return line, nil
 }
 
-// SkippedResults says how the skipped checks did afterwards.
+// hotfixTerms says which checks a hotfix landed without because of the rules, and what
+// was answered for it.
+func (r Repo) hotfixTerms(ref, stage, commit string, skipped []string) (later []string, a *Attestation, err error) {
+	message, err := r.git("log", "-1", "--format=%B", commit)
+	if err != nil {
+		return nil, nil, err
+	}
+	a = readAttestation(message)
+	rules, err := r.hotfixRules(ref, stage, commit)
+	if err != nil || !rules.limited {
+		return nil, a, err
+	}
+	config, err := r.config(commit)
+	if err != nil {
+		return nil, a, nil // whoever wants to promote it hears of that
+	}
+	if later, err = rules.later(config, skipped); err != nil {
+		return nil, a, nil
+	}
+	return later, a, nil
+}
+
+// SkippedResults says how the checks that it landed without did afterwards.
 func (f Hotfix) SkippedResults() string {
 	by := map[CheckState][]string{}
 	for _, c := range f.Checks {
@@ -163,8 +191,15 @@ func (m *Manifest) lookAtHotfixes() {
 			m.Look = append(m.Look, "It takes away "+name+".")
 		case in && len(f.Skipped) > 0:
 			m.Look = append(m.Look, fmt.Sprintf("%s skipped %s: %s%s.", strings.ToUpper(name[:1])+name[1:], strings.Join(f.Skipped, ", "), f.Why, f.SkippedResults()))
+		case in && len(f.Later) > 0:
+			m.Look = append(m.Look, fmt.Sprintf("%s didn't have to wait for %s%s.", strings.ToUpper(name[:1])+name[1:], strings.Join(f.Later, ", "), f.SkippedResults()))
 		case !m.Hotfix && f.How == "matched":
 			m.Look = append(m.Look, fmt.Sprintf("Instead of %s, it has %s, which says that it takes its place.", name, short(f.In)))
+		}
+		if in && !m.Back && f.Attested != nil {
+			for _, said := range f.Attested.Answers {
+				m.Look = append(m.Look, fmt.Sprintf("%s Answer by %s, for %s: %s", said.Question, f.Attested.by(), short(f.SHA), said.Answer))
+			}
 		}
 	}
 }
