@@ -1,17 +1,15 @@
 /* What dials.js draws: all measures beside each other, and below them why some are off. */
 .dials { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); column-gap: var(--beside); }
 .dials > li { display: grid; }
-.dial { display: grid; grid-template: "name" auto "value" auto "gauge" auto / minmax(0, 1fr); align-content: start; row-gap: 2px; margin-left: -.25rem; padding: .25rem; border: 0; border-radius: var(--round); background: none; color: inherit; font: inherit; font-size: var(--text); line-height: 1.35; text-align: left; white-space: nowrap; cursor: pointer; }
-.dial:hover, .dial[aria-pressed=true] { background: var(--picked); }
+.dial { display: grid; grid-template: "name" auto "value" auto "gauge" auto / minmax(0, 1fr); align-content: start; row-gap: 2px; padding: .25rem 0; border: 0; border-radius: var(--round); background: none; color: inherit; font: inherit; font-size: var(--text); line-height: 1.35; text-align: left; white-space: nowrap; cursor: pointer; }
+.dial:hover, .dial[aria-pressed=true] { background: var(--picked); box-shadow: 0 0 0 .25rem var(--picked); }
 .dial > .name { grid-area: name; color: var(--quiet); font-size: var(--small); }
 .dial > .value { grid-area: value; font-weight: 600; }
 .dial > .chevron, .dial > .full { display: none; }
 .dial > .gauge { grid-area: gauge; }
 .dial.unmeasured > .value { color: var(--quiet); font-weight: 400; }
-.dial.bad > .value, .cause b { color: var(--bad); }
+.cause b { color: var(--ink); }
 .cause { margin-top: var(--near); color: var(--quiet); font-size: var(--small); overflow-wrap: anywhere; }
-.gauge { grid-area: gauge; }
-.dial > .detail { grid-area: why; margin-bottom: var(--near); overflow-wrap: anywhere; }
 .dial.bad > .name, .dial.bad > .value { font-weight: 600; }
 .dial.bad > .value { color: var(--bad); }
 .gauge { position: relative; height: 12px; }
@@ -23,7 +21,7 @@
 @container (max-width: 21rem) { .dials { column-gap: var(--near); } .dial > .value { font-size: var(--small); } }
 @container (min-width: 56rem) {
   .dials { column-gap: var(--apart); }
-  .dial { grid-template: "name chevron" auto "value value" auto "gauge gauge" auto / minmax(0, 1fr) auto; margin-left: -.5rem; padding: .375rem .5rem .5rem; }
+  .dial { grid-template: "name chevron" auto "value value" auto "gauge gauge" auto / minmax(0, 1fr) auto; padding: .375rem 0 .5rem; }
   .dial > .brief { display: none; }
   .dial > .full { display: block; }
   .dial > .name { color: inherit; }

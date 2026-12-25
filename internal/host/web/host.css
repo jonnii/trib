@@ -1,24 +1,24 @@
 main { padding-top: 1rem; }
 #projects > li { padding: 1rem 0; border-bottom: 1px solid var(--line); }
-#projects h2 { font-size: 1.125rem; overflow-wrap: anywhere; }
+#projects h2 { font-size: var(--head); overflow-wrap: anywhere; }
 #projects h2 a { text-decoration: none; }
 #projects h2 a:hover { text-decoration: underline; }
 #projects .bad { color: var(--bad); }
 #projects p { overflow-wrap: anywhere; white-space: pre-wrap; }
-#projects details { margin-top: .25rem; }
+#projects details { margin-top: var(--near); }
 #projects summary { min-height: 44px; display: flex; align-items: center; width: fit-content; color: var(--link); font-size: var(--small); cursor: pointer; }
-.setup { display: grid; gap: 1rem; padding-bottom: .5rem; }
+.setup { display: grid; gap: var(--around); padding-bottom: .5rem; }
 .setup h3 { font-size: var(--text); }
-.setup pre { margin: .5rem 0; padding: .75rem; overflow-x: auto; border-radius: var(--round); background: var(--picked); font: .8125rem/1.5 ui-monospace, monospace; white-space: pre; }
-.setup button, .plain { min-height: var(--press-height); padding: 0 .875rem; border: 1px solid var(--edge); border-radius: var(--round); background: none; color: var(--link); font: inherit; font-size: var(--small); cursor: pointer; }
+.setup pre { margin: var(--beside) 0; padding: .75rem; overflow-x: auto; border-radius: var(--round); background: var(--picked); font: var(--small)/1.5 ui-monospace, monospace; white-space: pre; }
+.setup button, .plain { min-height: var(--press-height); padding: 0 .75rem; border: 1px solid var(--edge); border-radius: var(--round); background: none; color: var(--link); font: inherit; font-size: var(--small); cursor: pointer; }
 .setup button:hover { background: var(--picked); }
 .setup .drop { color: var(--bad); }
-.setup .presses { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
+.setup .presses { display: flex; flex-wrap: wrap; gap: var(--beside); margin-top: var(--beside); }
 #add, #connect { padding-top: 1.5rem; }
-#add .presses, #connect .presses { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
+#add .presses, #connect .presses { display: flex; flex-wrap: wrap; gap: var(--beside); margin-top: var(--between); }
 #add label, #connect label { flex-basis: 100%; font-size: var(--small); }
-#connections { display: grid; gap: .75rem; margin-top: .75rem; }
+#connections { display: grid; gap: var(--between); margin-top: var(--between); }
 #connections .presses { margin: 0; }
-#connections p a { margin-right: .75rem; }
-.connect { display: grid; gap: 1rem; padding-top: 1rem; max-width: 40rem; }
+#connections p a { margin-right: var(--between); }
+.connect { display: grid; gap: var(--around); padding-top: 1rem; max-width: 40rem; }
 #add input, #connect input, #add select { flex: 1 1 16rem; min-height: var(--press-height); padding: 0 .75rem; border: 1px solid var(--edge); border-radius: var(--round); background: none; color: inherit; font: inherit; }

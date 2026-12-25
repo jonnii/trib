@@ -163,7 +163,7 @@ function notesOf(steps, now) {
   return [
     running.length || passed.length ? el("p", "detail", [running.length ? `${list(running)} running` : "", passed.length ? `${list(passed)} passed` : ""].filter(Boolean).join(", ")) : null,
     // What was handed back or failed says so itself.
-    failed.size && !isBad(now) ? el("p", "detail failure", [...failed].map(([name, times]) =>
+    failed.size && !isBad(now) ? el("p", "detail", [...failed].map(([name, times]) =>
       `${name} failed${times > 1 ? ` ${times} times` : ""}${["check-passed", "check-skipped"].includes(latest.get(name)) ? ", then passed" : latest.get(name) === "check-started" ? ", trying again" : ""}`).join(" · ")) : null];
 }
 
@@ -195,7 +195,7 @@ function runEntry(it) {
     m.setAttribute("aria-hidden", "true");
     return el("li", c.state, m, c.name, el("span", "detail", noteOf(c)));
   };
-  const work = w => el("li", "", el("p", "", w.title), el("p", `detail${w.how === "returned" ? " failure" : ""}`,
+  const work = w => el("li", "", el("p", "", w.title), el("p", "detail",
     [outcomeOf(w, run), w.by].filter(Boolean).join(" · "), w.how === "landed" ? [" · ", link(short(w.commit), `commit ${w.commit}`, `at ${run.id} ${w.commit}`)] : null),
     // One piece says its reason here, and what is about all of them is said once.
     w.why ? el("p", "why", w.why) : null);

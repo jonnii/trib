@@ -1,24 +1,24 @@
 /* What chart.js draws. */
-.chart { margin-top: 1.5rem; }
+.chart { --scale: 2.25rem; margin-top: var(--apart); container-type: inline-size; }
 .plot { position: relative; height: 13rem; border-bottom: 1px solid var(--line); }
 .plot > .rule { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--line); color: var(--quiet); font-size: var(--small); line-height: 1.25rem; }
 .plot > .rule { display: flex; align-items: flex-end; }
 /* The numbers of a scale stand beside what is drawn, not under it. */
-.chart:has(.rule) > :not(.columns) { margin-left: 2.25rem; }
-.plot:not(.columns) > .rule { left: -2.25rem; }
+.chart:has(.rule) > :not(.columns) { margin-left: var(--scale); }
+.plot:not(.columns) > .rule { left: calc(-1 * var(--scale)); }
 .plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.plot path { fill: none; stroke: var(--water); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.plot path { fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .spot { position: absolute; width: 7px; height: 7px; margin: 0 0 -3.5px -3.5px; border-radius: 50%; background: var(--hollow); opacity: .5; }
 .spot.odd { opacity: 1; background: var(--ink); }
-.peak { position: absolute; margin: 0 0 -.625rem .625rem; font-size: var(--small); line-height: 1.25rem; white-space: nowrap; }
-.peak.before { transform: translateX(-100%); margin-left: -.625rem; }
+.peak { position: absolute; margin: 0 0 -.625rem var(--beside); font-size: var(--small); line-height: 1.25rem; white-space: nowrap; }
+.peak.before { transform: translateX(-100%); margin-left: calc(-1 * var(--beside)); }
 .marks { position: relative; height: 1.5rem; color: var(--quiet); font-size: var(--small); line-height: 1.5rem; }
 .marks:not(.columns) span { position: absolute; white-space: nowrap; }
-.columns { display: flex; gap: 0; padding-left: 2.25rem; }
-.columns > :is(.column, span:not(.rule)) { flex: 0 1 4rem; text-align: center; }
-.columns > .apart { margin-left: 1.25rem; }
+.columns { display: flex; gap: 0; padding-left: var(--scale); }
+.columns > :is(.column, span:not(.rule)) { flex: 0 1 6rem; text-align: center; }
+.columns > .apart { margin-left: var(--apart); }
 /* Over the rules, which would run through the numbers. */
-.column { position: relative; display: flex; flex-direction: column-reverse; gap: 2px; padding: 0 min(15%, .5rem); }
+.column { position: relative; display: flex; flex-direction: column-reverse; gap: 2px; padding: 0 clamp(2px, 1.5cqw, .75rem); }
 .column b { align-self: center; background: var(--ground); white-space: nowrap; font-size: var(--small); line-height: 1.25rem; }
 .column .share:nth-last-child(2) { border-radius: 4px 4px 0 0; }
 .share { display: block; flex: none; background: var(--hollow); }
@@ -26,19 +26,19 @@
 .share.again, .key .again { background: var(--bad); }
 .share.approval, .key .approval { background: var(--ink); }
 .share.ran, .key .ran { background: var(--new); }
-.share.kept, .key .kept { background: var(--water); }
+.share.kept, .key .kept { background: var(--ink); }
 .chart.small { margin-top: var(--near); }
 .small .plot { height: 2.75rem; margin: 4px 4px 0; }
 .small .spot { width: 6px; height: 6px; margin: 0 0 -3px -3px; }
 .small path { stroke-width: 2; }
 .strip { display: flex; gap: 2px; height: 8px; margin-top: var(--near); }
 .strip .share { flex: 0 1 auto; min-width: 3px; border-radius: 3px; }
-.key { display: flex; flex-wrap: wrap; gap: var(--near) 1rem; margin-top: .75rem; color: var(--quiet); font-size: var(--small); }
-.key span { display: flex; align-items: center; gap: .375rem; }
+.key { display: flex; flex-wrap: wrap; gap: var(--near) var(--around); margin-top: var(--between); color: var(--quiet); font-size: var(--small); }
+.key span { display: flex; align-items: center; gap: var(--near); }
 .key i { width: 10px; height: 10px; border-radius: 50%; background: var(--hollow); }
-.key .usual { width: 14px; height: 2.5px; border-radius: 0; background: var(--water); }
+.key .usual { width: 14px; height: 2.5px; border-radius: 0; background: var(--ink); }
 .key .odd { background: var(--ink); }
-.measure { display: flex; justify-content: space-between; align-items: baseline; gap: .75rem; font-size: var(--text); }
+.measure { display: flex; justify-content: space-between; align-items: baseline; gap: var(--between); font-size: var(--text); }
 .measure > :first-child { overflow-wrap: anywhere; }
 .measure > :last-child { flex: none; }
 .measures > li { padding: var(--beside) 0; }

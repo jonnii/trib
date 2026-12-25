@@ -260,7 +260,7 @@ function repairs(gate, at, facts, incidents) {
     if (!broke || broke.i <= fixed.i) continue;
     for (const f of facts.slice(fixed.i + 1, broke.i + 1)) if (!f.lane) Object.assign(f, { special: true, water: "bad" });
     if (o.culprit) {
-      Object.assign(broke, { mark: "×", bad: true });
+      broke.mark = "×";
       broke.meta.push(`broke ${list(o.checks)}`);
     }
     const who = o.reverted ? "trib took out the cause" : `${fixed.commit.author} fixed it`;

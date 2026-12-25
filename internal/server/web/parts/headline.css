@@ -1,4 +1,4 @@
 /* What headline.js draws under a title. */
-.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .375rem .75rem; margin: .75rem 0 0; font-size: var(--text); max-width: 60ch; }
+.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--near) var(--between); margin: var(--between) 0 0; font-size: var(--text); max-width: 60ch; }
 .facts dt { color: var(--quiet); }
 .facts dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
