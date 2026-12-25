@@ -1073,7 +1073,9 @@ has also landed work:
 ```
 
 Its checks run at once. Until it has landed work that it had to check, `trib status` says that
-the stage waits for that. Work that came with all of its evidence doesn't count, and neither do
+the stage waits for that. The stage fails if work is in line there and nothing lands or is handed
+back for 15 minutes, or three times what the checks usually take if that is longer. It doesn't
+while the [line is stopped](#when-the-environment-breaks) or the branch itself is broken. Work that came with all of its evidence doesn't count, and neither do
 checks that the version before it finished. Each merge says which version made it and how many
 checks that ran, as `trib=` and `checked=` in its `Trib-Landed` trailer. For that, trib has to
 know its own commit: set `TRIB_VERSION`, or build it from a clone.

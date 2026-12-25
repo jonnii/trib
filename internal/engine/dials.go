@@ -360,6 +360,9 @@ func most(usual time.Duration) time.Duration {
 	return max(usual*3/2, usual+time.Minute)
 }
 
+// landingLimit is how long nothing may land while work waits, by how long the checks take.
+func landingLimit(checks time.Duration) time.Duration { return max(quietLimit, 3*checks) }
+
 // waiting returns how long the work that was in line at t had waited, longest first.
 func (f *flow) waiting(t time.Time) (some []time.Duration) {
 	for _, w := range f.work {
@@ -462,7 +465,7 @@ func (f *flow) dials(now time.Time, versions bool, n normal) []Dial {
 	usualChecks, toLand := n.slowest(), n.toLand()
 
 	quiet := f.quiet(now)
-	landing := Dial{Name: DialLanding, Value: seconds(quiet), Limit: max(quietLimit, 3*usualChecks).Seconds()}
+	landing := Dial{Name: DialLanding, Value: seconds(quiet), Limit: landingLimit(usualChecks).Seconds()}
 	if landing.Off = quiet.Seconds() > landing.Limit; landing.Off {
 		since := now.Add(-quiet)
 		landing.Since, landing.Why = &since, f.whyQuiet(since, now)

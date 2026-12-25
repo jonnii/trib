@@ -75,6 +75,7 @@ type runState struct {
 	retry    verificationRetry
 	history  checkHistory
 	searches searches
+	judged   time.Time // when it last looked whether a version that has to land work should have
 	reading  struct {
 		mu  sync.Mutex
 		log *eventLog
@@ -163,6 +164,7 @@ type plan struct {
 	rollback bool
 	early    bool   // whether something else has to happen before target can pass
 	lacks    string // what that is
+	landing  string // what the environment runs, if only landing work is left for it to do
 	checks   []plannedCheck
 	timings  []Timing // from the evidence in history
 }
@@ -452,6 +454,9 @@ func (t *Trib) step(ctx context.Context, branch, ref, stageName string, shared b
 	if p.pending == 0 {
 		if p.waiting == "" {
 			t.live.mended(p.tagged) // someone else verified it, or took it back
+		}
+		if p.landing != "" {
+			return p, t.judgeLanding(branch, ref, p, time.Now())
 		}
 		return p, nil
 	}

@@ -69,7 +69,11 @@ func (t *Trib) planEarly(running, lacks string, config *Config, stage Stage) (*p
 		waiting = fmt.Sprintf("it is running %s, which passed here but hasn't %s", short(running), lacks)
 	}
 	if done || p.pending == 0 {
-		return &plan{waiting: waiting, stage: stage, tagRaw: p.tagRaw, tagged: p.tagged}, nil
+		wait := &plan{waiting: waiting, stage: stage, tagRaw: p.tagRaw, tagged: p.tagged}
+		if done && lacks == lacksLanding {
+			wait.landing = running
+		}
+		return wait, nil
 	}
 	return p, nil
 }

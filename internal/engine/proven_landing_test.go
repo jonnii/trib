@@ -3,6 +3,7 @@ package engine
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -113,4 +114,74 @@ func TestPromotingWhatHasNotLandedWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantAll(t, a.out.String(), "it hasn't passed there yet", "hasn't landed work")
+}
+
+func TestFailsIfItLandsNothing(t *testing.T) {
+	a, b, _, version := withTrib(t)
+	b.earlyRun("production")
+	a.work("feature", "feature", "x")
+	a.handOver()
+
+	// judge looks as a watcher that has just started would, some time from now.
+	judge := func(from *Trib, after time.Duration) {
+		t.Helper()
+		w := newTrib(from.repo, from.backend, from.out)
+		stop := w.startReporting(t.Context())
+		defer stop()
+		ref, _, err := w.sync(t.Context(), "main")
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := w.look(t.Context(), "main", ref, "production", true)
+		if err != nil || p.landing != version {
+			t.Fatalf("plan = %+v, %v", p, err)
+		}
+		if err := w.judgeLanding("main", ref, p, time.Now().Add(after)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	judge(b.Trib, 10*time.Minute)
+	if s := a.stage("production"); s.State != StageStateWaiting {
+		t.Fatalf("too soon: %+v", s)
+	}
+	for range 2 { // a restart doesn't change that
+		judge(b.Trib, 20*time.Minute)
+		s := a.stage("production")
+		if s.State != StageStateFailed || !slices.ContainsFunc(s.Checks, func(c CheckStatus) bool { return c.Name == landingCheck && c.State == CheckStateFailed }) {
+			t.Fatalf("production: %+v", s)
+		}
+		if len(s.Outages) != 1 || !strings.Contains(s.Outages[0].Output, "work has been in line for 20m0s") {
+			t.Errorf("outages: %+v", s.Outages)
+		}
+	}
+
+	// Work that is gone says nothing about the version.
+	a.git("push", "-q", "origin", ":feature")
+	judge(b.Trib, 30*time.Minute)
+	if s := a.stage("production"); s.State != StageStateWaiting || s.Outages[0].Ended == nil {
+		t.Errorf("with nothing in line: %+v", s)
+	}
+}
+
+// What had waited before a version came isn't its fault.
+func TestWhatWaitedForAnotherVersion(t *testing.T) {
+	a, b, production, _ := withTrib(t)
+	a.work("feature", "feature", "x")
+	a.handOver()
+	b.earlyRun("production")
+	head := a.git("rev-parse", "origin/main")
+	config, err := b.repo.config(head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage, err := config.Stage("production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Add(20 * time.Minute)
+	for version, late := range map[string]bool{production.running.Load().(string): true, strings.Repeat("b", 40): false} {
+		if why, err := b.landsNothing("main", head, stage, version, now); err != nil || (why != "") != late {
+			t.Errorf("%s: %q, %v", short(version), why, err)
+		}
+	}
 }
