@@ -58,6 +58,9 @@ type lander struct {
 
 	tidied  time.Time         // when it last looked for landed branches to delete
 	refused map[string]string // branches that the remote doesn't let it delete, and where they are
+
+	first   map[string]First    // the branches that go before the others
+	clashes map[string][]string // where two pieces of work conflict, by both
 }
 
 // next lands the oldest work in the queue, or hands it back. It reports whether
@@ -160,7 +163,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		return false, err
 	}
 	l.forgetPlaces(func(branch string) bool { return u.tips[branch] == "" })
-	requests = u.inOrder(requests, l.report.Places)
+	requests = l.line(u, requests)
 	if err := l.learn(ctx, head, u, requests); err != nil {
 		return false, err
 	}
@@ -216,7 +219,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		if l.groups != nil {
 			l.groups.drop()
 		}
-		work = l.report.apart(l.batch.choose(head, waiting))
+		work = l.report.apart(l.choose(head, waiting))
 	}
 	if len(work) == 0 {
 		return false, nil
@@ -569,6 +572,7 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 		}
 	}
 	note := l.noteChecks(a.run, a.work, p)
+	checks, stopLooking := l.giveWay(ctx, head, a.work)
 	stop := func() string { return head }
 	if a.work[0].reverts == "" && l.hotfix == "" {
 		stop = l.overtake(ctx, head, tip, p.checks)
@@ -579,11 +583,16 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 	if a.work[0].reverts != "" {
 		run = l.runChecks // it can land if others fail, so all of them have to finish
 	}
-	trailers, err := run(ctx, tip, p.checks, note)
+	trailers, err := run(checks, tip, p.checks, note)
 	a.head = stop()
 	l.proves(began, slices.DeleteFunc(fresh, func(c plannedCheck) bool { _, ok := l.history.passed[c.key]; return !ok }))
 	if ctx.Err() != nil {
 		l.saveChecks(a, p.checks)
+	}
+	if way := stopLooking(); way != "" {
+		fmt.Fprintf(l.out, "%s makes way for %s, which goes first\n", describe(a.work), way)
+		a.later = "it makes way for " + way + ", which goes first"
+		return nil, nil
 	}
 	var f *failure
 	// A revert has already got its own check to pass. If others were failing before

@@ -19,15 +19,6 @@ func (b asideBackend) Run(ctx context.Context, job Job, out io.Writer) (Result, 
 	return b.Backend.Run(ctx, job, out)
 }
 
-func (f *fixture) request(branch string) Request {
-	for _, r := range f.queued().Requests {
-		if r.Branch == branch {
-			return r
-		}
-	}
-	return Request{}
-}
-
 func TestOtherWorkIsCheckedWhileTheEnvironmentIs(t *testing.T) {
 	a, b := twoMachines(t)
 	if err := b.run(); err != nil {
