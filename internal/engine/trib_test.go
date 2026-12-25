@@ -56,6 +56,13 @@ func TestMain(m *testing.M) {
 	} {
 		os.Setenv(k, v)
 	}
+	// Isolate TRIB checkouts without giving each shard a cold Go build cache.
+	// Keep the toolchain's configured path, including settings from go env -w.
+	buildCache, err := exec.Command("go", "env", "GOCACHE").Output()
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("GOCACHE", strings.TrimSpace(string(buildCache)))
 	os.Setenv("XDG_CACHE_HOME", cache)
 	os.Setenv("PATH", testAdapter(cache)+":"+os.Getenv("PATH"))
 	os.Setenv(adapter.PrivatePrefix+"SECRET", "hush")
