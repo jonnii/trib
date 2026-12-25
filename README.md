@@ -1591,6 +1591,47 @@ Below that are the checks that failed and then passed on the same files, out of 
 times that happened. Leaving out environments, that means a check that isn't reliable, or one that
 needed something a machine didn't have at first.
 
+### Finding what to speed up
+
+`trib times` has single runs. `trib bottlenecks` says where to spend your time if landing takes
+too long. This is from trib's own branch, with some lines left out:
+
+```
+$ trib bottlenecks
+main, 100 landing runs from 2026-12-25 01:30 to 2026-12-25 22:00; -n looks at more
+
+110 changes took 6m27s to land on average, usually 5m9s, and one in ten over 11m25s
+  its own checks                   3m21s  52%
+  in line behind other work        2m23s  37%
+  runs with it that were given up  29s    8%
+  runs with it that failed         14s    4%
+
+60 runs passed their checks in 3m55s on average, of which the longest check took 2m35s
+
+what would make those runs shorter, each by itself, and by how much at least
+  checks as fast as in the clean run, which has them one at a time         1m33s  40%
+  never waiting for a worker that has to start or is busy with other work  43s    18%
+  one more check at the same time, on another machine                      16s    7%
+  test-3 in half the time                                                  11s    5%
+  lint in half the time                                                    4.9s   2%
+```
+
+- It plays each of these runs again from when its checks began and ended, in the same order and
+  places. So a check that takes long but holds nothing up is far down in that list.
+- The other checks take as long as they did. If the checks share a machine, they get faster too
+  when one of them needs less of it, so expect a bit more than it says.
+- When the first line is the one with the clean run, the machines are the limit. Then what counts
+  is all that the checks do together, and not only the longest one.
+- Halving one of several checks that are about as long gains little. Ask about all of them:
+  `trib bottlenecks -if 'test*=50%'`, or `-if lint=10s`, which can be repeated.
+- A second table has what each check costs in all, also after landing, how often it failed or was
+  reused, how long it takes before a commit and in the clean run, and whether that changed lately.
+
+It only looks at the last 100 landing runs, or as many as `-n` says, so it stays quick on a
+busy branch. The events go back for some thousands of steps, which on a very busy branch can be
+less than that. The first line says which time it is about. After a change to the
+checks, `-since 2h` leaves out what ran before. `-json` has the same for tools.
+
 The page changes by itself when there is something new, usually within a second or two of
 trib saying so. For that, `trib watch` needs to know the page (`-page`, as for
 [promoting](https://jonnii.github.io/trib/stages/#promoting)): it then tells the page whenever it did something. Otherwise, or if
