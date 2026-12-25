@@ -39,6 +39,8 @@ type lander struct {
 
 	probes []*probe // whether the environment is why some work failed
 	probed bell     // rings when one of them has an answer
+	// watching ends with Watch, which outlives any turn. It is nil without Watch.
+	watching context.Context
 
 	fits   map[string]bool // requests that are known to merge into fitsOn
 	fitsOn string

@@ -25,9 +25,14 @@ type probe struct {
 	// have failed because of what is over now, so it gets another try.
 	recovered bool
 	err       error
+	stopped   bool // because Watch ends, so there is no answer
 }
 
-const makingSure = "; making sure that it isn't because of the environment"
+const (
+	makingSure = "; making sure that it isn't because of the environment"
+	// probeTries is how often a probe is tried if its check can't run.
+	probeTries = 3
+)
 
 // quickest returns the check that usually takes the least time.
 func quickest(checks []plannedCheck) plannedCheck {
@@ -77,6 +82,10 @@ func (l *lander) suspectEnvironment(ctx context.Context, head string, failed []p
 func (l *lander) startProbe(ctx context.Context, p *probe) *probe {
 	side := newTrib(l.repo, apart(l.backend), l.out) // so that landing doesn't wait for it
 	side.live = l.live
+	if l.watching != nil {
+		ctx = l.watching // the turn that starts a probe is over long before that is
+	}
+	whole := ctx
 	ctx, p.cancel = context.WithCancel(ctx)
 	p.done = make(chan struct{})
 	l.probes = append(l.probes, p)
@@ -84,9 +93,20 @@ func (l *lander) startProbe(ctx context.Context, p *probe) *probe {
 		defer l.probed.ring()
 		defer close(p.done)
 		defer p.cancel()
-		p.stop, p.recovered, p.err = side.environment(ctx, p.commit, l.stage, func(c plannedCheck) bool {
-			return c.name == p.check.name && c.Equal(p.check.Check)
-		})
+		for try := 1; ; try++ {
+			p.stop, p.recovered, p.err = side.environment(ctx, p.commit, l.stage, func(c plannedCheck) bool {
+				return c.name == p.check.name && c.Equal(p.check.Check)
+			})
+			if p.err == nil || ctx.Err() != nil || try == probeTries {
+				break
+			}
+			fmt.Fprintf(l.out, "can't run %s on %s: %v\n", p.check.name, short(p.commit), p.err)
+			select {
+			case <-ctx.Done():
+			case <-time.After(l.every):
+			}
+		}
+		p.stopped = whole.Err() != nil
 	})
 	return p
 }
@@ -111,6 +131,9 @@ func (l *lander) settle() (*Stop, error) {
 		if answered && p.stop != nil {
 			return p.stop, nil
 		}
+		if answered && p.err != nil && p.stopped {
+			continue // the next Watch tries the work again
+		}
 		had := len(p.work)
 		p.work = slices.DeleteFunc(p.work, func(v Verdict) bool { _, ok := l.about[v.Request]; return !ok })
 		withdrawn := had > 0 && len(p.work) == 0 && p.head == ""
@@ -121,10 +144,15 @@ func (l *lander) settle() (*Stop, error) {
 		l.probes = slices.DeleteFunc(l.probes, func(o *probe) bool { return o == p })
 		l.report.Probing = slices.DeleteFunc(l.report.Probing, func(v Verdict) bool { return verdict(p.work, v.Request) != nil })
 		if p.err != nil && !withdrawn {
+			// The work did fail. Putting it back in line would have it fail and wait for
+			// this again and again, ahead of everything else.
 			if p.head != "" {
-				l.examined = "" // ask again
+				l.examined = "" // ask again for other work
 			}
-			return nil, p.err // the work is in line again
+			for i := range p.work {
+				p.work[i].Why += fmt.Sprintf("; trib couldn't find out whether that is because of the environment, since %s didn't run on %s: %v",
+					p.check.name, short(p.commit), p.err)
+			}
 		}
 		if p.recovered {
 			fmt.Fprintf(l.out, "%s failed on %s and then passed, so what failed for that is tried again\n", p.check.name, short(p.commit))
