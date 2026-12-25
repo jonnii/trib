@@ -16,7 +16,7 @@ export function upperOf(data, pieces, shown) {
   if (!data.queue) return [];
   const upper = stretches(data, pieces).filter(s => !(s.side || s.batches) || s.pieces.length || s.key === shown);
   // The workers run the checks, so they are shown with them.
-  const checking = upper.find(s => s.key === "checking"), machines = places(data);
+  const checking = upper.find(s => s.key === "checking"), machines = places(data, shown);
   if (machines) Object.assign(checking, { places: machines.nodes, least: 42 + machines.tall + (checking.note ? 17 : 0) });
   // One without work takes a row, so that a quiet river is short. If nothing can land, each says so.
   if (!data.queue.stopped && !data.queue.error) for (const s of upper) if (!s.side && !s.batches && !s.pieces.length && !s.places) s.folded = true;

@@ -59,6 +59,14 @@ type WorkerStatus struct {
 	Offer
 	Running map[string]int `json:"running,omitempty"`
 	Jobs    []PoolJob      `json:"jobs,omitempty"` // the same ones, longest first
+	Done    []PoolDone     `json:"done,omitempty"` // the last ones that it finished, newest first
+}
+
+// PoolDone is a job that a worker finished.
+type PoolDone struct {
+	PoolJob
+	State   CheckState `json:"state"` // passed or failed
+	Seconds float64    `json:"seconds"`
 }
 
 // tries hears how many batches of work are tried at once. If the most workers that there can be
@@ -95,7 +103,7 @@ func (p *Pool) status() *PoolStatus {
 			maps.DeleteFunc(running, func(_ string, n int) bool { return n == 0 })
 			offer := w.Offer
 			offer.Take = maps.Clone(offer.Take)
-			s.Workers = append(s.Workers, WorkerStatus{offer, running, jobs[w]})
+			s.Workers = append(s.Workers, WorkerStatus{offer, running, jobs[w], slices.Clone(w.done)})
 		}
 	}
 	if room := max(p.most, len(s.Workers)); room > 0 && p.batches > room {

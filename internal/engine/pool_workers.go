@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -15,6 +16,19 @@ type poolWorker struct {
 	running map[string]int
 	asks    chan attemptID // where it waits for an attempt ID, or nil
 	closing bool           // it only finishes what it has
+	done    []PoolDone     // the last jobs that it finished, newest first
+}
+
+// mostDone is how many finished jobs of each worker the status names.
+const mostDone = 8
+
+func (w *poolWorker) finished(t *task, passed bool) {
+	d := PoolDone{PoolJob: t.status(t.given), State: CheckStateFailed, Seconds: time.Since(t.given).Seconds()}
+	if passed {
+		d.State = CheckStatePassed
+	}
+	w.done = slices.Insert(w.done, 0, d)
+	w.done = w.done[:min(len(w.done), mostDone)]
 }
 
 // Offer is what a worker says that it can do.
