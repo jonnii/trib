@@ -3,6 +3,7 @@ package engine
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -126,36 +127,6 @@ func (r Repo) leavesInLine(target string) (bool, error) {
 	return slices.Contains(w.Capabilities, goesOn), err
 }
 
-// understood says which kinds of requests the worker knows.
-func (r Repo) understood(target string) (refs, branches bool, err error) {
-	name := protocol.Queue + target
-	if id, err := r.ref(name); err != nil || id == "" {
-		return true, true, err
-	}
-	var rep QueueReport
-	if err := r.readReport(name, &rep); err != nil {
-		return false, false, err
-	}
-	refs, branches = rep.RequestRefs, rep.RequestBranches
-	// While an older worker makes way for this one, it can still write the report last.
-	var w Worker
-	if err := r.readReport(protocol.Workers+target, &w); err != nil {
-		return false, false, err
-	}
-	return refs || slices.Contains(w.Capabilities, "request-refs"), branches || slices.Contains(w.Capabilities, "request-branches"), nil
-}
-
-// A legacy push can succeed even if its reply is lost. Only follow it
-// locally if it is a single empty request on top of our work.
-func (r Repo) recoverLegacy(branch, target, head, remote string) (string, error) {
-	above, err := r.work(head, remote)
-	if err != nil || len(above) != 1 || !above[0].empty || above[0].parents[0] != head || above[0].asks != target {
-		return head, err
-	}
-	_, err = r.git("update-ref", "-m", "trib land", git.Branch(branch).String(), remote, head)
-	return remote, err
-}
-
 // A submission names the work and where it should land. Base can be a
 // tracking ref or the commit currently deployed for a hotfix.
 type submission struct {
@@ -167,23 +138,12 @@ type submission struct {
 	Anew           bool // even if it is in line, because the trailers are new
 }
 
-// submit returns the tip to watch, which includes the request commit
-// when talking to a legacy watcher.
+// submit returns the tip to watch, which may be earlier than a new announcement.
 func (t *Trib) submit(ctx context.Context, s submission, trailers ...string) (string, error) {
 	head, ref := string(s.Head), string(s.Base)
 	branch, target, title := string(s.Branch), string(s.Target), s.Title
 	if landed, err := t.repo.contains(ref, head); err != nil || landed {
 		return head, err
-	}
-	remote, err := t.repo.ref(protocol.Branches + branch)
-	if err != nil {
-		return "", err
-	}
-	if remote != "" && remote != head {
-		head, err = t.repo.recoverLegacy(branch, target, head, remote)
-		if err != nil {
-			return "", err
-		}
 	}
 	work, err := t.repo.work(ref, head)
 	if err != nil {
@@ -209,11 +169,7 @@ func (t *Trib) submit(ctx context.Context, s submission, trailers ...string) (st
 		return head, err
 	}
 	if pending && title == "" && !s.Anew {
-		// A legacy trailer can be present locally before its first push.
-		if m.id == head && remote != head {
-			err = t.repo.pushTip(ctx, s.Branch, git.CommitID(head))
-		}
-		return head, err
+		return head, nil
 	}
 	if title == "" {
 		if last, _ := announced(work, branch); m.head == head {
@@ -224,19 +180,8 @@ func (t *Trib) submit(ctx context.Context, s submission, trailers ...string) (st
 			title = work[i].title
 		}
 	}
-	title = strings.Join(strings.Fields(title), " ")
 	if s.Warn {
 		t.warnOfConflicts(ctx, target, ref, head, branch)
-	}
-	// The checked client can advance before the machine running watch.
-	// Only use the old protocol for an existing, pre-upgrade queue.
-	refs, branches, err := t.repo.understood(target)
-	if err != nil {
-		return "", err
-	}
-	if !refs {
-		fmt.Fprintln(t.out, "the worker predates request refs, using an empty Trib-Land commit")
-		return t.submitCommit(ctx, head, s.Branch, target, title)
 	}
 	name := branch
 	if m.head == head && m.ref != "" {
@@ -247,72 +192,55 @@ func (t *Trib) submit(ctx context.Context, s submission, trailers ...string) (st
 	if name != branch {
 		trailers = append(trailers, branchTrailer+": "+branch+"\n")
 	}
-	// A retry in the same second must not inherit the previous verdict.
-	id, err := t.repo.emptyCommit(ctx, head, t.by.message(fmt.Sprintf("%s\n\nSubmitted: %d\n%s", title, time.Now().UnixNano(), strings.Join(trailers, ""))))
-	if err != nil {
+	request := marker{name: name, head: head, title: title, branch: branch}
+	if err := t.publishRequest(ctx, target, request, trailers...); err != nil {
 		return "", err
-	}
-	// Hosts that only accept branches use a different local mirror.
-	type destination struct {
-		local  string
-		remote git.Ref
-	}
-	own := protocol.RequestPrefix(target) + name
-	places := []destination{{own, git.Ref(own)}}
-	if branches {
-		name := protocol.RequestBranchPrefix(target) + name
-		places = append(places, destination{protocol.Branches + name, git.Branch(name)})
-	}
-	for _, place := range places {
-		old, readErr := t.repo.ref(place.local)
-		if readErr != nil {
-			return "", readErr
-		}
-		tx := git.Transaction{
-			{Mode: git.FastForward, Ref: s.Branch.Ref(), New: head},
-			{Ref: place.remote, Old: old, New: id},
-		}
-		pushErr := t.repo.commands().Push(ctx, remoteName, tx)
-		if pushErr == nil {
-			err = nil
-			break
-		}
-		if ctx.Err() != nil || strings.Contains(pushErr.Error(), "stale info") {
-			return "", pushErr // someone else handed it over in the meantime
-		}
-		err = cmp.Or(err, pushErr)
-	}
-	if err != nil && isHotfixBranch(target) {
-		return "", err // who lands those knows requests, and doesn't look for commits that ask
-	}
-	if err != nil {
-		id, commitErr := t.submitCommit(ctx, head, s.Branch, target, title)
-		if commitErr != nil {
-			return "", err
-		}
-		fmt.Fprintln(t.out, "could not push a request from here, so used an empty Trib-Land commit")
-		return id, nil
 	}
 	fmt.Fprintf(t.out, "handed over %s, to land on %s\n", branch, target)
 	return head, nil
 }
 
-func (r Repo) pushTip(ctx context.Context, branch git.BranchName, head git.CommitID) error {
-	tx := git.Transaction{{Mode: git.FastForward, Ref: branch.Ref(), New: string(head)}}
-	return r.commands().Push(ctx, remoteName, tx)
-}
-
-// submitCommit hands work over with an empty commit on its branch.
-func (t *Trib) submitCommit(ctx context.Context, head string, branch git.BranchName, target, title string) (string, error) {
-	id, err := t.repo.emptyCommit(ctx, head, t.by.message(fmt.Sprintf("%s\n\n%s: %s\n", title, requestTrailer, target)))
+// publishRequest pushes the same marker to either kind of remote. A combined
+// pull request already exists on the forge. Only its exact prior marker
+// may be replaced, and its branch must never be pushed here.
+func (t *Trib) publishRequest(ctx context.Context, target string, m marker, trailers ...string) error {
+	title := strings.Join(strings.Fields(m.title), " ")
+	// A retry in the same second must not inherit the previous verdict.
+	message := fmt.Sprintf("%s\n\nSubmitted: %d\n%s", title, time.Now().UnixNano(), strings.Join(trailers, ""))
+	id, err := t.repo.emptyCommit(ctx, m.head, t.by.message(message))
 	if err != nil {
-		return "", err
+		return err
 	}
-	if err = t.repo.pushTip(ctx, branch, git.CommitID(id)); err != nil {
-		return "", err
+	ref := protocol.RequestPrefix(target) + m.name
+	branch := protocol.RequestBranchPrefix(target) + m.name
+	var failures []error
+	for _, place := range []struct {
+		local  string
+		remote git.Ref
+	}{
+		{ref, git.Ref(ref)},
+		{protocol.Branches + branch, git.Branch(branch)},
+	} {
+		old, err := t.repo.ref(place.local)
+		if err != nil {
+			return err
+		}
+		var tx git.Transaction
+		if m.stack != nil && m.stack.Combines {
+			if old != "" && old != m.id {
+				return errors.New("the stack request has been replaced")
+			}
+		} else {
+			tx = append(tx, git.RefUpdate{Mode: git.FastForward, Ref: git.Branch(m.branch), New: m.head})
+		}
+		tx = append(tx, git.RefUpdate{Ref: place.remote, Old: old, New: id})
+		err = t.repo.commands().Push(ctx, remoteName, tx)
+		if err == nil || ctx.Err() != nil || strings.Contains(err.Error(), "stale info") {
+			return err
+		}
+		failures = append(failures, err)
 	}
-	_, err = t.repo.git("update-ref", "-m", "trib land", branch.Ref().String(), id, head)
-	return id, err
+	return errors.Join(failures...)
 }
 
 func (r Repo) emptyCommit(ctx context.Context, head, message string) (string, error) {
