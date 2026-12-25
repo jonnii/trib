@@ -8,6 +8,7 @@ import { dot } from "../flow.js";
 import { listMatches, listStretch, matcher, overview } from "../lists.js";
 import { logOf } from "../log.js";
 import { strandedFixes } from "../hotfixes.js";
+import { fill } from "../output.js";
 import { asks, checksOf, offered, put, row, times } from "../parts.js";
 import { act, offers, open as openPromotion, view as promotion } from "../promote.js";
 import { colorLevels, drawRiver } from "../river.js";
@@ -52,6 +53,7 @@ const own = (selector, change = () => {}) => {
   change(node);
   return node;
 };
+const output = (check, text, state = "") => () => own("#output", n => fill(n, check && { name: "test", for: "fast", on: "worker-7f9c", started: ago(40), ...check }, text, state));
 const listed = nodes => place("section", "pane", place("div", "list", ...nodes.filter(Boolean)));
 
 const state = data => () => {
@@ -186,6 +188,10 @@ const components = [
     { name: "Worker list", about: "What each worker runs, and what waits.", code: "workers.js view", examples: [
       ["Busy", () => listed(workers(pooled()))], ["No worker takes a check", () => listed(workers(pooled({ waiting: { soak: 1 }, no_taker: ["soak"], next: [{ check: "soak", kind: "soak", commit: "", since: ago(131) }] })))],
       ["No workers", () => listed(workers(pooled({ wanted: undefined, workers: [] })))]] },
+    { name: "Output of a check", about: "What a check prints while it runs. It is there once somebody picks the check’s name.", code: "output.js fill", examples: [
+      ["Running", output({ state: "running" }, "=== RUN   TestCart\n--- PASS: TestCart (0.02s)\n=== RUN   TestCheckout\n    waiting for the payment service\n")],
+      ["Nothing yet", output({ state: "running" }, "")], ["It failed", output({ state: "failed", seconds: 41 }, "--- FAIL: TestCheckout (30.00s)\n    no answer from the payment service\nFAIL\n")],
+      ["Trib watch is away", output({ state: "running" }, "=== RUN   TestCart\n", "away")], ["It isn’t kept any more", output(null, "", "gone")]] },
     { name: "Promotion review", about: "What a promotion would change, and the last question before it happens.", code: "promote.js view", examples: [
       ["To decide", review(quiet)], ["Asking once more", review(quiet, {}, "sure")], ["With the diff", review(quiet, {}, "diff")], ["It can’t be promoted", review(quiet, { refused: "0001 didn’t pass soak", changes: [] })],
       ["A hotfix, with what its maker answered", async () => { const d = states.hotfixReady(), [f] = d.stages.at(-1).environment.hotfix.fixes; return review(() => d, { verification: "hotfix", ...answered(f) })(); }],

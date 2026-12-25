@@ -17,6 +17,8 @@ type JobNews struct {
 	Leaves bool          `json:"leaves,omitempty"`
 	// Closing says that the worker takes no more jobs. This one goes on.
 	Closing bool `json:"closing,omitempty"`
+	// Printed is what came out of the command since the last one of these.
+	Printed []byte `json:"printed,omitempty"`
 	// More ends this call. The rest comes in another one.
 	More bool `json:"more,omitempty"`
 }
@@ -49,6 +51,7 @@ func (p *Pool) report(id attemptID, news JobNews) (done bool) {
 		t.worker.closing = true
 		p.tell()
 	}
+	t.job.Tape.Write(news.Printed)
 	if news.Doubt != nil && t.job.Doubt != nil {
 		p.mu.Unlock()
 		t.job.Doubt(news.Doubt, news.Took)

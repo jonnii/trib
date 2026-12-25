@@ -62,6 +62,7 @@ export function piecesOf(data) {
   for (const p of pieces) {
     // What is being checked goes by that, and the rest by what passed on its branch.
     const now = trying.includes(p) ? q.worker?.checks ?? [] : [];
+    p.running = now;
     p.ring = now.length ? { passed: now.filter(c => c.state === "passed").length, of: now.length }
       : p.state !== "checking" && p.passed?.length && checks ? { passed: Math.min(p.passed.length, checks), of: checks } : null;
     // If several are checked together, it isn't known which of them failed.

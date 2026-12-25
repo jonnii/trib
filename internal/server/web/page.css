@@ -320,6 +320,8 @@ h3 { font-size: var(--text); font-weight: 500; }
   .row .label { min-height: 44px; }
 }
 pre { margin: .25rem 0; font: var(--small)/1.5 ui-monospace, monospace; white-space: pre-wrap; max-height: 20rem; overflow: auto; }
+#output pre { max-height: 40dvh; margin-top: var(--beside); padding: var(--beside); border-radius: var(--round); background: var(--picked); overflow-wrap: anywhere; }
+.fold.printed { min-height: 24px; font-weight: inherit; }
 
 summary, .fold { display: inline-flex; align-items: center; min-height: 32px; padding: 0; border: 0; background: none; color: var(--link); font: inherit; font-size: var(--text); cursor: pointer; }
 summary { list-style: none; }

@@ -106,5 +106,5 @@ func (p *Pool) collect(worker *poolWorker, asks chan attemptID, id attemptID) (S
 	if t == nil {
 		return SentJob{}, false
 	}
-	return SentJob{ID: string(id), Since: p.since[t.job.Check], Doubts: t.job.Doubt != nil, Calls: true, Job: t.job.wire()}, true
+	return SentJob{ID: string(id), Since: p.since[t.job.Check], Doubts: t.job.Doubt != nil, Prints: t.job.Tape != nil, Calls: true, Job: t.job.wire()}, true
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime/trace"
 	"strconv"
 	"strings"
 	"time"
@@ -72,7 +73,9 @@ func (r Repository) output(ctx context.Context, env []string, input string, args
 	if run == nil {
 		run = (*exec.Cmd).Run
 	}
+	region := trace.StartRegion(ctx, "git "+args[0])
 	err := run(cmd)
+	region.End()
 	if err != nil {
 		err = fmt.Errorf("git %s: %w\n%s", args[0], err, strings.TrimSpace(stderr.String()))
 	}
