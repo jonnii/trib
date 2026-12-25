@@ -461,6 +461,41 @@ func TestNothingIsNewsAgainAfterTheEventsAreCutShort(t *testing.T) {
 	}
 }
 
+// It has to wait as soon as it is handed over, before the queue gets to it.
+func TestHeldWorkIsNamedWhileOtherWorkIsChecked(t *testing.T) {
+	a, b := stackedOn(t, "test")
+	// Only checks that say which files they need let other work go ahead.
+	a.write("trib.yaml", "checks:\n  good:\n    run: until test -e "+a.log+".go; do sleep 0.05; done\n    files: [one]\nstages:\n  - {name: fast, checks: [good]}\nadapters:\n  stacks: test\n")
+	b.says(`{"branches": []}`)
+	a.git("commit", "-q", "-am", "wait")
+	a.git("push", "-q", "origin", "main")
+	a.work("first", "one", "")
+	a.handOver()
+	b.overtakeEvery = 100 * time.Millisecond
+	stop := b.watch()
+	defer stop()
+	eventually(t, "it is being checked", func() bool { return a.request("first").State == "checking" })
+	b.says(`{"branches": [{"name": "top", "on": "bottom"}, {"name": "bottom", "on": "main"}]}`)
+	a.onTop("bottom", "origin/main", "two")
+	a.onTop("top", "origin/main", "three") // as if bottom was changed after that
+	a.handOver()
+	eventually(t, "it is held", func() bool {
+		return slices.ContainsFunc(a.happened(), func(kind string) bool { return strings.HasPrefix(kind, WorkHeld) })
+	})
+	events, err := a.Events("main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range events {
+		if e.Kind == WorkHeld && (e.Branch != "top" || e.Commit == "" || e.Title != "add three" || e.By == "") {
+			t.Errorf("doesn't say what is held: %+v", e)
+		}
+	}
+	if err := os.WriteFile(a.log+".go", nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestShortenKeepsNewestVisibleEvents(t *testing.T) {
 	log := newEventLog(Repo{}, "main")
 	log.events = []Event{{N: 1, Kind: WorkLanded}}

@@ -170,6 +170,10 @@ func (o *overtaking) look(ctx context.Context) error {
 	if err := o.holdBack(u, o.head, requests); err != nil {
 		return err
 	}
+	o.newer = make(map[RequestID]Request, len(requests))
+	for _, q := range requests {
+		o.newer[q.id()] = q
+	}
 	if err := o.publish(ctx); err != nil {
 		return err
 	}
