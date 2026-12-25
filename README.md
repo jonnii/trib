@@ -2504,6 +2504,39 @@ go run ./load -trib path/to/another/trib       # compare with another version
 
 Nothing reaches the repository it copied, or that one's remote.
 
+### Comparing queue policies
+
+`go run ./load/queue` replays the same arrivals with different orders and rules for
+starting one batch ahead. These are experiments. The flags only affect the model.
+
+```
+go run ./load/queue -interval 4 -batch 32 -limit 3
+go run ./load/queue -interval 4 -batch 64 -floor 6
+go run ./load/queue -interval 0 -changes 68 -batch 0
+```
+
+The interval is the average number of seconds between requests. Zero sends them all
+at once. A batch size of zero lets all waiting work land together. Each row uses
+the same seeds. Compare the wait from arrival to landing, especially the 95th
+percentile for large changes (500 lines), with the worker seconds spent per change.
+Finish time is the average time until the last request lands.
+
+- `fifo` takes requests in arrival order. `small` prefers fewer lines. The bounded
+  orders prefer fewer lines, an older base, or the least additional check time in
+  the batch so far. At most `-limit` younger requests can land before a waiting
+  request. Work in the same batch lands together.
+- `off` waits for the current batch to land. `eager` starts a successor as soon as
+  one request is ready. `fixed` waits for `-floor` requests, and `full` for a full
+  batch. `median` and `mean` use the last 20 completed batch sizes, rounded up and
+  at least `-floor`. These thresholds never hold up the front of the queue.
+
+All requests in this model are eligible and merge cleanly. Each batch runs the
+union of the affected checks once, with fixed durations for four engine checks,
+one page check and four shared checks. The successor can use spare slots. Size
+and base age vary independently of the files changed. Git takes no time and
+checks always pass. Use `./load` or the engine simulator to exercise the actual
+watcher, including what it does when checks fail.
+
 ## Simulating many clients
 
 `go run ./load` measures how fast the queue is. The simulator asks something else: does
