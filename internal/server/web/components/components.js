@@ -243,7 +243,7 @@ const components = [
       ["A lane for each session", stream(states.busy, { by: "session" })], ["A lane for each person", stream(states.batches, { by: "author" })], ["A lane for each folder", stream(states.urgent, { by: "folder" })],
       ["Pointing at a dot", stream(states.busy, { tip: "search/box" })]] },
     { name: "Branch and stages", about: "Like git log with its tags. A label shows what a stage has got to, and a dashed one where it is going.", code: "log.js logLine", narrow: true, examples: [
-      ["Checking", stream(states.waiting, { upper: false })], ["Deploying", stream(states.deploying, { upper: false })], ["Broken", stream(states.broken, { upper: false })], ["A stage failed", stream(states.stageFailed, { upper: false })],
+      ["Checking", stream(states.waiting, { upper: false })], ["Deploying", stream(states.deploying, { upper: false })], ["Many stages", stream(states.manyStages, { upper: false })], ["All of them", stream(states.manyStages, { upper: false, view: { open: new Set(["labels"]) } })], ["Broken", stream(states.broken, { upper: false })], ["A stage failed", stream(states.stageFailed, { upper: false })],
       ["In quarantine", stream(states.quarantine, { upper: false })], ["Production runs a hotfix", stream(states.hotfix, { upper: false })], ["The hotfix is in main", stream(states.hotfixLanded, { upper: false })],
       ["The hotfix can’t get into main", stream(states.hotfixStuck, { upper: false })], ["A stage is picked", stream(states.healthy, { upper: false, view: { show: "stage production" } })]] },
     { name: "Workers", about: "A square for each check that can run at once, those of one worker together. It fills up until the check has run for as long as it usually does.", code: "workers.js places", examples: [

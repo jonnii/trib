@@ -3,7 +3,7 @@
 import { checksText, drawFlow, inOrder, layout, reach } from "./flow.js";
 import { lanesOf } from "./lanes.js";
 import { matcher } from "./lists.js";
-import { logLine } from "./log.js";
+import { foldLabels, logLine, rowsOf } from "./log.js";
 import { put } from "./parts.js";
 import { view } from "./view.js";
 import { holder, sizeOf, stretches } from "./work.js";
@@ -79,17 +79,29 @@ export function drawStream({ flow, dots, bands, log: lines, heads }, data, upper
   bands.classList.toggle("compact", plan.compact);
   put(bands, plan.bands.map(band));
   plan.lanes = inOrder(lanesOf(data).filter(l => log.some(line => line.labels?.some(o => o.key === `next ${l.name}`))));
+  // Labels get about a third of the width, so that the titles keep the rest.
+  const room = Math.min(lines.clientWidth * .36, 200), wide = measureIn(lines);
+  log = log.map(line => line.labels ? { ...line, folded: view.open.has("labels") ? [] : foldLabels(line.labels, wide, room, chosen), all: view.open.has("labels") && foldLabels(line.labels, wide, room).length > 0 } : line);
   // What is at a commit already is above what is on its way there.
-  for (const lane of plan.lanes) lane.down += log.find(line => line.labels?.some(o => o.key === `next ${lane.name}`)).labels.filter(o => !o.next).length;
+  for (const lane of plan.lanes) lane.down += rowsOf(log.find(line => line.labels?.some(o => o.key === `next ${lane.name}`)));
   lines.style.setProperty("--more", Math.max(0, plan.lanes.length - 1) + (log.some(l => l.side) ? 1 : 0));
-  put(lines, log.map(line => logLine(line, chosen, line === spotted, plan.lanes)));
+  put(lines, log.map(line => logLine(line, chosen, line.key === spotted?.key, plan.lanes)));
   // The labels are left of the lines, so the longest says where those run.
-  plan.gutter = Math.max(0, ...[...lines.querySelectorAll(".tags .label")].map(b => b.offsetWidth - reach(plan.lanes[b.dataset.lane] ?? { out: 0 })));
+  plan.gutter = Math.max(0, ...[...lines.querySelectorAll(".here, .tags .next")].map(b => b.offsetWidth - reach(plan.lanes[b.dataset.lane] ?? { out: 0 })));
   lines.style.setProperty("--gutter", `${plan.gutter}px`);
   // How high a line is depends on its text.
   plan.log = log.map((line, i) => ({ ...line, y: lines.offsetTop + lines.children[i].offsetTop, height: lines.children[i].offsetHeight }));
   drawFlow(dots, plan, lit, view.track, view.me);
   return plan;
+}
+
+// measureIn returns how wide a label with some words is in a place, without drawing it there.
+let pen;
+function measureIn(place) {
+  const style = getComputedStyle(place), size = parseFloat(style.getPropertyValue("--label")) * parseFloat(getComputedStyle(document.documentElement).fontSize);
+  pen ??= document.createElement("canvas").getContext("2d");
+  pen.font = `700 ${size}px ${style.fontFamily}`;
+  return words => Math.min(128, pen.measureText(words).width + 8);
 }
 
 // tipOf says what a dot is.

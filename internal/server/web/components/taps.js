@@ -22,6 +22,7 @@ const settled = () => new Promise(done => setTimeout(done, 100));
 // stepsFor returns the steps for how the page looks now.
 function stepsFor() {
   if ($("list").querySelector(".environment")) return environments.candidate;
+  if ($("log").querySelector(".rest")) return history.crowded;
   const size = matchMedia("(max-width: 899px)").matches ? "phone" : "wide";
   const all = [environments, search, needs, promote, dials, stretches, groups, events, history];
   if (document.querySelector("[data-tip^=worker]") && matchMedia("(min-width: 900px) and (hover: hover)").matches && location.search.includes("fourWorkers")) all.unshift(workers);

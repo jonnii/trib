@@ -35,7 +35,7 @@ export function start(show) {
 export function go(show, stage = "", commit = "") {
   const list = key => key === "main" || key === "quarantine" || /^(stage|commit) /.test(key) ? "main" : key;
   if (list(show) !== list(view.show)) {
-    view.open = new Set(["asks", "times", "events", "key"].filter(key => view.open.has(key)));
+    view.open = new Set(["asks", "times", "events", "key", "labels"].filter(key => view.open.has(key)));
     view.unfold.clear();
   }
   const step = show !== view.show || stage !== view.stage || view.find !== "";

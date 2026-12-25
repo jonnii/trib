@@ -3,7 +3,7 @@ import test from "node:test";
 
 // log.js imports modules that ask this about the screen.
 globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {} });
-const { logOf } = await import("./web/log.js");
+const { foldLabels, logOf } = await import("./web/log.js");
 
 const stage = (name, behind, environment) => ({ name, behind, environment: environment && { running: `c${behind}`, behind, ...environment }, state: "passed", tagged: `c${behind}`, target: `c${behind}`, checks: [{ name, state: "passed" }] });
 const report = (n, ...stages) => ({ branch: "origin/main", stages, commits: Array.from({ length: n }, (_, i) => ({ sha: `c${i}`, title: `Change ${i}`, author: i % 2 ? "ann" : "bo", time: new Date().toISOString() })) });
@@ -38,4 +38,17 @@ test("the work of one person stands out, whoever wrote it for them", () => {
   const lines = logOf(data, "ann");
   assert.deepEqual(lines.filter(l => l.mine).map(l => l.title), ["Change 0", "Change 1", "Change 11"]);
   assert.equal(lines.find(l => l.more).title, "8 more commits, 4 by ann");
+});
+
+test("labels without room fold, but never what people look for", () => {
+  const wide = () => 20, names = (room, chosen, change = {}) => {
+    const [line] = logOf(report(3, stage("fast", 0), stage("soak", 0), ...["dev", "qa", "canary", "live"].map(name => ({ ...stage(name, 0, {}), ...change[name] }))));
+    return foldLabels(line.labels, wide, room, chosen).map(l => l.name);
+  };
+  assert.deepEqual(names(200), []);
+  assert.deepEqual(names(140), []);
+  assert.deepEqual(names(120), ["soak", "canary"]);
+  assert.deepEqual(names(1), ["soak", "dev", "qa", "canary"]);
+  assert.deepEqual(names(1, "stage qa"), ["soak", "dev", "canary"]);
+  assert.deepEqual(names(1, "", { dev: { state: "failed" } }), ["soak", "qa", "canary"]);
 });
