@@ -416,6 +416,16 @@ What stops the check is the signal `QUIT` at first. Go and Java programs answer 
 each of their threads was doing, so the output usually shows where it hung. After 5 seconds
 the rest is killed.
 
+## Work that trib gets no answer about
+
+Sometimes a check can't even run: a machine can't write one of the files, or trib itself runs into
+an error. If trib has tried a piece of work by itself three times on the same commit and still can't
+say whether it can land, it sets that work aside, and everything else goes first. Once the branch has
+moved on, it gets one more try, and is handed back if there is no answer then either. The page has it
+under "Set aside", with what went wrong.
+
+If nothing else is in line, trib goes on trying, less and less often, as the machine may be why.
+
 ## What a check gets from your shell
 
 Checks run with the environment of whoever starts them, so one can pass for you and fail
@@ -1434,7 +1444,11 @@ has short names for them:
 What the checks usually take is the time of the slowest one that work needs to land, by the landings
 of the last seven days. trib needs three hours with landings to know it. Work that is held for an
 approval or for other work doesn't count, and nothing is off just because nobody hands over work.
-`trib status -json` has them as `dials`.
+`trib status -json` has them as `dials`, and `trib status` starts with `STUCK` if nothing lands or no
+new version gets ready for that long.
+
+If `trib watch` hasn't been heard for three minutes, the page and `trib status` say that before
+anything else.
 
 You can say yourself how long landing should take at most:
 

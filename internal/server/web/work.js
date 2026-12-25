@@ -3,7 +3,7 @@
 //
 // A piece of work is a branch, whether it was handed over or not. Its state is draft,
 // back, review, held, ready, checking, aside if it failed while it isn't known yet whether
-// something else is to blame, or closed if only its branch is left. That last kind
+// something else is to blame or if trib gets no answer about it, or closed if only its branch is left. That last kind
 // isn't on its way, so it isn't in the river.
 import { age, length, list, plural, since } from "./words.js";
 
@@ -41,7 +41,7 @@ export function piecesOf(data) {
   if (!q) return [];
   const pieces = (q.requests ?? []).map(r => {
     // Work whose checks failed is held until trib knows that nothing else is to blame.
-    const state = r.state === "held" && r.checks?.length ? "aside" : r.state === "returned" && r.pull?.state === "closed" ? "closed" : r.state === "held" && asks(r.pull) && aboutPull(r) ? "review" : { returned: "back", held: "held", checking: "checking" }[r.state] ?? "ready";
+    const state = r.state === "held" && (r.checks?.length || r.tries) ? "aside" : r.state === "returned" && r.pull?.state === "closed" ? "closed" : r.state === "held" && asks(r.pull) && aboutPull(r) ? "review" : { returned: "back", held: "held", checking: "checking" }[r.state] ?? "ready";
     return { ...r, state, handed: true, name: r.branch, at: state === "closed" ? r.pull.ended : state === "ready" ? r.time : r.since, why: aboutPull(r) && !r.combines ? "" : r.why };
   });
   // A verified consolidation has one review decision. Keep the member
@@ -72,7 +72,7 @@ export function piecesOf(data) {
     // If several are checked together, it isn't known which of them failed.
     const alone = group ? p.among === 1 : landingCount === 1;
     const failed = ["aside", "back"].includes(p.state) ? p.checks ?? [] : alone ? broken(now) : [];
-    p.trouble = failed.length ? `${list(failed)} failed` : p.state === "back" && /conflicts with /.test(p.why) ? "conflicts" : "";
+    p.trouble = p.state === "aside" && p.tries ? `no answer in ${p.tries} tries` : failed.length ? `${list(failed)} failed` : p.state === "back" && /conflicts with /.test(p.why) ? "conflicts" : "";
   }
   const names = new Map(pieces.map(p => [p.name, p])), over = new Map();
   for (const p of pieces) if (p.on && names.has(p.on) && p.state !== "closed") over.set(p.on, [...over.get(p.on) ?? [], p]);
@@ -116,7 +116,7 @@ export function holder(group) {
   const p = group.find(p => !moving(p) && !alongWith(p) && !(p.state === "held" && p.below && !moving(p.below))) ?? group.find(p => p.state === "held");
   // A pull request that only puts a stack together can be approved for all of it.
   const own = p?.stack?.members.find(m => m.branch === p.name) && p.stack.members.find(m => !m.approved);
-  return p && { piece: p, why: `${own ? `#${own.pr}` : nameOf(p)} ${{ review: { changed: "has changed since it was approved", refused: "needs changes" }[p.pull?.state] ?? "waits for an approval", back: "was handed back", held: "is held", aside: "failed its checks" }[p.state] ?? (p.pull?.state === "draft" ? "is a draft" : "isn’t handed over")}` };
+  return p && { piece: p, why: `${own ? `#${own.pr}` : nameOf(p)} ${{ review: { changed: "has changed since it was approved", refused: "needs changes" }[p.pull?.state] ?? "waits for an approval", back: "was handed back", held: "is held", aside: p.tries ? "is set aside" : "failed its checks" }[p.state] ?? (p.pull?.state === "draft" ? "is a draft" : "isn’t handed over")}` };
 }
 
 // closedOf lists what is only left of closed pull requests, starting with the last one.
@@ -270,7 +270,7 @@ export function stretches(data, pieces) {
     { key: "review", name: "To approve", pieces: review, stacks, singles, blocks: singles.length ? [...stacks, singles] : stacks, side: true, note: q?.forge?.error ? `can’t ask ${q.forge.from}` : over ? `${over > 1 ? "hold" : "holds"} up ${over} more` : "by a person" },
     { key: "line", name: "Queued", pieces: [...runs.flatMap(r => r.pieces), ...held], blocks: [held, ...runs.map(r => ledBy(r.pieces)).reverse()].filter(b => b.length),
       note: stuck ? "nothing can land" : held.length ? `${held.length} held` : runs[0]?.note || "next to be checked" },
-    { key: "aside", name: "Set aside", pieces: aside, blocks: [ledBy(aside)], side: true, bad: true, note: "finding the cause" },
+    { key: "aside", name: "Set aside", pieces: aside, blocks: [ledBy(aside)], side: true, bad: true, note: aside.length && aside.every(p => p.tries) ? "others go first" : "finding the cause" },
     batchBand("ahead", "Checking ahead", active.filter(p => p.ahead > 0)),
     batchBand("parallel", "Checking in parallel", active.filter(p => beside(p) && !p.ahead)),
     { key: "checking", name: "Landing", elapsed: checking.length ? elapsed(checking[0]) : "", pieces: checking, blocks: [ledBy(checking)], bad: broke.length > 0,

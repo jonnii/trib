@@ -154,6 +154,8 @@ export const states = {
   idle: () => snapshot(d => { d.dials = dials({ landing: { value: 0 }, wait: { value: undefined }, checks: { value: undefined }, first: { value: undefined, of: undefined, limit: undefined } }); }),
   young: () => snapshot(d => { d.dials = [{ name: "landing", value: 40, limit: 900 }, { name: "wait", value: 95 }, { name: "checks", value: 61 }, { name: "first" }]; }),
   one: () => snapshot((d, { queue }) => { queue.requests = [request("cart/total", "Round totals in the cart", "sam", "waiting")]; }),
+  silent: () => busy((d, { queue }) => { queue.worker = { state: "quiet", updated: minutes(7) }; }),
+  unanswered: () => busy((d, { queue }) => { queue.requests[5] = request("mail/queue", "Send mail from a queue", "kim", "held", { tries: 3, since: minutes(4), why: "trib couldn’t tell whether this can land in 3 tries on 0001ab12, so other work goes first: test: no space left on device" }); }),
   waiting: () => snapshot((d, { fast, soak, at, queue }) => {
     back(fast, 2, at(2));
     checking(fast, at(0), ...all(["format", "vet"]), running("test", 40));

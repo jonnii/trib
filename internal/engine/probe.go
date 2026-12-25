@@ -271,6 +271,7 @@ func (l *lander) settle() (*Stop, error) {
 			if p.second.f == nil && p.err == nil {
 				for _, v := range p.work {
 					fmt.Fprintf(l.out, "%s passed when it was tried again, so it is back in line\n", short(string(v.Request)))
+					l.noteUnanswered(v.Request, nil)
 				}
 				continue
 			}
