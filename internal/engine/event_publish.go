@@ -18,6 +18,12 @@ type publication struct {
 	now   state
 }
 
+// sentEvents is a push that failed. If only the reply was lost, its events are there all the same.
+type sentEvents struct {
+	old, tip string
+	once     []int64
+}
+
 const maxEventRetries = 5
 
 // add writes events down after all that others wrote, and shares the reports that they
@@ -30,18 +36,22 @@ func (l *eventLog) add(ctx context.Context, events []Event, with git.Transaction
 		if err := l.catchUp(); err != nil {
 			return err
 		}
+		l.settleAttempts()
 		mine, err := l.allowed(events)
 		if err != nil {
 			return err
 		}
+		mine = slices.DeleteFunc(slices.Clone(mine), func(e Event) bool { return l.written[e.once] })
 		p, err := l.preparePublication(ctx, mine, with, reports)
 		if err != nil {
 			return err
 		}
 		if len(p.tx) == 0 {
+			l.written = nil
 			return l.remember(events)
 		}
 		if pushErr := l.pushPublication(ctx, p.tx, len(with) > 0); pushErr != nil {
+			l.attempted(p.tip, mine)
 			retry, err := l.recoverPublication(ctx, p.tip, try, pushErr)
 			if err != nil {
 				return err
@@ -53,8 +63,43 @@ func (l *eventLog) add(ctx context.Context, events []Event, with git.Transaction
 		if err := l.applyPublication(p); err != nil {
 			return err
 		}
+		l.written = nil
 		return l.remember(events)
 	}
+}
+
+// attempted notes a push that said it failed. It needs mu.
+func (l *eventLog) attempted(tip string, events []Event) {
+	if tip == l.tip {
+		return
+	}
+	a := sentEvents{old: l.tip, tip: tip}
+	for _, e := range events {
+		if e.once != 0 {
+			a.once = append(a.once, e.once)
+		}
+	}
+	l.unsure = append(l.unsure, a)
+}
+
+// settleAttempts finds out which of those got there after all, once the log has moved on.
+// Until then they still can. What they brought stays in written until nobody has it to
+// write down any more. It needs mu.
+func (l *eventLog) settleAttempts() {
+	l.unsure = slices.DeleteFunc(l.unsure, func(a sentEvents) bool {
+		if l.tip == a.old || l.tip == "" {
+			return false
+		}
+		if there, err := l.repo.contains(l.tip, a.tip); err == nil && there {
+			if l.written == nil {
+				l.written = map[int64]bool{}
+			}
+			for _, id := range a.once {
+				l.written[id] = true
+			}
+		}
+		return true
+	})
 }
 
 // A competing writer changes the log parent and event numbers. The report

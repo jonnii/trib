@@ -63,7 +63,7 @@ func (l *eventHistory) take(added []Event) error {
 
 // plain leaves out what an event changes in the reports.
 func (e Event) plain() Event {
-	e.Changes, e.Writers, e.about, e.now, e.part = nil, nil, "", nil, ""
+	e.Changes, e.Writers, e.about, e.now, e.part, e.once = nil, nil, "", nil, "", 0
 	return e
 }
 
