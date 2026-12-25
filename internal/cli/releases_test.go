@@ -11,12 +11,12 @@ import (
 func TestReleasesText(t *testing.T) {
 	at := time.Date(2026, 12, 25, 18, 1, 0, 0, time.Local)
 	change := func(sha, title string) engine.Change {
-		return engine.Change{Commit: engine.Commit{SHA: sha, Title: title}, Made: []string{"Ada", "Robot"}}
+		return engine.Change{SHA: sha, Title: title, Made: []string{"Ada", "Robot"}}
 	}
 	had, gone := change("cccccccccc", "mend it"), change("dddddddddd", "try it")
 	had.Had, gone.Gone = true, "reverted in bbbbbbbb"
 	promotion := func(state engine.PromotionState, commit, why string) engine.Promotion {
-		return engine.Promotion{Ask: engine.Ask{Commit: commit, By: "ann"}, State: state, Why: why, Ended: &at}
+		return engine.Promotion{Commit: commit, By: "ann", State: state, Why: why, Ended: &at}
 	}
 	report := &engine.ReleaseReport{Stage: "production", Older: 3, Releases: []engine.Release{
 		{Promotion: promotion(engine.PromotionStateDone, "bbbbbbbbbb", ""), Title: "add it", Runs: true, Changes: []engine.Change{change("bbbbbbbbbb", "add it"), had, gone}},

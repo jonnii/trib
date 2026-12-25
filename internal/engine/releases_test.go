@@ -57,7 +57,7 @@ func TestReleases(t *testing.T) {
 		{at[2], at[4], PromotionStateDone},
 		{at[4], at[4], PromotionStateDone},
 	} {
-		rep.Past = append([]Promotion{{ID: fmt.Sprint(i), Ask: Ask{From: p.from, Commit: p.to, By: "ann"}, State: p.state, Accepted: time.Now()}}, rep.Past...)
+		rep.Past = append([]Promotion{{ID: fmt.Sprint(i), From: p.from, Commit: p.to, By: "ann", State: p.state, Accepted: time.Now()}}, rep.Past...)
 	}
 	data, err := json.Marshal(rep)
 	if err != nil {
