@@ -14,6 +14,12 @@ test("each stage says how far it is ahead of the next environment", () => {
   assert.deepEqual(said(lines), [["main", "2 ahead of staging"], ["soak", "has passed from here down"], ["staging", "3 ahead of live"], ["live", "runs this and all below"]]);
 });
 
+test("a commit that changes nothing for an environment isn't ahead of it", () => {
+  const live = same => said(logOf(report(8, stage("fast", 0), stage("live", 3, { same })))).map(([, say]) => say);
+  assert.deepEqual(live("c0"), ["nothing new for live", "runs this and all below"]);
+  assert.deepEqual(live("c2"), ["2 ahead of live", "runs this and all below"]);
+});
+
 test("environments that are together, and none at all", () => {
   assert.deepEqual(said(logOf(report(3, stage("fast", 0), stage("staging", 0, {}), stage("live", 0, {})))), [["main staging live", "runs this and all below"]]);
   assert.deepEqual(said(logOf(report(3, stage("fast", 0)))), []);

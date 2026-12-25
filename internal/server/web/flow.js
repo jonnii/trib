@@ -12,7 +12,7 @@ const step = 18, sizes = [3, 4.25, 5.5], ring = 2.25, thick = 1.5, gap = 8, trun
 // Changes of up to this many lines are small, and up to that many middling.
 const small = 50, middling = 400;
 const mostFar = 8;
-const inks = { draft: ["--hollow"], review: ["--ink", true], back: ["--ink", true], held: ["--water"], ready: ["--water", true], checking: ["--deep", true] };
+const inks = { draft: ["--hollow"], review: ["--ink", true], back: ["--ink", true], aside: ["--ink", true], held: ["--water"], ready: ["--water", true], checking: ["--deep", true] };
 
 const svgNode = (tag, attributes) => {
   const node = document.createElementNS("http://www.w3.org/2000/svg", tag);

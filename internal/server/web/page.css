@@ -159,7 +159,7 @@ h2 { font-size: var(--head); line-height: 1.35; }
 #find::placeholder { color: var(--quiet); opacity: 1; }
 .part { padding: var(--apart) 0 var(--near); font-size: var(--text); font-weight: 600; }
 h2 + .part, #happened > .part:first-child { padding-top: var(--beside); }
-#work.picked #list > h2:first-child { min-height: 2.25rem; }
+#work.picked #list > h2:first-child { min-height: 2.5rem; }
 #list > * + h2 { margin-top: 1.5rem; }
 .none { padding: .75rem 0; color: var(--quiet); font-size: var(--text); }
 #list summary { min-height: 32px; overflow-wrap: anywhere; }
@@ -176,7 +176,7 @@ h2 + .part, #happened > .part:first-child { padding-top: var(--beside); }
 .dot.draft, .dot.closed { --c: var(--hollow); }
 .dot.dormant { border-style: dotted; }
 .dot.review { --c: var(--ink); }
-.dot.back { --c: var(--ink); }
+.dot.back, .dot.aside { --c: var(--ink); }
 .dot.checking { --c: var(--deep); }
 .piece.first .dot { --c: var(--first); }
 .piece.first .by { color: var(--first); }
@@ -405,7 +405,7 @@ body { font-variant-numeric: tabular-nums; }
 .member { display: grid; grid-template-columns: 1.375rem minmax(0, 1fr); column-gap: .375rem; align-items: baseline; padding: .375rem 0; font-size: var(--text); }
 .piece.member > .dot { margin-left: 4.5px; }
 .piece.member > .title, .piece.member > .detail { grid-column: 2; margin: 0; }
-.elsewhere .title { color: var(--quiet); }
+.stack > details:not(.piece) > summary { margin-left: var(--indent); }
 .fold:is(:disabled, [aria-disabled=true]) { color: var(--quiet); cursor: default; }
 @media (max-width: 899px) { :root { --far: 1.75rem; } }
 @media (pointer: coarse) { :root { --press-height: 44px; } #list summary, .fold { min-height: 44px; } }
