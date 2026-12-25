@@ -336,7 +336,7 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 	}
 	var seen *observer
 	if remote {
-		defer t.startRecording(ctx, branch)()
+		defer t.startRecordingAs(ctx, branch, newWriter())()
 		var wait func()
 		seen, wait = t.startObserving(ctx, branch, every)
 		defer wait()

@@ -81,7 +81,12 @@ func (l *lander) next(ctx context.Context, ref string) (busy bool, err error) {
 		}
 		// Remember what an earlier process handed back. If its report can't be
 		// read, the worst that happens is that the work is tried again.
-		l.repo.readReport(protocol.Queue+l.branch, &l.report)
+		// Claim it first, so that an earlier process that is still about to end can't add to
+		// it once this has read it.
+		if err := l.events.claim(ctx, strings.TrimPrefix(protocol.Queue, protocol.Root)+l.branch); err != nil {
+			return false, err
+		}
+		l.events.takeOver(ctx, l.repo, protocol.Queue+l.branch, &l.report)
 		data, _ := json.Marshal(l.report)
 		l.published = string(data)
 		l.report.RequestRefs, l.report.RequestBranches, l.report.Groups = true, true, nil
@@ -832,8 +837,9 @@ func explain(branch, head string, failed []plannedCheck, before []string) string
 	return why + overdue(failed)
 }
 
-// share writes down what a report changes, together with what is alongside.
-func (l *lander) share(ctx context.Context, report string, with git.Transaction) error {
+// share writes down what a report changes, together with what is alongside. If it must, a
+// report that is no longer for this trib watch to write keeps that from getting there.
+func (l *lander) share(ctx context.Context, report string, with git.Transaction, must bool) error {
 	if l.events == nil {
 		l.events = newRecorder(l.repo, l.branch)
 	}
@@ -847,6 +853,9 @@ func (l *lander) share(ctx context.Context, report string, with git.Transaction)
 			return Event{Kind: kind, Commit: q.SHA, Branch: q.Branch, Title: q.Title, By: q.Author}
 		})
 		events = changing(events, strings.TrimPrefix(protocol.Queue, protocol.Root)+l.branch, []byte(report))
+		for i := range events {
+			events[i].must = must
+		}
 	}
 	if err := l.events.flush(ctx, with, events...); err != nil {
 		return err
@@ -901,7 +910,7 @@ func (l *lander) publish(ctx context.Context) error {
 	if string(data) == l.published {
 		return nil
 	}
-	return l.share(ctx, string(data), nil)
+	return l.share(ctx, string(data), nil, false)
 }
 
 // tail keeps the end of a check's output, which is where most tools say what went

@@ -91,6 +91,10 @@ func (o *observer) look(ctx context.Context, every time.Duration) error {
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if o.events.takenOver(observing) {
+		o.known, o.looked = nil, "" // if this has to go on after all, it starts with what the other one saw
+		return nil
+	}
 	// The rest of Watch fetches too, unless it is busy with something.
 	if !o.page.recentFetch(o.repo, every) || o.page.unread() {
 		o.page.looking()
@@ -104,6 +108,9 @@ func (o *observer) look(ctx context.Context, every time.Duration) error {
 		return err
 	}
 	if o.known == nil {
+		if err := o.events.claim(ctx, observing); err != nil {
+			return err
+		}
 		o.known = newKnownWork()
 		events, err := o.events.log.read()
 		if err != nil {
@@ -120,6 +127,9 @@ func (o *observer) look(ctx context.Context, every time.Duration) error {
 	}
 	for _, e := range events {
 		o.known.take(e)
+	}
+	for i := range events {
+		events[i].part = observing
 	}
 	o.events.record(events...)
 	o.page.found(events)

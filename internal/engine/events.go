@@ -49,9 +49,14 @@ type Event struct {
 	// Changes has what else is different from then on in each report, by its ref without
 	// "refs/trib/".
 	Changes map[string][]edit `json:"changes,omitempty"`
+	// Writers has who speaks for a report from then on, by the same names.
+	Writers map[string]Writer `json:"writers,omitempty"`
 
-	about string // the ref of a report, if that changed
-	now   []byte // and what it says from then on
+	about  string // the ref of a report, if that changed
+	now    []byte // and what it says from then on
+	part   string // the report it belongs to. It isn't written down once a newer writer has that
+	must   bool   // nothing alongside may get there in that case either
+	claims string // what this writer wants to speak for
 }
 
 // The kinds of events. More can come, so readers have to put up with ones they don't know.
@@ -116,13 +121,17 @@ type eventLog struct {
 	repo Repo
 	ref  string
 
-	mu  sync.Mutex
-	tip string // the commit that has the newest of these
+	writer *Writer // nil unless this is trib watch
+
+	mu     sync.Mutex
+	tip    string         // the commit that has the newest of these
+	said   map[string]any // what the reports say as far as the writer knows
+	others bool           // someone else added events since those were compared
 	eventHistory
 }
 
 func newEventLog(repo Repo, branch string) *eventLog {
-	return &eventLog{repo: repo, ref: protocol.Events + branch, eventHistory: newEventHistory()}
+	return &eventLog{repo: repo, ref: protocol.Events + branch, said: map[string]any{}, eventHistory: newEventHistory()}
 }
 
 // read takes in what was fetched since the last time, and returns all there is. Nobody may
@@ -157,7 +166,7 @@ func (l *eventLog) catchUp() error {
 		l.clear()
 		return err
 	}
-	l.tip = tip
+	l.tip, l.others = tip, true
 	return nil
 }
 

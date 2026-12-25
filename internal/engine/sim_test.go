@@ -81,6 +81,9 @@ func simulation(seed uint64) simOptions {
 		o.fixes, o.backs = draw("fixes", 4), draw("backs", 3)
 		o.rules = draw("rules", 2) == 0
 	}
+	if seed > 3 && draw("replaced", 2) == 0 {
+		o.handovers = 1 + draw("handovers", 3)
+	}
 	return o
 }
 
@@ -93,7 +96,7 @@ func simulate(t *testing.T, o simOptions) (w *world) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		w = &world{simOptions: o, t: t, minutes: &minutes, ctx: ctx, dir: dir, start: time.Now(),
-			seen: map[string]int{}, nth: map[string]int{}, codes: map[string]code{}, returned: map[string]Verdict{}, out: map[string]stays{}, racing: o.pushes}
+			seen: map[string]int{}, spoke: map[string]int{}, nth: map[string]int{}, codes: map[string]code{}, returned: map[string]Verdict{}, out: map[string]stays{}, racing: o.pushes}
 		for i := range o.outages {
 			from := time.Minute + time.Duration(pick(o.seed, "outage", i)%uint64(12*time.Minute))
 			w.outage = append(w.outage, outage{from, from + 30*time.Second + time.Duration(pick(o.seed, "lasts", i)%uint64(12*time.Minute))})
