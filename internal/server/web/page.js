@@ -6,6 +6,7 @@ import { act, offers, open as openPromotion, shownCommit, view as viewPromotion 
 import { strandedFixes } from "./hotfixes.js";
 import { logOf, shows } from "./log.js";
 import * as output from "./output.js";
+import * as away from "./away.js";
 import * as behind from "./behind.js";
 import { dialsOf } from "./dials.js";
 import { dials as drawDials } from "./parts/dials.js";
@@ -118,9 +119,11 @@ function drawWork(bad, measured) {
   // On a phone that would cover the headline.
   if (!view.show) start(bad && !mobile.matches ? "main" : "events");
   follow(upper);
+  away.follow(view.show, draw);
+  if (view.show === "away" && !away.since()) view.show = "events"; // somebody else's link
   const running = view.show.startsWith("run "); // a landing run is one of the events
   if (view.show === "needs" && !mobile.matches) view.show = "events"; // all of it is there already
-  if (!["promote", "events", "needs"].includes(view.show) && !running && !output.tapeOf(view.show) && !measured.some(d => d.key === behind.dialOf(view.show)) && !upper.some(b => b.key === view.show) && !shows(log, view.show) && !data.commits.some(c => view.show === `commit ${c.sha}`) && !data.stages.some(s => view.show === `stage ${s.name}`)) view.show = "main";
+  if (!["promote", "events", "needs", "away"].includes(view.show) && !running && !output.tapeOf(view.show) && !measured.some(d => d.key === behind.dialOf(view.show)) && !upper.some(b => b.key === view.show) && !shows(log, view.show) && !data.commits.some(c => view.show === `commit ${c.sha}`) && !data.stages.some(s => view.show === `stage ${s.name}`)) view.show = "main";
   put($("tracking"), tracking(upper));
   $("work").hidden = false;
   const stranded = strandedFixes(data);
@@ -128,6 +131,7 @@ function drawWork(bad, measured) {
   // On a phone both are lines, so that the whole river is on the first screen.
   put($("offers"), offers(data).map(mobile.matches ? offeredShort : offered));
   put($("asks"), mobile.matches ? askedShort(wanted) : asks(wanted));
+  put($("away"), away.summary(data, wanted));
 
   const matches = upper.length ? matcher(view.find) : null, stretch = upper.find(s => s.key === view.show);
   const about = pickedOf(matches);
@@ -142,7 +146,7 @@ function drawWork(bad, measured) {
   if (cursor) tip(plan.dots.find(d => d.piece.name === cursor && d.band === document.activeElement.dataset.show));
   else if (!$("tip").hidden && !$("flow").matches(":hover")) tip();
 
-  const promoting = !matches && view.show === "promote", needing = !matches && view.show === "needs";
+  const promoting = !matches && view.show === "promote", needing = !matches && view.show === "needs", missed = !matches && view.show === "away";
   const nothing = !matches && (view.show === "events" || running);
   $("work").classList.toggle("picked", !nothing);
   const all = nothing && !running && !mobile.matches ? overview(upper, pieces, new Set(wanted.map(n => n.piece))) : [];
@@ -155,12 +159,12 @@ function drawWork(bad, measured) {
   document.documentElement.classList.toggle("raised", view.open.has("events"));
   const dial = matches ? "" : behind.dialOf(view.show);
   behind.follow(dial, data, draw);
-  const content = dial ? behind.view(data, dial) : promoting ? viewPromotion(data) : needing ? wanted.length ? asks(wanted, true) : [el("p", "none", "Nothing needs anybody right now.")] : matches ? listMatches([...upper, { key: "closed", name: "Closed pull requests", pieces: closedOf(pieces) }], matches, view.by)
+  const content = dial ? behind.view(data, dial) : missed ? away.view(data) : promoting ? viewPromotion(data) : needing ? wanted.length ? asks(wanted, true) : [el("p", "none", "Nothing needs anybody right now.")] : matches ? listMatches([...upper, { key: "closed", name: "Closed pull requests", pieces: closedOf(pieces) }], matches, view.by)
     : stretch ? [...listStretch(data, stretch, pieces, view.by), ...stretch.places ? viewWorkers(data) : []] : all;
   put($("list"), content);
   output.follow(matches ? "" : output.tapeOf(view.show), draw);
   output.draw($("output"), data);
-  const history = !matches && !stretch && !promoting && !needing && !nothing && !dial && !output.tapeOf(view.show);
+  const history = !matches && !stretch && !promoting && !needing && !missed && !nothing && !dial && !output.tapeOf(view.show);
   $("river").hidden = !history;
   drawn = history ? rows(data, view.unfold) : [];
   if (!history) return;
@@ -313,6 +317,14 @@ $("dials").addEventListener("click", e => {
   show(to === view.show && !view.find ? "events" : to);
   if (view.show === to && !mobile.matches) $("pane").scrollIntoView({ block: "nearest" });
 });
+$("away").addEventListener("click", e => {
+  const act = e.target.closest("[data-away]")?.dataset.away;
+  if (act === "all") return show("away");
+  if (act !== "hide") return;
+  away.seen();
+  draw();
+});
+document.addEventListener("visibilitychange", draw);
 $("tracking").addEventListener("click", e => {
   const to = e.target.closest("[data-show]")?.dataset;
   if (to) { show(to.show, to.piece); revealRow(); }

@@ -19,6 +19,11 @@ const phone = [
   ["All events", "#raise", () => document.documentElement.classList.contains("raised")],
   ["Show less", "#raise", () => !document.documentElement.classList.contains("raised")],
 ];
+const back = [
+  ["See all", "#away [data-away=all]", () => text($("list")).includes("Went wrong and was fixed")],
+  ["one agent’s work", "#list summary.line", () => Boolean($("list").querySelector("li > details[open] .line"))],
+  ["Close", "#close", () => !sheet() && !$("away").children.length && !text($("list")).includes("Went wrong")],
+];
 const wide = [
   ["Other versions", "#offers .fold", () => text($("list")).includes("to production")],
   ["Close", "#close", () => !text($("list")).includes("to production")],
@@ -32,7 +37,8 @@ const wide = [
 ];
 
 export async function pressed() {
-  for (const [what, where, happened] of matchMedia("(max-width: 899px)").matches ? phone : wide) {
+  const away = $("away").children.length ? back : [];
+  for (const [what, where, happened] of [...away, ...matchMedia("(max-width: 899px)").matches ? phone : wide]) {
     if (typeof where === "function") where();
     else {
       const node = document.querySelector(where);
