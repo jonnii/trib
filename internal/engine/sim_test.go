@@ -688,7 +688,7 @@ func (w *world) toldAll(line []string, settled bool) {
 	}
 	want := line[max(0, slices.Index(line, told[0])):]
 	if len(told) > len(want) || !slices.Equal(told, want[:len(told)]) || settled && len(told) != len(want) {
-		w.fail("the events have %d commits, and main has %d since the first of those", len(told), len(want))
+		w.fail("the events have %d commits, and main has %d since the first of those\nevents %.8s\nmain   %.8s", len(told), len(want), told, want)
 	}
 	if settled {
 		head := line[len(line)-1]
