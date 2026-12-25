@@ -205,9 +205,9 @@ func (t *Trib) Promote(ctx context.Context, opts PromoteOptions) error {
 }
 
 // ErrRefused and ErrPromoting end trib promote if its answer isn't yes.
-var (
-	ErrRefused   = errors.New("it wasn't promoted")
-	ErrPromoting = errors.New("still under way; run the same command again to go on waiting")
+const (
+	ErrRefused   RejectionError = "it wasn't promoted"
+	ErrPromoting PendingError   = "still under way; run the same command again to go on waiting"
 )
 
 // asked returns the last Ask for a stage, and its ID.

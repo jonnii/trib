@@ -56,6 +56,7 @@ func TestExitCode(t *testing.T) {
 		want int
 	}{
 		{nil, 0}, {flag.ErrHelp, 0},
+		{errors.Join(engine.ErrWaiting, engine.ErrReturned), 1},
 		{engine.ErrChecksFailed, 1}, {engine.ErrReturned, 1}, {engine.ErrRefused, 1}, {engine.ErrAdapter, 1},
 		{errors.New("unknown command"), 2},
 		{engine.ErrWaiting, 3}, {engine.ErrChecking, 3}, {engine.ErrPromoting, 3},
