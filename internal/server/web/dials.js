@@ -14,11 +14,11 @@ export function took(seconds) {
 // What each dial is called, what it says, and what is wrong if it is out of its range. The
 // first of these that is says it for all.
 const known = {
-  landing: { name: "Waiting for a landing", short: "Waiting", about: "How long nothing has landed or was handed back while work is in line.", says: v => v ? took(v) : "nothing waits", brief: v => v ? took(v) : "none", wrong: "Nothing is landing" },
+  landing: { name: "Since queue moved", short: "Quiet", about: "How long work has been waiting without anything landing or being handed back.", says: v => v ? took(v) : "nothing waits", brief: v => v ? took(v) : "none", wrong: "Nothing is landing" },
   ready: { name: "Newest version", short: "Version", about: "How long work has landed since a commit passed all that it needs before people can promote it.", says: v => v ? `${took(v)} behind` : "on time", brief: v => v ? took(v) : "on time", wrong: "No new version is ready", last: true },
-  wait: { name: "Time to land", short: "To land", about: "From handing work over until it has landed, for half of the work of the last hour. If work still in line waits longer, it is that.", says: took, wrong: "Work takes too long to land", because: "That is three times what the checks usually take." },
-  first: { name: "Landed on the first try", short: "First try", about: "How many of the last ten runs in the last hour landed their work.", says: (v, of) => `${v} of ${of}`, wrong: "Many tries to land fail" },
-  checks: { name: "Checks take", short: "Checks", about: "The slowest check of a run that landed work, for half of the runs of the last hour.", says: took, wrong: "Checks take longer than usual" },
+  wait: { name: "Time to land", short: "To land", about: "Median time from handoff to landing in the last hour, or the median wait of work still in line if that’s longer.", says: took, wrong: "Work takes too long to land", because: "That is three times what the checks usually take." },
+  first: { name: "Runs that landed", short: "Landed", about: "How many of the last ten runs in the last hour landed their work.", says: (v, of) => `${v} of ${of}`, wrong: "Many tries to land fail" },
+  checks: { name: "Check duration", short: "Checks", about: "The slowest check of a run that landed work, for half of the runs of the last hour.", says: took, wrong: "Checks take longer than usual" },
 };
 const order = Object.keys(known);
 

@@ -25,11 +25,12 @@ function causes(all) {
 // each other. Each leads to what is behind it, and picked is the one that is open.
 export const dials = (all, picked = "") => all.length ? [el("ul", "dials", ...all.map(d => {
   const item = el("button", d.off ? "dial bad" : d.none ? "dial unmeasured" : "dial",
-    el("span", "name full", d.name), el("span", "name brief", d.short), chevron(), el("span", "value full", d.value), el("span", "value brief", d.brief), gauge(d));
+    el("span", "name full", d.name), el("span", "name brief", d.short), chevron(), el("span", "value full", d.value), el("span", "value brief", d.brief), gauge(d),
+    d.normal ? el("span", "normal full", d.normal) : null);
   if (d.normal) item.title = `Normal is ${d.normal}`;
   item.type = "button";
   item.dataset.show = item.dataset.key = `dial ${d.key}`;
-  item.setAttribute("aria-label", `${d.name}: ${d.value}`);
+  item.setAttribute("aria-label", `${d.name}: ${d.value}${d.normal ? `. Normal is ${d.normal}.` : ""}`);
   item.setAttribute("aria-pressed", String(d.key === picked));
   return el("li", "", item);
 })), ...causes(all).map(d => el("p", "cause", el("b", "", `${d.name}.`), ` ${d.why}`))] : [];
