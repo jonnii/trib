@@ -80,7 +80,7 @@ function line(p, here) {
     p.next ? el("p", "detail", p.next) : null,
     p.output ? more(`output ${p.name}`, "Output", el("pre", "", p.output)) : null);
   d.className = `piece${p.trouble ? " bad" : p.first ? " first" : ""}${here && !here(p) ? " elsewhere" : ""}${view.me && personOf(p) === view.me ? " mine" : ""}`;
-  d.firstElementChild.append(dot, el("span", "title", p.title), el("span", "detail by", [personOf(p), note].filter(Boolean).join(" · ")), el("span", "time", age(since(p.at)).replace("under ", "<")));
+  d.firstElementChild.append(dot, el("span", "title", p.title), el("span", "detail by", [p.author, note].filter(Boolean).join(" · ")), el("span", "time", age(since(p.at)).replace("under ", "<")));
   return d;
 }
 
