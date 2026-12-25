@@ -95,19 +95,10 @@ trib keeps its key on this server.</p>
 </html>
 `))
 
-// home is the address that a browser has this page at.
-func home(r *http.Request) string {
-	scheme := "http"
-	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
-		scheme = "https"
-	}
-	return scheme + "://" + r.Host
-}
-
 // connect shows the form that starts it at the tool.
 func (h *Host) connect(w http.ResponseWriter, r *http.Request) {
 	id, state := strings.ToLower(rand.Text()), rand.Text()
-	at := home(r)
+	at := httpx.Home(r)
 	owner := strings.TrimSpace(r.URL.Query().Get("owner"))
 	var a adapter.ConnectAnswer
 	if err := h.ask(r.Context(), adapter.ConnectRequest{Version: adapter.Version, Ask: "connect", Home: at, Owner: owner,

@@ -43,7 +43,7 @@ func TestMetrics(t *testing.T) {
 		t.Fatal(err)
 	}
 	const token = "test-only-metrics-secret"
-	page := handler(t.Context(), tr, "main", "password", token, false)
+	page := handler(t.Context(), tr, "main", "password", token, false, nil)
 	get := func(h http.Handler, path, auth string, status int) string {
 		t.Helper()
 		r := httptest.NewRequest("GET", "http://localhost"+path, nil)

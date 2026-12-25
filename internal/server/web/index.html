@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-version="">
+<html lang="en" data-version="" data-person="">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
 <title>trib</title>
@@ -9,6 +9,7 @@
 <script type="module" src="page.js"></script>
 <div role="status">
   <p id="outdated" hidden>A new version of this page is out. <button id="reload" class="go" type="button">Reload</button></p>
+  <p id="signed-out" hidden>You’re signed out, so nothing here changes any more. <button id="sign-in-again" class="go" type="button">Sign in</button></p>
 </div>
 <header>
   <img src="favicon.svg" alt="" width="24" height="24">
@@ -16,6 +17,7 @@
   <nav id="hosted" hidden><a href="../../">All projects</a> <select id="project" aria-label="Project" autocomplete="off"></select></nav>
   <select id="me" aria-label="Whose work stands out" autocomplete="off"></select>
   <p id="fresh" role="status">Loading</p>
+  <p id="person" class="detail" hidden><span></span> <button id="sign-out" class="fold" type="button">Sign out</button></p>
 </header>
 <p id="problem" hidden></p>
 <main>

@@ -87,3 +87,16 @@ func ReadWebhook(w http.ResponseWriter, r *http.Request) (map[string]string, []b
 	}
 	return headers, body, nil
 }
+
+// Secure reports whether a browser asked over https, if need be through a proxy.
+func Secure(r *http.Request) bool {
+	return r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"
+}
+
+// Home is the address that a browser has the page at.
+func Home(r *http.Request) string {
+	if Secure(r) {
+		return "https://" + r.Host
+	}
+	return "http://" + r.Host
+}

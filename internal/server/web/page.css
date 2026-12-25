@@ -52,7 +52,7 @@ h1 { flex: 1; font-size: 1rem; }
 #hosted { display: flex; align-items: baseline; gap: .75rem; font-size: var(--small); }
 #project { max-width: 12rem; font: inherit; }
 #fresh, .detail { color: var(--quiet); font-size: var(--small); font-weight: 400; }
-#outdated { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; padding: .5rem .5rem .5rem 1rem; border-radius: var(--round); background: var(--shoal); }
+#outdated, #signed-out { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; padding: .5rem .5rem .5rem 1rem; border-radius: var(--round); background: var(--shoal); }
 #problem, #state.bad { background: var(--bad-ground); border-radius: var(--round); padding: 1rem; margin-top: 1rem; }
 #problem, .why, #state p { white-space: pre-wrap; overflow-wrap: anywhere; }
 #state { padding: 1.5rem 0 0; }
@@ -84,9 +84,9 @@ h2 { font-size: var(--head); line-height: 1.35; }
 .go { flex: none; display: inline-flex; align-items: center; min-height: var(--press-height); padding: 0 .75rem; border: 1px solid transparent; border-radius: var(--round); background: var(--press); color: #fff; font: inherit; font-size: var(--text); font-weight: 600; text-decoration: none; cursor: pointer; }
 
 /* Only a promotion is a filled button, so that it stands out. */
-#asks .go, #outdated .go { border-color: var(--edge); background: var(--ground); color: var(--link); }
+#asks .go, #outdated .go, #signed-out .go { border-color: var(--edge); background: var(--ground); color: var(--link); }
 #asks li .go { margin-left: .75rem; }
-#asks .go:hover, #outdated .go:hover { background: var(--picked); }
+#asks .go:hover, #outdated .go:hover, #signed-out .go:hover { background: var(--picked); }
 #asks .dot { align-self: start; margin-top: .375rem; }
 #asks > .fold { margin-left: var(--indent); }
 
@@ -409,3 +409,8 @@ body { font-variant-numeric: tabular-nums; }
 .fold:is(:disabled, [aria-disabled=true]) { color: var(--quiet); cursor: default; }
 @media (max-width: 899px) { :root { --far: 1.75rem; } }
 @media (pointer: coarse) { :root { --press-height: 44px; } #list summary, .fold { min-height: 44px; } }
+#person { display: flex; align-items: center; gap: var(--beside); }
+#sign-in { display: grid; justify-items: center; gap: var(--apart); max-width: 24rem; margin: 0 auto; padding-top: 18vh; text-align: center; }
+#sign-in h1 { font-size: 1.625rem; line-height: 1.2; letter-spacing: -.015em; }
+#sign-in .why { color: var(--bad); }
+@media (max-width: 480px) { header:has(#person:not([hidden])) { flex-wrap: wrap; row-gap: 0; } #person { flex-basis: 100%; justify-content: flex-end; } }
