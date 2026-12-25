@@ -106,20 +106,28 @@ func (l *lander) unverified(head string) (base string, suspects []string, err er
 		return "", nil, err
 	}
 	out, err := l.repo.git("log", "--first-parent", "--reverse",
-		"--format=%H %(trailers:key="+quarantineTrailer+",valueonly,separator=%x2C)", base+".."+head)
+		"--format=%H%x09%P%x09%(trailers:key="+quarantineTrailer+",valueonly,separator=%x2C)", base+".."+head)
 	if err != nil {
 		return "", nil, err
 	}
-	tagged := base
-	for line := range strings.Lines(out) {
-		commit, quarantined, _ := strings.Cut(strings.TrimSpace(line), " ")
-		if len(suspects) == 0 {
-			// The tag can be on a branch that was merged since.
-			if first, err := l.repo.commit(commit + "^1"); err != nil || base == tagged && first != tagged {
-				return "", nil, err
-			}
+	return quarantineRange(base, out)
+}
+
+// quarantineRange reads the first-parent log oldest first. A tag on a merged
+// side branch does not establish a safe rollback point on the main line.
+func quarantineRange(base, history string) (string, []string, error) {
+	var suspects []string
+	for line := range strings.Lines(history) {
+		commit, rest, _ := strings.Cut(line, "\t")
+		parents, trailers, ok := strings.Cut(rest, "\t")
+		first, _, _ := strings.Cut(parents, " ")
+		if !ok || commit == "" || first == "" {
+			return "", nil, fmt.Errorf("incomplete first-parent history at %q", commit)
 		}
-		if quarantined != "" {
+		if len(suspects) == 0 && first != base {
+			return "", nil, nil
+		}
+		if strings.TrimSpace(trailers) != "" {
 			base, suspects = commit, nil // it has files that passed, even if the tag isn't there yet
 			continue
 		}
