@@ -126,6 +126,18 @@ const fix = (d, stage, fixes, more) => {
     fixes: fixes.map((f, i) => ({ sha: commits[i], title: ["Stop login from looping", "Refuse an empty password"][i], author: "kim", ...f })) };
 };
 
+// What trib finds behind a dial, in its own words.
+const crowded = [
+  { kind: "busy", what: "5 runs are being checked side by side, but the 2 workers have room only for 4 checks at once. So 13 checks wait.",
+    do: "If nothing more is handed over, these are through in about 6m. If this happens often, add a worker, or have trib watch try fewer groups at once with -groups.", show: "checking" },
+  { kind: "turn", what: "2 pieces of work have passed their checks and wait for the run that is landing now, which has taken 1m 46s so far. Only one lands at a time.",
+    do: "Nothing to do now: what passed goes next, all together.", show: "checking" }];
+const retried = { kind: "retrying", what: "trib keeps trying the same work and stops each time, 28 times so far. It says “context canceled”.",
+  do: "Look for that message in the log of trib watch. If it isn’t about the work, starting trib watch again can help.", show: "checking" };
+const triedAgain = { kind: "failing", what: "10 of the last 10 runs failed, so their work was tried again. test failed in 10 of them.",
+  do: "Look at what test printed. If it says the same for different work, the cause is on the branch or on the workers.", show: "run 7c1" };
+const soaking = { kind: "stage", what: "soak failed 3 times.", do: "Look at what it printed, below. Mend that on the branch, or take out the change that broke it.", show: "stage soak" };
+
 // Each of these is one state of the whole project, by what is going on.
 export const states = {
   healthy: () => snapshot(),
@@ -145,11 +157,11 @@ export const states = {
     q.worker.pool = pool();
     d.batchChecks = { stock: [...all(["format"]), running("test", 30)], search: [...all(["format", "vet"]), running("test", 20)], mail: [running("format", 6)] };
   }),
-  slow: () => busy(d => { d.dials = dials({ wait: { value: 1053, off: true, since: minutes(42), why: "The last 6 runs landed at most 3 pieces each, while up to 16 waited." } }); }),
+  slow: () => busy(d => { d.dials = dials({ wait: { value: 1053, off: true, since: minutes(42), why: crowded[0].what, causes: crowded }, checks: { value: 206, limit: 342, causes: [crowded[0]] } }); }),
   outage: () => busy(d => {
-    d.dials = dials({ landing: { value: 187200, off: true, since: minutes(3120), why: "trib keeps trying the same work and stops each time, 28 times so far. It says “context canceled”." },
-      wait: { value: 187500, off: true, since: minutes(3110) }, checks: { value: undefined }, first: { value: 0, off: true, since: minutes(3119), why: "test failed in 10 of the 10 that didn’t land." },
-      ready: { value: 2460, off: true, since: minutes(41), why: "soak failed 3 times." } });
+    d.dials = dials({ landing: { value: 187200, off: true, since: minutes(3120), why: retried.what, causes: [retried] },
+      wait: { value: 187500, off: true, since: minutes(3110) }, checks: { value: undefined }, first: { value: 0, off: true, since: minutes(3119), why: triedAgain.what, causes: [triedAgain] },
+      ready: { value: 2460, off: true, since: minutes(41), why: soaking.what, causes: [soaking] } });
   }),
   idle: () => snapshot(d => { d.dials = dials({ landing: { value: 0 }, wait: { value: undefined }, checks: { value: undefined }, first: { value: undefined, of: undefined, limit: undefined } }); }),
   young: () => snapshot(d => { d.dials = [{ name: "landing", value: 40, limit: 900 }, { name: "wait", value: 95 }, { name: "checks", value: 61 }, { name: "first" }]; }),

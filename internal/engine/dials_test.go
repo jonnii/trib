@@ -66,11 +66,24 @@ func (d *day) at(m float64, requests ...Request) map[DialName]Dial {
 }
 
 func (d *day) with(n normal, m float64, requests ...Request) map[DialName]Dial {
+	return d.in(&Snapshot{Taken: minute(m)}, n, requests)
+}
+
+// seen is the dials with all that a snapshot has.
+func (d *day) seen(s *Snapshot) map[DialName]Dial {
+	var requests []Request
+	if s.Queue != nil {
+		requests = s.Queue.Requests
+	}
+	return d.in(s, normal{checks: map[string]time.Duration{"test": 3 * time.Minute, "vet": time.Minute}}, requests)
+}
+
+func (d *day) in(s *Snapshot, n normal, requests []Request) map[DialName]Dial {
 	slices.SortStableFunc(d.events, func(a, b Event) int { return a.Time.Compare(b.Time) })
 	f := flowOf(d.events, []string{"soak", "staging"})
 	f.settle(requests)
 	all := map[DialName]Dial{}
-	for _, dial := range f.dials(minute(m), true, n) {
+	for _, dial := range f.dials(s, true, n) {
 		all[dial.Name] = dial
 	}
 	return all
@@ -127,8 +140,8 @@ func TestDialsShowThatNothingLands(t *testing.T) {
 	q.State, q.Checks = QueueStateHeld, []string{"test"}
 	all := d.at(320, q)
 	wantDial(t, all[DialLanding], 24*60, 900, 296, "10 times so far. It says “context canceled”")
-	wantDial(t, all[DialWait], 24*60, 540, 306, "10 of the last 10 runs failed")
-	wantDial(t, all[DialFirst], 0, 7, 304, "test failed in 10 of the 10")
+	wantDial(t, all[DialWait], 24*60, 540, 306, "trib keeps trying the same work")
+	wantDial(t, all[DialFirst], 0, 7, 304, "10 of the last 10 runs failed, so their work was tried again. test failed in 10 of them.")
 }
 
 func TestDialsShowALongQueue(t *testing.T) {
@@ -155,7 +168,7 @@ func TestDialsShowSlowChecks(t *testing.T) {
 		d.hand(m, name)
 		d.land(m+6, 5, name)
 	}
-	wantDial(t, d.at(360)[DialChecks], 300, 270, 335, "test takes 5m0s, and usually 3m0s")
+	wantDial(t, d.at(360)[DialChecks], 300, 270, 335, "test takes 5m, and usually 3m")
 }
 
 func TestDialsShowThatNoVersionIsReady(t *testing.T) {
