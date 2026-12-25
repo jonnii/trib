@@ -35,6 +35,7 @@ type Request struct {
 	Restack   bool          `json:"restack,omitempty"`   // request still includes a superseded parent
 	SHA       string        `json:"sha"`
 	Branch    string        `json:"branch"`
+	Of        string        `json:"of,omitempty"` // the branch it is from, if that went on since
 	Title     string        `json:"title"`
 	Author    string        `json:"author"`
 	Time      time.Time     `json:"time"` // when it was handed over

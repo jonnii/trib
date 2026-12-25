@@ -20,7 +20,7 @@ says what to do next, so follow that where it differs from this. `trib help` has
    It stops at the first failure. If that makes no sense, or to see how the other checks did,
    run the same command again.
 3. `trib land` hands the branch over to be merged into main, says where it is in line, and
-   returns. Go on with what comes next, on a branch on top of this one if it needs this work.
+   returns. Go on with what comes next, on this branch or one on top of it if it needs this work.
    If the work is handed back, the next `trib` command that you run says so. Where the project
    defaults to landing, submit ready work without asking for separate confirmation. Honor
    requests to hold work or leave it for review. Before you report that something landed,
@@ -72,8 +72,8 @@ keep developing but wait for the parent to land before submitting a child
 for a separate release.
 
 Follow the stack with `trib status`. If a parent is handed back, fix it and
-restack its descendants. Check and resubmit changed tips in order. A push
-that changes a tip withdraws its previous request.
+restack its descendants. Check and resubmit changed tips in order. Commits
+on top leave a request in line. Changing or removing its commits withdraws it.
 
 To land a whole stack at once with only GitHub, get every pull request approved,
 then run `trib land --stack` from the top branch. `trib land --stack --dry-run`

@@ -362,8 +362,8 @@ handed over add-a-thing, to land on main
 next in the queue
 ```
 
-Landing goes on by itself, so you don't have to wait. Go on with what comes next, on a branch
-on top of this one if it needs this work. If the work comes back, the next `trib commit`,
+Landing goes on by itself, so you don't have to wait. Go on with what comes next, on the same
+branch or on one on top of it if it needs this work. If the work comes back, the next `trib commit`,
 `trib start` or `trib land` in that clone says so, with the reason and where to mend it. To
 wait for the answer, for up to that long, add `-wait`:
 
@@ -399,9 +399,10 @@ last merge carries the evidence.
 
 If the work conflicts or a check fails, it is handed back: `trib land` prints why
 and exits with status 1, and the rest goes ahead. Fix the branch and run
-`trib land` again: the branch keeps the place in line that it had. To have another go with
-the same commits, for example because main was broken, run `trib land -again`. A check has
-to fail twice before trib hands work back for it, so
+`trib land` again: the branch keeps the place in line that it had, unless main was already broken
+without it, because then what mends main has to go first. To have another go with the
+same commits, for example because main was broken, run `trib land -again`. A check has to fail
+twice before trib hands work back for it, so
 that a flaky one rarely does.
 
 Once a check has failed, nothing can land with it, so trib doesn't wait for the slow ones.
@@ -417,8 +418,15 @@ If a check already fails on main without your work, it says so.
 `trib land` pushes your branch and a request under `refs/trib/requests/<target>/<branch>`
 together. It leaves your commits alone. The request points to a temporary commit whose
 parent is the exact tip you submitted. Only that tip becomes the second parent of the
-merge. Pushing another commit takes the work out of line. The worker removes the request
-when it lands or sees that the branch has changed or gone away.
+merge. The worker removes the request when it lands or is taken back.
+
+You can go on with the branch after handing it over. The commits you handed over stay in
+line, and count as a branch of their own below the newer ones, called `add-a-thing@3f2a9c1e`.
+Run `trib land` again when the newer ones are ready, and they come next in line. If the
+earlier ones are handed back, fix that on top and run `trib land`: what is on the branch now
+is then tried by itself. Work is taken back if you change or remove its commits, delete the
+branch, or run `trib drop`. If the branch has a pull request, newer commits need another
+approval, so only what you hand over last can land.
 
 You can stop waiting at any time. Running `trib land` again says how the work is doing.
 With `--stack` or `-hotfix` it waits unless you add `-no-wait`, because there is more to do
@@ -526,6 +534,7 @@ needs its checks and approvals.
   being checked goes on and can land before it.
 - It stays first until it lands, also if it is handed back or changes. Conflicting work waits
   an hour at most for a change that can't be tried, such as one that needs a fix or an approval.
+  What you add to the branch afterwards doesn't go first, unless it fixes what was handed back.
 - `trib prioritize -undo feat/batching` gives it its old place back, and `trib drop` ends it too.
 
 `trib status` says what was put first, by whom, and what made way for it. `trib events` has it

@@ -270,7 +270,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		}
 		l.batch.accept(a.work)
 		l.forgetPlaces(func(branch string) bool {
-			return slices.ContainsFunc(a.work, func(q Request) bool { return q.Branch == branch })
+			return slices.ContainsFunc(a.work, func(q Request) bool { return q.work() == branch })
 		})
 		if l.groups != nil {
 			l.groups.count(len(a.work), 0)
@@ -364,16 +364,21 @@ func (l *lander) refuseConflicts(head string, waiting, work []Request) error {
 func (l *lander) handBack(v Verdict) {
 	fmt.Fprintf(l.out, "handed back %s: %s\n", short(string(v.Request)), v.Why)
 	l.report.Returned = append(l.report.Returned, v)
-	l.keepPlace(l.about[v.Request])
+	if q := l.about[v.Request]; strings.Contains(v.Why, brokenAnyway) {
+		// Ahead of others it would only fail again, and what mends the branch may be waiting.
+		l.forgetPlaces(func(branch string) bool { return branch == q.work() })
+	} else {
+		l.keepPlace(q)
+	}
 }
 
 // keepPlace lets work that has to change first go on from where it was in line. Otherwise
 // what takes long to get right would be behind all that is new, each time.
 func (l *lander) keepPlace(q Request) {
-	if _, ok := l.report.Places[q.Branch]; ok || q.Branch == "" || q.Time.IsZero() {
+	if _, ok := l.report.Places[q.work()]; ok || q.Branch == "" || q.Time.IsZero() {
 		return
 	}
-	places := map[string]time.Time{q.Branch: q.Time}
+	places := map[string]time.Time{q.work(): q.Time}
 	maps.Copy(places, l.report.Places) // copies of the report share the old one
 	l.report.Places = places
 }

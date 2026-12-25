@@ -193,7 +193,7 @@ func (t *Trib) aboutBranches(ctx context.Context, seam, branch string) (question
 	if err != nil {
 		return question{}, err
 	}
-	fields := map[string]any{"remote": remoteName, "target": branch, "branches": append([]string{}, slices.Sorted(maps.Keys(u.tips))...)}
+	fields := map[string]any{"remote": remoteName, "target": branch, "branches": append([]string{}, u.branches()...)}
 	if seam == "stacks" {
 		return question{"stacks", fields, func() adapter.Answer { return &adapter.StacksAnswer{} }}, nil
 	}

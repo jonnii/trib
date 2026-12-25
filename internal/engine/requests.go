@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -31,6 +32,7 @@ func (q Request) id() RequestID {
 type marker struct {
 	id, head, title string
 	branch          string // the work it hands over
+	name            string // what the request is called, mostly the same
 	ref             string // where the remote has it
 	when            time.Time
 	by              Makers
@@ -40,6 +42,10 @@ type marker struct {
 
 // stackTrailer has the stack that a request lands at once, for whoever checks or shows it.
 const stackTrailer = "Trib-Stack"
+
+// branchTrailer names the branch that a request is for if its own name says more. That is
+// for work which is handed over while something else from its branch is in line.
+const branchTrailer = "Trib-Branch"
 
 // markers lists the requests to land on a branch, newest first.
 func (r Repo) markers(target string) ([]marker, error) {
@@ -62,9 +68,13 @@ func (r Repo) markers(target string) ([]marker, error) {
 		m := marker{id: f[1], head: f[2], title: f[4], ref: f[0], when: readPlace(f[5], when), first: readFirst(f[5], when),
 			by: readMakers(said(f[5], agentTrailer), said(f[5], personTrailer))}
 		if branch, ok := strings.CutPrefix(f[0], branches); ok {
-			m.branch, m.ref = branch, "refs/heads/"+strings.TrimPrefix(f[0], protocol.Branches)
+			m.name, m.ref = branch, "refs/heads/"+strings.TrimPrefix(f[0], protocol.Branches)
 		} else {
-			m.branch = strings.TrimPrefix(f[0], refs)
+			m.name = strings.TrimPrefix(f[0], refs)
+		}
+		m.branch = m.name
+		if of := said(f[5], branchTrailer); len(of) > 0 {
+			m.branch = of[0]
 		}
 		var plan adapter.StackPlan
 		if stack := said(f[5], stackTrailer); len(stack) > 0 && adapter.Read([]byte(stack[0]), &plan) == nil {
@@ -107,6 +117,13 @@ func (r Repo) pending(target, branch string, work []workCommit) (marker, bool, e
 		return m, false, err
 	}
 	return m, verdict(rep.Returned, RequestID(m.id)) == nil, nil
+}
+
+// leavesInLine says whether the worker leaves work in line while its branch goes on.
+func (r Repo) leavesInLine(target string) (bool, error) {
+	var w Worker
+	err := r.readReport(protocol.Workers+target, &w)
+	return slices.Contains(w.Capabilities, goesOn), err
 }
 
 // understood says which kinds of requests the worker knows.
@@ -175,6 +192,17 @@ func (t *Trib) submit(ctx context.Context, s submission, trailers ...string) (st
 	if i < 0 {
 		return "", fmt.Errorf("there is nothing on this branch to land yet; commit something first, or run trib drop if there won't be anything")
 	}
+	var keep []marker
+	if work[0].asks != target { // which covers all below it, see tipsFor
+		if keep, err = t.repo.staysInLine(target, branch, head, ref); err != nil {
+			return head, err
+		}
+	}
+	for _, m := range keep {
+		if title == "" && m.head == work[i].sha {
+			return m.head, nil // what came after it only says something about the work
+		}
+	}
 	m, pending, err := t.repo.pending(target, branch, work)
 	if err != nil {
 		return head, err
@@ -209,6 +237,15 @@ func (t *Trib) submit(ctx context.Context, s submission, trailers ...string) (st
 		fmt.Fprintln(t.out, "the worker predates request refs, using an empty Trib-Land commit")
 		return t.submitCommit(ctx, head, s.Branch, target, title)
 	}
+	name := branch
+	if m.head == head && m.ref != "" {
+		name = m.name
+	} else if slices.ContainsFunc(keep, func(m marker) bool { return m.name == branch }) {
+		name = earlierName(branch, head)
+	}
+	if name != branch {
+		trailers = append(trailers, branchTrailer+": "+branch+"\n")
+	}
 	// A retry in the same second must not inherit the previous verdict.
 	id, err := t.repo.emptyCommit(ctx, head, t.by.message(fmt.Sprintf("%s\n\nSubmitted: %d\n%s", title, time.Now().UnixNano(), strings.Join(trailers, ""))))
 	if err != nil {
@@ -219,10 +256,10 @@ func (t *Trib) submit(ctx context.Context, s submission, trailers ...string) (st
 		local  string
 		remote git.Ref
 	}
-	name := protocol.RequestPrefix(target) + branch
-	places := []destination{{name, git.Ref(name)}}
+	own := protocol.RequestPrefix(target) + name
+	places := []destination{{own, git.Ref(own)}}
 	if branches {
-		name := protocol.RequestBranchPrefix(target) + branch
+		name := protocol.RequestBranchPrefix(target) + name
 		places = append(places, destination{protocol.Branches + name, git.Branch(name)})
 	}
 	for _, place := range places {
@@ -285,7 +322,7 @@ func (r Repo) emptyCommit(ctx context.Context, head, message string) (string, er
 // withdraws the request, even if no client was there to clear its ref.
 func (r Repo) scan(target, head string) (found []Request, stale []marker, err error) {
 	defer r.lockRefs()()
-	tips, err := r.tips(head)
+	tips, err := r.tipsFor(target, head)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -311,8 +348,8 @@ func (r Repo) scan(target, head string) (found []Request, stale []marker, err er
 			}
 			continue
 		}
-		m, ok := requestFor(markers, tip.branch, tip.sha)
-		q := Request{SHA: tip.sha, Branch: tip.branch, Author: tip.author, email: tip.email, Time: tip.time, Title: tip.title, State: QueueStateWaiting}
+		m, ok := requestFor(markers, cmp.Or(tip.of, tip.branch), tip.sha)
+		q := Request{SHA: tip.sha, Branch: tip.branch, Of: tip.of, Author: tip.author, email: tip.email, Time: tip.time, Title: tip.title, State: QueueStateWaiting}
 		if ok {
 			q.marker, q.markerRef, q.Time, q.Title = m.id, m.ref, m.when, m.title
 			q.handedBy, q.asksFirst = m.by, m.first
@@ -356,12 +393,17 @@ func (l *lander) cleanRequests(ctx context.Context, stale []marker) {
 // Recheck the source tips after running checks. Consume the exact request
 // refs in the same atomic push as the merge, so replacing one stops the batch.
 func (l *lander) guardRequests(ctx context.Context, work []Request) (deletes git.Transaction, changed bool, err error) {
-	want := map[git.Ref]git.CommitID{}
+	want := map[git.Ref]git.CommitID{} // what refs have to hold
+	below := map[string][]string{}     // what branches need to have, below what came later
 	for _, q := range work {
 		if q.reverts != "" || len(q.restores) > 0 {
 			continue
 		}
-		want[git.Branch(q.Branch)] = git.CommitID(q.SHA)
+		if q.consolidated() || l.hotfix != "" {
+			want[git.Branch(q.Branch)] = git.CommitID(q.SHA)
+		} else {
+			below[q.work()] = append(below[q.work()], q.SHA)
+		}
 		if q.consolidated() {
 			for _, m := range q.plan.Members {
 				want[git.Branch(m.Branch)] = git.CommitID(m.Commit)
@@ -373,9 +415,50 @@ func (l *lander) guardRequests(ctx context.Context, work []Request) (deletes git
 			deletes = append(deletes, git.RefUpdate{Ref: ref, Old: q.marker})
 		}
 	}
-	matches, err := l.repo.commands().RemoteMatches(ctx, remoteName, want)
+	refs := slices.Collect(maps.Keys(want))
+	for branch := range below {
+		refs = append(refs, git.Branch(branch))
+	}
+	now, err := l.repo.commands().RemoteRefs(ctx, remoteName, refs...)
 	if err != nil {
 		return nil, false, err
 	}
-	return deletes, !matches, nil
+	for ref, commit := range want {
+		if now[ref] != commit {
+			return deletes, true, nil
+		}
+	}
+	for branch, shas := range below {
+		if ok, err := l.stillHas(ctx, branch, string(now[git.Branch(branch)]), shas); err != nil || !ok {
+			return deletes, !ok, err
+		}
+	}
+	return deletes, false, nil
+}
+
+// stillHas says whether a branch has some work that was handed over from it, now that the
+// remote has the branch at tip. That can be newer than what was last fetched, or empty.
+func (l *lander) stillHas(ctx context.Context, branch, tip string, work []string) (bool, error) {
+	for _, sha := range work {
+		if sha == tip {
+			continue
+		}
+		if known, err := l.repo.ref(protocol.Branches + branch); err != nil {
+			return false, err
+		} else if tip == "" {
+			return false, nil
+		} else if known != tip {
+			if err := l.repo.fetch(ctx, l.branch); err != nil {
+				return false, err
+			}
+		}
+		head, err := l.repo.newest(l.branch)
+		if err != nil {
+			return false, err
+		}
+		if on, err := l.repo.wentOn(branch, sha, tip, head); err != nil || !on {
+			return false, err
+		}
+	}
+	return true, nil
 }
