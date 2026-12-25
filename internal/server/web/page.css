@@ -1,3 +1,4 @@
+@import "parts/chart.css";
 @import "parts/dials.css";
 @import "parts/headline.css";
 @import "parts/line.css";
@@ -335,7 +336,8 @@ summary::-webkit-details-marker { display: none; }
 
 #more { margin-top: 2rem; }
 #more > summary { min-height: 44px; font-size: var(--body); }
-.timings { margin-top: 1.5rem; }
+.behind + .behind, .timings { margin-top: var(--apart); }
+.behind > h2 + .detail { max-width: 60ch; margin-top: var(--near); }
 .timings h2 { font-size: var(--body); }
 .timings ul { margin-top: .5rem; }
 .timings li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; padding: .5rem 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }

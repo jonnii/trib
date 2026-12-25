@@ -57,6 +57,8 @@ func TestPageDesign(t *testing.T) {
 		{"hotfix is ready, phone", "components/whole.html?check&state=hotfixReady", phone},
 		{"pressing", "components/whole.html?check&press&state=busy", wide},
 		{"pressing, phone", "components/whole.html?check&press&state=busy", phone},
+		{"behind a dial, phone", "components/whole.html?check&state=busy&show=dial+wait", phone},
+		{"behind a dial, dark", "components/whole.html?check&state=busy&theme=dark&show=dial+checks", wide},
 		{"trib host", "host/check.html", wide},
 		{"trib host, dark", "host/check.html?theme=dark", wide},
 		{"trib host, phone", "host/check.html", phone},

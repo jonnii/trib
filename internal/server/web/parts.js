@@ -141,7 +141,7 @@ function bars(title, className, times) {
 
 // flakes lists the checks of a stage that failed and then passed on the same files, the ones
 // that do that most first.
-function flakes(s) {
+export function flakes(s) {
   if (!s.flaky?.length) return null;
   const by = Object.values(Object.groupBy(s.flaky, f => f.check)).sort((a, b) => b.length - a.length);
   const where = f => ({ land: `landing ${f.branch}`, commit: `before ${short(f.commit)} was committed`, clean: `${short(f.commit)} from nothing` })[f.by] ?? short(f.commit);
@@ -158,18 +158,24 @@ function ending(o) {
   return `fixed by ${short(o.fixed)}`;
 }
 
+const lasted = o => o.ended ? (new Date(o.ended) - new Date(o.began)) / 1000 : since(o.began);
+
+export const outages = stages => stages.map(s => bars(`How long ${s.name} was broken`, "outages", s.outages?.map(o => ({
+  commit: o.commit, seconds: lasted(o), text: `${length(lasted(o))} · ${o.checks.join(", ")} · ${ending(o)}`,
+  notes: [`${age(since(o.began))} ago`, o.why] }))));
+
+// The checks all run at once, so the bar is the slowest one.
+export const timings = (stages, most) => stages.map(s => bars(`How long ${s.name} took`, "", s.timings?.slice(0, most).map(t => ({
+  commit: t.commit, seconds: Math.max(...t.checks.map(c => c.seconds)),
+  text: [...t.checks].sort((a, b) => b.seconds - a.seconds)
+    .map(c => `${c.name} ${length(c.seconds)}${c.state === "failed" ? " (failed)" : ""}`).join(" · "),
+  notes: [`${doers[t.by] ?? t.by}, ${age(since(t.time))} ago`] }))));
+
+// times is all of that without the dials, for a branch where nothing lands.
 export function times(data) {
-  const lasted = o => o.ended ? (new Date(o.ended) - new Date(o.began)) / 1000 : since(o.began);
   return [
-    ...data.stages.map(s => bars(`How long ${s.name} was broken`, "outages", s.outages?.map(o => ({
-      commit: o.commit, seconds: lasted(o), text: `${length(lasted(o))} · ${o.checks.join(", ")} · ${ending(o)}`,
-      notes: [`${age(since(o.began))} ago`, o.why] })))),
-    // The checks all run at once, so the bar is the slowest one.
-    ...data.stages.map(s => bars(`How long ${s.name} took`, "", s.timings?.map(t => ({
-      commit: t.commit, seconds: Math.max(...t.checks.map(c => c.seconds)),
-      text: [...t.checks].sort((a, b) => b.seconds - a.seconds)
-        .map(c => `${c.name} ${length(c.seconds)}${c.state === "failed" ? " (failed)" : ""}`).join(" · "),
-      notes: [`${doers[t.by] ?? t.by}, ${age(since(t.time))} ago`] })))),
+    ...outages(data.stages),
+    ...timings(data.stages),
     ...data.stages.map(s => flakes(s)),
     bars("How long work waited to land", "", data.queue?.landed?.map(l => ({
       commit: l.commit, seconds: l.waited, text: `${length(l.waited)}${l.together > 1 ? `, with ${l.together - 1} more` : ""} · ${l.title}`,

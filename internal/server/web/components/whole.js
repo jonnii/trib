@@ -2,7 +2,7 @@
 // is the page itself, only what it asks trib serve for is made up.
 import { faultsOf, pageFaults, report } from "./design.js";
 import { pressed } from "./taps.js";
-import { diff, events, manifest, states } from "./samples.js";
+import { diff, events, landedBefore, manifest, states } from "./samples.js";
 
 const asked = new URLSearchParams(location.search), broken = [];
 addEventListener("error", e => broken.push(`Broken: ${e.message}`));
@@ -14,7 +14,7 @@ document.body.replaceChildren(...page.body.childNodes);
 document.documentElement.style.colorScheme = asked.get("theme") ?? "";
 
 const data = (states[asked.get("state")] ?? states.busy)();
-const answers = { "status.json": data, "events.json": { events: [...events.single, ...events.steps, ...events.runs].toSorted((a, b) => b.n - a.n), more: true }, "manifest.json": manifest(data), "diff.txt": diff };
+const answers = { "status.json": data, "events.json": { events: [...events.single, ...events.steps, ...events.runs].toSorted((a, b) => b.n - a.n), more: true }, "manifest.json": manifest(data), "diff.txt": diff, "history.json": landedBefore() };
 globalThis.fetch = async path => {
   const answer = answers[String(path).split("?")[0]];
   return answer == null ? new Response("not here", { status: 404 }) : new Response(typeof answer === "string" ? answer : JSON.stringify(answer));

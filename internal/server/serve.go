@@ -7,6 +7,7 @@ import (
 	"embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -168,6 +169,10 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 			Asked    []engine.StageAsk `json:"asked,omitempty"`
 		}
 		decided desk
+		past    struct {
+			of   string // the commit and event that it goes up to
+			data []byte
+		}
 	)
 	reply.Page, reply.Hosted = version, hosted
 	// refresh needs mu.
@@ -201,6 +206,32 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 		}
 		return events
 	}
+	// history is what the charts behind the dials show. It is only read again once something
+	// happened.
+	history := func() ([]byte, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		refresh(refreshEvery)
+		if reply.Snapshot == nil || len(reply.Commits) == 0 {
+			return nil, errors.New("there is no history yet")
+		}
+		of := reply.Commits[0].SHA
+		if all := happened(); len(all) > 0 {
+			of = fmt.Sprint(of, all[len(all)-1].N)
+		}
+		if past.of != of {
+			h, err := t.History(branch, reply.Commits[0].SHA)
+			if err != nil {
+				return nil, err
+			}
+			data, err := json.Marshal(h)
+			if err != nil {
+				return nil, err
+			}
+			past.of, past.data = of, data
+		}
+		return past.data, nil
+	}
 	mux := http.NewServeMux()
 	var metrics landingHistogram
 	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, _ *http.Request) {
@@ -231,6 +262,15 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 		json.NewEncoder(w).Encode(pageOfEvents(happened(), before, wanted{
 			words: strings.Fields(strings.ToLower(r.FormValue("find"))),
 			work:  r.FormValue("work"), commit: r.FormValue("commit"), stage: r.FormValue("stage"), run: r.FormValue("run")}))
+	})
+	mux.HandleFunc("GET /history.json", func(w http.ResponseWriter, _ *http.Request) {
+		data, err := history()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(data)
 	})
 	mux.HandleFunc("GET "+engine.WatchPath, live.watcher)
 	mux.HandleFunc("POST "+engine.NewsPath, func(w http.ResponseWriter, _ *http.Request) {
