@@ -62,16 +62,18 @@ func TestProveIsOnlyAboutTheCommit(t *testing.T) {
 
 func TestProveLeavesOutWhatWasDisproved(t *testing.T) {
 	a, b := twoMachines(t)
-	a.check("echo ran >> LOG; test ! -e LOG.outage")
-	a.git("push", "-q", "origin", "main")
-	if err := b.run(); err != nil {
-		t.Fatal(err)
-	}
-	head := a.git("rev-parse", "main")
-	b.wantKnown(head, "fast/good:run")
-	os.WriteFile(a.log+".outage", nil, 0o644)
-	b.schedule.interval = time.Millisecond
-	stop := b.watch()
-	defer stop()
-	eventually(t, "the pass doesn't count", func() bool { return b.known(head)[0] == "fast/good:none" })
+	onFakeClock(t, func(t *testing.T) {
+		a.check("echo ran >> LOG; test ! -e LOG.outage")
+		a.git("push", "-q", "origin", "main")
+		if err := b.run(); err != nil {
+			t.Fatal(err)
+		}
+		head := a.git("rev-parse", "main")
+		b.wantKnown(head, "fast/good:run")
+		os.WriteFile(a.log+".outage", nil, 0o644)
+		b.schedule.interval = time.Millisecond
+		stop := b.watch()
+		defer stop()
+		eventually(t, "the pass doesn't count", func() bool { return b.known(head)[0] == "fast/good:none" })
+	}, a, b)
 }

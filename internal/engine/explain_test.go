@@ -34,49 +34,53 @@ const talks = "checks:\n  good: echo ran >> LOG; if test -e broken; then echo it
 
 func TestExplainABrokenBranch(t *testing.T) {
 	a, b := healing(t, talks, "x", "broken", "y")
-	b.reverts = false
-	if got := b.explained(); len(got) != 0 {
-		t.Errorf("explained %+v before the check ran", got)
-	}
-	stop := b.watch()
-	eventually(t, "the culprit is found", func() bool { s := a.see().Searches; return len(s) == 1 && s[0].Culprit != "" })
-	stop()
-	got := a.explained()
-	if len(got) != 1 || got[0].Kind != "broken" || got[0].Commit != a.git("rev-parse", "main") || got[0].Title != "add y" ||
-		len(got[0].Suspects) != 3 || got[0].Suspects[1].Title != "add broken" || !strings.Contains(got[0].Output, "it is broken") ||
-		len(got[0].Checks) != 1 || !strings.Contains(got[0].Checks[0].Command, "echo it is broken") ||
-		len(got[0].Found) != 1 || !strings.Contains(got[0].Found[0], "broken by") {
-		t.Fatalf("explained %+v", got)
-	}
-	a.reproduces(got[0])
+	onFakeClock(t, func(t *testing.T) {
+		b.reverts = false
+		if got := b.explained(); len(got) != 0 {
+			t.Errorf("explained %+v before the check ran", got)
+		}
+		stop := b.watch()
+		eventually(t, "the culprit is found", func() bool { s := a.see().Searches; return len(s) == 1 && s[0].Culprit != "" })
+		stop()
+		got := a.explained()
+		if len(got) != 1 || got[0].Kind != "broken" || got[0].Commit != a.git("rev-parse", "main") || got[0].Title != "add y" ||
+			len(got[0].Suspects) != 3 || got[0].Suspects[1].Title != "add broken" || !strings.Contains(got[0].Output, "it is broken") ||
+			len(got[0].Checks) != 1 || !strings.Contains(got[0].Checks[0].Command, "echo it is broken") ||
+			len(got[0].Found) != 1 || !strings.Contains(got[0].Found[0], "broken by") {
+			t.Fatalf("explained %+v", got)
+		}
+		a.reproduces(got[0])
 
+	}, a, b)
 }
 
 func TestExplainWhatWasReverted(t *testing.T) {
 	a, b := healing(t, talks)
-	a.work("work", "broken", "")
-	a.git("switch", "-q", "main")
-	a.git("merge", "-q", "--no-ff", "--no-edit", "work")
-	a.git("push", "-q", "origin", "main")
-	culprit := a.git("rev-parse", "main")
-	stop := b.watch()
-	defer stop()
-	eventually(t, "main is mended", func() bool { return a.files() == "trib.yaml" && b.verified("fast") })
-	var got []Break
-	eventually(t, "the outage is over", func() bool { got = a.explained(); return len(got) == 1 && got[0].Kind == "taken-out" })
-	if got[0].Commit != culprit || !strings.Contains(got[0].Output, "it is broken") || !strings.Contains(got[0].Why, "it broke good, so trib reverted it") {
-		t.Errorf("explained %+v", got)
-	}
-	a.reproduces(got[0])
-	a.git("rm", "-q", "broken")
-	a.write("mended", "")
-	a.git("commit", "-q", "-m", "mend it")
-	if err := a.land(); err != nil {
-		t.Fatal(err)
-	}
-	if got := a.explained(); len(got) != 0 {
-		t.Errorf("still explains %+v", got)
-	}
+	onFakeClock(t, func(t *testing.T) {
+		a.work("work", "broken", "")
+		a.git("switch", "-q", "main")
+		a.git("merge", "-q", "--no-ff", "--no-edit", "work")
+		a.git("push", "-q", "origin", "main")
+		culprit := a.git("rev-parse", "main")
+		stop := b.watch()
+		defer stop()
+		eventually(t, "main is mended", func() bool { return a.files() == "trib.yaml" && b.verified("fast") })
+		var got []Break
+		eventually(t, "the outage is over", func() bool { got = a.explained(); return len(got) == 1 && got[0].Kind == "taken-out" })
+		if got[0].Commit != culprit || !strings.Contains(got[0].Output, "it is broken") || !strings.Contains(got[0].Why, "it broke good, so trib reverted it") {
+			t.Errorf("explained %+v", got)
+		}
+		a.reproduces(got[0])
+		a.git("rm", "-q", "broken")
+		a.write("mended", "")
+		a.git("commit", "-q", "-m", "mend it")
+		if err := a.land(); err != nil {
+			t.Fatal(err)
+		}
+		if got := a.explained(); len(got) != 0 {
+			t.Errorf("still explains %+v", got)
+		}
+	}, a, b)
 }
 
 func TestExplainUnchangedQuarantineReusesHistory(t *testing.T) {
@@ -99,27 +103,29 @@ func TestExplainUnchangedQuarantineReusesHistory(t *testing.T) {
 
 func TestExplainWhatStaysInQuarantine(t *testing.T) {
 	a, b := quarantining(t, talks, "x", "broken", "y")
-	culprit := a.git("rev-parse", "main~1")
-	a.git("fetch", "-q", "origin", "tag", "confidence/fast", "--force")
-	a.waiting("one", "one")
-	stop := b.watch()
-	defer stop()
-	eventually(t, "the quarantine is over", func() bool { return a.files() == "one trib.yaml x y" && b.verified("fast") && a.quarantineOver() })
-	var got []Break
-	eventually(t, "it is explained", func() bool { got = a.explained(); return len(got) == 1 })
-	if got[0].Kind != "taken-out" || got[0].Commit != culprit || !strings.Contains(got[0].Why, "kept it there: broke good") || !strings.Contains(got[0].Output, "it is broken") {
-		t.Errorf("explained %+v", got)
-	}
-	a.reproduces(got[0])
-	a.git("rm", "-q", "broken")
-	a.write("mended", "")
-	a.git("commit", "-q", "-m", "mend it")
-	if err := a.land(); err != nil {
-		t.Fatal(err)
-	}
-	if got := a.explained(); len(got) != 0 {
-		t.Errorf("still explains %+v", got)
-	}
+	onFakeClock(t, func(t *testing.T) {
+		culprit := a.git("rev-parse", "main~1")
+		a.git("fetch", "-q", "origin", "tag", "confidence/fast", "--force")
+		a.waiting("one", "one")
+		stop := b.watch()
+		defer stop()
+		eventually(t, "the quarantine is over", func() bool { return a.files() == "one trib.yaml x y" && b.verified("fast") && a.quarantineOver() })
+		var got []Break
+		eventually(t, "it is explained", func() bool { got = a.explained(); return len(got) == 1 })
+		if got[0].Kind != "taken-out" || got[0].Commit != culprit || !strings.Contains(got[0].Why, "kept it there: broke good") || !strings.Contains(got[0].Output, "it is broken") {
+			t.Errorf("explained %+v", got)
+		}
+		a.reproduces(got[0])
+		a.git("rm", "-q", "broken")
+		a.write("mended", "")
+		a.git("commit", "-q", "-m", "mend it")
+		if err := a.land(); err != nil {
+			t.Fatal(err)
+		}
+		if got := a.explained(); len(got) != 0 {
+			t.Errorf("still explains %+v", got)
+		}
+	}, a, b)
 }
 
 func TestExplainWorkThatWasHandedBack(t *testing.T) {

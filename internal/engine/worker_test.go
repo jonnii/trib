@@ -19,30 +19,32 @@ func TestWorkerReportsBuild(t *testing.T) {
 
 func TestWorkerHeartbeat(t *testing.T) {
 	a, b := twoMachines(t)
-	if a.queued().Worker != nil {
-		t.Fatal("unexpected worker")
-	}
-	l := lander{Trib: b.Trib, branch: "main"}
-	stop := l.reportWorker(context.Background(), true)
-	defer stop()
-	eventually(t, "idle heartbeat", func() bool {
-		w := a.queued().Worker
-		return w != nil && w.State == "online" && strings.Contains(w.Summary(), "progressive-stacks, branches-go-on")
-	})
-	now := time.Now()
-	checks := []CheckStatus{{Name: "test", State: "running", Started: &now, TypicalSeconds: 12}}
-	l.worker.progress("first", checks)
-	checks[0].State = "failed"
-	eventually(t, "running checks", func() bool {
-		if err := a.repo.fetch(context.Background(), "main"); err != nil {
-			return false
+	onFakeClock(t, func(t *testing.T) {
+		if a.queued().Worker != nil {
+			t.Fatal("unexpected worker")
 		}
-		w := a.repo.workerStatus("main", &Verdict{Request: "first"})
-		return w != nil && strings.Contains(w.ProgressText(), "test running") && strings.Contains(w.ProgressText(), "typically 12s")
-	})
-	if w := a.repo.workerStatus("main", &Verdict{Request: "retry"}); len(w.Checks) > 0 {
-		t.Fatal("retry inherited previous checks")
-	}
+		l := lander{Trib: b.Trib, branch: "main"}
+		stop := l.reportWorker(context.Background(), true)
+		defer stop()
+		eventually(t, "idle heartbeat", func() bool {
+			w := a.queued().Worker
+			return w != nil && w.State == "online" && strings.Contains(w.Summary(), "progressive-stacks, branches-go-on")
+		})
+		now := time.Now()
+		checks := []CheckStatus{{Name: "test", State: "running", Started: &now, TypicalSeconds: 12}}
+		l.worker.progress("first", checks)
+		checks[0].State = "failed"
+		eventually(t, "running checks", func() bool {
+			if err := a.repo.fetch(context.Background(), "main"); err != nil {
+				return false
+			}
+			w := a.repo.workerStatus("main", &Verdict{Request: "first"})
+			return w != nil && strings.Contains(w.ProgressText(), "test running") && strings.Contains(w.ProgressText(), "typically 12s")
+		})
+		if w := a.repo.workerStatus("main", &Verdict{Request: "retry"}); len(w.Checks) > 0 {
+			t.Fatal("retry inherited previous checks")
+		}
+	}, a, b)
 }
 
 func TestQuietWorker(t *testing.T) {
@@ -111,14 +113,16 @@ func TestParallelCheckEstimate(t *testing.T) {
 
 func TestLandSaysThatLandingIsOff(t *testing.T) {
 	a, b := twoMachines(t)
-	l := lander{Trib: b.Trib, branch: "main"}
-	defer l.reportWorker(context.Background(), false)()
-	eventually(t, "a report", func() bool { w := a.queued().Worker; return w != nil && w.OnlyChecks })
-	a.work("work", "work.txt", "work")
-	err := a.Land(context.Background(), "main", LandOptions{Wait: WaitOptions{Timeout: 2 * time.Second, Interval: 50 * time.Millisecond}})
-	if !strings.Contains(a.out.String(), "landing is off") {
-		t.Errorf("%v\n%s", err, a.out)
-	}
+	onFakeClock(t, func(t *testing.T) {
+		l := lander{Trib: b.Trib, branch: "main"}
+		defer l.reportWorker(context.Background(), false)()
+		eventually(t, "a report", func() bool { w := a.queued().Worker; return w != nil && w.OnlyChecks })
+		a.work("work", "work.txt", "work")
+		err := a.Land(context.Background(), "main", LandOptions{Wait: WaitOptions{Timeout: 2 * time.Second, Interval: 50 * time.Millisecond}})
+		if !strings.Contains(a.out.String(), "landing is off") {
+			t.Errorf("%v\n%s", err, a.out)
+		}
+	}, a, b)
 }
 
 func TestPlanningUsesPublishedStageTimingsAfterRestart(t *testing.T) {

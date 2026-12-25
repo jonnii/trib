@@ -156,48 +156,50 @@ func TestOlderWatchOnlyLands(t *testing.T) {
 // As on 2026-12-25: while one trib watch ends, the next one already checks something.
 func TestTakingOverWhileChecksRun(t *testing.T) {
 	a, b := twoMachines(t)
-	c := b.again()
-	a.work("one", "one", "ok")
-	a.handOver()
-	start := func(f *fixture) (stop func()) {
-		ctx, cancel := context.WithCancel(context.Background())
-		tr := newTrib(f.repo, endlessBackend{}, f.out)
-		tr.drain = time.Millisecond
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			tr.Watch(ctx, "main", "", 20*time.Millisecond, true)
-		}()
-		return func() { cancel(); <-done }
-	}
-	checking := func(run string) (now string) {
-		eventually(t, "checking", func() bool {
-			if a.repo.fetch(context.Background(), "main") != nil {
-				return false
-			}
-			var rep QueueReport
-			if a.repo.readReport(protocol.Queue+"main", &rep) != nil || rep.Run == nil {
-				return false
-			}
-			now = rep.Run.ID
-			return now != run
-		})
-		return now
-	}
-	stopOlder := start(b)
-	first := checking("")
-	stopNewer := start(c)
-	defer stopNewer()
-	second := checking(first)
-	stopOlder()
-	if err := a.repo.fetch(context.Background(), "main"); err != nil {
-		t.Fatal(err)
-	}
-	var rep QueueReport
-	if err := a.repo.readReport(protocol.Queue+"main", &rep); err != nil || rep.Run == nil || rep.Run.ID != second || rep.Checking == nil {
-		t.Fatalf("after the older one ended, the report has run %+v, checking %+v: %v", rep.Run, rep.Checking, err)
-	}
-	if w := a.queued().Requests; len(w) != 1 || w[0].State != QueueStateChecking {
-		t.Errorf("the queue is %+v", w)
-	}
+	onFakeClock(t, func(t *testing.T) {
+		c := b.again()
+		a.work("one", "one", "ok")
+		a.handOver()
+		start := func(f *fixture) (stop func()) {
+			ctx, cancel := context.WithCancel(context.Background())
+			tr := newTrib(f.repo, endlessBackend{}, f.out)
+			tr.drain = time.Millisecond
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				tr.Watch(ctx, "main", "", 20*time.Millisecond, true)
+			}()
+			return func() { cancel(); <-done }
+		}
+		checking := func(run string) (now string) {
+			eventually(t, "checking", func() bool {
+				if a.repo.fetch(context.Background(), "main") != nil {
+					return false
+				}
+				var rep QueueReport
+				if a.repo.readReport(protocol.Queue+"main", &rep) != nil || rep.Run == nil {
+					return false
+				}
+				now = rep.Run.ID
+				return now != run
+			})
+			return now
+		}
+		stopOlder := start(b)
+		first := checking("")
+		stopNewer := start(c)
+		defer stopNewer()
+		second := checking(first)
+		stopOlder()
+		if err := a.repo.fetch(context.Background(), "main"); err != nil {
+			t.Fatal(err)
+		}
+		var rep QueueReport
+		if err := a.repo.readReport(protocol.Queue+"main", &rep); err != nil || rep.Run == nil || rep.Run.ID != second || rep.Checking == nil {
+			t.Fatalf("after the older one ended, the report has run %+v, checking %+v: %v", rep.Run, rep.Checking, err)
+		}
+		if w := a.queued().Requests; len(w) != 1 || w[0].State != QueueStateChecking {
+			t.Errorf("the queue is %+v", w)
+		}
+	}, a, b)
 }
