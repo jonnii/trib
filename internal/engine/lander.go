@@ -451,6 +451,7 @@ type attempt struct {
 	conflicts []Verdict // work that can't be merged as it is
 	head      string    // where the branch was afterwards, if this didn't land
 	overtaken bool      // the checks passed, but other work landed first
+	gaveWay   bool      // work that goes first ended this
 	// The rest is only there if the merged work can't land. why is about the last of it.
 	why    string
 	output string
@@ -461,7 +462,6 @@ type attempt struct {
 	stopped  *Stop  // set if it isn't about the work at all
 	probe    *probe // finds out whether that is so, unless it is clear
 	later    string // why it has to be tried again, if it wasn't about the work either
-	gaveWay  bool   // work that goes first ended this
 }
 
 // A landingPlan pins the base and the tree after each merge. The temporary
