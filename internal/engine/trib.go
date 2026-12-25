@@ -202,7 +202,11 @@ func (t *Trib) planCommit(target string, config *Config, stage Stage) (*plan, er
 	if stage.Environment == "" {
 		p.checks, err = t.planChecks(config, stage, target, found)
 		for i := range p.checks {
-			p.checks[i].typical = typicalDuration(p.checks[i].name, timings)
+			c := &p.checks[i]
+			c.typical = typicalDuration(c.name, timings)
+			if c.typical == 0 {
+				c.typical = t.live.runDuration(stage.Name, c.name)
+			}
 		}
 		return p, err
 	}
