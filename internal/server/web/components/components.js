@@ -202,14 +202,14 @@ const components = [
     { name: "Dials", about: "Whether work goes through as it should. The bar is the normal range, and the dot is how it is now.", code: "dials.js, parts/dials.js", examples: [
       ["All in range", measured(states.healthy)], ["Work waits long", measured(states.slow)], ["Nothing lands", measured(states.outage)], ["Nothing happened lately", measured(states.idle)], ["A new project, where nothing is usual yet", measured(states.young)]] },
     { name: "Behind a dial", about: "What somebody gets who picks one: how it was before, and what it comes from.", code: "behind.js, history.js, parts/chart.js", examples: [
-      ["Waiting for a landing", deep("landing", states.broken)], ["Time to land", deep("wait")], ["Checks take", deep("checks")], ["Landed on the first try", deep("first")], ["Newest version", deep("ready", states.stageFailed)],
+      ["Waiting for a landing", deep("landing", states.broken)], ["Time to land", deep("wait")], ["Checks take", deep("checks")], ["Landed on the first try", deep("first")], ["What is flaky", deep("first", states.flaky)], ["Newest version", deep("ready", states.stageFailed)],
       ["A new project", deep("wait", states.young, () => ({ landings: landedBefore().landings.slice(-1), checks: ["test"], failed: [] }))], ["Nothing landed yet", deep("checks", states.idle, () => ({ landings: [], checks: ["test"], failed: [] }))], ["It can’t be had", deep("wait", states.healthy, () => null)]] },
     { name: "Promote", about: "What can go to an environment now, or why nothing can. It is always there.", code: "parts.js offered, offeredShort", examples: [
       ["Ready", offer(states.healthy)], ["A hotfix and main are ready", offer(states.hotfixReady)], ["A promotion would send back a hotfix", offer(states.hotfixChecked)], ["Nothing is ready", offer(states.nothingReady)], ["It lacks a hotfix", offer(states.lacks)],
       ["Deploying", offer(states.deploying)], ["Deploying failed", offer(states.deployFailed)],
       ["On a phone, ready", offer(states.hotfixReady, offeredShort)], ["On a phone, nothing is ready", offer(states.nothingReady, offeredShort)], ["On a phone, deploying failed", offer(states.deployFailed, offeredShort)]] },
     { name: "Needs attention", about: "What only a person can move on. The biggest blocker comes first.", code: "parts.js asks, askedShort", examples: [
-      ["A few", attention(states.busy)], ["Many", attention(manyLeft)], ["A hotfix that can’t get into main", attention(states.hotfixStuck)],
+      ["A few", attention(states.busy)], ["Many", attention(manyLeft)], ["A hotfix that can’t get into main", attention(states.hotfixStuck)], ["A flaky check, after all the rest", attention(states.flaky, { open: new Set(["asks"]) })],
       ["On a phone", attention(states.busy, {}, askedShort)], ["On a phone, only one", attention(states.hotfixStuck, {}, askedShort)]] },
   ]],
   ["River", [
