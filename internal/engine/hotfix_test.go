@@ -498,3 +498,30 @@ func TestHotfixIsKnownFromTheStart(t *testing.T) {
 		t.Errorf("work on top of it is a hotfix for %q", got)
 	}
 }
+
+func TestBatchMends(t *testing.T) {
+	f := newFixture(t)
+	base := f.git("rev-parse", "HEAD")
+	commit := func(parent, message string) string {
+		t.Helper()
+		return f.git("commit-tree", base+"^{tree}", "-p", parent, "-m", message)
+	}
+	one := commit(base, "one")
+	two := commit(base, "two")
+	before := gitRuns(f.repo.Dir)
+	got, err := f.repo.batchMends(base, []Request{{SHA: one}, {SHA: two}})
+	if err != nil || len(got) != 0 || gitRuns(f.repo.Dir)-before != 1 {
+		t.Fatalf("ordinary batch: %v, %v, %d Git calls", got, err, gitRuns(f.repo.Dir)-before)
+	}
+	fix := commit(one, "repair\n\nTrib-Hotfix: abcdef1")
+	next := commit(fix, "more\n\nTrib-Hotfix: abcdef2 abcdef1")
+	got, err = f.repo.batchMends(base, []Request{{SHA: fix}, {SHA: next}, {SHA: two}})
+	if err != nil || !slices.Equal(got[fix], []string{"abcdef1"}) ||
+		!slices.Equal(got[next], []string{"abcdef1", "abcdef2"}) || len(got[two]) != 0 {
+		t.Fatalf("mixed batch: %v, %v", got, err)
+	}
+	got, err = f.repo.batchMends(fix, []Request{{SHA: next}, {SHA: two, mends: []string{"known"}}})
+	if err != nil || len(got) != 1 || !slices.Equal(got[next], []string{"abcdef1", "abcdef2"}) {
+		t.Fatalf("one pending tip: %v, %v", got, err)
+	}
+}

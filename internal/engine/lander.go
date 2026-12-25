@@ -723,12 +723,16 @@ func (ready *preparedLanding) apply(ctx context.Context) ([]string, error) {
 	l, head, work := ready.owner, ready.head, ready.work
 	var commits []string
 	var err error
+	var fixes map[string][]string
+	if l.hotfix == "" {
+		if fixes, err = l.repo.batchMends(head, work); err != nil {
+			return nil, err
+		}
+	}
 	landing := head
 	for i, q := range work {
-		if l.hotfix == "" && len(q.mends) == 0 {
-			if q.mends, err = l.repo.mends(head, q.SHA); err != nil {
-				return nil, err
-			}
+		if len(q.mends) == 0 {
+			q.mends = fixes[q.SHA]
 		}
 		var evidence []string
 		if i == len(work)-1 {
