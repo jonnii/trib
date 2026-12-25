@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path"
@@ -39,12 +40,13 @@ func (t *Trib) checkInput(c plannedCheck, commit string, checkout bool) (input, 
 	defer t.inputs.mu.Unlock()
 	if time.Since(t.inputs.since) > inputTTL {
 		t.inputs.known, t.inputs.since = map[string]input{}, time.Now()
+		t.inputs.subsets = subsetCache{}
 		t.inputs.checkouts = map[string]string{}
 	}
 	id := fmt.Sprintf("%s %q %q", tree, c.Files, c.Always())
 	in, ok := t.inputs.known[id]
 	if !ok {
-		subset, unmatched, err := t.repo.only(tree, c.Files, c.Always())
+		subset, unmatched, err := t.repo.only(tree, c.Files, c.Always(), t.inputs.subsets)
 		if err != nil {
 			return input{}, err
 		}
@@ -106,11 +108,11 @@ func pathspecs(patterns []string) (specs []string) {
 // says what is wrong with the patterns. What git needs to treat the files the same way
 // comes along: the .gitignore and .gitattributes in the directories that lead to them. So
 // do the files that match always, which may be none.
-func (r Repo) only(tree string, patterns, always []string) (subset, unmatched string, err error) {
-	return r.selectFiles(tree, patterns, always, len(always) == 0 && literalPaths(patterns))
+func (r Repo) only(tree string, patterns, always []string, cache subsetCache) (subset, unmatched string, err error) {
+	return r.selectFiles(tree, patterns, always, len(always) == 0 && literalPaths(patterns), cache)
 }
 
-func (r Repo) selectFiles(tree string, patterns, always []string, literal bool) (subset, unmatched string, err error) {
+func (r Repo) selectFiles(tree string, patterns, always []string, literal bool, cache subsetCache) (subset, unmatched string, err error) {
 	tmp, err := os.MkdirTemp("", "trib-index-")
 	if err != nil {
 		return "", "", err
@@ -125,7 +127,7 @@ func (r Repo) selectFiles(tree string, patterns, always []string, literal bool) 
 		if err != nil || why != "" {
 			return "", why, err
 		}
-		return writeSubset(git, entries)
+		return cache.writeSubset(git, entries)
 	}
 	if _, err := git("", "read-tree", tree); err != nil {
 		return "", "", err
@@ -176,13 +178,24 @@ func (r Repo) selectFiles(tree string, patterns, always []string, literal bool) 
 	if err := os.Remove(filepath.Join(tmp, "index")); err != nil {
 		return "", "", err
 	}
-	return writeSubset(git, entries.String())
+	return cache.writeSubset(git, entries.String())
 }
 
-func writeSubset(git func(string, ...string) (string, error), entries string) (string, string, error) {
+// Different source trees can select identical files. Hash the exact index
+// input (modes, object IDs and paths) so we needn't retain large listings.
+type subsetCache map[[sha256.Size]byte]string
+
+func (cache subsetCache) writeSubset(git func(string, ...string) (string, error), entries string) (string, string, error) {
+	key := sha256.Sum256([]byte(entries))
+	if tree, ok := cache[key]; ok {
+		return tree, "", nil
+	}
 	if _, err := git(entries, "update-index", "-z", "--index-info"); err != nil {
 		return "", "", err
 	}
 	subset, err := git("", "write-tree")
+	if err == nil {
+		cache[key] = subset
+	}
 	return subset, "", err
 }

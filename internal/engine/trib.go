@@ -76,7 +76,8 @@ type runState struct {
 
 type inputCache struct {
 	mu        sync.Mutex
-	known     map[string]input  // by tree and patterns
+	known     map[string]input // by tree and patterns
+	subsets   subsetCache
 	checkouts map[string]string // filtered tree to synthetic checkout commit
 	since     time.Time
 }
