@@ -23,11 +23,10 @@ const newsAge = 10 * time.Second
 // cameBack is work from this clone that was handed back or needs restacking.
 type cameBack struct {
 	marker
-	restack bool
-	why     string
-	branch  string // the local branch to mend it on, if there is one
-	here    bool   // what is checked out builds on it
-	newer   bool   // what is checked out is that branch, with commits that weren't handed over
+	Verdict
+	branch string // the local branch to mend it on, if there is one
+	here   bool   // what is checked out builds on it
+	newer  bool   // what is checked out is that branch, with commits that weren't handed over
 }
 
 // cameBack lists work that needs attention and that nobody handed over
@@ -61,11 +60,11 @@ func (r Repo) cameBack(target string) ([]cameBack, error) {
 		} else if again {
 			continue
 		}
-		c := cameBack{marker: m, why: action.Why, restack: action.Restack}
+		c := cameBack{marker: m, Verdict: action}
 		if c.here, err = r.contains(head, m.head); err != nil {
 			return nil, err
 		}
-		if c.restack {
+		if c.Restack {
 			// A held request only blocks work that still includes its old base.
 			if c.here {
 				found = append(found, c)
@@ -106,12 +105,15 @@ func (t *Trib) tellCameBack(out io.Writer, target, except string) {
 			continue
 		}
 		work := c.marker.branch
-		if c.restack {
-			fmt.Fprintf(out, "\nrestack needed on %s: %s\n", work, c.why)
+		if c.Restack {
+			fmt.Fprintf(out, "\nrestack needed on %s: %s\n", work, c.Why)
 			continue
 		}
-		fmt.Fprintf(out, "\nhanded back: %s (%s): %s\n", c.title, work, c.why)
+		fmt.Fprintf(out, "\nhanded back: %s (%s): %s\n", c.title, work, c.Why)
 		switch {
+		case c.Refused:
+			fmt.Fprintln(out, "  "+reviewRequired)
+			continue
 		case c.newer:
 			fmt.Fprintln(out, "  Fix it here if your newer commits don't already, then run trib land.")
 		case work == on:

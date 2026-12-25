@@ -180,23 +180,14 @@ func (t *Trib) answer(ctx context.Context, target, branch, request string, progr
 		if mine.Log != "" {
 			fmt.Fprintf(t.out, "\n%s\n\n", strings.TrimSpace(mine.Log))
 		}
-		if mine.consolidated() {
-			fmt.Fprintln(t.out, "Use trib land --stack to retry or trib land --stack --abort to withdraw before changing the stack.")
-			return true, ErrReturned
-		}
-		fmt.Fprintf(t.out, "Fix it on %s, commit, and hand it over again. %s is up to date here if you need to merge it.\n", branch, t.repo.at(target))
-		if !isHotfixBranch(target) {
-			fmt.Fprintln(t.out, "To try the same commits once more, run trib land -again.")
+		if mine.Next != "" {
+			fmt.Fprintln(t.out, mine.Next)
 		}
 		return true, ErrReturned
 	case q.Error != "":
 		say("nothing can land right now: " + q.Error)
-	case mine.State == "held" && mine.BlockedBy != "" && mine.Next != "":
+	case mine.State == "held" && mine.Next != "":
 		say("waiting: " + mine.Why + "\n" + mine.Next)
-	case mine.State == "held" && mine.consolidated():
-		say("waiting: " + mine.Why)
-	case mine.State == "held" && mine.Pull != nil && (mine.Pull.State == "review" || mine.Pull.State == "changed"):
-		say("waiting: " + mine.Why + "\nonce it is approved, it lands by itself, so nobody has to wait here")
 	case q.Stopped != nil && mine.State != "checking":
 		say("your work stays queued, but " + q.Stopped.String())
 	case mine.State == "held" && len(mine.Checks) > 0:

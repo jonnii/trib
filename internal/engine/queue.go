@@ -56,6 +56,7 @@ type Request struct {
 	Makers
 	Extent
 
+	reviewRefused     bool               // the refusal may be for an included branch rather than this request
 	handedBy          Makers             // who handed it over
 	asksFirst         *First             // what the request says about its priority
 	marker, markerRef string             // request ref object, separate from the work at SHA, and where it is
@@ -402,6 +403,7 @@ func (rep *QueueReport) applyVerdict(q *Request) {
 		case heldBehind:
 			q.BlockedBy, q.Restack = wait.BlockedBy, wait.Restack
 			if wait.Refused {
+				q.reviewRefused = true
 				q.State = QueueStateReturned
 			}
 		}
