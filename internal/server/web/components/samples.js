@@ -152,8 +152,10 @@ export const states = {
     Object.assign(soak, { state: "checking", target: at(2), checks: all(["soak"], "waiting") });
     queue.requests = [request("cart/total", "Round totals in the cart", "sam", "checking"), request("mail/queue", "Send mail from a queue", "kim", "waiting")];
   }),
-  broken: () => snapshot((d, { fast, at }) => {
-    back(fast, 3, at(3));
+  broken: () => snapshot((d, { fast, soak, staging, production, at }) => {
+    for (const stage of [fast, soak, staging]) back(stage, 3, at(3));
+    Object.assign(staging.environment, { running: at(3), behind: 3 });
+    Object.assign(production.environment, { ready: at(3), newer: 2 });
     failing(fast, at(0), "test");
     fast.outages = [{ commit: at(0), checks: ["test"], began: minutes(5) }];
     fast.searches = [{ check: "test", among: 3 }];
@@ -255,10 +257,12 @@ export const events = {
 export function manifest(data, more) {
   const proof = (test = "commit") => [...checks.slice(0, 2).map(name => ({ name, by: "commit" })), { name: "test", by: test }];
   const change = (c, i) => ({ ...c, made: i ? [c.author] : [c.author, "an agent"], files: ["checkout/basket.go", "checkout/basket_test.go"].slice(i % 2), added: 40 - 9 * i, cut: 6 * i, proof: i === 2 ? [...proof(), { name: "opens", by: "none" }] : proof(i ? "land" : "commit") });
-  const changes = data.commits.slice(0, 4).map(change), to = data.commits[0];
+  const ready = data.stages.find(s => s.name === "production").environment.ready;
+  const start = Math.max(0, data.commits.findIndex(c => c.sha === ready));
+  const changes = data.commits.slice(start, 5).map(change), to = data.commits[start];
   return { version: 1, stage: "production", after: "staging", from: data.commits[5].sha, to, changes, files: 7, added: 106, cut: 36, verification: "verified",
     proof: [...proof("land"), { name: "soak", by: "run" }, { name: "opens", by: "run" }], look: ["deploy/Dockerfile changed, which says how this is deployed", "1 change has a check that nothing says passed"],
-    choices: [{ ...to, verification: "verified" }, { ...data.commits[1], verification: "verified" }], ...more };
+    choices: [{ ...to, verification: "verified" }, { ...data.commits[start + 1], verification: "verified" }], ...more };
 }
 
 // released is what went to production: a hotfix and its way back, a failed try, and routine ones.

@@ -156,7 +156,7 @@ const components = [
     { name: "Gaps", about: "The closer two things are, the more they belong together.", examples: [["", gaps]] },
     { name: "Corners", about: "Boxes, buttons, fields and labels share one.", code: "--round", examples: [["", () => { const node = el("div", ""); Object.assign(node.style, { width: "8rem", height: "4rem", background: "var(--shoal)", borderRadius: "var(--round)" }); return node; }]] },
     { name: "Buttons", about: "Only a promotion is a filled button, so that it stands out. Everything else is a quiet one or a link.", code: ".go .fold", examples: [
-      ["Promotion", () => button("go", "Promote main")],
+      ["Promotion", () => button("go", "Promote 00010001")],
       ["Quiet", () => place("section", "asks", button("go", "See why"))],
       ["Link", () => button("fold", "Other versions")],
       ["Link that can’t be used", () => button("fold", "Following pay/wallet · No recent activity", { disabled: true })]] },
@@ -205,7 +205,7 @@ const components = [
       ["Waiting for a landing", deep("landing", states.broken)], ["Time to land", deep("wait")], ["Checks take", deep("checks")], ["Landed on the first try", deep("first")], ["What is flaky", deep("first", states.flaky)], ["Newest version", deep("ready", states.stageFailed)],
       ["A new project", deep("wait", states.young, () => ({ landings: landedBefore().landings.slice(-1), checks: ["test"], failed: [] }))], ["Nothing landed yet", deep("checks", states.idle, () => ({ landings: [], checks: ["test"], failed: [] }))], ["It can’t be had", deep("wait", states.healthy, () => null)]] },
     { name: "Promote", about: "What can go to an environment now, or why nothing can. It is always there.", code: "parts.js offered, offeredShort", examples: [
-      ["Ready", offer(states.healthy)], ["A hotfix and main are ready", offer(states.hotfixReady)], ["A promotion would send back a hotfix", offer(states.hotfixChecked)], ["Nothing is ready", offer(states.nothingReady)], ["It lacks a hotfix", offer(states.lacks)],
+      ["Ready", offer(states.healthy)], ["An earlier commit passed", offer(states.broken)], ["A hotfix and main are ready", offer(states.hotfixReady)], ["A promotion would send back a hotfix", offer(states.hotfixChecked)], ["Nothing is ready", offer(states.nothingReady)], ["It lacks a hotfix", offer(states.lacks)],
       ["Deploying", offer(states.deploying)], ["Deploying failed", offer(states.deployFailed)],
       ["On a phone, ready", offer(states.hotfixReady, offeredShort)], ["On a phone, nothing is ready", offer(states.nothingReady, offeredShort)], ["On a phone, deploying failed", offer(states.deployFailed, offeredShort)]] },
     { name: "Needs attention", about: "What only a person can move on. The biggest blocker comes first.", code: "parts.js asks, askedShort", examples: [

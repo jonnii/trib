@@ -194,7 +194,7 @@ function answersOf(f, several) {
 
 // view draws it all.
 export function view(data) {
-  const m = looking.manifest, title = el("h2", "", `Promote ${m ? m.verification === "hotfix" ? "a hotfix " : `${data.branch.replace(/^origin\//, "")} ` : ""}to ${looking.stage}`);
+  const m = looking.manifest, title = el("h2", "", `Promote ${m ? m.verification === "hotfix" ? "a hotfix " : `${short(m.to.sha)} ` : ""}to ${looking.stage}`);
   const error = looking.error ? el("p", "why", looking.error) : null;
   if (!m) return [title, error ?? el("p", "none", "Loading")];
   // A preview can name a commit outside the most recent choices.
