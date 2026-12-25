@@ -179,12 +179,31 @@ func (r Repo) fetchQueue(ctx context.Context, branch string) error {
 // fetch updates the remote's branch and makes the local tags, progress reports and copies of its branches match the remote's. It has to force the tags,
 // because git otherwise refuses to move a tag it already has.
 func (r Repo) fetch(ctx context.Context, branch string) error {
+	return r.fetchSince(ctx, branch, time.Now())
+}
+
+// Callers queued behind the same ref lock can share a fetch that started
+// after they asked. A fetch already in flight may have missed their push.
+func (r Repo) fetchSince(ctx context.Context, branch string, requested time.Time) error {
 	defer r.lockRefs()()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if last, ok := fetched.Load(r.Dir); ok {
+		f := last.(completedFetch)
+		if f.branch == branch && f.started.After(requested) {
+			return nil
+		}
+	}
 	args := fetchArgs(branch, protocol.FetchRefspecs())
 	r.deepen(ctx, args)
+	started := time.Now()
 	_, err := r.commands().Remote(ctx, args...)
 	if err == nil {
-		fetched.Store(r.Dir, time.Now())
+		fetched.Store(r.Dir, completedFetch{branch, started, time.Now()})
+	} else {
+		// A failed fetch may still have changed some refs.
+		fetched.Delete(r.Dir)
 	}
 	return err
 }
@@ -208,12 +227,17 @@ func (r Repo) deepen(ctx context.Context, fetch []string) {
 // deepened has the repositories that deepen dealt with, by directory.
 var deepened sync.Map
 
-// fetched has when each repository was last fetched into, by directory.
+type completedFetch struct {
+	branch            string
+	started, finished time.Time
+}
+
+// fetched holds the last successful full fetch by repository directory.
 var fetched sync.Map
 
 func (r Repo) fetchedWithin(d time.Duration) bool {
 	when, ok := fetched.Load(r.Dir)
-	return ok && time.Since(when.(time.Time)) < d
+	return ok && time.Since(when.(completedFetch).finished) < d
 }
 
 // pushTag points the remote's tag at commit, unless someone moved it from old
