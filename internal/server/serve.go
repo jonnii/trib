@@ -157,7 +157,8 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 		last  time.Time
 		reply struct {
 			*engine.Snapshot
-			Problem string `json:"problem,omitempty"` // why the snapshot is old or missing
+			BatchChecks map[string][]engine.CheckStatus `json:"batchChecks,omitempty"`
+			Problem     string                          `json:"problem,omitempty"` // why the snapshot is old or missing
 			// Page is the version of the page that trib serve has now. An open tab compares
 			// it with its own.
 			Page string `json:"page"`
@@ -175,6 +176,13 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 		}
 	)
 	reply.Page, reply.Hosted = version, hosted
+	happened := func() []engine.Event {
+		events, err := t.Events(branch)
+		if err != nil {
+			return nil // the status has the problem too
+		}
+		return events
+	}
 	// refresh needs mu.
 	refresh := func(oldest time.Duration) {
 		if time.Since(last) >= oldest {
@@ -187,6 +195,7 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 				reply.Problem = err.Error()
 			} else {
 				reply.Snapshot, reply.Problem = s, ""
+				reply.BatchChecks = batchChecks(s.Queue, happened)
 			}
 			last = time.Now()
 		}
@@ -198,13 +207,6 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 		refresh(oldest)
 		reply.Promotes, reply.Asked = decided.open(), decided.waiting(reply.Snapshot)
 		return json.Marshal(reply)
-	}
-	happened := func() []engine.Event {
-		events, err := t.Events(branch)
-		if err != nil {
-			return nil // the status has the problem too
-		}
-		return events
 	}
 	// history is what the charts behind the dials show. It is only read again once something
 	// happened.

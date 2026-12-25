@@ -147,3 +147,48 @@ func around(events []engine.Event, run string) map[string]bool {
 	}
 	return found
 }
+
+// batchChecks fills in progress for groups beside the landing. The worker's
+// check list belongs only to the landing. Each group reports its own events,
+// including retries, under the same run ID for all requests in the group.
+func batchChecks(queue *engine.Queue, happened func() []engine.Event) map[string][]engine.CheckStatus {
+	if queue == nil {
+		return nil
+	}
+	active := make(map[string][]engine.CheckStatus)
+	for _, r := range queue.Requests {
+		if r.State == engine.QueueStateChecking && r.Run != "" && (r.Among > 0 || r.Ahead > 0) {
+			active[r.Run] = nil
+		}
+	}
+	if len(active) == 0 {
+		return nil
+	}
+	events := happened()
+	seen := make(map[[2]string]bool)
+	for i := len(events) - 1; i >= 0; i-- {
+		e := &events[i]
+		checks, ok := active[e.Run]
+		key := [2]string{e.Run, e.Check}
+		if !ok || e.Check == "" || seen[key] {
+			continue
+		}
+		c := engine.CheckStatus{Name: e.Check, Seconds: e.Seconds}
+		switch e.Kind {
+		case engine.CheckStarted:
+			started := e.Time
+			c.State, c.Started = engine.CheckStateRunning, &started
+		case engine.CheckPassed:
+			c.State = engine.CheckStatePassed
+		case engine.CheckSkipped:
+			c.State, c.Evidence, c.Reused = engine.CheckStatePassed, e.Evidence, e.Evidence == ""
+		case engine.CheckFailed:
+			c.State = engine.CheckStateFailed
+		default:
+			continue
+		}
+		seen[key] = true
+		active[e.Run] = append(checks, c)
+	}
+	return active
+}
