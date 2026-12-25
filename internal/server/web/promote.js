@@ -60,7 +60,7 @@ export function offers(data) {
     const waits = held(data, s), news = going(data, s), checked = from.length ? e.hotfix?.requests?.filter(r => r.state === "checking") ?? [] : [];
     // It goes on top of what runs there, so that had better not change now.
     const caution = checked.length ? `The hotfix “${checked[0].title}” is being checked on top of what ${s.name} runs now. If you promote something else first, it has to start over.` : "";
-    return { stage: s.name, runs: e.running, from, news, caution, bad: last(e)?.state === "failed" || last(e)?.state === "refused",
+    return { stage: s.name, runs: e.running, moving: Boolean(busy), from, news, caution, bad: last(e)?.state === "failed" || last(e)?.state === "refused",
       rest: busy ? "" : lacks ? `${from.length ? `Nothing from ${main} yet` : "Nothing to promote yet"}: ${lacks.why} ${lacks.wait}`.trim() : waits ? `${from.length ? "Newer: " : "Nothing to promote yet: "}${waits}.` : from.length ? "" : e.same ? "Nothing newer needs to go there." : "Nothing newer to promote." };
   });
 }

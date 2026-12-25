@@ -129,7 +129,7 @@ const manyLeft = () => busy((d, { queue }) => { for (const r of queue.requests) 
 
 const components = [
   ["Basics", [
-    { name: "Colors", about: "The variables at the top of page.css, light on the left and dark on the right. The levels are worked out from the water’s three colors, one for each stage.", draw: colors },
+    { name: "Colors", about: "The variables at the top of page.css, light on the left and dark on the right. A stage is gray, and the last one with an environment is black.", draw: colors },
     { name: "Text", about: "Five sizes, and one for code. Who made something, how many and how long are gray, so that names stand out.", examples: [["", sizes]] },
     { name: "Gaps", about: "The closer two things are, the more they belong together.", examples: [["", gaps]] },
     { name: "Corners", about: "Boxes, buttons, fields and labels share one.", code: "--round", examples: [["", () => { const node = el("div", ""); Object.assign(node.style, { width: "8rem", height: "4rem", background: "var(--shoal)", borderRadius: "var(--round)" }); return node; }]] },
@@ -244,8 +244,8 @@ function worker(data) {
 }
 
 // What each variable is for. One that is missing here still shows up, without a text.
-const uses = { ground: "Behind everything", ink: "Text", quiet: "Text that says more about something", line: "Lines between things", edge: "Around what people can press or type in", bed: "The line of events, empty bars and places", shoal: "Shallow water, and notices", hollow: "Work that isn’t handed over",
-  picked: "Behind what is picked or pointed at", new: "Commits that no stage has passed", shallow: "The first stage", water: "Passed or landed, and stages in the middle", deep: "The last stage", link: "Links", good: "Added lines in a diff, and only those",
+const uses = { ground: "Behind everything", ink: "Text", quiet: "Text that says more about something", line: "Lines between things", edge: "Around what people can press or type in", bed: "The line of events, empty bars and places", shoal: "The river, and notices", hollow: "Work that isn’t handed over",
+  picked: "Behind what is picked or pointed at", new: "Commits that no stage has passed", water: "What is running or queued, and what is picked", done: "What has landed or passed", tag: "Behind the name of a stage", link: "Links", good: "Added lines in a diff, and only those",
   first: "Work that was put first", hotfix: "Hotfixes", bad: "Failed", "bad-ground": "Behind what failed", press: "The filled button" };
 
 function colors(box) {

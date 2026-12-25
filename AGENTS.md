@@ -116,8 +116,9 @@ The design rests on four things. Sizes, gaps and colors are variables at the top
 use those instead of new numbers.
 
 - **Contrast.** What people look for is large, bold or black, and what is said about it is small
-  and gray. Color has a meaning, so only the words that say what failed are red. Text has a
-  contrast of at least 4.5:1, and what people can press or type in at least 3:1.
+  and gray. Color has a meaning: blue is what is queued or running, or can be pressed. What is
+  done is gray, and what people use is black. Only the words that say what failed are red. Text
+  has a contrast of at least 4.5:1, and what people can press or type in at least 3:1.
 - **Repetition.** A line is a dot, a title, and below or beside it who and what happened, in
   every list. It takes one row where there is room, and two if somebody should read what it says.
   Draw it with `parts/line.js`. Only a promotion is a filled button.
