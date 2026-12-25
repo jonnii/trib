@@ -76,7 +76,7 @@ func TestEverySettingIsListed(t *testing.T) {
 	add("checks.", Check{})
 	add("stages.", Stage{})
 	add("adapters.", Config{}.Adapters)
-	for _, event := range HookEvents {
+	for _, event := range append(HookEvents, RiskHook) {
 		names = append(names, "hooks."+event)
 	}
 	for _, name := range names {

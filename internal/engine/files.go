@@ -76,6 +76,7 @@ func (c plannedCheck) jobFor(commit string) Job {
 func (t *Trib) job(c plannedCheck, commit string) (Job, error) {
 	in, err := t.checkInput(c, commit, true)
 	job := c.jobFor(in.commit)
+	job.Beside, job.Aside, job.Hurry = c.beside, c.turn != nil, c.turn
 	if in.only {
 		job.Files = c.Files
 	}

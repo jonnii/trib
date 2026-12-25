@@ -1,8 +1,10 @@
 package engine
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -20,7 +22,19 @@ func testAdapter(dir string) string {
 		"trib-forge-test":  strings.ReplaceAll(strings.ReplaceAll(script, "stacks", "pulls"), "asked", "asked-pulls"),
 		"trib-deploy-test": strings.ReplaceAll(strings.ReplaceAll(script, "stacks", "deploy"), "asked", "asked-deploy"),
 		"trib-hook-test":   "#!/bin/sh\ntest -n \"$TRIB_ADAPTER_SECRET\" && printf '%s\\n' \"$(cat)\" >> .git/told\n",
-		"trib-hook-stuck":  "#!/bin/sh\ntouch .git/stuck\nsleep 600\n",
+		"trib-hook-risk": `#!/bin/sh
+work=$(tr '{' '\n' | sed -n 's/.*"commit":"\([0-9a-f]*\)".*"files":\["\([a-z]*\)"\].*/\1 \2/p')
+echo "$work" | cut -d' ' -f1 >> .git/asked
+printf '{"work": ['
+echo "$work" | while read -r commit file; do
+	case $file in pay) echo "$comma{\"commit\": \"$commit\", \"level\": \"high\", \"reason\": \"it is  about money\", \"alone\": true}" ;;
+	*) echo "$comma{\"commit\": \"$commit\", \"level\": \"low\"}" ;; esac
+	comma=,
+done
+echo ']}'
+`,
+		"trib-hook-wrong": "#!/bin/sh\necho '{}'\n",
+		"trib-hook-stuck": "#!/bin/sh\ntouch .git/stuck\nsleep 600\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
 			panic(err)
@@ -87,6 +101,21 @@ func (f *fixture) landed() string {
 	return strings.Join(names, " ")
 }
 
+// lander returns what lands one batch after another, as a watcher does that keeps running.
+func (f *fixture) lander() (round func()) {
+	l := &lander{Trib: newTrib(f.repo, f.backend, f.out), branch: "main"}
+	return func() {
+		f.t.Helper()
+		ref, _, err := l.sync(f.t.Context(), "main")
+		if err == nil {
+			_, err = l.next(f.t.Context(), ref)
+		}
+		if err != nil {
+			f.t.Fatal(err)
+		}
+	}
+}
+
 func TestAStackLandsFromTheBottomUp(t *testing.T) {
 	a, b := twoMachines(t)
 	a.onTop("bottom", "origin/main", "one")
@@ -97,13 +126,128 @@ func TestAStackLandsFromTheBottomUp(t *testing.T) {
 	if q := a.queued(); len(q.Requests) != 2 || q.Requests[0].Branch != "bottom" || q.Requests[1].On != "bottom" {
 		t.Errorf("queue = %+v", q)
 	}
-	if err := b.tick(); err != nil {
-		t.Fatal(err)
-	}
-	a.wantLanded("bottom")
 	b.mustTick()
 	if got := a.landed(); got != "bottom top" {
 		t.Errorf("landed %q", got)
+	}
+	if n := strings.Count(b.out.String(), "landed 2 together (bottom, top)"); n != 1 {
+		t.Errorf("not in one run:\n%s", b.out)
+	}
+}
+
+// Only the end of what lands together is tested, as for any other work.
+func TestABrokenParentLandsWithItsRepair(t *testing.T) {
+	a, b := twoMachines(t)
+	a.onTop("base", "origin/main", "broken")
+	a.git("switch", "-qc", "repair")
+	a.git("rm", "-q", "broken")
+	a.write("two", "")
+	a.git("commit", "-qm", "repair the parent")
+	a.handOver()
+	a.handOverBranch("base")
+	b.mustTick()
+	a.wantLanded("base repair")
+}
+
+func TestAStackIsSearchedFromTheBottomUp(t *testing.T) {
+	a, b := twoMachines(t)
+	a.onTop("one", "origin/main", "1")
+	a.onTop("two", "one", "2")
+	a.onTop("three", "two", "broken")
+	a.onTop("four", "three", "4")
+	for _, branch := range []string{"four", "three", "two", "one"} {
+		a.handOverBranch(branch)
+	}
+	a.onTop("other", "origin/main", "other")
+	a.handOver()
+	round := b.lander()
+	for range 8 {
+		round()
+	}
+	if got := strings.Fields(a.landed()); !slices.Contains(got, "other") || !slices.Contains(got, "two") || len(got) != 4-1 {
+		t.Errorf("landed %q\n%s", got, b.out)
+	}
+	for _, r := range a.queued().Requests {
+		if want := map[string]string{"three": "returned", "four": "held"}[r.Branch]; string(r.State) != want {
+			t.Errorf("%s is %s: %s", r.Branch, r.State, r.Why)
+		}
+	}
+}
+
+func TestGroupsKeepAStackTogether(t *testing.T) {
+	a, b := twoMachines(t)
+	a.onTop("one", "origin/main", "1")
+	for i, branch := range []string{"two", "three", "four", "five", "six"} {
+		a.onTop(branch, []string{"one", "two", "three", "four", "five"}[i], []string{"2", "3", "4", "broken", "6"}[i])
+	}
+	for _, branch := range []string{"six", "five", "four", "three", "two", "one"} {
+		a.handOverBranch(branch)
+	}
+	for i := range 6 {
+		a.onTop(fmt.Sprint("other", i), "origin/main", fmt.Sprint("other", i))
+		a.handOver()
+	}
+	b.together, b.ahead = 4, true
+	stop := b.watch()
+	defer stop()
+	patiently(t, "all below the broken one lands", func() bool {
+		got := strings.Fields(a.landed())
+		return len(got) == 10 && slices.Contains(got, "four")
+	})
+	patiently(t, "that comes back, and what builds on it waits", func() bool {
+		a.git("fetch", "-q", "origin")
+		q := a.queued().Requests
+		return len(q) == 2 && q[0].Branch == "five" && q[0].State == "returned" && q[1].State == "held"
+	})
+	if t.Failed() {
+		t.Log(b.said())
+	}
+}
+
+// A child contains its parent, so landing it would take along what isn't handed over any more.
+func TestAChildWaitsIfItsParentIsRewrittenWhileBothAreInLine(t *testing.T) {
+	a, b := twoMachines(t)
+	a.onTop("wrong", "origin/main", "broken")
+	a.onTop("base", "origin/main", "one")
+	a.onTop("top", "base", "two")
+	for _, branch := range []string{"wrong", "base", "top"} {
+		a.handOverBranch(branch)
+	}
+	round := b.lander()
+	round() // all three fail together
+	a.wantLanded("")
+	a.git("switch", "-q", "base")
+	a.git("commit", "-q", "--amend", "-m", "another one")
+	a.git("push", "-q", "--force", "origin", "base")
+	for range 4 {
+		round()
+	}
+	a.wantLanded("")
+	r := a.queued().Requests
+	if i := slices.IndexFunc(r, func(q Request) bool { return q.Branch == "top" }); i < 0 || r[i].State != "held" || !r[i].Restack {
+		t.Fatalf("requests = %+v", r)
+	}
+}
+
+// A merge builds on several branches, and all of those have to come first.
+func TestWorkWaitsForAllThatItBuildsOn(t *testing.T) {
+	a, b := twoMachines(t)
+	a.onTop("bad", "origin/main", "broken")
+	a.onTop("good", "origin/main", "one")
+	a.git("switch", "-qc", "both")
+	a.git("merge", "-q", "--no-edit", "bad")
+	for _, branch := range []string{"bad", "good", "both"} {
+		a.handOverBranch(branch)
+	}
+	round := b.lander()
+	for range 6 {
+		round()
+	}
+	a.wantLanded("good")
+	for _, r := range a.queued().Requests {
+		if want := map[string]string{"bad": "returned", "both": "held"}[r.Branch]; string(r.State) != want {
+			t.Errorf("%s is %s: %s", r.Branch, r.State, r.Why)
+		}
 	}
 }
 
@@ -246,15 +390,16 @@ func TestAConflictWithWhatABranchWasBuiltOnSaysToRestack(t *testing.T) {
 	}
 }
 
-func TestChildCannotHideBrokenParent(t *testing.T) {
+func TestAChildWaitsWhileItsParentIsHandedBack(t *testing.T) {
 	a, b := twoMachines(t)
 	a.onTop("base", "origin/main", "broken")
 	a.git("switch", "-qc", "repair")
 	a.git("rm", "-q", "broken")
 	a.write("two", "")
 	a.git("commit", "-qm", "repair the parent")
-	a.handOver()
 	a.handOverBranch("base")
+	b.mustTick()
+	a.handOverBranch("repair")
 	b.mustTick()
 	a.wantLanded("")
 	a.onTop("independent", "origin/main", "three")
@@ -280,10 +425,8 @@ func TestExplicitStackNeedsSeparateSubmissions(t *testing.T) {
 	b.mustTick()
 	a.wantLanded("")
 	a.handOverBranch("base")
-	for _, want := range []string{"base", "base middle", "base middle top"} {
-		b.mustTick()
-		a.wantLanded(want)
-	}
+	b.mustTick()
+	a.wantLanded("base middle top")
 }
 
 func TestRewrittenParentRequiresRestackingWaitingChild(t *testing.T) {

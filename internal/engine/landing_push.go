@@ -53,7 +53,7 @@ func (l *lander) push(ctx context.Context, head, commit string, work ...Request)
 // because a retry can submit the same commit under a new request ID.
 func (r QueueReport) afterLanding(work []Request) QueueReport {
 	if r.Checking == nil || slices.ContainsFunc(work, func(q Request) bool { return q.id() == r.Checking.Request }) {
-		r.Checking, r.With = nil, nil
+		r.Checking, r.With, r.Run = nil, nil, nil
 	}
 	r.Error = ""
 	r.First = r.firstWithout(work)

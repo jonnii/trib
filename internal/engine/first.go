@@ -152,7 +152,7 @@ func (rep *QueueReport) inLine(u *unlanded, requests []Request) ([]Request, map[
 		}
 		return 2
 	}
-	ordered := slices.Clone(requests)
+	ordered := inPlace(requests, rep.Places)
 	slices.SortStableFunc(ordered, func(a, b Request) int {
 		if c := cmp.Compare(rank(a), rank(b)); c != 0 || rank(a) != 1 {
 			return c

@@ -64,3 +64,65 @@ func TestEventsAreStepsOfWhatTheyBelongTo(t *testing.T) {
 		t.Errorf("got %v", again)
 	}
 }
+
+// Two pieces of work fail together, so a run has them. Then each is in a run of its own.
+func TestStepsOfLandingRuns(t *testing.T) {
+	const land, check = engine.WorkLanded, engine.WorkChecking
+	steps := []struct {
+		engine.Event
+		of string
+	}{
+		{engine.Event{Kind: engine.WorkHandedOver, Branch: "a"}, "run 1"},
+		{engine.Event{Kind: engine.WorkHandedOver, Branch: "b"}, "run 1"},
+		{engine.Event{Kind: check, Branch: "a", Among: 2, Run: "1"}, "run 1"},
+		{engine.Event{Kind: check, Branch: "b", Among: 2, Run: "1"}, "run 1"},
+		{engine.Event{Kind: engine.WorkHandedOver, Branch: "c"}, "landing 5"},
+		{engine.Event{Kind: engine.CheckFailed, Branch: "a", Stage: "fast", Run: "1"}, "run 1"},
+		{engine.Event{Kind: engine.RunEnded, Branch: "a", State: engine.RunSplit, Run: "1"}, "run 1"},
+		// The order of events doesn't tell these two apart.
+		{engine.Event{Kind: check, Branch: "a", Among: 1, Run: "2", From: "1"}, "run 2"},
+		{engine.Event{Kind: check, Branch: "b", Among: 1, Run: "3", From: "1"}, "run 3"},
+		{engine.Event{Kind: engine.CheckFailed, Branch: "a", Stage: "fast", Run: "2"}, "run 2"},
+		{engine.Event{Kind: engine.CheckPassed, Branch: "b", Stage: "fast", Run: "3"}, "run 3"},
+		{engine.Event{Kind: engine.WorkReturned, Branch: "a", Run: "2"}, "run 2"},
+		{engine.Event{Kind: engine.StageChecking, Stage: "fast", Commit: "bb"}, "run 3"},
+		{engine.Event{Kind: land, Branch: "b", Commit: "bb", Run: "3"}, "run 3"},
+		{engine.Event{Kind: engine.StagePassed, Stage: "fast", Commit: "bb"}, "run 3"},
+		{engine.Event{Kind: engine.StageChecking, Stage: "soak", Commit: "bb"}, "stage soak bb"},
+	}
+	var events []engine.Event
+	for i := range steps {
+		steps[i].N = int64(i + 1)
+		events = append(events, steps[i].Event)
+	}
+	for i, of := range grouped(events) {
+		if got := strings.Join(of, ","); got != steps[i].of {
+			t.Errorf("%d, %s %s: got %q, want %q", i+1, steps[i].Kind, steps[i].Branch, got, steps[i].of)
+		}
+	}
+	for name, c := range map[string]struct {
+		want wanted
+		got  []int64
+	}{
+		"a run, with those that it was split into":      {wanted{run: "1"}, []int64{15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 4, 3, 2, 1}},
+		"a run, with the one that it was split from":    {wanted{run: "2"}, []int64{12, 10, 8, 7, 6, 4, 3, 2, 1}},
+		"every run that a piece of work was in":         {wanted{work: "b"}, []int64{15, 14, 13, 11, 9, 7, 6, 4, 3, 2, 1}},
+		"the run that landed a commit, and what it did": {wanted{commit: "bb"}, []int64{16, 15, 14, 13, 11, 9}},
+	} {
+		var got []int64
+		for _, e := range pageOfEvents(events, 0, c.want).Events {
+			got = append(got, e.N)
+		}
+		if !slices.Equal(got, c.got) {
+			t.Errorf("%s: got %v, want %v", name, got, c.got)
+		}
+	}
+	// Whoever saw that work was handed over hears which run it got into.
+	var again []int64
+	for _, e := range news(events[:3], 2, 10) {
+		again = append(again, e.N)
+	}
+	if !slices.Equal(again, []int64{3, 1}) {
+		t.Errorf("got %v", again)
+	}
+}

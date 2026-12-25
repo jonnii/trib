@@ -168,8 +168,6 @@ func TestWhatIsPutFirstBringsWhatItBuildsOn(t *testing.T) {
 		t.Fatalf("queue = %+v", q)
 	}
 	b.mustTick()
-	a.wantLanded("bottom")
-	b.mustTick()
 	a.wantLanded("bottom top")
 	b.mustTick()
 	a.wantLanded("bottom top other")
@@ -227,4 +225,21 @@ func TestWhatIsBeingCheckedMakesWay(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, "it is handed back", func() bool { q := a.request("refactor"); return q.State == "returned" && q.Way != nil })
+}
+
+// What is put first goes by itself, also while trib tries several groups at once.
+func TestGroupsLeaveWhatIsPutFirstAlone(t *testing.T) {
+	a, _ := twoMachines(t)
+	a.work("one", "one", "")
+	a.handOver()
+	q := []Request{{Branch: "one", SHA: "1"}, {Branch: "two", SHA: "2"}}
+	l := &lander{Trib: a.Trib, branch: "main"}
+	g := &groups{lander: l, most: 4}
+	if !g.useful("head", q) {
+		t.Fatal("groups aren't used at all")
+	}
+	l.first = map[string]First{"two": {By: "Ann"}}
+	if g.useful("head", q) {
+		t.Error("tries groups beside what goes first")
+	}
 }

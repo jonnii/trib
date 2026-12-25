@@ -47,9 +47,14 @@ type Request struct {
 	Log   string     `json:"output,omitempty"` // the end of what the failing checks printed
 	// Checks are the ones that failed, if it was handed back for that.
 	Checks []string `json:"checks,omitempty"`
-	Pull   *Pull    `json:"pull,omitempty"`
-	First  *First   `json:"first,omitempty"` // set if it goes before all other work
-	Way    *Way     `json:"way,omitempty"`   // what goes first that it conflicts with
+	// Among is how much work it is tried with, if that is beside what is landing.
+	Among int    `json:"among,omitempty"`
+	Ahead int    `json:"ahead,omitempty"` // how much unlanded work it is tried on top of
+	Risk  *Risk  `json:"risk,omitempty"`  // what the project's own hook makes of it
+	Pull  *Pull  `json:"pull,omitempty"`
+	Run   string `json:"run,omitempty"`   // the landing run it is in, while it is being checked
+	First *First `json:"first,omitempty"` // set if it goes before all other work
+	Way   *Way   `json:"way,omitempty"`   // what goes first that it conflicts with
 	Makers
 	Extent
 
@@ -77,7 +82,8 @@ type Landing struct {
 	Time    time.Time    `json:"time"`
 	Waited  float64      `json:"waited"` // seconds since it was handed over, checks included
 	// Together is how many pieces of work landed on the same checks, this one included.
-	Together int `json:"together"`
+	Together int    `json:"together"`
+	Run      string `json:"run,omitempty"` // the landing run that they were in
 }
 
 // Queue is the work on its way to a branch.
@@ -109,16 +115,25 @@ type QueueReport struct {
 	RequestBranches bool              `json:"request_branches,omitempty"` // and the ones that are branches
 	Checking        *Verdict          `json:"checking,omitempty"`         // the first of the work being checked
 	With            []RequestID       `json:"with,omitempty"`             // the requests being checked along with it
+	Run             *Run              `json:"run,omitempty"`              // the run that those are in
+	Groups          []Trial           `json:"groups,omitempty"`           // what is tried beside that
 	Returned        []Verdict         `json:"returned,omitempty"`
-	Held            []Verdict         `json:"held,omitempty"`
-	Behind          []Verdict         `json:"behind,omitempty"` // held for a branch below it, or for an approval
-	Pulls           *Pulls            `json:"pulls,omitempty"`
-	Stacks          *Stacks           `json:"stacks,omitempty"`
-	Stopped         *Stop             `json:"stopped,omitempty"`
-	Quarantine      *Quarantine       `json:"quarantine,omitempty"`
-	Error           string            `json:"error,omitempty"`
-	First           map[string]First  `json:"first,omitempty"`   // the branches that were put first
-	MadeWay         []Verdict         `json:"madeWay,omitempty"` // work that was held for those; Why has their title
+	// Places are when branches got in line that were handed back since.
+	Places map[string]time.Time `json:"places,omitempty"`
+	// Risks are what the project's hook made of the work in line, by commit.
+	Risks  map[string]Risk `json:"risks,omitempty"`
+	Held   []Verdict       `json:"held,omitempty"`
+	Behind []Verdict       `json:"behind,omitempty"` // held for a branch below it, or for an approval
+	// Joined is work that is tried together with the branch below it. Like what is Behind,
+	// it says what that was, in case the branch changes.
+	Joined     []Verdict        `json:"joined,omitempty"`
+	Pulls      *Pulls           `json:"pulls,omitempty"`
+	Stacks     *Stacks          `json:"stacks,omitempty"`
+	Stopped    *Stop            `json:"stopped,omitempty"`
+	Quarantine *Quarantine      `json:"quarantine,omitempty"`
+	Error      string           `json:"error,omitempty"`
+	First      map[string]First `json:"first,omitempty"`   // the branches that were put first
+	MadeWay    []Verdict        `json:"madeWay,omitempty"` // work that was held for those; Why has their title
 }
 
 type Verdict struct {
@@ -131,6 +146,7 @@ type Verdict struct {
 	Log       string    `json:"output,omitempty"`
 	Checks    []string  `json:"checks,omitempty"`
 	Refused   bool      `json:"refused,omitempty"` // someone asked for changes to it
+	Run       string    `json:"run,omitempty"`     // the landing run that found this out, if one did
 }
 
 // landings lists what recently landed on a branch, newest first. If request isn't
@@ -175,6 +191,8 @@ func (l *Landing) read(trailer string) (timed bool) {
 			waited, err := time.ParseDuration(value)
 			timed = err == nil && waited >= 0
 			l.Waited = waited.Seconds()
+		case name == "run":
+			l.Run = value
 		case name == "together":
 			if n, err := strconv.Atoi(value); err == nil {
 				l.Together = n
@@ -319,6 +337,9 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 // Returns and holds take precedence over checks still listed in a batch.
 func (rep *QueueReport) applyVerdict(q *Request) {
 	id := q.id()
+	if r, ok := rep.Risks[q.SHA]; ok {
+		q.Risk = &r
+	}
 	if v := verdict(rep.MadeWay, id); v != nil && rep.blocked(*q) {
 		q.Way = &Way{Branch: v.BlockedBy, Title: v.Why}
 	}
@@ -334,6 +355,12 @@ func (rep *QueueReport) applyVerdict(q *Request) {
 		}
 	} else if rep.Checking != nil && (rep.Checking.Request == id || slices.Contains(rep.With, id)) {
 		q.State, q.Since = QueueStateChecking, rep.Checking.Time
+		if rep.Run != nil {
+			q.Run = rep.Run.ID
+		}
+	} else if i := slices.IndexFunc(rep.Groups, func(t Trial) bool { return slices.Contains(t.Requests, id) }); i >= 0 {
+		q.State, q.Since, q.Among = QueueStateChecking, rep.Groups[i].Since, len(rep.Groups[i].Requests)
+		q.Run, q.Ahead = rep.Groups[i].Run.ID, rep.Groups[i].Ahead
 	}
 }
 

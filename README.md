@@ -399,8 +399,9 @@ last merge carries the evidence.
 
 If the work conflicts or a check fails, it is handed back: `trib land` prints why
 and exits with status 1, and the rest goes ahead. Fix the branch and run
-`trib land` again. To have another go with the same commits, for example because main was
-broken, run `trib land -again`. A check has to fail twice before trib hands work back for it, so
+`trib land` again: the branch keeps the place in line that it had. To have another go with
+the same commits, for example because main was broken, run `trib land -again`. A check has
+to fail twice before trib hands work back for it, so
 that a flaky one rarely does.
 
 A [merge tool](ADAPTERS.md#merging) can settle some of the conflicts that git can't, before
@@ -622,6 +623,40 @@ report, status shows `quiet`. A network outage can also interrupt reports.
 During landing, `trib land` and `trib status` show elapsed check times and the median
 of recent successful runs when at least three timings are available.
 
+### Testing several groups at once
+
+By default trib tries one batch at a time. `trib watch -land -groups 8` tries up to eight
+at once, the one that is landing included:
+
+- Work that changes the same files, or files that the same check declares, goes into one
+  group. Work that has nothing to do with each other is kept apart, unless all of it fits.
+- A group is filled oldest first with what merges cleanly. What doesn't waits for the next
+  round. The size of a change doesn't matter.
+- Nothing lands because a group passed. All the work that did is put together, and the
+  checks run on that before it lands. Those that saw the same files before don't run again.
+- A group that fails is split among the work that can be to blame, and the parts are
+  tried at once too. Groups get smaller while much of the work fails.
+- Work that fails by itself twice is handed back only if the same checks pass without it.
+  While the branch itself is broken, trib goes one step at a time, as it does without this.
+
+This needs machines: every group runs its own checks, so without more workers (or a
+higher `-jobs`) they only wait for each other. The batch that is landing goes first. In
+a test with 400 branches in line, 5% of them broken, and one check of 5 seconds, 11 landed
+in a minute with one batch at a time and 108 with eight groups, on four checks at once.
+
+### Testing the next batch before its turn
+
+`trib watch -land -workers ADDR -ahead` puts the next batch together while one is still
+being checked, and tests it on top of that one, as if it had landed already. If it does
+land, the next batch has a head start, or lands at once. If it doesn't, what was tried on
+top of it is given up, and that work starts again.
+
+So this only uses workers that landing leaves idle, and gives them back when something
+urgent comes. While more than a quarter of the last eight batches failed, trib doesn't do
+it. Nothing lands on a guess: the evidence only counts if main has exactly the files that
+the batch was tested on. It goes with `-groups` too, where one more group is tried on top of
+the batch that is landing.
+
 ### Trying a check ahead of time
 
 With a worker pool, `trib watch -land -workers ADDR -lookahead` can try one
@@ -706,9 +741,14 @@ Check `trib status` if a worker was already finishing the landing.
 ### Landing each branch separately
 
 Submit each branch of a stack with `trib land`. When the queue can see
-both requests, the parent lands first and the child waits for the next run. A child
-can't hide a failing parent by fixing it in the same batch. Independent branches
-can still land together. If a parent is handed back, fix it and resubmit it.
+both requests, it tests them in the same run, so a stack that passes lands in one go, each
+branch with a merge of its own and the parent first. If the checks fail, trib works its
+way up from the bottom: a child never lands without its parent, and waits while that is
+handed back or needs an approval. If a parent is handed back, fix it and resubmit it.
+
+As with any work that lands together, only the end result is tested. So a parent that would
+fail by itself can land if its child, in the same run, repairs it.
+
 If you rewrite or remove a parent that the worker saw in a waiting child,
 the child stays held while it includes the superseded commit. Restack the
 child and submit its new tip. In `trib status -json`, `blockedBy` names the
@@ -1082,6 +1122,13 @@ don't know. `trib run` and `trib watch` write these down under `refs/trib/events
 and keep at least the last 5,000. A watcher that starts again finds out what others did in
 the meantime, but not what happened to checks while it wasn't there. The page shows the same
 beside the river.
+
+One go at landing some work is a run: the work goes on top of the branch, is checked once,
+and then it lands or it doesn't. Every event of a run has its id in `run`, and `base` has the
+commit it started on. If a run fails with several pieces of work, the ones it is split into
+name it in `from`. A run that lands nothing ends with `run-ended`, whose `state` says why.
+The merges that a run lands have its id in their `Trib-Landed` trailer. The page shows a run
+as one event, which opens to its work, its checks and what became of them.
 
 The events are where trib's state comes from. Each one also has what it changed about the
 queue, a stage or its promotions, so all of them together say how things are now. What is
@@ -1577,6 +1624,41 @@ flaky: trib-hook-tell-us is done
 
 What it runs is up to you. trib doesn't know or care whether that is a script, a service or
 an agent.
+
+### Saying how risky work is
+
+What makes a change risky is different for every team, so trib doesn't judge that. A program
+of yours can:
+
+```yaml
+hooks:
+  risk: rubric
+```
+
+trib then asks `trib-hook-rubric` about work that is handed over, once for each commit. Unlike
+the other hooks, this one has to answer. It gets one JSON object on its standard input, with
+up to 100 pieces of work, and starts in a clone that has the commits:
+
+```json
+{"version": 1, "event": "risk", "repo": "shop", "branch": "main", "head": "4f1c…",
+ "work": [{"commit": "9ab2…", "branch": "faster-checkout", "title": "Retry failed payments",
+           "author": "Kim", "files": ["payments/retry.go"]}]}
+```
+
+It prints what it makes of them:
+
+```json
+{"work": [{"commit": "9ab2…", "level": "high", "reason": "changes payments", "alone": true}]}
+```
+
+- `level` can be any short text, and `reason` is optional. `trib status` and the page show
+  them, and nothing else depends on them.
+- With `alone`, the work is tested by itself, so that it can't sink a batch of safer work if
+  it fails. It still lands by the same rules, and at the same place in line. With `-groups`
+  it can land along with others that passed, after the checks ran on all of that.
+- Work waits up to 10 seconds for its answer, and is then tested as usual. If the program
+  fails, isn't installed, takes over 2 minutes or leaves a commit out, that is what happens
+  too. After a failure trib says so in the log and asks again 5 minutes later.
 
 ## Fixing what broke
 

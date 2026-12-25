@@ -38,7 +38,7 @@ var settings = map[string]bool{
 }
 
 func init() {
-	for _, event := range HookEvents {
+	for _, event := range append(HookEvents, RiskHook) {
 		settings["hooks."+event] = true
 	}
 }

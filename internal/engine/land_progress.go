@@ -80,13 +80,19 @@ func (p *landProgress) report(q *Queue, mine *Request, target string, ahead int,
 	var line, clock string
 	if mine.State == QueueStateChecking {
 		line = "checking " + mine.Branch + " merged with " + target
-		if detail := q.Worker.progressAt(time.Time{}); detail != "" {
+		beside := mine.Ahead+mine.Among > 0
+		switch detail := q.Worker.progressAt(time.Time{}); {
+		case mine.Ahead > 0:
+			line = fmt.Sprintf("checking %s ahead of its turn, on top of %d that aren't on %s yet", mine.Branch, mine.Ahead, target)
+		case beside:
+			line += fmt.Sprintf(", in a group of %d beside others", mine.Among)
+		case detail != "":
 			line += ", " + detail
 		}
 		if !mine.Since.IsZero() {
 			clock = "checking for " + max(0, now.Sub(mine.Since)).Round(time.Second).String()
 		}
-		if w := q.Worker; w != nil && clock != "" {
+		if w := q.Worker; w != nil && clock != "" && !beside {
 			if left := w.remaining(now); left > 0 {
 				clock += ", about " + left.String() + " left"
 			}
