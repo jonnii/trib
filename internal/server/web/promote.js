@@ -217,7 +217,7 @@ export function view(data) {
   choice.setAttribute("aria-label", "Commit to promote");
   const relied = m.changes.filter(c => !c.gone && c.proof.length && c.proof.every(p => p.by === "commit")).length;
   const sums = [`${plural(m.changes.length, "change")}, ${plural(m.files, "file")}, +${m.added} −${m.cut}`,
-    relied ? `${relied} rely on checks that whoever made them ran` : ""].filter(Boolean).join(". ");
+    relied ? `${relied} ${relied === 1 ? "relies" : "rely"} on checks that whoever made them ran` : ""].filter(Boolean).join(". ");
   // The answers have a place of their own, so they aren't said again in a line.
   const told = attested(m), look = m.look.filter(l => !told.some(f => f.attested.answers.some(a => l.startsWith(`${a.question} Answer by `))));
   const busy = stage ? going(data, stage) : "", later = stage?.environment ? held(data, stage) : "";
