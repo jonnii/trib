@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { holder, needs, piecesOf, standing, stretches } from "./web/work.js";
+import { holder, needs, piecesOf, standing, stretches, unsteady } from "./web/work.js";
 
 function approvals(branches) {
   const data = { stages: [], queue: { branches: branches.map(([name, on, state = "review"]) =>
@@ -90,4 +90,15 @@ test("work that failed says so instead of when it lands", () => {
   const aside = data([{ branch: "a", state: "held", checks: ["vet"], why: "vet failed; making sure" }, { branch: "b", state: "checking" }], [{ name: "vet", state: "running" }]);
   assert.deepEqual(seen(aside), ["lands in about 3m", false, ""]);
   assert.deepEqual(seen(aside, "aside"), ["finding the cause", true, "vet failed"]);
+});
+
+test("a check that is often flaky asks for a person until a day after the last time", () => {
+  const ago = hours => new Date(Date.now() - hours * 3600e3).toISOString();
+  const flaky = (check, ...hours) => hours.map(h => ({ check, time: ago(h) }));
+  const names = flaky => unsteady({ stages: [{ name: "fast", flaky }] }).map(n => n.title);
+  assert.deepEqual(names([...flaky("test", 1, 20, 100), ...flaky("vet", 1, 2), ...flaky("lint", 1, 2, 3, 4)]), ["lint is flaky", "test is flaky"]);
+  assert.deepEqual(names(flaky("test", 30, 31, 32)), []);
+  assert.deepEqual(names(flaky("test", 1, 2, 200)), []);
+  const wanted = needs({ stages: [{ name: "fast", flaky: flaky("test", 1, 2, 3) }], queue: {} }, piecesOf({ stages: [], queue: { branches: [{ name: "a", pull: { state: "review", number: 1 } }] } }));
+  assert.deepEqual(wanted.map(n => n.title), [undefined, "test is flaky"]);
 });
