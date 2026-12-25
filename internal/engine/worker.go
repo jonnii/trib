@@ -32,9 +32,6 @@ func Version() string {
 // Heartbeats are disposable. Keeping them separate from the event log keeps
 // an idle queue from accumulating a permanent event every minute.
 
-// hotfixCapability says that the worker lands hotfixes.
-const hotfixCapability = "hotfixes"
-
 type Worker struct {
 	Version      string      `json:"version,omitempty"`
 	Updated      time.Time   `json:"updated"`
@@ -46,6 +43,12 @@ type Worker struct {
 	Checks     []CheckStatus `json:"checks,omitempty"`
 	// Pool has the machines that run the checks, if this one doesn't.
 	Pool *PoolStatus `json:"pool,omitempty"`
+}
+
+func (r Repo) readWorker(branch string) (Worker, error) {
+	var w Worker
+	err := r.readReport(protocol.Workers+branch, &w)
+	return w, err
 }
 
 type workerReporter struct {
@@ -113,7 +116,7 @@ func (l *lander) reportWorker(ctx context.Context, lands bool) func() {
 				continue
 			}
 			w.mu.Lock()
-			report := Worker{Version: Version(), Updated: time.Now(), Capabilities: []string{"progressive-stacks", goesOn, hotfixCapability, combinedStacks, firstCapability}, Request: w.request, Checks: w.checks}
+			report := Worker{Version: Version(), Updated: time.Now(), Capabilities: []string{"progressive-stacks", goesOn, "hotfixes", "combined-stacks", "priorities"}, Request: w.request, Checks: w.checks}
 			w.mu.Unlock()
 			if !lands {
 				// Requests wait until somebody turns landing on, but nobody does the rest.

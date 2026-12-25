@@ -242,8 +242,8 @@ func (t *Trib) stackMayLand(ref, target string, plan adapter.StackPlan) error {
 			return errors.New("stack landing needs a forge adapter on " + target)
 		}
 		worker := t.repo.workerStatus(target, nil)
-		if worker == nil || worker.State == "quiet" || !slices.Contains(worker.Capabilities, combinedStacks) {
-			return fmt.Errorf("update trib watch -land and its forge adapter first: no active worker advertises %s", combinedStacks)
+		if worker == nil || worker.State == WorkerStateQuiet || worker.OnlyChecks {
+			return fmt.Errorf("stack landing needs an active trib watch -land on %s", target)
 		}
 		return nil
 	}

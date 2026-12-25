@@ -908,10 +908,9 @@ without one for stacks.
 about that.
 
 The preview lists the PRs without opening one. Before preparing anything, the
-client needs a live worker advertising `combined-stacks` and a forge
-adapter. Upgrade the worker and GitHub adapter together. Stackit prepares a
-consolidation PR on the submitting machine. TRIB checks and lands its pinned
-head as one request. Only TRIB pushes to main.
+client needs a live worker running with `-land` and a forge adapter.
+Stackit prepares a consolidation PR on the submitting machine. TRIB checks
+and lands its pinned head as one request. Only TRIB pushes to main.
 
 Approve **the consolidation PR or every member PR** at the exact commits
 shown. A draft or request for changes on any of them blocks both paths.

@@ -29,9 +29,6 @@ const (
 
 	notFirst = "-"
 
-	// firstCapability is what a worker says if it knows about this.
-	firstCapability = "priorities"
-
 	// keepsWaiting is how long other work waits for a change that was put first but can't be
 	// tried, because it was handed back or needs an approval.
 	keepsWaiting = time.Hour
@@ -415,8 +412,8 @@ func (t *Trib) Prioritize(ctx context.Context, target, branch string, p Priority
 	if err != nil {
 		return err
 	}
-	if !w.Updated.IsZero() && !slices.Contains(w.Capabilities, firstCapability) {
-		return errors.New("the trib watch that lands work here doesn't know priorities yet, so update that first")
+	if w.OnlyChecks {
+		return fmt.Errorf("prioritizing work needs trib watch -land for %s", target)
 	}
 	// Someone else's branch counts as it was pushed.
 	head, err := t.repo.ref(protocol.Branches + branch)
