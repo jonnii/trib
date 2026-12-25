@@ -28,7 +28,7 @@ checks:
     mise: test:packages
   page:
     mise: test:page
-    files: [go.mod, go.sum, mise.toml, internal/host/web, internal/httpx, internal/server/design, internal/server/web]
+    files: [go.mod, go.sum, mise.toml, internal/host/web, internal/httpx, internal/server/design, "internal/server/*.test.mjs", internal/server/web]
   # Simulations, other ones each hour. The budget is real time, and what still runs when it is
   # over is given up, once one is through. It gives way to checks of new work, and gets
   # through less while there are some. So it does one at a time, and has a limit of its own for
