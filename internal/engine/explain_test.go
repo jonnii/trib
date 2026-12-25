@@ -79,6 +79,24 @@ func TestExplainWhatWasReverted(t *testing.T) {
 	}
 }
 
+func TestExplainUnchangedQuarantineReusesHistory(t *testing.T) {
+	f := newFixture(t)
+	culprit := f.git("rev-parse", "HEAD")
+	f.git("commit", "--allow-empty", "-qm", "Quarantine")
+	now := time.Now()
+	o := Outage{Ended: &now, Quarantine: f.git("rev-parse", "HEAD"), Out: []string{culprit}}
+	for i := range 2 {
+		before := gitRuns(f.repo.Dir)
+		got, err := f.takenOut(&Snapshot{Branch: "main"}, "fast", o, &Config{})
+		if err != nil || len(got) != 1 || got[0].Commit != culprit {
+			t.Fatalf("explained %+v, %v", got, err)
+		}
+		if extra := gitRuns(f.repo.Dir) - before; i > 0 && extra != 0 {
+			t.Fatalf("repeating the explanation ran Git %d more times", extra)
+		}
+	}
+}
+
 func TestExplainWhatStaysInQuarantine(t *testing.T) {
 	a, b := quarantining(t, talks, "x", "broken", "y")
 	culprit := a.git("rev-parse", "main~1")
