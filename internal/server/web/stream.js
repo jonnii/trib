@@ -1,0 +1,56 @@
+// Draws the river as a whole: the dots of all work on its water, the names of the stretches
+// beside them, and the branch below with its stages.
+import { checksText, drawFlow, inOrder, layout, reach } from "./flow.js";
+import { lanesOf } from "./lanes.js";
+import { matcher } from "./lists.js";
+import { logLine } from "./log.js";
+import { put } from "./parts.js";
+import { view } from "./view.js";
+import { holder, sizeOf, stretches } from "./work.js";
+import { places } from "./workers.js";
+import { age, el, plural, since } from "./words.js";
+
+// upperOf lists the stretches above the branch. Where work stops is only there if some did,
+// or if people are looking at it.
+export function upperOf(data, pieces, shown) {
+  if (!data.queue) return [];
+  const upper = stretches(data, pieces).filter(s => !s.side || s.pieces.length || s.key === shown);
+  // The workers run the checks, so they are shown with them.
+  const checking = upper.find(s => s.key === "checking"), machines = places(data);
+  if (machines) Object.assign(checking, { places: machines, least: 46 + 18 * (machines.filter(Boolean).length + (checking.note ? 1 : 0)) });
+  return upper;
+}
+
+function band(b) {
+  const node = el("button", b.bad ? "band bad" : "band", el("b", "", b.name, ` ${b.pieces.length}`, b.elapsed ? ` · ${b.elapsed}` : ""), b.note ? el("span", "detail", b.note) : null, ...b.places ?? []);
+  node.type = "button";
+  node.dataset.key = node.dataset.show = b.key;
+  if (b.pieces.length) node.setAttribute("aria-label", `${node.textContent}. Use left and right arrows to choose a branch.`);
+  node.style.height = `${b.height}px`;
+  node.setAttribute("aria-pressed", String(b.key === view.show && !matcher(view.find)));
+  return node;
+}
+
+// drawStream draws it all in the nodes that it is given, and returns where everything is.
+// Chosen is what people look at, spotted the line that an event points to, and lit says which
+// dots stand out, if not all do.
+export function drawStream({ flow, dots, bands, log: lines }, data, upper, log, { chosen, spotted, lit } = {}) {
+  const plan = layout(flow.clientWidth, upper);
+  put(bands, plan.bands.map(band));
+  plan.lanes = inOrder(lanesOf(data).filter(l => log.some(line => line.labels?.some(o => o.key === `next ${l.name}`))));
+  lines.style.setProperty("--more", Math.max(0, plan.lanes.length - 1) + (log.some(l => l.side) ? 1 : 0));
+  put(lines, log.map(line => logLine(line, chosen, line === spotted, plan.lanes)));
+  // The labels of what is under way are left of the lines, so the longest says where those run.
+  plan.gutter = Math.max(0, ...[...lines.querySelectorAll(".coming .label")].map(b => b.offsetWidth - reach(plan.lanes[b.dataset.lane])));
+  lines.style.setProperty("--gutter", `${plan.gutter}px`);
+  // How high a line is depends on its text.
+  plan.log = log.map((line, i) => ({ ...line, y: lines.offsetTop + lines.children[i].offsetTop, height: lines.children[i].offsetHeight }));
+  drawFlow(dots, plan, lit, view.track, view.me);
+  return plan;
+}
+
+// tipOf says what a dot is.
+export function tipOf(dot, plan) {
+  const p = dot.piece, held = holder(p.group ?? [p]), band = plan.bands.find(b => b.key === dot.band);
+  return [el("b", "", p.title), el("span", "", [`${p.author}, ${age(since(p.at))} ago`, p.mends, p.putFirst, p.madeWay, p.trouble, p.group || p.stack ? `stack of ${sizeOf(p.group ?? [p])}${held ? `, ${held.why}` : ""}` : "", checksText(p), p.lines ? `${plural(p.lines, "line")} changed` : "", band.name, band.note].filter(Boolean).join(" · "))];
+}

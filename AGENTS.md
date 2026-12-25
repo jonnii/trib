@@ -92,6 +92,12 @@ Check `script/trib help` and consider implementing and testing the feature
 in TRIB first. If that would expand the task, flag the gap and explain
 the proposed next step before proceeding.
 
+## Change how the page looks
+
+`trib serve` shows every part of its page with made-up data at `/components/`. Look at the part
+there in light, dark and at phone width. When you add a part or a new state of one, add it to
+`internal/server/web/components/components.js`, with its data in `samples.js` beside that.
+
 ## Add a setting to trib.yaml
 
 List it in `internal/config/settings.go`, and say there whether a version that doesn't know it

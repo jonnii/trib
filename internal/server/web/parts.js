@@ -1,0 +1,197 @@
+// Draws the parts of the page that are lines of text, labels and buttons. Each takes what it
+// is about and returns nodes, so that components/ can show them on their own.
+import { isWeb, more } from "./lists.js";
+import { view } from "./view.js";
+import { age, clock, el, length, personOf, plural, short, since } from "./words.js";
+
+const marks = { passed: "✓", failed: "✕", running: "●", waiting: "○" };
+
+function check(c) {
+  let note = c.state;
+  if (c.evidence) note = `skipped, evidence in ${short(c.evidence)}`;
+  else if (c.state === "running") note = `running for ${length(since(c.started))}`;
+  else if (c.seconds) note = `${c.state} in ${length(c.seconds)}`;
+  const mark = el("span", "mark", marks[c.state] ?? "?");
+  mark.setAttribute("aria-hidden", "true");
+  return el("li", c.state, mark, c.name, el("span", "detail", note));
+}
+
+function button(label, key) {
+  const b = el("button", "fold", label);
+  b.type = "button";
+  b.dataset.key = b.dataset.fold = key;
+  return b;
+}
+
+// offered draws what can be promoted to a stage now. It is always there, so that people know
+// where to look, and says why if nothing can.
+export function offered(o) {
+  const press = (className, label, commit, key) => {
+    const b = el("button", className, label);
+    b.type = "button";
+    b.dataset.promote = o.stage;
+    if (commit) b.dataset.commit = commit;
+    b.dataset.key = `promote ${o.stage} ${key}`;
+    return b;
+  };
+  const other = press("fold", "Other versions", o.runs, "other");
+  return el("section", "offer",
+    el("div", "top", el("h2", "", `Promote to ${o.stage}`, el("span", "detail", o.runs ? ` now ${short(o.runs)}` : "")), other),
+    o.caution ? el("p", "caution", o.caution) : null,
+    o.news ? el("p", o.bad ? "why trouble" : "detail", o.news) : null,
+    o.from.length ? el("ul", "", ...o.from.map(f => {
+      const go = press("go", `Promote ${f.name}`, f.commit, f.name), label = el("span", `label${f.hotfix ? " hotfix" : ""}`, el("b", "", f.name));
+      label.style.setProperty("--level", "var(--level-0)");
+      return el("li", "", el("div", "", el("div", "from", label, el("span", "title", f.title)), el("p", "detail", f.note)), go);
+    })) : null,
+    o.rest ? el("p", "detail", o.rest) : null);
+}
+
+function promoteButton(data, stage) {
+  const env = data.stages.find(s => s.name === stage).environment;
+  const b = el("button", "fold", env.ready ? `Review ${plural(env.newer, "change")}` : "Review releases");
+  b.type = "button";
+  b.dataset.promote = stage;
+  b.dataset.key = `look ${stage}`;
+  return b;
+}
+
+// checksOf draws checks beside each other, because most of them only passed.
+export const checksOf = checks => checks?.length ? el("ul", "checks", ...checks.map(check)) : null;
+
+// pick is something in the history that people can pick, to see more of it.
+function pick(tag, className, key, ...children) {
+  const b = el(tag, className, ...children);
+  b.type = "button";
+  b.dataset.show = b.dataset.key = key;
+  b.setAttribute("aria-expanded", String(key === view.show));
+  return b;
+}
+
+function stageLabel(s) {
+  const b = pick("button", `label${s.bad ? " bad" : ""}`, `stage ${s.name}`, el("b", "", s.name));
+  b.style.setProperty("--level", `var(--level-${s.level})`);
+  return b;
+}
+
+// about says who made a commit and how it landed.
+const about = (c, said) => el("p", "detail", el("span", "sha", short(c.sha)), [` · ${c.author}`, clock(c.time), c.waited != null ? `waited ${length(c.waited)} to land` : "", c.together > 1 ? `with ${c.together - 1} more` : "", said].filter(Boolean).join(" · "));
+
+// row draws a line for something that happened, and what there is to know about it if people
+// picked it or a stage that is there.
+export function row(data, r) {
+  if (r.group) return el("h2", "group", r.group);
+  const commits = r.commits ?? [], stages = r.stages ?? [];
+  const commit = commits.find(c => `commit ${c.sha}` === view.show), stage = stages.find(s => `stage ${s.name}` === view.show);
+  const several = commits.length > 1, first = commits[0], picked = Boolean(commit || stage);
+  const title = first && r.lane != null ? pick("button", "title", `commit ${(commit ?? first).sha}`, r.title) : el("span", "title", r.title);
+  if (first) title.dataset.key = `row ${r.key}`;
+  return el("div", `row${r.bad ? " bad" : ""}${picked ? " picked" : ""}${several ? " several" : ""}${view.me && !several && first && personOf(first) === view.me ? " mine" : ""}`,
+    el("div", "head", stages.length ? el("span", "labels", ...stages.map(stageLabel)) : null, title,
+      r.note || first && !several ? el("span", "by detail", r.note ?? first.author) : null, r.time ? el("span", "time", r.time) : null),
+    ...r.meta.filter(Boolean).map(m => el("p", "detail", m)),
+    r.why ? el("p", "why", r.why) : null,
+    ...stages.flatMap(s => (s.notes ?? []).filter(Boolean).map(n => el("p", s.bad ? "why trouble" : "why", n))),
+    commit && !several ? about(commit, r.said) : null,
+    ...stages.filter(s => s === stage || commit && !several).map(s => el("div", "stage", el("p", "", el("b", "", s.name), el("span", "detail", ` ${s.text}`)), checksOf(s.checks),
+      ...[s.clean, ...s.more ?? []].filter(Boolean).map(n => el("p", "detail", n)), s.promote ? promoteButton(data, s.promote) : null)),
+    several && commit ? el("ul", "items", ...commits.map(c => el("li", "", pick("button", "title", `commit ${c.sha}`, c.title), el("span", "by detail", c.author), c === commit ? about(c) : null))) : null,
+    checksOf(r.checks),
+    r.output ? more(`${r.key} output`, "Output", el("pre", "", r.output)) : null,
+    r.unfold ? button("Show what happened", r.unfold) : null,
+    r.fold ? button("Fold this up", r.fold) : null);
+}
+
+const doers = { commit: "before committing", land: "before landing", run: "after landing", clean: "from nothing" };
+
+// bars draws a list of times. Each has a commit, a text, how long it took, and notes.
+function bars(title, className, times) {
+  if (!times?.length) return null;
+  const longest = Math.max(1, ...times.map(t => t.seconds));
+  return el("section", `timings ${className}`, el("h2", "", title), el("ul", "", ...times.map(t => {
+    const bar = el("span", "bar");
+    bar.style.width = `${100 * t.seconds / longest}%`;
+    return el("li", "", el("span", "", el("span", "sha", short(t.commit)), t.text),
+      ...t.notes.filter(Boolean).map(n => el("span", "detail", n)), el("span", "track", bar));
+  })));
+}
+
+// flakes lists the checks of a stage that failed and then passed on the same files, the ones
+// that do that most first.
+function flakes(s) {
+  if (!s.flaky?.length) return null;
+  const by = Object.values(Object.groupBy(s.flaky, f => f.check)).sort((a, b) => b.length - a.length);
+  const where = f => ({ land: `landing ${f.branch}`, commit: `before ${short(f.commit)} was committed`, clean: `${short(f.commit)} from nothing` })[f.by] ?? short(f.commit);
+  return el("section", "timings", el("h2", "", `What failed in ${s.name}, then passed`), el("ul", "", ...by.map(all => el("li", "",
+    el("span", "", `${all[0].check} · ${all.length === 1 ? "once" : `${all.length} times`}`),
+    el("span", "detail", `last ${age(since(all[0].time))} ago, ${where(all[0])}`)))));
+}
+
+function ending(o) {
+  if (!o.ended) return "still broken";
+  if (o.quarantine) return `trib quarantined ${plural(o.among)}${o.back ? ` and put ${o.among - (o.out?.length ?? 0)} back` : ""}${o.out?.length ? `, kept ${o.out.map(short).join(", ")}` : ""}`;
+  if (o.reverted) return `trib reverted ${short(o.culprit)}`;
+  if (o.fixed === o.commit) return "passed when tried again";
+  return `fixed by ${short(o.fixed)}`;
+}
+
+export function times(data) {
+  const lasted = o => o.ended ? (new Date(o.ended) - new Date(o.began)) / 1000 : since(o.began);
+  return [
+    ...data.stages.map(s => bars(`How long ${s.name} was broken`, "outages", s.outages?.map(o => ({
+      commit: o.commit, seconds: lasted(o), text: `${length(lasted(o))} · ${o.checks.join(", ")} · ${ending(o)}`,
+      notes: [`${age(since(o.began))} ago`, o.why] })))),
+    // The checks all run at once, so the bar is the slowest one.
+    ...data.stages.map(s => bars(`How long ${s.name} took`, "", s.timings?.map(t => ({
+      commit: t.commit, seconds: Math.max(...t.checks.map(c => c.seconds)),
+      text: [...t.checks].sort((a, b) => b.seconds - a.seconds)
+        .map(c => `${c.name} ${length(c.seconds)}${c.state === "failed" ? " (failed)" : ""}`).join(" · "),
+      notes: [`${doers[t.by] ?? t.by}, ${age(since(t.time))} ago`] })))),
+    ...data.stages.map(s => flakes(s)),
+    bars("How long work waited to land", "", data.queue?.landed?.map(l => ({
+      commit: l.commit, seconds: l.waited, text: `${length(l.waited)}${l.together > 1 ? `, with ${l.together - 1} more` : ""} · ${l.title}`,
+      notes: [`${age(since(l.time))} ago`] }))),
+  ];
+}
+
+// put replaces what is in a place, if that changed. It opens what the view says is open,
+// and keeps the keyboard where it was.
+export function put(place, nodes) {
+  const fresh = place.cloneNode(false);
+  fresh.append(...nodes.filter(Boolean));
+  for (const d of fresh.querySelectorAll("details")) d.open = view.open.has(d.dataset.key);
+  if (fresh.isEqualNode(place)) return;
+  const key = place.contains(document.activeElement) ? document.activeElement.closest("[data-key]")?.dataset.key : null;
+  place.replaceChildren(...fresh.childNodes);
+  if (key == null) return;
+  const again = [...place.querySelectorAll("[data-key]")].find(n => n.dataset.key === key);
+  (again?.matches("details") ? again.firstElementChild : again)?.focus({ preventScroll: true });
+}
+
+// asksAtFirst is how much of what needs a person shows before they ask for the rest. On a
+// narrow screen the river is below that.
+const asksAtFirst = () => innerWidth < 900 ? 2 : 3;
+
+function ask(n) {
+  let go;
+  if (n.pull && isWeb(n.pull.url)) {
+    go = el("a", "go", `Review #${n.pull.number}`);
+    go.href = n.pull.url;
+  } else {
+    go = el("button", "go", "See why");
+    go.type = "button";
+    go.dataset.show = n.pull ? "review" : n.to;
+    if (n.piece) go.dataset.piece = n.piece.name;
+  }
+  go.dataset.key = n.key;
+  return el("li", "", el("div", "", el("h3", "", n.title), el("p", "detail", n.note)), go);
+}
+
+export function asks(all) {
+  if (!all.length) return [];
+  const rest = all.length - asksAtFirst(), open = view.open.has("asks");
+  const fold = rest > 0 ? button(open ? "Show fewer" : `Show ${rest} more`, "asks") : null;
+  return [el("h2", "", `Needs attention · ${all.length}`,
+    all.length > 1 && all.some(n => n.piece?.above.length) ? el("span", "detail", " biggest blocker first") : null),
+  el("ul", "", ...(open ? all : all.slice(0, asksAtFirst())).map(ask)), fold];
+}
