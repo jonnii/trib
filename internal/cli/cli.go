@@ -66,7 +66,7 @@ func (c command) usage() string {
 		return c.help + ref
 	case "promote", "serve", "adapter":
 		return c.help + ref + local
-	case "status", "conflicts", "explain", "times", "events":
+	case "reconcile", "status", "conflicts", "explain", "times", "events":
 		return c.help + local
 	}
 	return c.help
@@ -170,6 +170,10 @@ var commands = []command{
       -with "mise exec --"               run each check through this command, which gives
                                          it the tools that the project asks for
 `, workCommand},
+	{"reconcile", `  trib reconcile [-ref main] [-json] [branch ...]
+                                         refresh the queue and show local tips and their
+                                         pending ancestors. Defaults to the current branch.
+`, reconcileCommand},
 	{"status", `  trib status [-ref main] [-json]        show each stage's tag, what's missing,
                                          what is being checked, what is waiting and
                                          what is being worked on

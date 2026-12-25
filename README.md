@@ -51,6 +51,7 @@ trib commit -m "Add a thing"   # check the staged files, then commit them
 trib land                      # hand over this branch to be merged into main
 trib run                       # check origin's main and move confidence/fast
 trib watch                     # keep doing that as new commits arrive
+trib reconcile                 # show this tip and outstanding requests below it
 trib status                    # show the tag, what is missing and what is running
 trib explain                   # show what is broken, and how to reproduce it
 trib events                    # show what happened, one line for each thing
@@ -433,6 +434,14 @@ its files, only work that changes some of those can be to blame, or work that ch
 trib.yaml. The rest lands first, and doesn't wait for the search. When work fails often,
 trib tries fewer at once. The commits in between weren't checked by themselves: only the
 last merge carries the evidence.
+
+Keep building after submitting. When you finish, run `trib reconcile` to refresh the
+queue once and see the current branch's committed tip and outstanding requests in
+its history. Name local branches together, as in `trib reconcile base feature`, to
+include their tips even after they land. A tip marked `landed` is already in the
+target's history. An `unsubmitted` tip has no matching request on that branch.
+The command prints reasons and next steps for blocked work. It leaves local branches
+and files alone. Use `-json` for the same results as data.
 
 If the work conflicts or a check fails, it is handed back: `trib land` prints why
 and exits with status 1, and the rest goes ahead. Fix the branch and run
