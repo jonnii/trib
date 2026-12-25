@@ -19,6 +19,7 @@ def on_files(files, config):
     readme = (ROOT / "README.md").read_text()
     readme = readme.replace("](ADAPTERS.md", "](adapters.md")
     readme = readme.replace("](doc/src/quickstart.md)", "](quickstart.md)")
+    readme = readme.replace("](SECURITY.md)", f"]({config.repo_url}/blob/main/SECURITY.md)")
     readme = readme.replace("](AGENTS.md)", f"]({config.repo_url}/blob/main/AGENTS.md)")
     readme = readme.replace("](doc/README.md)", f"]({config.repo_url}/blob/main/doc/README.md)")
 

@@ -191,7 +191,7 @@ func (t *Trib) unproven(ref, stage, commit string) (string, error) {
 	if err != nil {
 		return err.Error(), nil
 	}
-	found, _, err := t.repo.evidence(commit)
+	found, _, err := t.evidence(commit)
 	if err != nil {
 		return "", err
 	}
@@ -208,21 +208,18 @@ func (t *Trib) unproven(ref, stage, commit string) (string, error) {
 
 // refuseHotfixes says why a commit can't go to a stage because of hotfixes, if so: it is one
 // that can't go there, or it lacks one that is there. It returns fix if the commit is a hotfix.
-func (t *Trib) refuseHotfixes(ref, stage, from, to string) (fix bool, why string, err error) {
-	line, err := t.repo.mainline(ref)
-	if err != nil {
-		return false, "", err
-	}
+func (t *Trib) refuseHotfixes(line []string, ref, stage, from, to string) (fix bool, why string, err error) {
 	branch := t.repo.at(hotfixBranch(stage))
 	tip, err := t.repo.ref(branch)
 	if err != nil {
 		return false, "", err
 	}
-	if !slices.Contains(line, to) {
+	at := slices.Index(line, to)
+	if at < 0 {
 		if tip == "" {
 			return false, "", nil
 		}
-		if _, own, err := t.repo.offLine(tip, ref); err != nil || !slices.Contains(own, to) {
+		if _, own, err := t.repo.offMainline(tip, line); err != nil || !slices.Contains(own, to) {
 			return false, "", err
 		}
 		// Going back to an earlier one is fine too.
@@ -239,11 +236,11 @@ func (t *Trib) refuseHotfixes(ref, stage, from, to string) (fix bool, why string
 		if tip == "" {
 			continue
 		}
-		base, own, err := t.repo.offLine(tip, ref)
+		base, own, err := t.repo.offMainline(tip, line)
 		if err != nil {
 			return false, "", err
 		}
-		if at := slices.Index(line, base); len(own) == 0 || at < 0 || at <= slices.Index(line, to) {
+		if len(own) == 0 || slices.Index(line, base) <= at {
 			continue // going back takes them away on purpose
 		}
 		for _, fix := range own {

@@ -203,6 +203,12 @@ func knownCommitMirror(from, to string) bool {
 // Plan the whole fetch before changing any refs. Leave pruning, unknown
 // commits and changes to Git's own remote-tracking branches to Git.
 func toFetch(r Repo, args []string) (updates map[string]string, remote Repo, ok bool) {
+	return planFetch(r, args, false)
+}
+
+// Simulated mirrors also have a Git object walk and a ref transaction,
+// so they can fetch new commits and prune deleted branches.
+func planFetch(r Repo, args []string, mirror bool) (updates map[string]string, remote Repo, ok bool) {
 	updates = map[string]string{}
 	prune, tags, private := false, true, false
 	for len(args) > 0 && args[0] != "origin" {
@@ -260,8 +266,8 @@ func toFetch(r Repo, args []string) (updates map[string]string, remote Repo, ok 
 			if copies && here.ID(to+rest) != there.ID(name) {
 				dest, id := to+rest, there.ID(name)
 				switch {
-				case dest == name && fetchReport(name):
-					updates[name] = id
+				case mirror || dest == name && fetchReport(name):
+					updates[dest] = id
 				case private && all && strings.HasPrefix(spec, "+") &&
 					knownCommitMirror(from, to):
 					if kind, _, ok := r.object(id); !ok || kind != "commit" {
@@ -274,7 +280,10 @@ func toFetch(r Repo, args []string) (updates map[string]string, remote Repo, ok 
 			}
 			// Git updates its usual copy of a branch too, wherever it was asked to put it.
 			if branch, ok := strings.CutPrefix(name, "refs/heads/"); ok && here.ID("refs/remotes/origin/"+branch) != there.ID(name) {
-				return nil, remote, false
+				if !mirror {
+					return nil, remote, false
+				}
+				updates["refs/remotes/origin/"+branch] = there.ID(name)
 			}
 		}
 		if !found && !all {
@@ -282,7 +291,10 @@ func toFetch(r Repo, args []string) (updates map[string]string, remote Repo, ok 
 		}
 		for name := range here {
 			if rest, ok := strings.CutPrefix(name, to); ok && prune && copies && all && there[from+rest] == "" {
-				return nil, remote, false
+				if !mirror {
+					return nil, remote, false
+				}
+				updates[name] = ""
 			}
 		}
 	}

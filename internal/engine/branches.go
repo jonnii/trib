@@ -196,7 +196,7 @@ func (t *Trib) extents(head string, config *Config, q *Queue) error {
 		}
 		changes[f[0]] = c
 	}
-	landed, _, err := t.repo.evidence(head)
+	landed, _, err := t.evidence(head)
 	if err != nil {
 		return err
 	}

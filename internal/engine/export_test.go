@@ -37,6 +37,7 @@ func (f *fixture) wantKnown(commit string, want ...string) {
 
 func TestProveIsOnlyAboutTheCommit(t *testing.T) {
 	a, b, staging, _ := withEnvironments(t)
+	a.believesAnyone()
 	first := a.git("rev-parse", "main")
 	b.git("pull", "-q")
 	b.write("a", "")

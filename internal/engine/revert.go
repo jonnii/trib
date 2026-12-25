@@ -87,11 +87,17 @@ func (t *Trib) undo(ctx context.Context, branch, target, culprit string, c plann
 
 // commitTree makes a commit that no branch points to.
 func (r Repo) commitTree(ctx context.Context, message, tree string, parents ...string) (string, error) {
-	args := []string{"-c", "user.name=trib", "-c", "user.email=trib@localhost", "-c", "commit.gpgSign=false", "commit-tree", tree}
+	args := []string{"-c", "user.name=trib", "-c", "user.email=" + tribAddress, "-c", "commit.gpgSign=false", "commit-tree", tree}
 	for _, p := range parents {
 		args = append(args, "-p", p)
 	}
-	return r.commands().Input(ctx, message, args...)
+	return r.asTrib(ctx, message, args...)
+}
+
+// asTrib makes a commit with trib as the committer, which is how evidence knows it again. The
+// environment goes before git's settings, so it could name somebody else.
+func (r Repo) asTrib(ctx context.Context, message string, args ...string) (string, error) {
+	return r.commands().RunEnv(ctx, []string{"GIT_COMMITTER_NAME=trib", "GIT_COMMITTER_EMAIL=" + tribAddress}, message, args...)
 }
 
 // reverts returns the commit that another one reverts, if trib made that one.

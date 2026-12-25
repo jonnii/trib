@@ -27,6 +27,7 @@ func TestConfigRejectsMistakes(t *testing.T) {
 		"unknown adapter":    "checks: {a: b}\nstages: [{name: x, checks: [a]}]\nadapters: {deployment: github}",
 		"ignore outside":     "ignore: [../a]\nchecks: {a: b}\nstages: [{name: x, checks: [a]}]",
 		"ignore but keep":    "ignore: [docs, \"!docs/a\"]\nchecks: {a: b}\nstages: [{name: x, checks: [a]}]",
+		"evidence of":        "evidence: everyone\nchecks: {a: b}\nstages: [{name: x, checks: [a]}]",
 		"duplicate stage":    "checks: {a: b}\nstages: [{name: x, checks: [a]}, {name: x, checks: [a]}]",
 	} {
 		if _, err := Parse([]byte(data)); err == nil {

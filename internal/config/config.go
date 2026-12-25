@@ -32,6 +32,8 @@ type Config struct {
 		Forge  string `yaml:"forge"`  // the name in trib-forge-<name>
 		Merge  string `yaml:"merge"`  // the name in trib-merge-<name>
 	} `yaml:"adapters"`
+	// Evidence says whose evidence counts. Without it, that is what trib itself landed.
+	Evidence string `yaml:"evidence"`
 	// Approval has patterns for the files that only change with a person's approval.
 	Approval []string `yaml:"approval"`
 	// Cleanup is how long after work landed trib deletes its branch, or "never".
@@ -66,6 +68,9 @@ type Stage struct {
 	// of the stages before this one that isn't about an environment.
 	Hotfix *HotfixRules `yaml:"hotfix"`
 }
+
+// EvidenceOfAnyone is what Evidence is if it counts whoever brought it to the branch.
+const EvidenceOfAnyone = "anyone"
 
 // Tag is the git tag marking the newest commit that passed the stage.
 func (s Stage) Tag() string { return "confidence/" + s.Name }
@@ -136,6 +141,9 @@ func (c *Config) Needed() (patterns []string) {
 }
 
 func (c *Config) validate() error {
+	if c.Evidence != "" && c.Evidence != EvidenceOfAnyone {
+		return fmt.Errorf("evidence can only be %s, not %q; without it, only the evidence of what trib landed counts", EvidenceOfAnyone, c.Evidence)
+	}
 	for name, check := range c.Checks {
 		if !validName.MatchString(name) {
 			return fmt.Errorf("check name %q must be lowercase letters, digits, - or _", name)
