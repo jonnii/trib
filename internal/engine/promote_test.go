@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jonnii/trib/adapter"
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // withDeploys is withEnvironments, where trib can deploy to production. Its first commit
@@ -64,6 +65,37 @@ func (f *fixture) promoted() Promotion {
 		return past[0]
 	}
 	return Promotion{}
+}
+
+func TestPromotionPollFetchesStageInputs(t *testing.T) {
+	a, b := twoMachines(t)
+	a.work("topic", "file", "")
+	head := a.git("rev-parse", "HEAD")
+	hotfix := hotfixBranch("production")
+	shared := []string{protocol.Done + "production", protocol.Live + "production", protocol.Passes + "staging",
+		"refs/tags/env/production", "refs/tags/confidence/staging", protocol.Hotfixes + "production"}
+	push := []string{"push", "-q", "origin", "HEAD:main", "HEAD:refs/heads/" + hotfix, "topic",
+		"HEAD:" + protocol.Events + "main", "HEAD:" + protocol.Queue + "main"}
+	for _, ref := range shared {
+		push = append(push, "HEAD:"+ref)
+	}
+	a.git(push...)
+	if err := b.repo.fetchPromotion(t.Context(), "main"); err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range append(shared, b.repo.at(hotfix), b.repo.at("main")) {
+		if id, err := b.repo.ref(ref); err != nil || id != head {
+			t.Errorf("got %s at %s, want %s: %v", ref, id, head, err)
+		}
+	}
+	for _, ref := range []string{protocol.Branches + "topic", protocol.Events + "main", protocol.Queue + "main"} {
+		if id, err := b.repo.ref(ref); err != nil || id != "" {
+			t.Errorf("unexpected %s at %s: %v", ref, id, err)
+		}
+	}
+	if b.repo.fetchedWithin(time.Minute) {
+		t.Fatal("promotion poll recorded a full fetch")
+	}
 }
 
 func TestPromoteFromTrib(t *testing.T) {
