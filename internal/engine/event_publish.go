@@ -199,6 +199,7 @@ func (l *eventLog) applyPublication(p *publication) error {
 		}
 		for _, e := range batch {
 			l.hear(e)
+			l.known.take(e)
 			if e.Kind != Noted {
 				l.events = append(l.events, e.plain())
 			}

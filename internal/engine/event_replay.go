@@ -19,9 +19,12 @@ type eventHistory struct {
 	since  int     // how many there are, shown or not, since the log was cut short
 	state  state
 	heard  map[string]heard // who speaks for the reports
+	known  *knownWork       // what they say about the refs
 }
 
-func newEventHistory() eventHistory { return eventHistory{state: state{}, heard: map[string]heard{}} }
+func newEventHistory() eventHistory {
+	return eventHistory{state: state{}, heard: map[string]heard{}, known: newKnownWork()}
+}
 
 // state has what the reports say after some events, by what Changes calls them.
 type state map[string]any
@@ -49,6 +52,7 @@ func (l *eventHistory) take(added []Event) error {
 			return err
 		}
 		l.hear(e)
+		l.known.take(e)
 		l.last = e.N
 		l.since++
 		if e.Kind != Noted {
@@ -63,7 +67,7 @@ func (l *eventHistory) take(added []Event) error {
 
 // plain leaves out what an event changes in the reports.
 func (e Event) plain() Event {
-	e.Changes, e.Writers, e.about, e.now, e.part, e.once = nil, nil, "", nil, "", 0
+	e.Changes, e.Writers, e.Known, e.about, e.now, e.part, e.once = nil, nil, nil, "", nil, "", 0
 	return e
 }
 
@@ -97,7 +101,8 @@ func (l *eventLog) batch(events []Event) (batch []Event, now state, err error) {
 }
 
 // shorten returns what the log starts again with: the last events, and then all that the
-// reports say.
+// reports say, and what the events that are gone did about the refs. Without that, the next
+// trib watch would take what it finds there for news.
 func (l *eventLog) shorten(batch []Event, now state) (kept []Event) {
 	kept = make([]Event, 0, keepEvents+1)
 	for _, list := range [][]Event{batch, l.events} {
@@ -109,8 +114,9 @@ func (l *eventLog) shorten(batch []Event, now state) (kept []Event) {
 	}
 	slices.Reverse(kept)
 	last := batch[len(batch)-1]
-	all := Event{N: last.N + 1, Time: last.Time, Kind: Noted, Changes: map[string][]edit{}, Writers: l.writers()}
+	all := Event{N: last.N + 1, Time: last.Time, Kind: Noted, Changes: map[string][]edit{}, Writers: l.writers(), Known: l.known.clone()}
 	for _, e := range batch {
+		all.Known.take(e)
 		for name, w := range e.Writers {
 			if all.Writers == nil {
 				all.Writers = map[string]Writer{}

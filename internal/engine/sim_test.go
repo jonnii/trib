@@ -662,8 +662,8 @@ func (w *world) toldAll(line []string, settled bool) {
 				w.fail("event %d reused %s for %s on %s: %s", e.N, e.Evidence, e.Check, e.Commit, why)
 			}
 		}
-		was := known.head
-		if known.take(e); known.head != was {
+		was := known.Head
+		if known.take(e); known.Head != was {
 			told = append(told, e.Commit)
 		}
 	}
@@ -693,7 +693,7 @@ func (w *world) toldAll(line []string, settled bool) {
 	if settled {
 		head := line[len(line)-1]
 		for stage := range w.stages() {
-			if got := known.passed[stage]; got != head {
+			if got := known.Passed[stage]; got != head {
 				w.fail("events say %.8s passed %s, want %.8s", got, stage, head)
 			}
 		}

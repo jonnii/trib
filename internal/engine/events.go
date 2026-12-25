@@ -51,6 +51,8 @@ type Event struct {
 	Changes map[string][]edit `json:"changes,omitempty"`
 	// Writers has who speaks for a report from then on, by the same names.
 	Writers map[string]Writer `json:"writers,omitempty"`
+	// Known has what the events that are gone said about the refs, where the log was cut short.
+	Known *knownWork `json:"known,omitempty"`
 
 	about  string // the ref of a report, if that changed
 	now    []byte // and what it says from then on
@@ -171,6 +173,16 @@ func (l *eventLog) catchUp() error {
 	}
 	l.tip, l.others = tip, true
 	return nil
+}
+
+// knownWork returns what all events said about the refs they come from, also those that are gone.
+func (l *eventLog) knownWork() (*knownWork, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err := l.catchUp(); err != nil {
+		return nil, err
+	}
+	return l.known.clone(), nil
 }
 
 func (l *eventLog) clear() {
