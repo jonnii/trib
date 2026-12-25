@@ -95,7 +95,7 @@ func (h *hotfixer) stage(ctx context.Context, ref, name, firstStage string) (*st
 	if err := s.restoreQueue(ctx); err != nil {
 		return nil, err
 	}
-	if err := h.events.takeOver(ctx, h.repo, protocol.Hotfixes+name, &s.kept); err != nil {
+	if err := h.events.readClaimed(h.repo, protocol.Hotfixes+name, &s.kept); err != nil {
 		return nil, err
 	}
 	h.by[name] = s

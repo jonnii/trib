@@ -74,7 +74,12 @@ type lander struct {
 // eligible for another try. Even an empty queue needs its first publication.
 func (l *lander) restoreQueue(ctx context.Context) error {
 	ref := protocol.Queue + l.branch
-	if err := l.events.claim(ctx, strings.TrimPrefix(ref, protocol.Root)); err != nil {
+	names := []string{strings.TrimPrefix(ref, protocol.Root)}
+	// A hotfix watcher restores both reports from the same event log.
+	if l.hotfix != "" {
+		names = append(names, strings.TrimPrefix(protocol.Hotfixes, protocol.Root)+l.hotfix)
+	}
+	if err := l.events.claim(ctx, names...); err != nil {
 		return err
 	}
 	var previous *QueueReport
