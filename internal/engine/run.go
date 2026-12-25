@@ -57,6 +57,8 @@ func (l *lander) endRun(ctx context.Context, a *attempt, err error) {
 		e.State, e.Why = RunPostponed, a.later
 	case len(a.work) > 1:
 		e.State = RunSplit
+	case a.probe != nil && a.probe.second != nil:
+		e.State, e.Why = RunPostponed, a.why+a.probe.why
 	default:
 		e.State = RunFailed
 	}

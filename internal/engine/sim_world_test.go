@@ -565,6 +565,19 @@ func (b simBackend) Run(ctx context.Context, job Job, out io.Writer) (res Result
 		if why == "" && b.chance(b.flaky, "flaky", key, n) {
 			b.count("flaky failures")
 			why = "failed for no reason"
+			if job.Limit > took && n%2 == 0 {
+				// It hangs until somebody stops it.
+				b.count("checks that hung")
+				select {
+				case <-ctx.Done():
+					return res, ctx.Err()
+				case <-time.After(job.Limit - took):
+				}
+				res.Run += job.Limit - took
+				res.Late = job.Limit
+				fmt.Fprintln(out, why)
+				return res, nil
+			}
 		}
 		if res.Passed = why == ""; res.Passed {
 			res.Twice = false
@@ -699,6 +712,9 @@ func (w *world) watch() {
 		ctx, cancel := context.WithCancel(w.ctx)
 		p.die = cancel
 		t := newTrib(p.repo, simBackend{party: p}, &voice{world: w, who: "watcher"})
+		if w.chance(50, "drain", n) {
+			t.drain = 20 * time.Second // as in production
+		}
 		closed := func() {}
 		if w.workers.Max > 0 {
 			closed = w.employ(t)

@@ -463,6 +463,7 @@ func (g *groups) beginOn(on *aheadOf, m merging, why *failure, run Run) error {
 	r := &group{tip: m.tip, ahead: on, attempt: &attempt{run: run, head: m.head, work: m.work, tree: m.tree()}, trees: m.trees, why: why, began: time.Now(), done: make(chan struct{})}
 	t := newTrib(g.repo, g.backend, g.out)
 	t.clean, t.live, t.inputs, t.history = g.clean, g.live, g.inputs, g.history.forGroup()
+	t.limits = g.limits
 	r.trib = t
 	commit := m.tip
 	var note func(int, func(*CheckStatus))
