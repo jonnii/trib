@@ -10,7 +10,7 @@ import * as away from "./away.js";
 import * as behind from "./behind.js";
 import * as releases from "./releases.js";
 import { dialsOf } from "./dials.js";
-import { dials as drawDials } from "./parts/dials.js";
+import { dials as drawDials, explain } from "./parts/dials.js";
 import { headline as drawHeadline } from "./parts/headline.js";
 import { askedShort, asks, offered, offeredShort, put, releasesLine, row, times } from "./parts.js";
 import { drawStream, tipOf, upperOf } from "./stream.js";
@@ -222,8 +222,9 @@ function draw() {
   put($("state"), drawHeadline(h));
   const measured = dialsOf(data);
   colorLevels($("work"), data.stages);
-  put($("dials"), drawDials(measured, behind.dialOf(view.show)));
-  drawWork(h.bad && !h.slow, measured);
+  put($("dials"), drawDials(measured, behind.dialOf(view.show), h.dial));
+  explained();
+  drawWork(h.bad && !h.dial, measured);
   put($("times"), measured.length ? [] : times(data)); // it is behind the dials
   $("more").hidden = !$("times").children.length;
   if (arrived) return;
@@ -314,10 +315,30 @@ function drawPromotion() {
   draw();
 }
 
+// A dial explains itself to whoever points at it or gets there by keyboard. A finger opens it.
+let pointed = "";
+function explained(key = pointed) {
+  const tip = $("explain"), d = key && dialsOf(data).find(o => `dial ${o.key}` === key), node = d && $("dials").querySelector(`[data-key="${key}"]`);
+  pointed = node ? key : "";
+  tip.hidden = !node;
+  if (!node) return;
+  put(tip, explain(d));
+  const box = node.getBoundingClientRect(), end = $("dials").getBoundingClientRect().right;
+  tip.style.left = `${scrollX + Math.max(16, Math.min(box.left, end - tip.offsetWidth))}px`;
+  tip.style.top = `${scrollY + box.bottom + 8}px`;
+}
+const dialAt = e => e.target.closest(".dial")?.dataset.key ?? "";
+$("dials").addEventListener("pointerover", e => { if (e.pointerType === "mouse") explained(dialAt(e)); });
+$("dials").addEventListener("pointerleave", () => explained(""));
+$("dials").addEventListener("focusin", e => { if (e.target.matches(":focus-visible")) explained(dialAt(e)); });
+$("dials").addEventListener("focusout", () => explained(""));
+addEventListener("keydown", e => { if (e.key === "Escape") explained(""); });
+
 // Picking the same again lets go of it.
 $("dials").addEventListener("click", e => {
   const to = e.target.closest("[data-show]")?.dataset.show;
   if (!to) return;
+  explained("");
   show(to === view.show && !view.find ? "events" : to);
   if (view.show === to && !mobile.matches) $("pane").scrollIntoView({ block: "nearest" });
 });
