@@ -1433,6 +1433,51 @@ no worker can take. Queue and pool series appear only when reported.
 `trib_stage_commits_behind`, `trib_stage_state` and `trib_check_last_duration_seconds`
 show stage progress and the latest run of each check in recent timings.
 
+### Tracing landings
+
+`trib-traces-otlp` turns trib's events into [OpenTelemetry](https://opentelemetry.io) traces, so
+that a landing can be looked at in Jaeger, Grafana Tempo or whatever else takes OTLP over HTTP. It
+is a program of its own, next to trib's adapters. Run it anywhere with a clone:
+
+```sh
+docker run -d -p 127.0.0.1:16686:16686 -p 127.0.0.1:4318:4318 jaegertracing/jaeger:latest
+trib events -json -n 5000 | trib-traces-otlp
+```
+
+That sends what the last 5,000 events say, and then exits. To keep sending each landing as it
+ends, leave this running:
+
+```sh
+trib events -follow -json -n 5000 | trib-traces-otlp -new -page https://trib.example.org
+```
+
+`-new` leaves out what ended before it started. `-page` links each trace to its run on trib's page.
+Landings that end while it isn't running are missing afterwards; the first command sends them too.
+A landing has the same ids each time, but some servers show it twice if they get it twice.
+
+Each piece of work is a trace, from when it was handed over until it landed, was handed back or
+was dropped:
+
+- `RUN land` is all of it. Time without anything below it is time in line.
+- `held` is time that it had to wait for something, such as an approval, with the reason.
+- `try` is one run of the checks, and the checks are below it. Work that was tried together has
+  the same run in each of its traces, with the same `trib.run.id`, so don't add those up to find
+  out how busy the workers were.
+
+The names follow OpenTelemetry's
+[conventions for CI/CD](https://opentelemetry.io/docs/specs/semconv/cicd/cicd-spans/), which are a
+release candidate and can still change. What those have no name for starts with `trib.`.
+
+| Variable | What it sets |
+| --- | --- |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Where to send traces, without `/v1/traces`. It is `http://localhost:4318` if left out |
+| `OTEL_EXPORTER_OTLP_HEADERS` | Headers such as a token, as `authorization=Bearer%20...` |
+| `OTEL_RESOURCE_ATTRIBUTES` | What else to put on each trace, such as `deployment.environment.name=production` |
+| `OTEL_SERVICE_NAME` | The name to list the traces under, instead of `trib` |
+
+It sends JSON, and not protobuf or gRPC. If your server doesn't take that, put OpenTelemetry's
+Collector in between.
+
 ## Watching from a server
 
 `deploy/Dockerfile` keeps `trib watch` running on this repository. It needs one
