@@ -129,7 +129,10 @@ function drawWork(bad, measured) {
   $("work").hidden = false;
   const stranded = strandedFixes(data);
   const wanted = [...stranded, ...needs(data, pieces.filter(p => !stranded.some(f => f.branch === p.name)))];
-  // On a phone both are lines, so that the whole river is on the first screen.
+  // Clear transient highlights before put compares the old rows to their replacements.
+  const hovered = !$("tip").hidden && $("flow").matches(":hover") && pointed?.name;
+  point();
+  // On a phone both are lines to leave room for the river.
   put($("offers"), offers(data).map(mobile.matches ? offeredShort : offered));
   put($("released"), mobile.matches ? data.stages.filter(s => s.environment?.deploys).map(s => releasesLine(s.name)) : []);
   put($("asks"), mobile.matches ? askedShort(wanted) : asks(wanted));
@@ -145,8 +148,6 @@ function drawWork(bad, measured) {
   plan = drawStream({ flow: $("flow"), dots: $("dots"), bands: $("bands"), log: $("log") }, data, upper, log, { chosen: matches ? null : view.show, spotted: spot?.line,
     lit: spot?.piece ? p => p === spot.piece : selected ? stackOf(selected) : matches });
   drawNames(pieces);
-  if (cursor) tip(plan.dots.find(d => d.piece.name === cursor && d.band === document.activeElement.dataset.show));
-  else if (!$("tip").hidden && !$("flow").matches(":hover")) tip();
 
   const promoting = !matches && view.show === "promote", needing = !matches && view.show === "needs", missed = !matches && view.show === "away";
   const nothing = !matches && (view.show === "events" || running);
@@ -166,6 +167,9 @@ function drawWork(bad, measured) {
   const content = released ? releases.view(released) : dial ? behind.view(data, dial) : missed ? away.view(data) : promoting ? viewPromotion(data) : needing ? wanted.length ? asks(wanted, true) : [el("p", "none", "Nothing needs anybody right now.")] : matches ? listMatches([...upper, { key: "closed", name: "Closed pull requests", pieces: closedOf(pieces) }], matches, view.by)
     : stretch ? [...listStretch(data, stretch, pieces, view.by), ...stretch.places ? viewWorkers(data) : []] : all;
   put($("list"), content);
+  if (cursor) tip(plan.dots.find(d => d.piece.name === cursor && d.band === document.activeElement.dataset.show));
+  else if (hovered) tip(plan.dots.find(d => d.name === hovered));
+  else pointFromList();
   output.follow(matches ? "" : output.tapeOf(view.show), draw);
   output.draw($("output"), data);
   const history = !matches && !stretch && !promoting && !needing && !missed && !nothing && !dial && !released && !output.tapeOf(view.show);
@@ -356,13 +360,37 @@ $("work").addEventListener("click", e => {
   else show(to.show, name);
   revealRow();
 });
+// A branch can appear in several lists. Pointing at it in either view finds it in the other.
+let pointed;
+function point(dot) {
+  if (dot === pointed) return;
+  pointed = dot;
+  for (const n of $("work").querySelectorAll(".pointed")) n.classList.remove("pointed");
+  if (!dot) return;
+  dot.node.classList.add("pointed");
+  const related = stackOf(dot.piece);
+  for (const t of plan.ties) if (related(t.a)) t.node.classList.add("pointed");
+  for (const row of $("work").querySelectorAll("[data-work]")) {
+    if (row.dataset.work === dot.piece.name) row.classList.add("pointed");
+  }
+}
+
+function pointFromList() {
+  const row = $("work").querySelector("[data-work]:hover") ?? $("work").querySelector("[data-work]:focus-visible");
+  $("tip").hidden = true;
+  point(row ? plan.dots.find(d => d.name === row.dataset.work) : undefined);
+}
+for (const type of ["pointerover", "pointerout", "focusin", "focusout"]) {
+  $("work").addEventListener(type, e => {
+    if (e.target.closest("[data-work]") && e.pointerType !== "touch") pointFromList();
+  });
+}
+
 function tip(dot) {
   const tip = $("tip");
   tip.hidden = !dot;
-  for (const n of $("dots").querySelectorAll(".pointed")) n.classList.remove("pointed");
+  point(dot);
   if (!dot) { cursor = ""; return; }
-  dot.node?.classList.add("pointed");
-  for (const t of plan.ties) if (t.a === dot.piece || t.a.group && t.a.group === dot.piece.group) t.node?.classList.add("pointed");
   tip.replaceChildren(...tipOf(dot, plan));
   tip.style.left = `${Math.max(0, Math.min(dot.x + 10, $("flow").clientWidth - tip.offsetWidth))}px`;
   tip.style.top = `${dot.y + 12}px`;

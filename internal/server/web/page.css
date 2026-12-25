@@ -385,7 +385,10 @@ body { font-variant-numeric: tabular-nums; }
 .piece[open] > summary { color: var(--link); }
 #dots .mine .core { stroke: var(--ink); stroke-width: 2; }
 #dots .tracked .core { stroke: var(--ink); stroke-width: 2.5; }
+#dots:has(.pip.pointed) .pip:not(.pointed, .dim) { opacity: .35; }
 #dots .pip.pointed { opacity: 1; }
+[data-work].pointed { background: var(--picked); }
+.next:has(.pointed) { box-shadow: inset 0 0 0 2px var(--water); }
 #dots .pointed .core { stroke: var(--ink); stroke-width: 2; }
 #tip { overflow-wrap: anywhere; }
 @media (max-width: 899px) {

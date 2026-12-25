@@ -111,6 +111,7 @@ function work(p, { step, end, elsewhere, holds, by } = {}) {
     p.why ? el("p", "why", p.why) : null,
     p.next ? el("p", "detail", p.next) : null,
     p.output ? more(`output ${p.name}`, "Output", el("pre", "", p.output)) : null);
+  d.firstElementChild.dataset.work = p.name;
   d.className = `piece${p.trouble ? " bad" : `${p.mends ? " hotfix" : ""}${p.first ? " first" : ""}`}${view.me && personOf(p) === view.me ? " mine" : ""}${elsewhere && !holds ? " later" : ""}`;
   return d;
 }

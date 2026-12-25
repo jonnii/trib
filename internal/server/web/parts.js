@@ -226,6 +226,7 @@ const away = n => n.pull && isWeb(n.pull.url);
 // leads makes a link or a button lead to what a person has to look at.
 function leads(n, node) {
   node.dataset.key = n.key;
+  if (n.piece) node.dataset.work = n.piece.name;
   if (away(n)) node.href = n.pull.url;
   else {
     node.type = "button";
