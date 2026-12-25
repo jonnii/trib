@@ -50,6 +50,9 @@ type lander struct {
 
 	tidied  time.Time         // when it last looked for landed branches to delete
 	refused map[string]string // branches that the remote doesn't let it delete, and where they are
+
+	first   map[string]First    // the branches that go before the others
+	clashes map[string][]string // where two pieces of work conflict, by both
 }
 
 // next lands the oldest work in the queue, or hands it back. It reports whether
@@ -144,7 +147,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	requests = u.inOrder(requests)
+	requests = l.line(u, requests)
 	if err := l.learn(ctx, head, u, requests); err != nil {
 		return false, err
 	}
@@ -174,7 +177,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 			return busy, err
 		}
 	}
-	work := l.batch.choose(head, waiting)
+	work := l.choose(head, waiting)
 	if len(work) == 0 {
 		return false, nil
 	}
@@ -420,14 +423,19 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 		}
 	}
 	note := l.noteChecks(a.work, p)
+	checks, stopLooking := l.giveWay(ctx, head, a.work)
 	stop := func() string { return head }
 	if a.work[0].reverts == "" && l.hotfix == "" {
 		stop = l.overtake(ctx, head, tip, p.checks)
 	}
-	trailers, err := l.runChecks(ctx, tip, p.checks, note)
+	trailers, err := l.runChecks(checks, tip, p.checks, note)
 	a.head = stop()
 	if ctx.Err() != nil {
 		l.saveChecks(a, p.checks)
+	}
+	if way := stopLooking(); way != "" {
+		fmt.Fprintf(l.out, "%s makes way for %s, which goes first\n", describe(a.work), way)
+		return nil, nil
 	}
 	var f *failure
 	// A revert has already got its own check to pass. If others were failing before

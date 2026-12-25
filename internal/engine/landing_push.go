@@ -40,8 +40,11 @@ func (l *lander) push(ctx context.Context, head, commit string, work ...Request)
 	tx := git.Transaction{{Ref: git.Branch(l.branch), Old: old, New: commit}}
 	report := string(data)
 	if err := l.share(ctx, report, append(tx, deletes...)); err != nil {
-		return l.recoverPush(ctx, head, commit, report, err)
+		if moved, err := l.recoverPush(ctx, head, commit, report, err); moved || err != nil {
+			return moved, err
+		}
 	}
+	l.report.First = l.report.firstWithout(work)
 	return false, nil
 }
 
@@ -53,6 +56,7 @@ func (r QueueReport) afterLanding(work []Request) QueueReport {
 		r.Checking, r.With = nil, nil
 	}
 	r.Error = ""
+	r.First = r.firstWithout(work)
 	return r
 }
 
