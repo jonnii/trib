@@ -133,6 +133,20 @@ const fix = (d, stage, fixes, more) => {
 
 // Each of these is one state of the whole project, by what is going on.
 export const states = {
+  environments: () => snapshot((d, { fast, soak, staging, production, at }) => {
+    const dev = { ...staging, name: "dev", environment: { ...staging.environment, promotions: [] } };
+    const qa = { ...staging, name: "qa", checks: all(["integration"]), environment: { running: at(1), behind: 1, after: "dev", deploys: true, ready: at(0), newer: 1 } };
+    checking(back(qa, 2, at(2)), at(1), running("integration", 36));
+    const uat = { ...staging, name: "uat", checks: all(["checkout"]), target: at(2), environment: { running: at(2), behind: 2, after: "qa", deploys: true } };
+    const performance = { ...soak, name: "performance", checks: all(["backtest", "compare"]), target: at(2), timings: [] };
+    Object.assign(production.environment, { after: "performance", ready: at(2), newer: 3 });
+    d.stages = [fast, soak, dev, qa, back(uat, 2, at(2)), back(performance, 2, at(2)), production];
+  }),
+  drift: () => snapshot((d, { production, staging, at }) => {
+    Object.assign(staging, { state: "stuck", checks: [], error: "The version endpoint didn’t answer." });
+    Object.assign(staging.environment, { running: at(3), behind: 3, ready: at(0), newer: 3, promotions: [] });
+    production.environment.strays = [{ service: "checkout", commit: at(1), wants: at(5), since: minutes(2) }];
+  }),
   healthy: () => snapshot(),
   busy: () => busy(),
   fourWorkers: () => busy((d, { queue }) => { queue.worker.pool = pool(crew(4)); }),
@@ -273,10 +287,10 @@ export const events = {
 export function manifest(data, more) {
   const proof = (test = "commit") => [...checks.slice(0, 2).map(name => ({ name, by: "commit" })), { name: "test", by: test }];
   const change = (c, i) => ({ ...c, made: i ? [c.author] : [c.author, "an agent"], files: ["checkout/basket.go", "checkout/basket_test.go"].slice(i % 2), added: 40 - 9 * i, cut: 6 * i, proof: i === 2 ? [...proof(), { name: "opens", by: "none" }] : proof(i ? "land" : "commit") });
-  const ready = data.stages.find(s => s.name === "production").environment.ready;
+  const { ready, after } = data.stages.find(s => s.name === "production").environment;
   const start = Math.max(0, data.commits.findIndex(c => c.sha === ready));
   const changes = data.commits.slice(start, 5).map(change), to = data.commits[start];
-  return { version: 1, stage: "production", after: "staging", from: data.commits[5].sha, to, changes, files: 7, added: 106, cut: 36, verification: "verified",
+  return { version: 1, stage: "production", after, from: data.commits[5].sha, to, changes, files: 7, added: 106, cut: 36, verification: "verified",
     proof: [...proof("land"), { name: "soak", by: "run" }, { name: "opens", by: "run" }], look: ["deploy/Dockerfile changed, which says how this is deployed", "1 change has a check that nothing says passed"],
     choices: [{ ...to, verification: "verified" }, { ...data.commits[start + 1], verification: "verified" }], ...more };
 }

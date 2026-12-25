@@ -1249,6 +1249,13 @@ production runs 5db743e8, and it passed there
 - Anyone who can push that can promote, agents too, and the name is the one in their git
   settings.
 
+Choose **Environments** beside the search field to see where each version runs, with the
+last destination at the top. This includes environments deployed outside trib. Open **Checks**
+to see what trib checked there and what has to pass before a commit can go there. For example,
+a soak test between staging and production appears under production’s requirements. A stage
+may already be checking something newer. Choose **Review candidate** to see the evidence for
+the particular commit you would deploy.
+
 The page has this at the top, under "Promote to production": what is ready from main and what is
 ready as a hotfix, each with its own button, and what newer commits still wait for. A button shows
 the same as above first, with every changed line. **Other versions** is for going back, and

@@ -1,5 +1,6 @@
 // Draws status.json. Everything in it came from someone's commit, so it only
 // ever goes on the page as text.
+import * as environments from "./environments.js";
 import * as events from "./events.js";
 import { listMatches, listStretch, matcher, overview } from "./lists.js";
 import { act, offers, open as openPromotion, shownCommit, view as viewPromotion } from "./promote.js";
@@ -129,7 +130,9 @@ function drawWork(bad, measured) {
   if (view.show === "away" && !away.since()) view.show = "events"; // somebody else's link
   const running = view.show.startsWith("run "); // a landing run is one of the events
   if (view.show === "needs" && !mobile.matches) view.show = "events"; // all of it is there already
-  if (!["promote", "events", "needs", "away", "groups"].includes(view.show) && !running && !output.tapeOf(view.show) && !releases.stageOf(data, view.show) && !measured.some(d => d.key === behind.dialOf(view.show)) && !upper.some(b => b.key === view.show) && !shows(log, view.show) && !data.commits.some(c => view.show === `commit ${c.sha}`) && !data.stages.some(s => view.show === `stage ${s.name}`)) view.show = "main";
+  const hasEnvironments = data.stages.some(s => s.environment);
+  if (!hasEnvironments && view.show === "environments") view.show = "events";
+  if (!["environments", "promote", "events", "needs", "away", "groups"].includes(view.show) && !running && !output.tapeOf(view.show) && !releases.stageOf(data, view.show) && !measured.some(d => d.key === behind.dialOf(view.show)) && !upper.some(b => b.key === view.show) && !shows(log, view.show) && !data.commits.some(c => view.show === `commit ${c.sha}`) && !data.stages.some(s => view.show === `stage ${s.name}`)) view.show = "main";
   put($("tracking"), tracking(upper));
   $("work").hidden = false;
   const stranded = strandedFixes(data);
@@ -137,13 +140,16 @@ function drawWork(bad, measured) {
   // Clear transient highlights before put compares the old rows to their replacements.
   const hovered = !$("tip").hidden && $("flow").matches(":hover") && pointed?.name;
   point();
+  const matches = upper.length ? matcher(view.find) : null, stretch = upper.find(s => s.key === view.show);
+  const showingEnvironments = view.show === "environments" && !matches;
+  $("environments").hidden = !hasEnvironments;
+  $("environments").setAttribute("aria-expanded", String(showingEnvironments));
   // On a phone both are lines to leave room for the river.
-  put($("offers"), offers(data).map(mobile.matches ? offeredShort : offered));
+  put($("offers"), showingEnvironments ? [] : offers(data).map(mobile.matches ? offeredShort : offered));
   put($("released"), mobile.matches ? data.stages.filter(s => s.environment?.deploys).map(s => releasesLine(s.name)) : []);
   put($("asks"), mobile.matches ? askedShort(wanted) : asks(wanted));
   put($("away"), away.summary(data));
 
-  const matches = upper.length ? matcher(view.find) : null, stretch = upper.find(s => s.key === view.show);
   const about = pickedOf(matches);
   events.look(about, draw);
   $("about").textContent = about.work ? `about “${pieces.find(p => p.name === about.work)?.title ?? about.work}”`
@@ -168,7 +174,7 @@ function drawWork(bad, measured) {
   behind.follow(dial, data, draw);
   const released = matches ? "" : releases.stageOf(data, view.show);
   releases.follow(released, data, draw);
-  const content = released ? releases.view(released) : dial ? behind.view(data, dial) : missed ? away.view(data) : promoting ? viewPromotion(data) : needing ? wanted.length ? asks(wanted, true) : [el("p", "none", "Nothing needs anybody right now.")] : matches ? listMatches([...upper, { key: "closed", name: "Closed pull requests", pieces: closedOf(pieces) }], matches, view.by)
+  const content = showingEnvironments ? environments.view(data) : released ? releases.view(released) : dial ? behind.view(data, dial) : missed ? away.view(data) : promoting ? viewPromotion(data) : needing ? wanted.length ? asks(wanted, true) : [el("p", "none", "Nothing needs anybody right now.")] : matches ? listMatches([...upper, { key: "closed", name: "Closed pull requests", pieces: closedOf(pieces) }], matches, view.by)
     : stretch ? [...listStretch(data, stretch, pieces, view.by), ...stretch.places ? viewWorkers(data) : []] : all;
   put($("list"), content);
   if (cursor) tip(plan.dots.find(d => d.piece.name === cursor && d.band === document.activeElement.dataset.show));
@@ -176,7 +182,7 @@ function drawWork(bad, measured) {
   else pointFromList();
   output.follow(matches ? "" : output.tapeOf(view.show), draw);
   output.draw($("output"), data);
-  const history = !matches && !stretch && !promoting && !needing && !missed && !sorted && !nothing && !dial && !released && !output.tapeOf(view.show);
+  const history = !showingEnvironments && !matches && !stretch && !promoting && !needing && !missed && !sorted && !nothing && !dial && !released && !output.tapeOf(view.show);
   $("river").hidden = !history;
   drawn = history ? rows(data, view.unfold) : [];
   if (!history) return;
@@ -359,7 +365,7 @@ $("work").addEventListener("click", e => {
   const name = to.piece ?? under(e)?.piece.name;
   tip();
   // Picking the same again lets go of it.
-  const again = to.show === view.show && !view.find && $("flow").contains(e.target) && (!name || view.open.has(`piece ${name}`));
+  const again = to.show === view.show && !view.find && ($("flow").contains(e.target) || to.show === "environments") && (!name || view.open.has(`piece ${name}`));
   if (again) show("events");
   else show(to.show, name);
   revealRow();

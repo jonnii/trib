@@ -44,11 +44,11 @@ export function lacking(data, s) {
   return { why, wait: `Wait for ${short(data.commits[lane ? lane.to : at].sha)}, which has it${lane ? ` (${lane.note})` : next ? ` and still has to pass ${next.name}` : ""}.` };
 }
 
-// offers says what could be promoted to each stage that trib deploys to, where it comes from,
+// offers says what could be promoted to each destination, where it comes from,
 // and why the rest can't. A hotfix and the branch can both be ready, and people choose.
-export function offers(data) {
+export function offers(data, stages = data.stages.filter(s => s.environment?.deploys)) {
   const main = data.branch.replace(/^origin\//, ""), place = sha => data.commits.findIndex(c => c.sha === sha);
-  return data.stages.filter(s => s.environment?.deploys).map(s => {
+  return stages.map(s => {
     const e = s.environment, busy = underWay(data, s), fixes = waitingFixes(s), from = [], ready = place(e.ready);
     if (fixes.length && !busy) from.push({ name: "hotfix", hotfix: true, commit: fixes[0].sha, title: fixes[0].title,
       note: [fixes.length > 1 ? `the newest of ${fixes.length}` : "", `goes on top of what ${s.name} runs`, skipped(fixes)].filter(Boolean).join(" · ") });
