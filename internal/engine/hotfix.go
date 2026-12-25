@@ -128,8 +128,15 @@ func (r Repo) newest(branch string) (string, error) {
 // base if the two have nothing in common.
 func (r Repo) offLine(commit, ref string) (base string, own []string, err error) {
 	line, err := r.mainline(ref)
-	if err != nil || slices.Contains(line, commit) {
-		return commit, nil, err
+	if err != nil {
+		return "", nil, err
+	}
+	return r.offMainline(commit, line)
+}
+
+func (r Repo) offMainline(commit string, line []string) (base string, own []string, err error) {
+	if slices.Contains(line, commit) {
+		return commit, nil, nil
 	}
 	on := make(map[string]bool, len(line))
 	for _, c := range line {
