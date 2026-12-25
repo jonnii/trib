@@ -89,7 +89,7 @@ func (g gatedChecks) Run(ctx context.Context, _ Job, _ io.Writer) (Result, error
 func TestLaterStagesShareOneSlot(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		first := newDemand()
-		run := func(name string) gatedChecks {
+		run := func(name CheckName) gatedChecks {
 			started := make(gatedChecks)
 			b := &behind{Backend: started, first: first, limit: time.Minute}
 			go func() {

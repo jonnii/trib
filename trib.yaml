@@ -5,32 +5,32 @@ ignore: ["*.md", doc, .github]
 
 checks:
   format:
-    run: files=$(gofmt -l .); echo "$files"; test -z "$files"
+    mise: fmt:check
   vet:
-    run: go vet ./...
+    mise: vet
+  lint:
+    mise: lint
   # Engine tests use the server in external tests and exercise the Stackit
   # adapter when installed. Keep all four pieces on the same set of inputs.
   test:
-    run: script/test-engine 1
+    mise: test:engine:1
     files: &engine [go.mod, go.sum, mise.toml, script/test-engine, adapter, adapters/trib-stacks-stackit, internal/config, internal/engine, internal/git, internal/protocol, internal/server]
   test-2:
-    run: script/test-engine 2
+    mise: test:engine:2
     files: *engine
   test-3:
-    run: script/test-engine 3
+    mise: test:engine:3
     files: *engine
   test-4:
-    run: script/test-engine 4
+    mise: test:engine:4
     files: *engine
   test-packages:
-    run: |
-      packages=$(go list -f '{{if ne .ImportPath "github.com/jonnii/trib/internal/engine"}}{{.ImportPath}}{{end}}' ./...) &&
-      test -n "$packages" && go test -vet=off $packages
+    mise: test:packages
   # A minute of simulations, other ones each hour. It gives way to checks of new work, and
   # can take many times as long while there are some. So it does one at a time, and has a
   # limit of its own for simulations that are stuck rather than slow.
   soak:
-    run: nice go test ./internal/engine -count=1 -run '^TestSimulation$' -parallel 1 -timeout 1h -v -sim.for 1m -sim.from "$(date -u +%Y%m%d%H)00"
+    mise: soak
   # The page is up, can read the repository, and keeps strangers out.
   staging-page: |
     url=https://staging-page-staging.up.railway.app
@@ -43,7 +43,7 @@ checks:
 
 stages:
   - name: fast
-    checks: [format, vet, test, test-2, test-3, test-4, test-packages]
+    checks: [format, vet, lint, test, test-2, test-3, test-4, test-packages]
   - name: soak
     checks: [soak]
   - name: staging

@@ -92,9 +92,17 @@ by its first task. If installation fails, the check stops there. Separate checks
 run at the same time, so avoid also running an aggregate task that repeats them.
 
 Use either `mise` or `run` in a check. Use literal task names, with `run` for shell
-commands or arguments. The usual `files` and `env` settings apply. Include the mise
-configuration, lockfiles, task scripts and their inputs when restricting files.
-Mise can set additional variables from the checkout.
+commands or arguments. The usual `files` and `env` settings apply. Mise can set additional
+variables from the checkout.
+
+A `mise` check with `files` also gets mise's own configuration, lockfiles and task folders,
+and version files such as `.node-version`, wherever they are in the repository. So upgrading
+a tool or editing a task reruns it. List what else its tasks need, such as scripts in other
+folders, `.env` files, or a `go.mod` or `package.json` that mise takes a version from.
+
+A version such as `latest` or `26` can mean another release on each machine, and evidence
+doesn't tell them apart. `trib commit` and `trib init` warn about those until you commit the
+`mise.lock` that `mise lock` writes.
 
 Install mise on each machine that runs checks. TRIB runs `mise run --force` for each
 task so a kept checkout's timestamps cannot skip it. It sets
@@ -1747,6 +1755,7 @@ Run `script/lint` to check Go changes since the branch split from
 `origin/main`. Pass a different base to check just one part of a stack,
 or `--all` to check the full tree without Git history. The script uses
 mise when available and falls back to building the same linter with Go.
+The fast stage runs `script/lint --all` on every candidate tree.
 
 For the documentation site, see [Building the docs](doc/README.md).
 

@@ -28,8 +28,8 @@ type PoolStatus struct {
 
 // PoolJob is a job that runs on a worker or waits for one.
 type PoolJob struct {
-	Check  string    `json:"check"`
-	Kind   string    `json:"kind"`
+	Check  CheckName `json:"check"`
+	Kind   StageName `json:"kind"`
 	Commit string    `json:"commit,omitempty"` // unless the check only gets some of its files
 	Aside  bool      `json:"aside,omitempty"`  // nobody waits for the answer
 	Since  time.Time `json:"since"`            // when it started, or began to wait
@@ -84,8 +84,9 @@ func (p *Pool) status() *PoolStatus {
 		if s.Waiting == nil {
 			s.Waiting = map[string]int{}
 		}
-		if s.Waiting[t.job.Kind]++; s.Waiting[t.job.Kind] == 1 && !p.served(t.job.Kind) {
-			s.NoTaker = append(s.NoTaker, t.job.Kind)
+		kind := string(t.job.Kind)
+		if s.Waiting[kind]++; s.Waiting[kind] == 1 && !p.served(t.job.Kind) {
+			s.NoTaker = append(s.NoTaker, kind)
 		}
 	}
 	return s
