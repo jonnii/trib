@@ -17,6 +17,7 @@ import { view } from "../view.js";
 import { needs, piecesOf } from "../work.js";
 import { el } from "../words.js";
 import { places, view as workers } from "../workers.js";
+import { faultsOf, report } from "./design.js";
 import { answered, ago, busy, diff, events as happened, manifest, marks, pool, pooled, snapshot, states, toReview } from "./samples.js";
 
 const text = async path => (await fetch(path)).text();
@@ -252,6 +253,7 @@ function sizes(box) {
 }
 
 const settings = new URLSearchParams(location.search), chosen = { theme: settings.get("theme") ?? "", width: settings.get("width") ?? "" };
+const checking = settings.has("check"), faults = [];
 // The style sheet of the page knows some ids, such as work.
 const idOf = name => `about-${name.toLowerCase().replaceAll(" ", "-")}`;
 
@@ -266,8 +268,10 @@ function example([name, make]) {
       try {
         const made = await make(box);
         if (made) box.append(made);
+        if (checking) faults.push(...faultsOf(box).map(f => `${node.closest("section").id.slice(6)}, ${name || "example"}: ${f}`));
       } catch (err) {
         console.error(name, err);
+        faults.push(`${name}: this can’t be drawn: ${err.message}`);
         frame.replaceWith(el("p", "failure", `This can’t be drawn: ${err.message}`));
       }
     }
@@ -303,7 +307,9 @@ async function draw() {
 }
 
 colorLevels(document.documentElement, snapshot().stages);
-document.querySelector("nav").append(...components.flatMap(([title, of]) => [el("h2", "", title), ...of.map(c => Object.assign(el("a", "", c.name), { href: `#${idOf(c.name)}` }))]));
+const called = name => name.replace(/[A-Z]/g, c => ` ${c.toLowerCase()}`);
+document.querySelector("nav").append(...components.flatMap(([title, of]) => [el("h2", "", title), ...of.map(c => Object.assign(el("a", "", c.name), { href: `#${idOf(c.name)}` }))]),
+  el("h2", "", "Whole page"), ...Object.keys(states).map(name => Object.assign(el("a", "", called(name).replace(/^./, c => c.toUpperCase())), { href: `whole.html?state=${name}` })));
 document.querySelector("header").addEventListener("click", e => {
   const b = e.target.closest(".choices button");
   if (!b) return;
@@ -313,5 +319,6 @@ document.querySelector("header").addEventListener("click", e => {
   draw();
 });
 await draw();
+if (checking) report(faults);
 // The places that links lead to weren't there yet when the page opened.
 if (location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();

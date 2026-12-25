@@ -102,6 +102,11 @@ the proposed next step before proceeding.
 there in light, dark and at phone width. When you add a part or a new state of one, add it to
 `internal/server/web/components/components.js`, with its data in `samples.js` beside that.
 
+`mise run test:page` opens the parts and the whole page in Chromium or Chrome, and fails with
+what breaks the rules below. What it measures is in `components/design.js`, and `?check` in the
+address shows the same on the page. `/components/whole.html?state=busy` is the whole page in one
+of the states of `samples.js`.
+
 The design rests on four things. Sizes, gaps and colors are variables at the top of `page.css`;
 use those instead of new numbers.
 
