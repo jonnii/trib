@@ -1438,8 +1438,9 @@ people who change how it looks.
 
 The top of the page says how the branch is, with a dial for each thing that shows whether work
 goes through as it should. The thick part of a dial is its normal range. If all are in it, there is
-nothing to look at. One that isn't is red, and below them it says why, if the events show it. A phone
-has short names for them:
+nothing to look at. One that isn't is orange, or red if it is by far, and the top says why and what to
+do, if trib knows. The top itself is only red if something is broken, so that work can't go on until
+somebody does something. A phone has short names for the dials:
 
 - **Since queue moved:** nothing landed or was handed back for this long while work is in line.
   Normal is up to 15 minutes, or three times what the checks usually take if that is longer.
@@ -1468,7 +1469,12 @@ dials:
   time-to-land: 10m
 ```
 
-Pick a dial to see what is behind it: every landing of the last three days and what its time went on,
+Point at a dial, or go to it with the keyboard, and it says what it measures, what is normal, and if
+it is off or near its limit, the likely cause and what to do. Pick it to see all likely causes, such
+as checks that wait for a worker, runs that fail, or work that passed and waits for its turn. Each
+has the next step, or says that there is none. `trib status -json` has these as the `causes` of a dial.
+
+Below that is what is behind the dial: every landing of the last three days and what its time went on,
 every run of each check and what evidence saved, which runs landed nothing, and when a stage was
 broken.
 

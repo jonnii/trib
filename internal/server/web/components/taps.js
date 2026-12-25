@@ -3,6 +3,10 @@
 const $ = id => document.getElementById(id);
 const settled = () => new Promise(done => setTimeout(done, 100));
 const text = node => node?.textContent ?? "";
+const explained = words => {
+  const box = $("explain").getBoundingClientRect();
+  return text($("explain")).includes(words) && box.width > 0 && box.right <= document.documentElement.clientWidth && getComputedStyle($("explain")).pointerEvents === "none";
+};
 const sheet = () => $("pane").classList.contains("sheet");
 
 function sessions() {
@@ -59,6 +63,9 @@ const wide = [
   ["Close", "#close", () => !text($("list")).includes("Releases to production")],
   ["Other versions", "#offers [data-promote]", () => text($("list")).includes("to production")],
   ["Close", "#close", () => !text($("list")).includes("to production")],
+  ["pointing at a dial", () => $("dials").querySelector("li:nth-child(5) .name").dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" })), () => explained("commit passed")],
+  ["Escape", () => dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })), () => $("explain").hidden],
+  ["touching a dial", () => $("dials").querySelector(".name").dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "touch" })), () => $("explain").hidden],
   ["a dial", ".dials li:nth-child(3) .dial", () => Boolean($("list").querySelector(".strip"))],
   ["the same dial again", ".dials li:nth-child(3) .dial", () => !$("list").querySelector(".strip")],
   ["a stretch of the river", ".band", () => Boolean($("list").querySelector(".piece"))],

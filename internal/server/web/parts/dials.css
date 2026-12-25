@@ -5,26 +5,38 @@
 .dial:hover, .dial[aria-pressed=true] { background: var(--picked); box-shadow: 0 0 0 .25rem var(--picked); }
 .dial > .name { grid-area: name; color: var(--quiet); font-size: var(--small); }
 .dial > .value { grid-area: value; font-weight: 600; }
-.dial > .chevron, .dial > .full { display: none; }
+.dial > .chevron, .dial > .full, .dial > .normal { display: none; }
 .dial > .gauge { grid-area: gauge; }
 .dial.unmeasured > .value { color: var(--quiet); font-weight: 400; }
 .cause b { color: var(--ink); }
 .cause { margin-top: var(--near); color: var(--quiet); font-size: var(--small); overflow-wrap: anywhere; }
-.dial.bad > .name, .dial.bad > .value { font-weight: 600; }
-.dial.bad > .value { color: var(--bad); }
+.dial:is(.late, .bad) { color: var(--ink); }
+.dial:is(.late, .bad) > :is(.name, .value) { font-weight: 600; }
+.dial.late { --level: var(--late); --under: var(--late-ground); }
+.dials:has(.late, .bad) + .cause { margin-top: var(--beside); }
+.dial.bad { --level: var(--bad); --under: var(--bad-ground); }
+.dial:is(.late, .bad) { background: var(--under); box-shadow: 0 0 0 .25rem var(--under); }
+.dial:is(.late, .bad):is(:hover, [aria-pressed=true]) { box-shadow: 0 0 0 .25rem var(--under), 0 0 0 calc(.25rem + 1.5px) var(--level); }
+.dial:is(.late, .bad) > .value { color: var(--level); }
+#explain { position: absolute; z-index: 3; width: max-content; max-width: min(22rem, 100vw - 2rem); padding: var(--between); border: 1px solid var(--edge); border-radius: var(--round); background: var(--ground); font-size: var(--small); line-height: 1.45; pointer-events: none; overflow-wrap: anywhere; animation: appear .15s .2s backwards; }
+#explain > * + * { margin-top: var(--beside); }
+#explain .bad { color: var(--bad); }
+#explain .late { color: var(--late); }
+#explain code { white-space: nowrap; }
+@keyframes appear { from { opacity: 0; } }
 .gauge { position: relative; height: 12px; }
 .gauge::before { content: ""; position: absolute; inset: 5.5px 0 auto; border-top: 1px solid var(--bed); }
 .gauge .range { position: absolute; top: 2px; height: 8px; border-radius: 4px; background: var(--bed); }
 .gauge .needle { position: absolute; top: 0; left: clamp(0px, var(--at) - 6px, 100% - 12px); width: 12px; height: 12px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 2px var(--ground); transition: left .6s; }
-.gauge.off .needle { background: var(--bad); }
+.gauge:is(.late, .bad) .needle { background: var(--level); }
 @media (prefers-reduced-motion: reduce) { .gauge .needle { transition: none; } }
 @container (max-width: 21rem) { .dials { column-gap: var(--near); } .dial > .value { font-size: var(--small); } }
 @container (min-width: 56rem) {
   .dials { column-gap: var(--apart); }
-  .dial { grid-template: "name chevron" auto "value value" auto "gauge gauge" auto "normal normal" auto / minmax(0, 1fr) auto; padding: .375rem 0 .5rem; }
+  .dial { grid-template: "name chevron" auto "value value" auto "gauge gauge" auto "normal normal" auto / minmax(0, 1fr) auto; align-items: baseline; column-gap: var(--near); padding: .375rem 0 .5rem; }
   .dial > .brief { display: none; }
   .dial > .full { display: block; }
-  .dial > .normal { grid-area: normal; color: var(--quiet); font-size: var(--small); white-space: normal; }
+  .dial > .normal { display: block; grid-area: normal; color: var(--quiet); font-size: var(--small); white-space: normal; }
   .dial > .value { font-size: var(--head); }
-  .dial > .chevron { display: block; grid-area: chevron; color: var(--quiet); font-size: var(--head); line-height: 1; }
+  .dial > .chevron { display: block; grid-area: chevron; justify-self: end; color: var(--quiet); font-size: var(--head); line-height: 1; }
 }

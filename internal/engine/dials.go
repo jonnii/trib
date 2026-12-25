@@ -41,7 +41,10 @@ type Dial struct {
 	Set   bool       `json:"set,omitempty"`   // trib.yaml says so
 	Off   bool       `json:"off,omitempty"`   // Value is outside that range
 	Since *time.Time `json:"since,omitempty"` // when that began
-	Why   string     `json:"why,omitempty"`   // the likely cause, if the events show one
+	Why   string     `json:"why,omitempty"`   // the likely cause in a sentence, if one is known
+	// Causes have more about that, and what to do. They are also there when the measure
+	// comes near to its limit.
+	Causes []Cause `json:"causes,omitempty"`
 }
 
 const (
@@ -102,6 +105,7 @@ type runResult struct {
 	at     time.Time
 	landed int // pieces of work
 	failed []string
+	run    string
 }
 
 // flow is what the events say about how work went through.
@@ -113,7 +117,8 @@ type flow struct {
 	runs    []runResult // that landed or failed
 	checks  []measured  // the longest check of each run that landed
 	slowest map[string][]measured
-	ready   []time.Time // a commit passed all that it needs before people can promote it
+	through map[string]map[string]bool // the checks that each run is through with
+	ready   []time.Time                // a commit passed all that it needs before people can promote it
 	stuck   []Event
 	broke   []Event // stages that failed
 }
@@ -121,7 +126,7 @@ type flow struct {
 // flowOf goes through events, oldest first. The commits that passed all of the stages in
 // before are ready.
 func flowOf(events []Event, before []string) *flow {
-	f := &flow{slowest: map[string][]measured{}}
+	f := &flow{slowest: map[string][]measured{}, through: map[string]map[string]bool{}}
 	if len(events) > 0 {
 		f.began = events[0].Time
 	}
@@ -187,15 +192,26 @@ func flowOf(events []Event, before []string) *flow {
 				break
 			}
 			landings[run] = len(f.runs)
-			f.runs = append(f.runs, runResult{at: e.Time, landed: 1})
+			f.runs = append(f.runs, runResult{at: e.Time, landed: 1, run: e.Run})
 			if d := longest[e.Run]; d > 0 && e.Run != "" {
 				f.checks = append(f.checks, measured{e.Time, d})
 			}
 		case RunEnded:
-			if e.State == "split" || e.State == "failed" {
-				f.runs = append(f.runs, runResult{at: e.Time, failed: e.Checks})
+			switch e.State {
+			case "split", "failed":
+				f.runs = append(f.runs, runResult{at: e.Time, failed: e.Checks, run: e.Run})
+			case "passed": // its work lands in another run, where little is left to check
+				if d := longest[e.Run]; d > 0 {
+					f.checks = append(f.checks, measured{e.Time, d})
+				}
 			}
-		case CheckPassed:
+		case CheckPassed, CheckSkipped:
+			if e.Run != "" {
+				if f.through[e.Run] == nil {
+					f.through[e.Run] = map[string]bool{}
+				}
+				f.through[e.Run][e.Check] = true
+			}
 			if d := time.Duration(e.Seconds * float64(time.Second)); e.Run != "" && d > 0 {
 				longest[e.Run] = max(longest[e.Run], d)
 				f.slowest[e.Check] = append(f.slowest[e.Check], measured{e.Time, d})
@@ -460,8 +476,10 @@ func (f *flow) since(now time.Time, is func(time.Time) bool) *time.Time {
 	return &t
 }
 
-// dials measures how things are now. Without versions nobody promotes any.
-func (f *flow) dials(now time.Time, versions bool, n normal) []Dial {
+// dials measures how things are when the snapshot was taken. Without versions nobody
+// promotes any.
+func (f *flow) dials(s *Snapshot, versions bool, n normal) []Dial {
+	now := s.Taken
 	seconds := func(d time.Duration) *float64 { s := d.Round(time.Millisecond).Seconds(); return &s }
 	usualChecks, toLand := n.slowest(), n.toLand()
 
@@ -469,7 +487,7 @@ func (f *flow) dials(now time.Time, versions bool, n normal) []Dial {
 	landing := Dial{Name: DialLanding, Value: seconds(quiet), Limit: landingLimit(usualChecks).Seconds()}
 	if landing.Off = quiet.Seconds() > landing.Limit; landing.Off {
 		since := now.Add(-quiet)
-		landing.Since, landing.Why = &since, f.whyQuiet(since, now)
+		landing.Since = &since
 	}
 
 	wait := Dial{Name: DialWait, Limit: toLand.Seconds(), Set: n.land > 0}
@@ -477,7 +495,6 @@ func (f *flow) dials(now time.Time, versions bool, n normal) []Dial {
 		wait.Value = seconds(took)
 		if wait.Off = toLand > 0 && took > toLand; wait.Off {
 			wait.Since = f.since(now, func(t time.Time) bool { took, _ := f.wait(t); return took > toLand })
-			wait.Why = f.whyWait(now)
 		}
 	}
 
@@ -487,7 +504,6 @@ func (f *flow) dials(now time.Time, versions bool, n normal) []Dial {
 		checks.Value = seconds(took)
 		if checks.Off = usualChecks > 0 && took > most(usualChecks); checks.Off {
 			checks.Since = f.since(now, func(t time.Time) bool { return median(within(f.checks, t)) > most(usualChecks) })
-			checks.Why = f.whyChecks(now, n)
 		}
 	}
 
@@ -498,7 +514,6 @@ func (f *flow) dials(now time.Time, versions bool, n normal) []Dial {
 		first.Value, first.Of, first.Limit = &n, of, float64((runsLanding*of+runsCounted-1)/runsCounted)
 		if first.Off = few(landed, of); first.Off {
 			first.Since = f.since(now, func(t time.Time) bool { return few(f.landedOf(t)) })
-			first.Why = f.whyFailed(now)
 		}
 	}
 
@@ -508,109 +523,18 @@ func (f *flow) dials(now time.Time, versions bool, n normal) []Dial {
 		ready := Dial{Name: DialReady, Value: seconds(took), Limit: readyLimit.Seconds()}
 		if ready.Off = took > readyLimit; ready.Off {
 			since := now.Add(-took)
-			ready.Since, ready.Why = &since, f.whyUnready(since, now)
+			ready.Since = &since
 		}
 		all = append(all, ready)
 	}
+	at := scene{f, s, n.checks}
+	for i := range all {
+		d := &all[i]
+		if d.Causes = at.causes(*d); d.Off && len(d.Causes) > 0 {
+			d.Why = d.Causes[0].What
+		}
+	}
 	return all
-}
-
-// whyQuiet only names what trib itself ran into. If the checks fail, that is a dial too.
-func (f *flow) whyQuiet(since, now time.Time) string {
-	stuck, why := 0, ""
-	for _, e := range f.stuck {
-		if !e.Time.Before(since) && !e.Time.After(now) {
-			stuck, why = stuck+1, e.Why
-		}
-	}
-	if stuck > 1 {
-		return fmt.Sprintf("trib keeps trying the same work and stops each time, %d times so far. It says “%s”.", stuck, why)
-	}
-	return ""
-}
-
-func (f *flow) whyWait(now time.Time) string {
-	var small, most int
-	runs := f.lastRuns(now)
-	for _, r := range slices.Backward(runs) {
-		if r.landed == 0 || r.landed > 3 {
-			break
-		}
-		small, most = small+1, max(most, r.landed)
-	}
-	if small >= 3 {
-		waited := len(f.waiting(now))
-		for _, r := range runs[len(runs)-small:] {
-			waited = max(waited, len(f.waiting(r.at.Add(-time.Second))))
-		}
-		if waited > 2*most {
-			each := "one piece"
-			if most > 1 {
-				each = fmt.Sprintf("at most %d pieces", most)
-			}
-			return fmt.Sprintf("The last %d runs landed %s each, while up to %d waited.", small, each, waited)
-		}
-	}
-	if landed, of := f.landedOf(now); of-landed > 1 {
-		return fmt.Sprintf("%d of the last %d runs failed, so their work was tried again.", of-landed, of)
-	}
-	return ""
-}
-
-// whyChecks names the check that takes so much longer than it usually does.
-func (f *flow) whyChecks(now time.Time, n normal) string {
-	var name string
-	var most, takes, usual time.Duration
-	for check, all := range f.slowest {
-		is, was := median(within(all, now)), n.checks[check]
-		if was > 0 && (is-was > most || is-was == most && check < name) {
-			name, most, takes, usual = check, is-was, is, was
-		}
-	}
-	if most < time.Second {
-		return ""
-	}
-	return fmt.Sprintf("%s takes %s, and usually %s.", name, takes.Round(time.Second), usual.Round(time.Second))
-}
-
-func (f *flow) whyFailed(now time.Time) string {
-	failed, times, runs := "", map[string]int{}, 0
-	for _, r := range f.lastRuns(now) {
-		if r.landed > 0 {
-			continue
-		}
-		runs++
-		for _, check := range r.failed {
-			times[check]++
-			if n := times[check]; n > times[failed] || n == times[failed] && check < failed {
-				failed = check
-			}
-		}
-	}
-	if failed == "" {
-		return ""
-	}
-	return fmt.Sprintf("%s failed in %d of the %d that didn’t land.", failed, times[failed], runs)
-}
-
-func (f *flow) whyUnready(since, now time.Time) string {
-	stage, times := "", 0
-	for _, e := range f.broke {
-		if e.Time.Before(since) || e.Time.After(now) {
-			continue
-		}
-		if e.Stage != stage {
-			stage, times = e.Stage, 0
-		}
-		times++
-	}
-	switch times {
-	case 0:
-		return ""
-	case 1:
-		return stage + " failed."
-	}
-	return fmt.Sprintf("%s failed %d times.", stage, times)
 }
 
 // MeasureDials puts in s whether work goes through as it should. It says nothing about a
@@ -636,7 +560,7 @@ func (t *Trib) MeasureDials(branch string, s *Snapshot) error {
 	if err != nil {
 		return err
 	}
-	s.Dials = f.dials(s.Taken, len(beforePeople(config)) > 0, normal{checks: usual, land: config.Dials.TimeToLand})
+	s.Dials = f.dials(s, len(beforePeople(config)) > 0, normal{checks: usual, land: config.Dials.TimeToLand})
 	return nil
 }
 
