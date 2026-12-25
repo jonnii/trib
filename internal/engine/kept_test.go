@@ -221,70 +221,72 @@ func TestACheckoutThatCantBeKeptIsNoReasonToStop(t *testing.T) {
 
 func TestACleanCheckCatchesAPassThatOnlyKeptFilesExplain(t *testing.T) {
 	a, b := twoMachines(t)
-	// Passes whenever something was built before, broken or not.
-	a.check("echo ran >> LOG; test -e built || test ! -e broken && touch built")
-	a.git("push", "-q", "origin", "main")
-	if err := b.run(); err != nil {
-		t.Fatal(err)
-	}
-	// Something was built on the other machine too.
-	if res, err := a.backend.Run(context.Background(), Job{Check: "good", Command: a.command(), Commit: "main", Keep: true}, discard{}); err != nil || !res.Passed {
-		t.Fatal(res, err)
-	}
-	a.push("broken")
-	b.schedule.interval = time.Millisecond
-	stop := b.watch()
-	bad := a.git("rev-parse", "main")
-	eventually(t, "the bad pass is caught", func() bool {
-		c := a.see().Clean
-		return c != nil && c.Commit == bad && len(c.Failed) == 1
-	})
-	if a.sharedTag() != bad {
-		t.Error("the broken commit was meant to pass at first")
-	}
+	onFakeClock(t, func(t *testing.T) {
+		// Passes whenever something was built before, broken or not.
+		a.check("echo ran >> LOG; test -e built || test ! -e broken && touch built")
+		a.git("push", "-q", "origin", "main")
+		if err := b.run(); err != nil {
+			t.Fatal(err)
+		}
+		// Something was built on the other machine too.
+		if res, err := a.backend.Run(context.Background(), Job{Check: "good", Command: a.command(), Commit: "main", Keep: true}, discard{}); err != nil || !res.Passed {
+			t.Fatal(res, err)
+		}
+		a.push("broken")
+		b.schedule.interval = time.Millisecond
+		stop := b.watch()
+		bad := a.git("rev-parse", "main")
+		eventually(t, "the bad pass is caught", func() bool {
+			c := a.see().Clean
+			return c != nil && c.Commit == bad && len(c.Failed) == 1
+		})
+		if a.sharedTag() != bad {
+			t.Error("the broken commit was meant to pass at first")
+		}
 
-	// From here on it has to pass from nothing, and evidence doesn't help.
-	a.write("other", "")
-	if err := a.Commit(context.Background(), CommitOptions{}, []string{"-m", "other"}); err == nil {
-		t.Fatal("the other machine still trusted its kept files")
-	}
-	a.git("commit", "-q", "-m", "other", "--trailer", trailer("good", evidenceKey(a.git("write-tree"), a.command()), time.Second))
-	a.git("push", "-q", "origin", "main")
-	eventually(t, "the next commit fails", func() bool { return a.see().State == "failed" })
+		// From here on it has to pass from nothing, and evidence doesn't help.
+		a.write("other", "")
+		if err := a.Commit(context.Background(), CommitOptions{}, []string{"-m", "other"}); err == nil {
+			t.Fatal("the other machine still trusted its kept files")
+		}
+		a.git("commit", "-q", "-m", "other", "--trailer", trailer("good", evidenceKey(a.git("write-tree"), a.command()), time.Second))
+		a.git("push", "-q", "origin", "main")
+		eventually(t, "the next commit fails", func() bool { return a.see().State == "failed" })
 
-	a.git("rm", "-q", "broken")
-	a.git("commit", "-q", "-m", "fix")
-	a.git("push", "-q", "origin", "main")
-	eventually(t, "the fix is verified", func() bool { return a.sharedTag() == a.git("rev-parse", "main") })
-	eventually(t, "the check is trusted again", func() bool { return len(a.see().Clean.Failed) == 0 })
+		a.git("rm", "-q", "broken")
+		a.git("commit", "-q", "-m", "fix")
+		a.git("push", "-q", "origin", "main")
+		eventually(t, "the fix is verified", func() bool { return a.sharedTag() == a.git("rev-parse", "main") })
+		eventually(t, "the check is trusted again", func() bool { return len(a.see().Clean.Failed) == 0 })
 
-	// What was kept back then is gone, so it can't do that twice.
-	a.write("more", "")
-	a.push("broken")
-	eventually(t, "the same mistake is caught at once", func() bool { return a.see().State == "failed" })
-	a.git("rm", "-q", "broken", "more")
-	a.git("commit", "-q", "-m", "fix again")
-	a.git("push", "-q", "origin", "main")
-	eventually(t, "that is verified too", func() bool { return a.sharedTag() == a.git("rev-parse", "main") })
+		// What was kept back then is gone, so it can't do that twice.
+		a.write("more", "")
+		a.push("broken")
+		eventually(t, "the same mistake is caught at once", func() bool { return a.see().State == "failed" })
+		a.git("rm", "-q", "broken", "more")
+		a.git("commit", "-q", "-m", "fix again")
+		a.git("push", "-q", "origin", "main")
+		eventually(t, "that is verified too", func() bool { return a.sharedTag() == a.git("rev-parse", "main") })
 
-	// Exactly the files of the bad commit, with its evidence, in another process.
-	stop()
-	b.Trib = newTrib(b.repo, b.backend, b.out)
-	b.schedule.interval = time.Hour
-	stop = b.watch()
-	a.git("rm", "-q", "other")
-	a.write("broken", "")
-	key := evidenceKey(a.git("write-tree"), a.command())
-	if key != evidenceKey(a.git("rev-parse", bad+"^{tree}"), a.command()) {
-		t.Fatal("these aren't the same files")
-	}
-	a.git("commit", "-q", "-m", "the same files", "--trailer", trailer("good", key, time.Second))
-	a.git("push", "-q", "origin", "main")
-	eventually(t, "disproved evidence doesn't come back", func() bool { return a.see().State == "failed" })
-	stop()
-	if a.sharedTag() == a.git("rev-parse", "main") {
-		t.Error("it passed at first")
-	}
+		// Exactly the files of the bad commit, with its evidence, in another process.
+		stop()
+		b.Trib = newTrib(b.repo, b.backend, b.out)
+		b.schedule.interval = time.Hour
+		stop = b.watch()
+		a.git("rm", "-q", "other")
+		a.write("broken", "")
+		key := evidenceKey(a.git("write-tree"), a.command())
+		if key != evidenceKey(a.git("rev-parse", bad+"^{tree}"), a.command()) {
+			t.Fatal("these aren't the same files")
+		}
+		a.git("commit", "-q", "-m", "the same files", "--trailer", trailer("good", key, time.Second))
+		a.git("push", "-q", "origin", "main")
+		eventually(t, "disproved evidence doesn't come back", func() bool { return a.see().State == "failed" })
+		stop()
+		if a.sharedTag() == a.git("rev-parse", "main") {
+			t.Error("it passed at first")
+		}
+	}, a, b)
 }
 
 func TestACleanCheckGivesWay(t *testing.T) {
@@ -346,20 +348,22 @@ func (f *fixture) command() string {
 
 func TestKeptFilesCantGetACommitReverted(t *testing.T) {
 	a, b := twoMachines(t)
-	// Fails whenever an earlier run left something, whatever is in the commit.
-	a.check("echo ran >> LOG; test ! -e built && touch built")
-	a.git("push", "-q", "origin", "main")
-	if err := b.run(); err != nil {
-		t.Fatal(err)
-	}
-	b.reverts = true
-	stop := b.watch()
-	for _, file := range []string{"one", "two"} {
-		a.push(file)
-		eventually(t, "the commit is verified", func() bool { return a.sharedTag() == a.git("rev-parse", "main") })
-	}
-	stop()
-	if out := b.out.String(); strings.Contains(out, "FAIL") || strings.Contains(out, "finding what broke") || strings.Contains(out, "making sure") {
-		t.Errorf("blamed a commit for what an earlier run left:\n%s", out)
-	}
+	onFakeClock(t, func(t *testing.T) {
+		// Fails whenever an earlier run left something, whatever is in the commit.
+		a.check("echo ran >> LOG; test ! -e built && touch built")
+		a.git("push", "-q", "origin", "main")
+		if err := b.run(); err != nil {
+			t.Fatal(err)
+		}
+		b.reverts = true
+		stop := b.watch()
+		for _, file := range []string{"one", "two"} {
+			a.push(file)
+			eventually(t, "the commit is verified", func() bool { return a.sharedTag() == a.git("rev-parse", "main") })
+		}
+		stop()
+		if out := b.out.String(); strings.Contains(out, "FAIL") || strings.Contains(out, "finding what broke") || strings.Contains(out, "making sure") {
+			t.Errorf("blamed a commit for what an earlier run left:\n%s", out)
+		}
+	}, a, b)
 }
