@@ -50,6 +50,7 @@ type group struct {
 	why    *failure       // of work that is alone, if this runs its checks without it
 	stop   func()
 	began  time.Time
+	found  *finding // which of the work is to blame, if a quick check showed that
 	done   chan struct{}
 	err    error
 }
@@ -504,6 +505,7 @@ func (g *groups) beginOn(on *aheadOf, m merging, why *failure, run Run) error {
 				g.sound = append(g.sound, c)
 			}
 			r.checks[i].once = len(r.work) > 1
+			r.checks[i].telling = len(r.work) > 1 && pinpoints(c, r.checks)
 		}
 		if on == nil {
 			r.sound = slices.Clone(g.sound)
@@ -527,12 +529,22 @@ func (g *groups) beginOn(on *aheadOf, m merging, why *failure, run Run) error {
 	runChecks := checkRun{Trib: t}
 	if why == nil {
 		runChecks.shared = &g.checks
+		if slices.ContainsFunc(r.checks, func(c plannedCheck) bool { return c.telling }) {
+			runChecks.grace = failGrace // what is to blame can be found without the slow ones
+		}
 	}
 	go func() {
 		defer g.done.ring()
 		defer close(r.done)
 		defer cancel()
 		_, r.err = runChecks.execute(ctx, commit, r.checks, note)
+		if f, failed := errors.AsType[*failure](r.err); failed && why == nil {
+			found, err := t.search(ctx, commit, len(r.work), r.places(), f.checks, r.checks)
+			if err != nil {
+				r.err = err
+			}
+			r.found = found
+		}
 	}()
 	g.running = append(g.running, r)
 	return nil
@@ -623,15 +635,28 @@ func (g *groups) take(r *group) error {
 	r.failed, r.output = f.checks, tail(f.output)
 	g.record(false)
 	if len(r.work) > 1 {
-		suspects, err := g.suspects(r.head, r.attempt, r.trees)
-		if err != nil {
-			return err
+		r.attempt.why = explain(g.branch, r.head, f.checks, nil)
+		// One search at a time goes on in the landing. For another one, what is to blame is
+		// tried by itself while the rest lands, unless nothing shows that the check works.
+		searching := len(g.batch.suspects)+len(g.batch.cleared) > 0
+		if r.found != nil && (r.found.passes || !searching) {
+			g.accuse(r.attempt, r.found)
+		} else {
+			var err error
+			if r.suspects, err = g.suspects(r.head, r.attempt, r.trees); err != nil {
+				return err
+			}
+			if len(r.suspects) == 0 {
+				r.suspects = r.work
+			}
 		}
-		if len(suspects) == 0 {
-			suspects = r.work
+		g.end(r, RunSplit, r.attempt.why)
+		if r.narrowed && !searching {
+			// The rest lands first, so that what it clashes with is there when that is tried.
+			g.batch, _ = g.batch.afterFailedLanding(r.attempt)
+		} else {
+			g.divide(r.run.ID, r.work, r.suspects, names(f.checks))
 		}
-		g.end(r, RunSplit, explain(g.branch, r.head, f.checks, nil))
-		g.divide(r.run.ID, r.work, suspects, names(f.checks))
 		return nil
 	}
 	m := merging{lander: g.lander, head: r.head, work: r.work, trees: r.trees, tip: r.head}

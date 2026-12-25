@@ -319,7 +319,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	if grouped {
 		l.groups.record(false)
 	}
-	if grouped && l.groups.fresh && len(a.work) > 1 && len(a.before) == 0 && len(a.suspects) > 0 {
+	if grouped && l.groups.fresh && !a.narrowed && len(a.work) > 1 && len(a.before) == 0 && len(a.suspects) > 0 {
 		l.groups.divide(run.ID, a.work, a.suspects, names(a.failed))
 		return true, nil
 	}
@@ -595,7 +595,7 @@ func (l *lander) planLanding(head string, work []Request, a *attempt) (*landingP
 	}
 	for i := range p.checks {
 		c := &p.checks[i]
-		c.telling = len(a.work) == 1 || l.groups == nil && pinpoints(*c, p.checks)
+		c.telling = len(a.work) == 1 || pinpoints(*c, p.checks)
 		c.once = len(a.work) > 1 || l.canWait(a)                          // nothing is handed back for that yet
 		c.second = l.canWait(a) && slices.Contains(l.batch.failed, c.key) // it failed among other work
 	}
@@ -681,10 +681,12 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 				if a.suspects, err = l.suspects(head, a, batch.trees); err != nil {
 					return nil, err
 				}
-				if l.groups == nil { // they look for it several at a time
-					if err := l.narrow(ctx, a, tip, p.checks); err != nil {
-						return nil, err
-					}
+				found, err := l.search(ctx, tip, len(a.work), a.places(), f.checks, p.checks)
+				if err != nil {
+					return nil, err
+				}
+				if found != nil {
+					l.accuse(a, found)
 				}
 			}
 			if l.hotfix == "" && l.report.Stopped == nil && decision.checkEnvironment {

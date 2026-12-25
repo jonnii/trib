@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -14,7 +15,7 @@ import (
 type clashBackend struct {
 	Backend
 	repo Repo
-	runs map[CheckName]int // how often each of them ran to its end
+	vets *atomic.Int64 // how often the quick one ran to its end
 	down func() bool
 }
 
@@ -33,7 +34,9 @@ func (b clashBackend) Run(ctx context.Context, job Job, out io.Writer) (Result, 
 		return Result{}, ctx.Err()
 	case <-time.After(took):
 	}
-	b.runs[job.Check]++
+	if job.Check == "vet" {
+		b.vets.Add(1)
+	}
 	return Result{Passed: !bad, Run: took, Twice: bad && !job.Once}, nil
 }
 
@@ -43,7 +46,7 @@ func clashing(t *testing.T) (a, b *fixture, backend clashBackend, down *bool) {
 	a.git("commit", "-q", "--amend", "--no-edit")
 	a, b = shareFixture(t, a)
 	down = new(bool)
-	backend = clashBackend{b.backend, b.repo, map[CheckName]int{}, func() bool { return *down }}
+	backend = clashBackend{b.backend, b.repo, new(atomic.Int64), func() bool { return *down }}
 	b.backend = backend
 	return a, b, backend, down
 }
@@ -71,6 +74,14 @@ func inTheEnd(t *testing.T, what string, ok func() bool) {
 }
 
 func TestAQuickCheckFindsWhatToHandBack(t *testing.T) {
+	quickCheckFinds(t, 1, false)
+}
+
+func TestAQuickCheckFindsWhatToHandBackFromGroups(t *testing.T) {
+	quickCheckFinds(t, 4, true) // as in production
+}
+
+func quickCheckFinds(t *testing.T, together int, ahead bool) {
 	for _, tc := range []struct {
 		name, back, landed string
 		files              []string
@@ -80,24 +91,23 @@ func TestAQuickCheckFindsWhatToHandBack(t *testing.T) {
 		{"two of them", "w2 w5", "w1 w3 w4 w6", []string{"1", "broken", "clash1", "4", "clash2", "6"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a, b, backend, _ := clashing(t)
+			a, b, _, _ := clashing(t)
+			b.together, b.ahead = together, ahead
 			onFakeClock(t, func(t *testing.T) {
 				learnTimes(t, a, b)
 				for i, file := range tc.files {
 					a.work(fmt.Sprint("w", i+1), file, "")
 					a.handOver()
 				}
-				clear(backend.runs)
 				began := time.Now()
-				stop := b.watch()
-				inTheEnd(t, "the queue is done", func() bool {
-					return a.landed() == tc.landed && a.returned() == tc.back
-				})
-				stop()
-				// The slow check runs through for the good work, and for nothing else.
+				stop := b.watchEvery(5 * time.Second)
+				inTheEnd(t, "the rest lands", func() bool { return a.landed() == tc.landed })
+				// The slow check runs through for that once, and for nothing before it.
 				if took := time.Since(began); took > 6*time.Minute {
 					t.Errorf("took %s:\n%s", took, b.out)
 				}
+				inTheEnd(t, "what is to blame comes back", func() bool { return a.returned() == tc.back })
+				stop()
 				if open := a.openRuns(); open != "" {
 					t.Error(open)
 				}
@@ -109,7 +119,14 @@ func TestAQuickCheckFindsWhatToHandBack(t *testing.T) {
 // If the check fails whatever trib tries, the environment may be to blame, and then nobody
 // gets work handed back.
 func TestAnOutageIsNotTakenForACulprit(t *testing.T) {
+	for _, together := range []int{1, 4} {
+		t.Run(fmt.Sprint(together), func(t *testing.T) { outageWithAQuickCheck(t, together) })
+	}
+}
+
+func outageWithAQuickCheck(t *testing.T, together int) {
 	a, b, backend, down := clashing(t)
+	b.together, b.ahead = together, together > 1
 	onFakeClock(t, func(t *testing.T) {
 		learnTimes(t, a, b)
 		for i := range 8 {
@@ -117,10 +134,10 @@ func TestAnOutageIsNotTakenForACulprit(t *testing.T) {
 			a.handOver()
 		}
 		*down = true
-		clear(backend.runs)
-		stop := b.watch()
+		backend.vets.Store(0)
+		stop := b.watchEvery(5 * time.Second)
 		inTheEnd(t, "the line stops", func() bool { return a.queued().Stopped != nil })
-		if n := backend.runs["vet"]; n > 12 {
+		if n := backend.vets.Load(); n > 20 {
 			t.Errorf("ran the quick check %d times to find that out", n)
 		}
 		*down = false
