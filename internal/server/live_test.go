@@ -1,11 +1,97 @@
 package server
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/jonnii/trib/internal/engine"
 )
+
+// streamRecorder collects what the server flushes to a client.
+type streamRecorder struct {
+	*httptest.ResponseRecorder
+	parts chan string
+}
+
+func (w streamRecorder) Flush() {
+	w.parts <- w.Body.String()
+	w.Body.Reset()
+}
+
+func TestPageStream(t *testing.T) {
+	events := []engine.Event{
+		{N: 1, Kind: engine.WorkStarted, Branch: "work"},
+		{N: 2, Kind: engine.WorkPushed, Branch: "work"},
+	}
+	data, err := json.Marshal(news(events, 1, eventsAtOnce))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name, last, event string
+	}{
+		{name: "fresh", event: "id: 2\nevent: ping\ndata:\n\n"},
+		{name: "reconnect", last: "1", event: "id: 2\nevent: happened\ndata: " + string(data) + "\n\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				l := newLive()
+				ctx, stop := context.WithCancel(t.Context())
+				defer stop()
+				reqCtx, disconnect := context.WithCancel(t.Context())
+				defer disconnect()
+				req := httptest.NewRequestWithContext(reqCtx, http.MethodGet, "/live", nil)
+				req.Header.Set("Last-Event-ID", tt.last)
+				w := streamRecorder{httptest.NewRecorder(), make(chan string, 4)}
+				check := func(want string) {
+					t.Helper()
+					synctest.Wait()
+					select {
+					case got := <-w.parts:
+						if got != want {
+							t.Fatalf("got %q, want %q", got, want)
+						}
+					default:
+						t.Fatalf("stream did not send %q", want)
+					}
+				}
+				ready := make(chan struct{})
+				done := make(chan struct{})
+				h := l.handler(ctx, func(time.Duration) ([]byte, error) {
+					select {
+					case <-ready:
+						return []byte(`{"view":"ready"}`), nil
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					}
+				}, func() []engine.Event { return events })
+				go func() {
+					defer close(done)
+					h.ServeHTTP(w, req)
+				}()
+
+				check("retry: 2000\n\n")
+				close(ready)
+				check("event: status\ndata: {\"view\":\"ready\"}\n\n" + tt.event)
+				time.Sleep(beatEvery)
+				check("event: ping\ndata:\n\n")
+				disconnect()
+				synctest.Wait()
+				select {
+				case <-done:
+				default:
+					t.Fatal("stream still open after disconnect")
+				}
+			})
+		})
+	}
+}
 
 func TestPageOfEventsHasWhatIsWanted(t *testing.T) {
 	events := []engine.Event{

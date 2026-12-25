@@ -164,6 +164,35 @@ func stream(w http.ResponseWriter, kind string) (send func(string) error) {
 	}
 }
 
+// sendUpdates gives a stream the latest status and events until it ends.
+func (l *live) sendUpdates(ctx, request context.Context, send func(string) error, happened func() []engine.Event, update func([]byte, []engine.Event) (string, error), beat func() (string, error)) {
+	ticker := time.NewTicker(beatEvery)
+	defer ticker.Stop()
+	for {
+		l.mu.Lock()
+		status, changed := l.status, l.changed
+		l.mu.Unlock()
+		var events []engine.Event
+		if status != nil {
+			events = happened()
+		}
+		if part, err := update(status, events); err != nil || part != "" && send(part) != nil {
+			return
+		}
+		select {
+		case <-request.Done():
+			return
+		case <-ctx.Done():
+			return
+		case <-changed:
+		case <-ticker.C:
+			if part, err := beat(); err != nil || send(part) != nil {
+				return
+			}
+		}
+	}
+}
+
 // handler sends people what the page draws, whenever that changes, and what happens. See
 // https://html.spec.whatwg.org/multipage/server-sent-events.html for the format.
 func (l *live) handler(ctx context.Context, look func(time.Duration) ([]byte, error), happened func() []engine.Event) http.Handler {
@@ -181,49 +210,32 @@ func (l *live) handler(ctx context.Context, look func(time.Duration) ([]byte, er
 		last, err := strconv.ParseInt(r.Header.Get("Last-Event-ID"), 10, 64)
 		first := err != nil
 		var sent []byte
-		beat := time.NewTicker(beatEvery)
-		defer beat.Stop()
-		for {
-			l.mu.Lock()
-			status, changed := l.status, l.changed
-			l.mu.Unlock()
+		beat := func() (string, error) { return "event: ping\ndata:\n\n", nil }
+		l.sendUpdates(ctx, r.Context(), send, happened, func(status []byte, events []engine.Event) (string, error) {
+			if status == nil {
+				return "", nil
+			}
 			// This is a change of status or of events, so only one of them may be new.
 			var parts strings.Builder
-			if status != nil {
-				if !bytes.Equal(status, sent) {
-					fmt.Fprintf(&parts, "event: status\ndata: %s\n\n", status)
-					sent = status
-				}
-				events := happened()
-				if first && len(events) > 0 {
-					last = events[len(events)-1].N // the page asks for the ones before
-					fmt.Fprintf(&parts, "id: %d\nevent: ping\ndata:\n\n", last)
-				}
-				first = false
-				if len(after(events, last)) > 0 {
-					data, err := json.Marshal(news(events, last, eventsAtOnce))
-					if err != nil {
-						return
-					}
-					last = events[len(events)-1].N
-					fmt.Fprintf(&parts, "id: %d\nevent: happened\ndata: %s\n\n", last, data)
-				}
+			if !bytes.Equal(status, sent) {
+				fmt.Fprintf(&parts, "event: status\ndata: %s\n\n", status)
+				sent = status
 			}
-			if parts.Len() > 0 && send(parts.String()) != nil {
-				return
+			if first && len(events) > 0 {
+				last = events[len(events)-1].N // the page asks for the ones before
+				fmt.Fprintf(&parts, "id: %d\nevent: ping\ndata:\n\n", last)
 			}
-			select {
-			case <-r.Context().Done():
-				return
-			case <-ctx.Done():
-				return
-			case <-changed:
-			case <-beat.C:
-				if send("event: ping\ndata:\n\n") != nil {
-					return
+			first = false
+			if len(after(events, last)) > 0 {
+				data, err := json.Marshal(news(events, last, eventsAtOnce))
+				if err != nil {
+					return "", err
 				}
+				last = events[len(events)-1].N
+				fmt.Fprintf(&parts, "id: %d\nevent: happened\ndata: %s\n\n", last, data)
 			}
-		}
+			return parts.String(), nil
+		}, beat)
 	})
 }
 
@@ -241,41 +253,26 @@ func (l *live) changes(ctx context.Context, branch string, look func(time.Durati
 		}
 		defer l.leave(&l.waiters)
 		work, send := r.FormValue("work"), stream(w, "application/jsonl")
-		beat := time.NewTicker(beatEvery)
-		defer beat.Stop()
 		var seen, matters int64
-		for first := true; ; first = false {
-			l.mu.Lock()
-			known, changed := l.status != nil, l.changed
-			l.mu.Unlock()
+		latest := func() (string, error) {
+			data, err := json.Marshal(engine.Latest{N: matters})
+			return string(data) + "\n", err
+		}
+		first := true
+		l.sendUpdates(ctx, r.Context(), send, happened, func(_ []byte, events []engine.Event) (string, error) {
 			was := matters
-			if known {
-				events := happened()
-				for _, e := range after(events, seen) {
-					if work == "" || e.Branch == work {
-						matters = e.N
-					}
-					seen = e.N
+			for _, e := range after(events, seen) {
+				if work == "" || e.Branch == work {
+					matters = e.N
 				}
+				seen = e.N
 			}
 			if first || matters != was {
-				data, err := json.Marshal(engine.Latest{N: matters})
-				if err != nil || send(string(data)+"\n") != nil {
-					return
-				}
+				first = false
+				return latest()
 			}
-			select {
-			case <-r.Context().Done():
-				return
-			case <-ctx.Done():
-				return
-			case <-changed:
-			case <-beat.C:
-				if data, err := json.Marshal(engine.Latest{N: matters}); err != nil || send(string(data)+"\n") != nil {
-					return
-				}
-			}
-		}
+			return "", nil
+		}, latest)
 	})
 }
 
