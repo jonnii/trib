@@ -148,7 +148,7 @@ export function pageFaults() {
   const gap = name => parseFloat(style.getPropertyValue(name)) * 16, box = node => node.getBoundingClientRect();
   const wide = matchMedia("(min-width: 900px)").matches;
   const third = thirdColumn();
-  const sections = (wide ? ["offers", "asks", "find", "pane", ...third ? [] : ["events"]] : []).map($).filter(n => shown(n) && box(n).height > 0);
+  const sections = (wide ? ["asks", "offers", "find", "pane", ...third ? [] : ["events"]] : []).map($).filter(n => shown(n) && box(n).height > 0);
   sections.slice(1).forEach((node, i) => {
     const is = box(node).top + parseFloat(getComputedStyle(node).paddingTop) - box(sections[i]).bottom, should = gap(node.id === "pane" ? "--apart" : "--far");
     if (Math.abs(is - should) > near) found.push(`Positioning: #${node.id} is ${px(is)} below #${sections[i].id}, and that is ${px(should)}`);

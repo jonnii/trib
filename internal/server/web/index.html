@@ -26,26 +26,8 @@
   <section id="away" aria-label="While you were away"></section>
   <div id="tracking" aria-live="polite"></div>
   <div id="work" hidden>
-    <div id="offers" aria-label="What can be promoted" role="group"></div>
     <section id="asks"></section>
-    <div id="flow">
-      <svg id="dots" aria-hidden="true"></svg>
-      <div id="bands" role="group" aria-label="Show the work in"></div>
-      <div id="log" role="group" aria-label="Show what happened on"></div>
-      <p id="tip" role="status" hidden></p>
-      <div id="released"></div>
-      <details id="key" data-key="key">
-        <summary>How to read this</summary>
-        <ul>
-          <li>Each dot is a piece of work. It moves down as it is handed over, checked and landed on the branch.</li>
-          <li>Below that is the branch, newest first. A label shows what a stage has got to: that commit and all below it.</li>
-          <li>Blue is what is queued or running now. What is done is gray, and what people use stands out.</li>
-          <li>A striped line is a stage on its way to a newer commit.</li>
-          <li>Purple is work that somebody put first in the queue.</li>
-          <li>Orange is a hotfix. It goes straight to an environment, and then through the queue to the branch.</li>
-        </ul>
-      </details>
-    </div>
+    <div id="offers" aria-label="What can be promoted" role="group"></div>
     <input id="find" type="search" placeholder="Find work and events  /" aria-keyshortcuts="/" aria-label="Find work, events, a name, an agent session or a folder" autocomplete="off">
     <section id="pane" aria-label="Details" hidden>
       <div id="tools">
@@ -68,6 +50,24 @@
         <div id="rows"></div>
       </div>
     </section>
+    <div id="flow">
+      <svg id="dots" aria-hidden="true"></svg>
+      <div id="bands" role="group" aria-label="Show the work in"></div>
+      <div id="log" role="group" aria-label="Show what happened on"></div>
+      <p id="tip" role="status" hidden></p>
+      <div id="released"></div>
+      <details id="key" data-key="key">
+        <summary>How to read this</summary>
+        <ul>
+          <li>Each dot is a piece of work. It moves down as it is handed over, checked and landed on the branch.</li>
+          <li>Below that is the branch, newest first. A label shows what a stage has got to: that commit and all below it.</li>
+          <li>Blue is what is queued or running now. What is done is gray, and what people use stands out.</li>
+          <li>A striped line is a stage on its way to a newer commit.</li>
+          <li>Purple is work that somebody put first in the queue.</li>
+          <li>Orange is a hotfix. It goes straight to an environment, and then through the queue to the branch.</li>
+        </ul>
+      </details>
+    </div>
     <section id="events" aria-labelledby="happened-title">
       <div class="top">
         <h2 id="happened-title">Events <span id="about" class="detail"></span></h2>

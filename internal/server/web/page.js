@@ -180,9 +180,6 @@ function drawWork(bad, measured) {
 // pin keeps the river in sight while people read what is beside it, or its lower end if it
 // is higher than the window. On a phone nothing is beside it.
 function pin() {
-  // What needs people comes first on a phone.
-  const [first, second] = mobile.matches ? [$("asks"), $("offers")] : [$("offers"), $("asks")];
-  if (first.nextElementSibling !== second) first.after(second);
   $("flow").style.top = mobile.matches ? "" : `${Math.min(16, innerHeight - $("flow").offsetHeight - 16)}px`;
 }
 
@@ -294,7 +291,7 @@ function show(key, name, stage) {
   draw();
   $("pane").scrollTop = 0;
   if (name && reveal(name)) { save(); draw(); }
-  // On a narrow screen the list is below the river.
+  // Bring details into view if they start well below the top of the river.
   else if (key !== "events" && $("pane").offsetTop > $("flow").offsetTop + $("flow").offsetHeight / 2) $("pane").scrollIntoView({ block: "start" });
 }
 
