@@ -132,6 +132,7 @@ export const states = {
   }),
   idle: () => snapshot(d => { d.dials = dials({ landing: { value: 0 }, wait: { value: undefined }, checks: { value: undefined }, first: { value: undefined, of: undefined, limit: undefined } }); }),
   young: () => snapshot(d => { d.dials = [{ name: "landing", value: 40, limit: 900 }, { name: "wait", value: 95 }, { name: "checks", value: 61 }, { name: "first" }]; }),
+  one: () => snapshot((d, { queue }) => { queue.requests = [request("cart/total", "Round totals in the cart", "sam", "waiting")]; }),
   waiting: () => snapshot((d, { fast, soak, at, queue }) => {
     back(fast, 2, at(2));
     checking(fast, at(0), ...all(["format", "vet"]), running("test", 40));

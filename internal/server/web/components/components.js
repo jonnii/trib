@@ -215,7 +215,7 @@ const components = [
   ["River", [
     { name: "Dots", about: "A dot is a piece of work. It is hollow until it is handed over, and larger if it changes more. The ring fills up with the checks that passed.", code: "flow.js dot", examples: [["", dots]] },
     { name: "River", about: "All work on its way, over the branch and its stages.", code: "stream.js drawStream", narrow: true, examples: [
-      ["Busy", stream(states.busy)], ["A hotfix goes first, and a check failed", stream(states.urgent)], ["Quiet", stream(states.healthy)], ["One stretch is picked", stream(states.busy, { view: { show: "line" } })],
+      ["Busy", stream(states.busy)], ["A hotfix goes first, and a check failed", stream(states.urgent)], ["Nothing is on its way", stream(states.healthy)], ["One piece is queued", stream(states.one)], ["Nothing can land", stream(states.stopped)], ["One stretch is picked", stream(states.busy, { view: { show: "line" } })],
       ["What a search finds stands out", stream(states.busy, { lit: matcher("search") })], ["One person’s work stands out", stream(states.busy, { view: { me: "ann" } })],
       ["Pointing at a dot", stream(states.busy, { tip: "search/box" })]] },
     { name: "Branch and stages", about: "Like git log with its tags. A label shows what a stage has got to, and a dashed one where it is going.", code: "log.js logLine", narrow: true, examples: [

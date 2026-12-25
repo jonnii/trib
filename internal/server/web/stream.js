@@ -18,11 +18,13 @@ export function upperOf(data, pieces, shown) {
   // The workers run the checks, so they are shown with them.
   const checking = upper.find(s => s.key === "checking"), machines = places(data);
   if (machines) Object.assign(checking, { places: machines, least: 50 + 18 * (machines.filter(Boolean).length + (checking.note ? 1 : 0)) });
+  // One without work takes a row, so that a quiet river is short. If nothing can land, each says so.
+  if (!data.queue.stopped && !data.queue.error) for (const s of upper) if (!s.side && !s.pieces.length && !s.places) s.folded = true;
   return upper;
 }
 
 function band(b) {
-  const node = el("button", b.bad ? "band bad" : "band", el("b", "", b.name, el("span", "number", ` ${b.pieces.length}${b.elapsed ? ` · ${b.elapsed}` : ""}`)), b.note ? el("span", "detail", b.note) : null, ...b.places ?? []);
+  const node = el("button", b.bad ? "band bad" : "band", el("b", "", b.name, el("span", "number", ` ${b.pieces.length}${b.elapsed ? ` · ${b.elapsed}` : ""}`)), b.note && !b.folded ? el("span", "detail", b.note) : null, ...b.places ?? []);
   node.type = "button";
   node.dataset.key = node.dataset.show = b.key;
   if (b.pieces.length) node.setAttribute("aria-label", `${node.textContent}. Use left and right arrows to choose a branch.`);
