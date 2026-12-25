@@ -36,6 +36,11 @@ func QueueRefspecs() []string {
 	return mirrors("", Workers, Requests, Queue)
 }
 
+// AnswerRefspecs refreshes the queue reports and both kinds of request marker.
+func AnswerRefspecs() []string {
+	return mirrors(RequestBranches, Queue, Requests)
+}
+
 // PromotionRefspecs refreshes the deployment answer and the inputs to stage
 // verification. Only hotfix branches affect which deployments can pass.
 func PromotionRefspecs() []string {
