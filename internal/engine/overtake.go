@@ -18,7 +18,6 @@ type overtaking struct {
 	batch string          // the batch, merged with all that has overtaken it
 	runs  map[string]bool // the evidence that the batch will have if it passes
 	seen  map[string]bool // what couldn't overtake, by request and head
-	count int             // how much has landed
 	quit  chan struct{}
 	ask   context.Context // ends when the batch doesn't have to wait any more
 	done  chan struct{}
@@ -74,7 +73,6 @@ func (l *lander) overtake(ctx context.Context, head, batch string, checks []plan
 		close(o.quit)
 		<-o.done
 		o.collectPreview()
-		l.batch.landed += o.count
 		return o.head
 	}
 }
@@ -220,7 +218,7 @@ func (o *overtaking) look(ctx context.Context) error {
 	if moved, err := o.push(ctx, o.head, landing, work...); err != nil || moved {
 		return err
 	}
-	o.head, o.batch, o.count = landing, batch, o.count+len(work)
+	o.head, o.batch = landing, batch
 	fmt.Fprintf(o.out, "landed %s on %s as %s, ahead of what is being checked\n", describe(work), o.branch, short(landing))
 	return nil
 }
