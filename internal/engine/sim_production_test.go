@@ -262,17 +262,24 @@ func (c *client) hotfix(id string) {
 	c.mine = append(c.mine, w)
 	c.count("hotfixes")
 	c.say(c.name, fmt.Sprintf("made %s: %s", id, w))
+	var answers []string
+	if c.rules && !c.one(4) {
+		answers = []string{id + " is"}
+	}
 	for n := 0; c.ctx.Err() == nil; n++ {
 		if n == 60 {
 			c.fail("%s still isn't a hotfix after %d tries", id, n)
 			return
 		}
-		err := c.trib().LandHotfix(c.ctx, "main", "production", "", WaitOptions{Timeout: time.Duration(c.IntN(2)) * 90 * time.Second, Interval: 20 * time.Second})
+		err := c.trib().LandHotfix(c.ctx, "main", "production", HotfixOptions{Answers: answers, Wait: WaitOptions{Timeout: time.Duration(c.IntN(2)) * 90 * time.Second, Interval: 20 * time.Second}})
 		if err == nil {
 			break
 		}
 		c.say(c.name, err.Error())
 		switch said := err.Error(); {
+		case c.rules && strings.Contains(said, "What is broken?") && answers == nil:
+			c.count("hotfixes without an answer")
+			answers = []string{id + " is"}
 		case errors.Is(err, ErrWaiting), strings.Contains(said, "after it was handed over"):
 		case errors.Is(err, ErrReturned), strings.Contains(said, "this can't become a hotfix"):
 			c.count("hotfixes handed back")
@@ -295,8 +302,11 @@ func (c *client) hotfix(id string) {
 func (c *client) commitFix(w *work, files code, hurry bool) {
 	w.apply(files)
 	var skipped []string
-	if hurry {
-		all := c.fixChecks()
+	all := c.fixChecks()
+	if c.rules { // nobody can skip the others
+		all = slices.DeleteFunc(all, func(check string) bool { return check != "deep" })
+	}
+	if hurry = hurry && len(all) > 0; hurry {
 		if skipped = slices.DeleteFunc(slices.Clone(all), func(check string) bool { return files.fails(check) == "" }); len(skipped) == 0 {
 			skipped = all[:1+c.IntN(len(all))]
 		}
@@ -435,7 +445,15 @@ func (w *world) checkProduction(place map[string]int, clients []*client) {
 	}
 	p := w.judge
 	check := func(commit, where string) {
-		skipped := words(said(p.message(commit), skipTrailer))
+		message := p.message(commit)
+		skipped := words(said(message, skipTrailer))
+		if w.rules {
+			skipped = append(skipped, "deep")
+			if len(said(message, answeredTrailer)) != 1 {
+				w.fail("%s got the hotfix %.8s, and nobody answered for it", where, commit)
+			}
+			w.count("hotfixes with an answer")
+		}
 		for _, check := range w.fixChecks() {
 			if why := p.read(commit).fails(check); why != "" && !slices.Contains(skipped, check) {
 				w.fail("%s got the hotfix %.8s, which is broken and doesn't say so: %s", where, commit, why)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,11 +15,15 @@ import (
 
 // inAHurry has production on its first commit, and another on main that staging hasn't seen.
 // The watcher b runs until the test ends. The checks before production are good and slow.
-func inAHurry(t *testing.T) (a, b *fixture, staging, production *host, first, second string) {
+func inAHurry(t *testing.T, rules ...string) (a, b *fixture, staging, production *host, first, second string) {
 	a, b, staging, production, _ = withDeploys(t)
 	config := strings.Replace(a.git("show", "HEAD:trib.yaml"), "stages:\n  - name: fast\n    checks: [good]\n",
 		"  slow: echo slow >> "+a.log+"; while test -e "+a.log+".hold; do sleep 0.02; done; test ! -e bug && test ! -e "+a.log+".down\nstages:\n  - name: fast\n    checks: [good]\n  - name: soak\n    checks: [slow]\n", 1)
-	a.write("trib.yaml", config+"\n")
+	config += "\n"
+	if len(rules) > 0 { // these are about a slow check that takes a parameter
+		config = strings.Replace(config, "  slow: echo slow >> ", "  slow:\n    with: {how: full}\n    run: echo $how >> ", 1) + "    hotfix: " + rules[0] + "\n"
+	}
+	a.write("trib.yaml", config)
 	a.write("code", "one\n")
 	a.git("commit", "-q", "-m", "soak it")
 	a.git("push", "-q", "origin", "main")
@@ -68,8 +73,8 @@ func (f *fixture) ship(production *host, from, to string) {
 	}
 }
 
-func (f *fixture) landHotfix() error {
-	return f.LandHotfix(context.Background(), "main", "production", "", WaitOptions{Timeout: 20 * time.Second, Interval: 20 * time.Millisecond})
+func (f *fixture) landHotfix(answers ...string) error {
+	return f.LandHotfix(context.Background(), "main", "production", HotfixOptions{Answers: answers, Wait: WaitOptions{Timeout: 20 * time.Second, Interval: 20 * time.Millisecond}})
 }
 
 func (f *fixture) hotfixTip() string { return f.atRemote("refs/heads/" + hotfixBranch("production")) }
@@ -258,6 +263,103 @@ func TestHotfixSkipsChecks(t *testing.T) {
 	}
 }
 
+func TestHotfixHasRules(t *testing.T) {
+	const questions = `attest: ["What is broken?", "How do you know?"]`
+	a, _, _, production, first, _ := inAHurry(t, "{checks: [fast, {slow: {how: short}}], "+questions+"}")
+	ran := func(how string) int {
+		log, _ := os.ReadFile(a.log)
+		return strings.Count(string(log), how+"\n")
+	}
+	a.hotfix("fix/one", "mended", "x")
+	for want, answers := range map[string][]string{
+		"this has 0 of 2":                   nil,
+		"this has 1 of 2":                   {"nobody can log in"},
+		"this has 3 of 2":                   {"a", "b", "c"},
+		"2. How do you know?":               {"nobody can log in", " "},
+		`-hotfix production -answer "1 ...`: nil,
+	} {
+		if err := a.landHotfix(answers...); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: err = %v, want %s", answers, err, want)
+		}
+	}
+	a.by = Makers{Person: "Ann", Agents: []Agent{{Name: "robot", Session: "7"}}}
+	if err := a.landHotfix("nobody can  log in", "I logged in"); err != nil {
+		t.Fatalf("%v\n%s", err, a.out)
+	}
+	fix := a.hotfixTip()
+	if c := a.git("log", "-1", "--format=%B", fix); !strings.Contains(c, "Trib-Asked: What is broken?\nTrib-Answered: nobody can log in\n") || !strings.Contains(c, "Trib-Attested-By: Ann agent=robot session=7\n") {
+		t.Errorf("the hotfix says:\n%s", c)
+	}
+	if ran("short") != 1 {
+		t.Errorf("the short check ran %d times", ran("short"))
+	}
+	// The long one is something else, and still has to run.
+	eventually(t, "the full check has run", func() bool {
+		f := a.lineOf().Fixes[0]
+		return len(f.Checks) == 1 && f.Checks[0].State == "passed" && f.Checks[0].Evidence == "" && slices.Equal(f.Later, []string{"slow"})
+	})
+	m := a.preview("")
+	look := strings.Join(m.Look, "\n")
+	for _, want := range []string{"didn't have to wait for slow; slow passed since", "What is broken? Answer by robot for Ann, for " + short(fix) + ": nobody can log in"} {
+		if !strings.Contains(look, want) {
+			t.Errorf("no %q in:\n%s", want, look)
+		}
+	}
+	if f := m.Hotfixes[0]; m.Refused != "" || f.Attested == nil || f.Attested.Agent.Session != "7" || f.Attested.Answers[1].Answer != "I logged in" {
+		t.Errorf("%+v, %+v", m.Manifest, f.Attested)
+	}
+	if !slices.ContainsFunc(m.Proof, func(p Proof) bool { return p.Name == "slow (how=short)" && p.By == ProofLand }) {
+		t.Errorf("proof: %+v", m.Proof)
+	}
+	a.ship(production, first, fix)
+
+	// It can't skip what the rules ask for, and can't change them for itself or the next one.
+	a.hotfix("fix/two", "mended", "y", "Trib-Skip: slow", "Trib-Skip-Reason: hurry")
+	if err := a.landHotfix("a", "b"); err == nil || !strings.Contains(err.Error(), "every hotfix for production needs") {
+		t.Errorf("err = %v", err)
+	}
+	a.git("switch", "-q", "--detach", fix)
+	config := a.git("show", "HEAD:trib.yaml")
+	a.hotfix("fix/rules", "trib.yaml", strings.Replace(config, "{slow: {how: short}}], "+questions, "], attest: [Really]", 1)+"\n")
+	if err := a.landHotfix("a"); err == nil || !strings.Contains(err.Error(), "What is broken?") {
+		t.Errorf("err = %v", err)
+	}
+	// Nor can it take out the check.
+	config = strings.Replace(config, "with: {how: full}", "with: {what: full}", 1)
+	config = strings.Replace(config, "{slow: {how: short}}", "slow", 1)
+	a.write("trib.yaml", config+"\n")
+	a.git("commit", "-q", "--amend", "-m", "no short one")
+	if err := a.landHotfix("a", "b"); !errors.Is(err, ErrReturned) || !strings.Contains(a.out.String(), "needs slow (how=short), but this one") {
+		t.Errorf("err = %v\n%s", err, a.out)
+	}
+}
+
+// Without the command that asks, somebody can still hand a hotfix over.
+func TestHotfixWithoutAnswersIsHandedBack(t *testing.T) {
+	a, _, _, _, _, _ := inAHurry(t, `{attest: ["What is broken?"]}`)
+	a.hotfix("fix/one", "mended", "x")
+	a.git("push", "-q", "origin", "fix/one")
+	id, err := a.repo.emptyCommit(context.Background(), "HEAD", "one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.git("push", "-q", "origin", id+":"+protocol.RequestPrefix(hotfixBranch("production"))+"fix/one")
+	eventually(t, "it is handed back", func() bool {
+		l := a.lineOf()
+		return l != nil && len(l.Requests) == 1 && l.Requests[0].State == "returned"
+	})
+	if why := a.lineOf().Requests[0].Why; !strings.Contains(why, "answers that this lacks: What is broken?") {
+		t.Errorf("why = %s", why)
+	}
+	if err := a.landHotfix("the login"); err != nil {
+		t.Fatalf("%v\n%s", err, a.out)
+	}
+	// It has no rules about checks, so it needs them all.
+	if f := a.lineOf().Fixes[0]; len(f.Later) > 0 || f.Attested == nil {
+		t.Errorf("%+v", f)
+	}
+}
+
 func TestHotfixLeavesTheRestOut(t *testing.T) {
 	a, _, _, _, _, _ := inAHurry(t)
 	a.work("fix/late", "mended", "x")
@@ -346,7 +448,7 @@ func TestPromotingSaysThatAHotfixStartsOver(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Remove(hold) })
 	a.hotfix("fix/one", "mended", "x")
-	if err := a.LandHotfix(context.Background(), "main", "production", "", WaitOptions{NoWait: true}); err != nil {
+	if err := a.LandHotfix(context.Background(), "main", "production", HotfixOptions{Wait: WaitOptions{NoWait: true}}); err != nil {
 		t.Fatal(err)
 	}
 	const warning = "A hotfix is being checked on top of what production runs now: mend mended (fix/one)."

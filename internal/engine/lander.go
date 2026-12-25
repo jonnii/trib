@@ -542,7 +542,7 @@ func (l *lander) planLanding(head string, work []Request, a *attempt) (*landingP
 		a.why = err.Error()
 		return nil, nil
 	}
-	stage, err := l.stageOf(config, work[0].skipped)
+	stage, err := l.stageOf(config, head, work[0].skipped)
 	if err != nil {
 		a.why = err.Error()
 		return nil, nil
@@ -730,9 +730,13 @@ func describe(work []Request) string {
 }
 
 // stageOf returns the stage that work has to pass before it lands.
-func (l *lander) stageOf(config *Config, skipped []string) (Stage, error) {
+func (l *lander) stageOf(config *Config, head string, skipped []string) (Stage, error) {
 	if l.hotfix != "" {
-		return hotfixStage(config, l.hotfix, skipped)
+		rules, err := l.repo.hotfixRules(l.main, l.hotfix, head)
+		if err != nil {
+			return Stage{}, err
+		}
+		return rules.before(config, skipped)
 	}
 	return config.Stage(l.stage)
 }
@@ -740,12 +744,12 @@ func (l *lander) stageOf(config *Config, skipped []string) (Stage, error) {
 // passes says whether a check is known to pass on a commit of the branch.
 func (l *lander) passes(head string, c plannedCheck) bool {
 	config, err := l.repo.config(head)
-	if err != nil || !config.Checks[c.name].Equal(c.Check) {
-		return true // whatever brought the check is what fails it
-	}
-	stage, err := l.stageOf(config, nil)
 	if err != nil {
 		return true
+	}
+	stage, err := l.stageOf(config, head, nil)
+	if err != nil || !config.Used(stage, c.name).Equal(c.Check) {
+		return true // whatever brought the check is what fails it
 	}
 	if l.live.distrusts(c.name) {
 		return false

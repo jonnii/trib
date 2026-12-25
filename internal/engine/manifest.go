@@ -215,7 +215,7 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 	if err != nil {
 		return nil, err
 	}
-	history.passes[before.Name] = passes
+	history.ref, history.passes[before.Name] = ref, passes
 	history.line = on
 	if history.found, _, err = t.repo.evidence(to); err != nil {
 		return nil, err

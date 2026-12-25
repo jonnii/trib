@@ -13,7 +13,7 @@ import (
 const misePrefix = `export MISE_TRUSTED_CONFIG_PATHS="$(pwd -P)" && mise run --force `
 
 func RunsMise(command string) bool {
-	return strings.HasPrefix(command, misePrefix)
+	return strings.HasPrefix(command, misePrefix) || strings.Contains(command, "'\n"+misePrefix) // after its parameters
 }
 
 // Only accept literal task names, never options, patterns or shell syntax.

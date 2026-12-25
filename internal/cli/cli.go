@@ -113,6 +113,8 @@ var commands = []command{
       -hotfix production                 put it on top of what that stage runs, instead of
                                          on main, and wait for that; trib then merges it
                                          into main too
+      -answer "..."                      answer a question that the stage asks about
+                                         hotfixes; once for each, in their order
       -no-wait                           don't wait for a stack or a hotfix either
 `, landCommand},
 	{"prioritize", `  trib prioritize [-ref main] [branch]   put a change before all others in the queue, only

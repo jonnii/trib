@@ -72,6 +72,26 @@ func behindOf(b Backend) Backend {
 	return &behind{apart(l), l.first, maxBehind}
 }
 
+// inHurry returns a backend for hotfixes. With workers it gets the next one that has room.
+// Otherwise it doesn't have to wait for other checks at all.
+func inHurry(b Backend) Backend {
+	if p, ok := b.(*Pool); ok {
+		return urgent{p}
+	}
+	return apart(b)
+}
+
+type urgent struct{ *Pool }
+
+func (u urgent) Run(ctx context.Context, job Job, out io.Writer) (Result, error) {
+	return u.runQueued(ctx, job, out, nil)
+}
+
+func (u urgent) runQueued(ctx context.Context, job Job, out io.Writer, queued chan<- struct{}) (Result, error) {
+	job.Urgent = true
+	return u.Pool.runQueued(ctx, job, out, queued)
+}
+
 type yielding struct{ Backend }
 
 func (y yielding) Run(ctx context.Context, job Job, out io.Writer) (Result, error) {
@@ -84,7 +104,7 @@ func saysTurns(b Backend) bool {
 	switch b := b.(type) {
 	case yielding:
 		return saysTurns(b.Backend)
-	case *behind, *Pool:
+	case *behind, *Pool, urgent:
 		return true
 	}
 	return false

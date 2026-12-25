@@ -42,10 +42,14 @@ type Hotfix struct {
 	Commit
 	Skipped []string `json:"skipped,omitempty"` // the checks it went without
 	Why     string   `json:"why,omitempty"`     // the reason given for that
-	// Checks has how the skipped ones did afterwards, as far as they have got.
+	// Checks has how those that it landed without did afterwards, as far as they have got.
 	Checks []CheckStatus `json:"checks,omitempty"`
-	Log    string        `json:"output,omitempty"` // of those that failed
-	Live   bool          `json:"live"`             // whether the environment runs it
+	// Later has the checks that the stage's rules let wait until it had landed. They are in
+	// Checks too.
+	Later    []string     `json:"later,omitempty"`
+	Attested *Attestation `json:"attested,omitempty"`
+	Log      string       `json:"output,omitempty"` // of those that failed
+	Live     bool         `json:"live"`             // whether the environment runs it
 	// In is the commit that brought it to the main branch, and How is merged, or matched if
 	// that only names it. Both are empty as long as there is none.
 	In  string `json:"in,omitempty"`
@@ -70,7 +74,7 @@ type hotfixReport struct {
 	Runs    []hotfixRun `json:"runs,omitempty"`
 }
 
-// hotfixRun is about the checks that a hotfix skipped, which run once it has landed.
+// hotfixRun is about the checks that a hotfix landed without, which run once it has landed.
 type hotfixRun struct {
 	Commit string        `json:"commit"`
 	Checks []CheckStatus `json:"checks"`

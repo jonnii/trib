@@ -95,6 +95,10 @@ off what production runs. Commit the fix there with `trib commit`, and use `trib
 production` instead of `trib land`. Skip a check, with `trib commit -skip name -why "reason"`,
 only if a person said that there is no time for it. Leave promoting it to them.
 
+If the project asks questions about hotfixes, `trib hotfix` and `trib land -hotfix` list them.
+Give an `-answer "..."` to each, in their order, about what you know and really did. Say so if
+you didn't check something. A person decides about production by what you answer.
+
 trib merges the hotfix into main by itself. If `trib status` says that it couldn't, land a
 version for main with the trailer `Trib-Hotfix:` and the hotfix's commit in its message.
 

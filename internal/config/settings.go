@@ -15,26 +15,30 @@ import (
 // The settings of a check, of a stage and so on have the name of that section in front,
 // and not the name of the check or stage.
 var settings = map[string]bool{
-	"checks":             false,
-	"checks.mise":        false,
-	"checks.run":         false,
-	"checks.files":       true, // it sees all of them
-	"checks.env":         false,
-	"stages":             false,
-	"stages.name":        false,
-	"stages.checks":      false,
-	"stages.environment": false,
-	"stages.deploy":      true,
-	"stages.notice":      true,
-	"ignore":             true,
-	"adapters":           false,
-	"adapters.stacks":    true,
-	"adapters.forge":     false, // pull requests wait for an approval
-	"adapters.merge":     true,  // conflicts are handed back
-	"approval":           false,
-	"cleanup":            true, // it doesn't delete any branches
-	"hooks":              true,
-	"optional":           false,
+	"checks":               false,
+	"checks.mise":          false,
+	"checks.run":           false,
+	"checks.files":         true, // it sees all of them
+	"checks.env":           false,
+	"checks.with":          false, // the command would run without them
+	"stages":               false,
+	"stages.name":          false,
+	"stages.checks":        false,
+	"stages.environment":   false,
+	"stages.deploy":        true,
+	"stages.notice":        true,
+	"stages.hotfix":        false, // nobody would have to answer its questions
+	"stages.hotfix.checks": false,
+	"stages.hotfix.attest": false,
+	"ignore":               true,
+	"adapters":             false,
+	"adapters.stacks":      true,
+	"adapters.forge":       false, // pull requests wait for an approval
+	"adapters.merge":       true,  // conflicts are handed back
+	"approval":             false,
+	"cleanup":              true, // it doesn't delete any branches
+	"hooks":                true,
+	"optional":             false,
 }
 
 func init() {
@@ -44,7 +48,7 @@ func init() {
 }
 
 // sections are the settings that hold others.
-var sections = []string{"checks", "stages", "adapters", "hooks"}
+var sections = []string{"checks", "stages", "stages.hotfix", "adapters", "hooks"}
 
 // skipUnknown takes the settings that this version doesn't know out of a trib.yaml, and
 // returns their names. Each has to be in the file's list of optional ones: this version
@@ -107,6 +111,14 @@ func skipUnknown(file *yaml.Node) (skipped []string, err error) {
 // holders returns the mappings that have the settings of a section: one for each check
 // that isn't only a command, one for each stage, or else the section itself.
 func holders(root *yaml.Node, section string) (nodes []*yaml.Node) {
+	if outer, inner, nested := strings.Cut(section, "."); nested {
+		for _, holder := range holders(root, outer) {
+			if node := field(holder, inner); node != nil {
+				nodes = append(nodes, node)
+			}
+		}
+		return withMerged(nodes)
+	}
 	node := field(root, section)
 	if node == nil {
 		return nil

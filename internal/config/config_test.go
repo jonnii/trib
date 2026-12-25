@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestConfigRejectsMistakes(t *testing.T) {
 	for name, data := range map[string]string{
@@ -41,5 +44,72 @@ func TestInvalidMiseChecks(t *testing.T) {
 		if _, err := Parse([]byte("checks: {a: {" + fields + "}}\nstages: [{name: fast, checks: [a]}]")); err == nil {
 			t.Errorf("accepted %s", fields)
 		}
+	}
+}
+
+const withParams = `
+checks:
+  quick: "true"
+  soak:
+    run: soak --for "$budget" --nice "$nice"
+    with: {budget: 2m, nice: 10}
+  smoke: "true"
+stages:
+  - {name: fast, checks: [quick]}
+  - {name: soak, checks: [soak]}
+  - {name: production, environment: "https://x.test/version", checks: [smoke]HOTFIX}
+`
+
+func TestChecksTakeParameters(t *testing.T) {
+	c, err := Parse([]byte(strings.Replace(withParams, "HOTFIX", ", hotfix: {checks: [fast, {soak: {budget: 1m}}], attest: [\"What  broke?\"]}", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	usual := c.Used(c.Stages[1], "soak")
+	if got, want := usual.Command(), "export budget='2m'\nexport nice='10'\nsoak --for \"$budget\" --nice \"$nice\""; got != want {
+		t.Errorf("command is %q, want %q", got, want)
+	}
+	uses, limited := c.HotfixUses(c.Stages[2])
+	if len(uses) != 2 || !limited || uses[0].Name != "quick" || uses[1].String() != "soak (budget=1m)" {
+		t.Fatalf("a hotfix needs %v", uses)
+	}
+	short := c.Used(Stage{Uses: uses}, "soak")
+	if short.Equal(usual) || short.With["budget"] != "1m" || short.With["nice"] != "10" || c.Checks["soak"].With["budget"] != "2m" {
+		t.Errorf("a hotfix gets %v", short.With)
+	}
+	if got := c.Stages[2].Hotfix.Attest[0]; got != "What broke?" {
+		t.Errorf("the question is %q", got)
+	}
+	if got := (Check{Run: "x", With: Params{"a": "it's $b"}}).Script(); got != "export a='it'\\''s $b'\nx" {
+		t.Errorf("quoted as %s", got)
+	}
+	if !RunsMise(Check{Run: misePrefix + "a", With: Params{"a": "b"}}.Script()) {
+		t.Error("mise isn't recognized after parameters")
+	}
+}
+
+func TestHotfixRulesThatMakeNoSense(t *testing.T) {
+	for rules, want := range map[string]string{
+		"{}":                                     "is empty",
+		"{checks: []}":                           "anything would pass",
+		"{checks: [nothing]}":                    "neither a stage nor a check",
+		"{checks: [production]}":                 "doesn't come before it",
+		"{checks: [smoke]}":                      "checks what runs in production",
+		"{checks: [{fast: {budget: 1m}}]}":       "is a stage; name the check",
+		"{checks: [{soak: {bugdet: 1m}}]}":       "no such parameter",
+		"{checks: [{soak: {budget: [1m]}}]}":     "needs a single value",
+		"{checks: [{soak: {budget: }}]}":         "needs a single value",
+		"{checks: [{soak: {the-budget: 1}}]}":    "variable of the shell",
+		"{checks: [{soak: {nice: 1}, quick: }]}": "item by itself",
+		"{attest: [a, a]}":                       "empty or there twice",
+		"{chekcs: [fast]}":                       `doesn't know the setting "stages.hotfix.chekcs"`,
+	} {
+		if _, err := Parse([]byte(strings.Replace(withParams, "HOTFIX", ", hotfix: "+rules, 1))); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want %s", rules, err, want)
+		}
+	}
+	data := strings.Replace(withParams, "HOTFIX", "", 1)
+	if _, err := Parse([]byte(strings.Replace(data, "checks: [quick]}", "checks: [quick], hotfix: {attest: [a]}}", 1))); err == nil || !strings.Contains(err.Error(), "to have an environment") {
+		t.Errorf("err = %v", err)
 	}
 }

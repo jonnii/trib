@@ -201,10 +201,10 @@ func TestWorkersKeepToTheirLimits(t *testing.T) {
 func TestWhatSomebodyWaitsForGoesFirst(t *testing.T) {
 	p := newPool(Repo{}, testPassword, &bytes.Buffer{})
 	w := &poolWorker{Name: "w", Take: map[string]int{Other: 1}, Most: 1, running: map[string]int{}}
-	for _, job := range []Job{{Check: "search", Aside: true}, {Check: "soak", Rank: 1}, {Check: "land"}, {Check: "land too"}} {
+	for _, job := range []Job{{Check: "search", Aside: true}, {Check: "soak", Rank: 1}, {Check: "land"}, {Check: "land too"}, {Check: "hotfix", Urgent: true}} {
 		p.put(&task{job: job, ctx: context.Background()})
 	}
-	for _, want := range []CheckName{"land", "land too", "soak", "search"} {
+	for _, want := range []CheckName{"hotfix", "land", "land too", "soak", "search"} {
 		asks := make(chan attemptID, 1)
 		w.asks = asks
 		p.offer(w)

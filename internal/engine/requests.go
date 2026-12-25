@@ -164,6 +164,7 @@ type submission struct {
 	Branch, Target git.BranchName
 	Title          string
 	Warn           bool // about conflicts, before handing it over
+	Anew           bool // even if it is in line, because the trailers are new
 }
 
 // submit returns the tip to watch, which includes the request commit
@@ -207,7 +208,7 @@ func (t *Trib) submit(ctx context.Context, s submission, trailers ...string) (st
 	if err != nil {
 		return head, err
 	}
-	if pending && title == "" {
+	if pending && title == "" && !s.Anew {
 		// A legacy trailer can be present locally before its first push.
 		if m.id == head && remote != head {
 			err = t.repo.pushTip(ctx, s.Branch, git.CommitID(head))
