@@ -139,7 +139,7 @@ func (t *Trib) conflicting(ctx context.Context, target, ref, head, branch string
 	for _, r := range q.Requests {
 		add(r.Branch, r.SHA, string(r.State))
 	}
-	for _, b := range u.unfinishedBranches(nil) {
+	for _, b := range u.pendingBranches(nil) {
 		if b.State == "dormant" {
 			continue
 		}

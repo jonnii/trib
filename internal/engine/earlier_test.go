@@ -366,6 +366,14 @@ func TestQueueScanKeepsItsTipsAcrossFetch(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		branches := u.pendingBranches(nil)
+		if want == next {
+			if len(branches) != 1 || branches[0].Name != "topic" || branches[0].SHA != next {
+				t.Errorf("expected only the new tip, got %v", branches)
+			}
+		} else if len(branches) != 0 {
+			t.Errorf("later work leaked into the earlier scan: %v", branches)
+		}
 		if u.tips["topic"] != want || u.asks[before.requests[0].SHA] == "" {
 			t.Errorf("tips %v, requests %v, want topic at %s with first request", u.tips, u.asks, want)
 		}

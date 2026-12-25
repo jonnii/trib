@@ -307,7 +307,7 @@ func (p *party) arrived(kind string, refs []pushed) {
 
 // start runs git, if it takes git to do that.
 func (p *party) start(cmd *exec.Cmd) error {
-	return skipFetches(func(cmd *exec.Cmd) error {
+	return fixtureTransport(func(cmd *exec.Cmd) error {
 		p.count("git commands")
 		return testGit(cmd)
 	})(cmd)

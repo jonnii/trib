@@ -322,7 +322,6 @@ func (r Repo) emptyCommit(ctx context.Context, head, message string) (string, er
 // Keep a scan together so the queue and its dependency graph use the
 // same tips, even if another fetch completes between the two reads.
 type queueScan struct {
-	physical []tip // branch refs, including the target if it is ahead of head
 	tips     []tip
 	requests []Request
 	stale    []marker
@@ -332,7 +331,7 @@ type queueScan struct {
 // withdraws the request, even if no client was there to clear its ref.
 func (r Repo) scan(target, head string) (queueScan, error) {
 	defer r.lockRefs()()
-	physical, err := r.tips(head)
+	tips, err := r.tips(head)
 	if err != nil {
 		return queueScan{}, err
 	}
@@ -340,7 +339,6 @@ func (r Repo) scan(target, head string) (queueScan, error) {
 	if err != nil {
 		return queueScan{}, err
 	}
-	tips := physical
 	if !isHotfixBranch(target) {
 		tips, err = r.includeEarlier(target, head, tips, markers)
 		if err != nil {
@@ -383,11 +381,15 @@ func (r Repo) scan(target, head string) (queueScan, error) {
 	}
 	slices.SortStableFunc(found, func(a, b Request) int { return a.Time.Compare(b.Time) })
 	return queueScan{
-		physical: physical,
 		tips:     tips,
 		requests: append(hotfixes, found...),
 		stale:    slices.DeleteFunc(markers, func(m marker) bool { return used[m.ref] }),
 	}, nil
+}
+
+func (r Repo) requests(target, head string) ([]Request, error) {
+	scan, err := r.scan(target, head)
+	return scan.requests, err
 }
 
 // Clean up withdrawn or independently merged work. A concurrent resubmission

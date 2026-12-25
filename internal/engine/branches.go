@@ -107,11 +107,11 @@ func (r Repo) tips(head string) ([]tip, error) {
 	return found, nil
 }
 
-// unfinishedBranches lists the work that isn't on head and wasn't handed over, newest first. It
+// pendingBranches lists the work that isn't on head and wasn't handed over, newest first. It
 // leaves out branches that were given up or look forgotten. Those that keep says yes to
 // are active however old they are, unless it is nil.
-func (u *unlanded) unfinishedBranches(keep func(branch string) bool) []Branch {
-	tips := slices.Clone(u.physical)
+func (u *unlanded) pendingBranches(keep func(branch string) bool) []Branch {
+	tips := slices.Clone(u.branchTips)
 	slices.SortStableFunc(tips, func(a, b tip) int { return cmp.Or(b.time.Compare(a.time), cmp.Compare(a.branch, b.branch)) })
 	var found []Branch
 	for _, tip := range tips {
@@ -119,7 +119,7 @@ func (u *unlanded) unfinishedBranches(keep func(branch string) bool) []Branch {
 			break
 		}
 		name, state := tip.branch, branchState(tip.time)
-		if isHotfixBranch(name) {
+		if tip.of != "" || isHotfixBranch(name) {
 			continue
 		}
 		if keep != nil && keep(name) {

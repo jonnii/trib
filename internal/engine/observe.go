@@ -83,6 +83,13 @@ func (t *Trib) startObserving(ctx context.Context, branch string, every time.Dur
 	})
 }
 
+// The ref names and IDs are the change detector. Use the listing itself
+// instead of building the same listing as a cache key for for-each-ref.
+func (o *observer) observedRefs() (string, error) {
+	return o.repo.listRefs(remoteBranchRef(o.branch), "refs/tags/confidence", "refs/tags/env",
+		protocol.Done, protocol.Branches, protocol.RequestPrefix(o.branch))
+}
+
 // look writes down what is new. Watch does that before it acts on something, so that the
 // events come in the right order.
 func (o *observer) look(ctx context.Context, every time.Duration) error {
@@ -102,8 +109,7 @@ func (o *observer) look(ctx context.Context, every time.Duration) error {
 			return err
 		}
 	}
-	refs, err := o.repo.git("for-each-ref", "--format=%(objectname) %(refname)", "refs/remotes/"+remoteName+"/"+o.branch,
-		"refs/tags/confidence", "refs/tags/env", protocol.Done, protocol.Branches, protocol.RequestPrefix(o.branch))
+	refs, err := o.observedRefs()
 	if err != nil || refs == o.looked {
 		return err
 	}
@@ -430,23 +436,14 @@ func queueEvents(was, now *QueueReport, about func(kind EventKind, request Reque
 		}
 	}
 	for _, v := range now.Returned {
-		if verdict(was.Returned, v.Request) == nil {
+		if was.returned(v.Request) == nil {
 			e := about(WorkReturned, v.Request)
 			e.Why, e.Checks, e.Run = v.Why, v.Checks, v.Run
 			events = append(events, e)
 		}
 	}
-	waits := func(r *QueueReport, request RequestID) *Verdict {
-		if v := verdict(r.Held, request); v != nil {
-			return v
-		}
-		if v := verdict(r.Probing, request); v != nil {
-			return v
-		}
-		return verdict(r.Behind, request)
-	}
 	for _, v := range slices.Concat(now.Held, now.Probing, now.Behind) {
-		if o := waits(was, v.Request); o == nil || o.Why != v.Why {
+		if o, _ := was.hold(v.Request); o == nil || o.Why != v.Why {
 			e := about(WorkHeld, v.Request)
 			if e.Why, e.Checks, e.Run = v.Why, v.Checks, v.Run; v.Refused {
 				e.Kind = WorkReturned
@@ -455,7 +452,7 @@ func queueEvents(was, now *QueueReport, about func(kind EventKind, request Reque
 		}
 	}
 	for _, v := range slices.Concat(was.Held, was.Probing, was.Behind) {
-		if waits(now, v.Request) == nil && verdict(now.Returned, v.Request) == nil {
+		if hold, _ := now.hold(v.Request); hold == nil && now.returned(v.Request) == nil {
 			// Work that isn't in line any more has other events.
 			if e := about(WorkReleased, v.Request); e.Branch != "" {
 				events = append(events, e)

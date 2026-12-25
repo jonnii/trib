@@ -2,14 +2,11 @@ package host
 
 import (
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
 	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
-	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -17,33 +14,24 @@ import (
 	"time"
 
 	"github.com/jonnii/trib/internal/engine"
+	"github.com/jonnii/trib/internal/httpx"
 	"github.com/jonnii/trib/internal/server"
 )
 
 //go:embed web
 var web embed.FS
 
-// shortestPassword is the same as for a single project's page.
-const shortestPassword = 20
-
 // Serve runs the host and its page until ctx is cancelled.
 func (h *Host) Serve(ctx context.Context, addr string) error {
-	if h.Password != "" && len(h.Password) < shortestPassword {
-		return fmt.Errorf("%s needs at least %d characters", engine.PasswordVariable, shortestPassword)
-	}
-	name, _, err := net.SplitHostPort(addr)
-	if err != nil {
+	if err := httpx.CheckPassword(h.Password, engine.PasswordVariable); err != nil {
 		return err
 	}
-	if h.Password == "" && !engine.Loopback(name) {
-		return fmt.Errorf("%q can be reached from other machines, so set %s or use 127.0.0.1", addr, engine.PasswordVariable)
-	}
-	listener, err := net.Listen("tcp", addr)
+	listener, err := httpx.Listen(addr, h.Password, engine.PasswordVariable)
 	if err != nil {
 		return err
 	}
 	// Workers keep requests open for as long as a check takes, so only the start has a limit.
-	srv := &http.Server{Handler: h.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 16 << 10}
+	srv := &http.Server{Handler: h.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: httpx.IdleTimeout, MaxHeaderBytes: httpx.MaxHeaderBytes}
 	stopped := make(chan struct{})
 	ctx, stop := context.WithCancel(ctx)
 	go func() {
@@ -149,7 +137,7 @@ func (h *Host) Handler() http.Handler {
 	// The browser adds the password by itself, so another site could send something along.
 	sameSite := http.NewCrossOriginProtection().Handler(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if name, _, err := net.SplitHostPort(r.Host); h.Password == "" && !engine.Loopback(r.Host) && (err != nil || !engine.Loopback(name)) {
+		if h.Password == "" && !httpx.LoopbackHost(r.Host) {
 			// Another site can point its own name at this machine.
 			http.Error(w, "unknown host", http.StatusForbidden)
 			return
@@ -158,25 +146,15 @@ func (h *Host) Handler() http.Handler {
 			open.ServeHTTP(w, r)
 			return
 		}
-		if _, given, _ := r.BasicAuth(); h.Password != "" && !same(given, h.Password) {
-			w.Header().Set("WWW-Authenticate", `Basic realm="trib", charset="UTF-8"`)
-			http.Error(w, "wrong or missing password", http.StatusUnauthorized)
+		if _, given, _ := r.BasicAuth(); h.Password != "" && !httpx.SameSecret(given, h.Password) {
+			httpx.RequirePassword(w)
 			return
 		}
 		if !strings.HasPrefix(r.URL.Path, "/p/") { // those say it themselves
-			head := w.Header()
-			head.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-			head.Set("X-Content-Type-Options", "nosniff")
-			head.Set("Referrer-Policy", "no-referrer")
-			head.Set("Cache-Control", "no-store")
+			httpx.PageHeaders(w.Header(), "'self'")
 		}
 		sameSite.ServeHTTP(w, r)
 	})
-}
-
-func same(a, b string) bool {
-	x, y := sha256.Sum256([]byte(a)), sha256.Sum256([]byte(b))
-	return subtle.ConstantTimeCompare(x[:], y[:]) == 1
 }
 
 func (h *Host) runner(name string) *runner {
@@ -201,7 +179,7 @@ func (h *Host) toPage(w http.ResponseWriter, r *http.Request) {
 // nobody without one gets to know which projects there are.
 func (h *Host) toWork(w http.ResponseWriter, r *http.Request) {
 	run := h.runner(r.PathValue("name"))
-	if _, given, _ := r.BasicAuth(); run == nil || !same(given, h.WorkPassword(r.PathValue("name"))) {
+	if _, given, _ := r.BasicAuth(); run == nil || !httpx.SameSecret(given, h.WorkPassword(r.PathValue("name"))) {
 		http.Error(w, "wrong password", http.StatusUnauthorized)
 		return
 	}

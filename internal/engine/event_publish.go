@@ -64,6 +64,7 @@ func (l *eventLog) preparePublication(ctx context.Context, events []Event, with 
 	if err != nil {
 		return nil, err
 	}
+	pack := reportPack{repo: l.repo}
 	tx := slices.Clone(with)
 	tip := l.tip
 	if len(batch) > 0 {
@@ -77,9 +78,7 @@ func (l *eventLog) preparePublication(ctx context.Context, events []Event, with 
 		if err != nil {
 			return nil, err
 		}
-		if tip, err = l.repo.addReport(ctx, string(data), before...); err != nil {
-			return nil, err
-		}
+		tip = pack.commit(progressSubject, string(data), before...)
 		// It only gets there if nobody else wrote something in the meantime.
 		tx = append(tx, git.RefUpdate{Ref: git.Ref(l.ref), Old: l.tip, New: tip})
 	}
@@ -99,11 +98,12 @@ func (l *eventLog) preparePublication(ctx context.Context, events []Event, with 
 			if err != nil {
 				return nil, err
 			}
-			if reports[ref], err = l.repo.addReport(ctx, string(data)); err != nil {
-				return nil, err
-			}
+			reports[ref] = pack.commit(progressSubject, string(data))
 		}
 		tx = append(tx, git.RefUpdate{Mode: git.Force, Ref: git.Ref(ref), New: reports[ref]})
+	}
+	if err := pack.store(ctx); err != nil {
+		return nil, err
 	}
 	return &publication{tx: tx, tip: tip, batch: batch, now: now}, nil
 }

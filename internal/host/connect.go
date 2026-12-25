@@ -20,6 +20,7 @@ import (
 
 	"github.com/jonnii/trib/adapter"
 	"github.com/jonnii/trib/internal/engine"
+	"github.com/jonnii/trib/internal/httpx"
 )
 
 // Connection is an account whose repositories the host can reach. An adapter set it up.
@@ -39,8 +40,6 @@ const (
 	// early is how long before a login ends the host gets the next one, and tryAgain how long
 	// it waits if that fails.
 	early, tryAgain = 20 * time.Minute, time.Minute
-	// longestHook is how long something from the tool can be.
-	longestHook = 2 << 20
 	// hooksAtOnce is how many of those are looked at at the same time. Anyone can send some.
 	hooksAtOnce = 4
 )
@@ -308,16 +307,10 @@ func (h *Host) hook(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, longestHook))
+	headers, body, err := httpx.ReadWebhook(w, r)
 	if err != nil {
 		http.Error(w, "can't read that", http.StatusRequestEntityTooLarge)
 		return
-	}
-	headers := map[string]string{}
-	for name, values := range r.Header {
-		if name = strings.ToLower(name); name != "authorization" && name != "cookie" {
-			headers[name] = values[0]
-		}
 	}
 	var a adapter.WhichAnswer
 	if err := h.ask(r.Context(), adapter.WhichRequest{Version: adapter.Version, Ask: "which", Kept: c.Kept, Headers: headers, Body: body}, &a); err != nil {

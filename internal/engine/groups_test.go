@@ -65,11 +65,10 @@ func grouping(t *testing.T, settings string, files ...string) (a, b *fixture, g 
 		t.Fatal(err)
 	}
 	g = &groups{lander: &lander{Trib: b.Trib, branch: "main"}, most: 4}
-	scan, err := b.repo.scan("main", b.git("rev-parse", "origin/main"))
+	waiting, err := b.repo.requests("main", b.git("rev-parse", "origin/main"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	waiting = scan.requests
 	if len(waiting) != len(files) {
 		t.Fatalf("found %d requests, want %d", len(waiting), len(files))
 	}

@@ -258,11 +258,11 @@ func (w *world) open(clients []*client) string {
 	if rep.Quarantine.open() {
 		return "a quarantine is open"
 	}
-	scan, err := p.repo.scan("main", head)
+	requests, err := p.repo.requests("main", head)
 	if err != nil {
 		return err.Error()
 	}
-	for _, q := range scan.requests {
+	for _, q := range requests {
 		if verdict(rep.Returned, q.id()) == nil {
 			return fmt.Sprintf("%s from %s is still in line", short(q.SHA), q.Branch)
 		}

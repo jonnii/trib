@@ -118,11 +118,6 @@ func (u *unlanded) passBy(rep *QueueReport, requests []Request) {
 	}
 }
 
-// failed says whether work was handed back, or will be unless its environment is at fault.
-func (rep *QueueReport) failed(q Request) bool {
-	return verdict(rep.Returned, q.id()) != nil || verdict(rep.Probing, q.id()) != nil
-}
-
 func (p *Pulls) has(branch string) bool {
 	if p == nil {
 		return false
@@ -149,7 +144,7 @@ func (r Repo) staysInLine(target, branch, head, ref string) (stays []marker, err
 		return nil, nil // people approve all of it
 	}
 	for _, m := range markers {
-		if m.branch != branch || m.head == head || m.stack != nil || verdict(rep.Returned, RequestID(m.id)) != nil {
+		if m.branch != branch || m.head == head || m.stack != nil || rep.returned(RequestID(m.id)) != nil {
 			continue
 		}
 		if on, err := r.wentOn(branch, m.head, head, ref); err != nil {
