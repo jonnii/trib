@@ -105,7 +105,7 @@ func (t *Trib) await(ctx context.Context, target, branch, request string, every 
 	progress := newLandProgress(t.out)
 	defer progress.clear()
 	for {
-		if err := t.repo.fetch(ctx, target); err != nil {
+		if err := t.repo.fetchQueue(ctx, target); err != nil {
 			if ctx.Err() == nil {
 				progress.say("can't reach " + remoteName + ", trying again")
 			}
@@ -168,7 +168,7 @@ func (t *Trib) answer(ctx context.Context, target, branch, request string, progr
 	case mine == nil && confirmMissing:
 		// Git can advertise the old target and then omit a request
 		// deleted by the same landing. Confirm with one fresh view.
-		if err := t.repo.fetch(ctx, target); err != nil {
+		if err := t.repo.fetchQueue(ctx, target); err != nil {
 			return false, nil // await retries transport failures
 		}
 		return t.answer(ctx, target, branch, request, progress, false)
