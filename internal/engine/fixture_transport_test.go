@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -25,11 +24,11 @@ func fixtureTransport(run func(*exec.Cmd) error) func(*exec.Cmd) error {
 		here, args := Repo{Dir: cmd.Dir}, cmd.Args[2:]
 		switch cmd.Args[1] {
 		case "fetch":
-			if updates, there, ok := toFetch(here, args); ok && applyFetch(there, here, updates) {
+			if updates, there, ok := toFetch(here, args); ok && applyTransfer(there, here, updates) {
 				return nil
 			}
 		case "push":
-			if reports, there, ok := toPush(here, args); ok && again(here, "push") && applyTransfer(here, there, reports) {
+			if reports, there, ok := toPush(here, args); ok && applyTransfer(here, there, reports) {
 				return nil
 			}
 		}
@@ -37,15 +36,15 @@ func fixtureTransport(run func(*exec.Cmd) error) func(*exec.Cmd) error {
 	}
 }
 
-// Reports are most of what trib pushes and fetches, and git starts about eight programs
-// for each. So the first time a test pushes one, or fetches some, it is with git, and after
-// that they are copied, as long as nothing else has to come along.
-
-var hadReports sync.Map
-
-func again(r Repo, command string) bool {
-	_, before := hadReports.LoadOrStore(command+" "+r.Dir, true)
-	return before
+// Exercise the real Git transport in publication tests. Only plain local
+// paths qualify for the fixture shortcut, so use Git's file protocol here.
+func gitTransferMachines(t *testing.T) (*fixture, *fixture) {
+	t.Helper()
+	a, b := twoMachines(t)
+	for _, f := range []*fixture{a, b} {
+		f.git("remote", "set-url", "origin", "file://"+f.git("remote", "get-url", "origin"))
+	}
+	return a, b
 }
 
 // toPush returns the reports that a push brings to the remote, by ref, if that is all.
@@ -187,20 +186,6 @@ func fixtureOrigin(config string) string {
 	return ""
 }
 
-// A fetch can update private mirrors of commits we just pushed without
-// transferring objects. Reports may also need their objects copied.
-func applyFetch(from, to Repo, updates map[string]string) bool {
-	for ref := range updates {
-		if isReport(ref) {
-			if !again(to, "fetch") {
-				return false
-			}
-			break
-		}
-	}
-	return applyTransfer(from, to, updates)
-}
-
 // Plan the whole fetch before changing any refs. Leave pruning, unknown
 // commits and changes to Git's own remote-tracking branches to Git.
 func toFetch(r Repo, args []string) (updates map[string]string, remote Repo, ok bool) {
@@ -310,7 +295,7 @@ func TestFixtureFetchMirrorsOnlyKnownCommits(t *testing.T) {
 		t.Fatal("another clone needs a real fetch")
 	}
 	updates, remote, ok := toFetch(a.repo, args)
-	if !ok || updates[protocol.Branches+"topic"] != head || updates[ref] != request || !applyFetch(remote, a.repo, updates) {
+	if !ok || updates[protocol.Branches+"topic"] != head || updates[ref] != request || !applyTransfer(remote, a.repo, updates) {
 		t.Fatalf("local fetch: %v, %v", updates, ok)
 	}
 	if a.git("rev-parse", ref) != request || a.git("rev-parse", protocol.Branches+"topic") != head {
