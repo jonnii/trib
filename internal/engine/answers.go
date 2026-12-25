@@ -121,12 +121,15 @@ func (r Repo) about(args []string) (about string, ok bool) {
 				under = append(under, arg)
 			}
 		}
-		refs, ok := r.refs()
-		if !ok || len(under) == 0 {
+		if len(under) == 0 {
+			return "", false
+		}
+		refs, ok := r.refList(under...)
+		if !ok {
 			return "", false
 		}
 		shallow, ok := r.shared("shallow")
-		return asked + refs.List(under...) + shallow, ok
+		return asked + refs + shallow, ok
 	case "cat-file":
 		if len(args) != 2 || args[0] != "blob" {
 			return "", false
@@ -299,10 +302,21 @@ func branchAt(r git.RefSnapshot, id string) bool {
 	return false
 }
 
+func (r Repo) refList(under ...string) (string, bool) {
+	if r.view != nil {
+		return r.view.List(under...), true
+	}
+	dirs, ok := r.gitDirs()
+	if !ok {
+		return "", false
+	}
+	return dirs.ListRefs(under...)
+}
+
 // listRefs also supports repositories with other storage formats.
 func (r Repo) listRefs(under ...string) (string, error) {
-	if all, ok := r.refs(); ok {
-		return all.List(under...), nil
+	if list, ok := r.refList(under...); ok {
+		return list, nil
 	}
 	out, err := r.run(append([]string{"for-each-ref", "--format=%(objectname) %(refname)"}, under...)...)
 	if out != "" {
