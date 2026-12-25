@@ -208,20 +208,20 @@ func copyObject(from, to Repo, id string) bool {
 		return false
 	}
 	name := filepath.Join("objects", id[:2], id[2:])
-	at := filepath.Join(target[1], name)
+	at := filepath.Join(target.Common, name)
 	if _, err := os.Stat(at); err == nil {
 		return true
 	}
 	// Another name for the same file will do, since objects never change.
 	os.MkdirAll(filepath.Dir(at), 0o755)
-	err := os.Link(filepath.Join(source[1], name), at)
+	err := os.Link(filepath.Join(source.Common, name), at)
 	return err == nil || errors.Is(err, os.ErrExist)
 }
 
 // setRef takes the lock that git does.
 func setRef(r Repo, ref, id string) bool {
 	dirs, _ := r.gitDirs()
-	at := filepath.Join(dirs[1], ref)
+	at := filepath.Join(dirs.Common, ref)
 	os.MkdirAll(filepath.Dir(at), 0o755)
 	lock, err := os.OpenFile(at+".lock", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 	if err != nil {
