@@ -155,12 +155,17 @@ func TestExtentUsesNearestInheritedEvidence(t *testing.T) {
 
 func TestManyBranchesAllShow(t *testing.T) {
 	a, _ := twoMachines(t)
-	a.work("work-0", "file", "")
+	a.work("base", "file", "")
+	var history fixtureHistory
+	parent := "refs/heads/base"
 	refs := []string{"push", "-q", "origin"}
 	for i := range 60 {
-		a.git("commit", "-q", "--allow-empty", "-m", fmt.Sprint("change ", i))
-		refs = append(refs, fmt.Sprintf("%s:refs/heads/work-%d", a.git("rev-parse", "HEAD"), i))
+		ref := fmt.Sprintf("refs/heads/work-%d", i)
+		history.commit(ref, parent, fmt.Sprint("change ", i))
+		refs = append(refs, ref)
+		parent = ref
 	}
+	history.store(a)
 	a.git(refs...)
 	if found := a.queued().Branches; len(found) != 60 {
 		t.Errorf("found %d branches, want 60", len(found))
