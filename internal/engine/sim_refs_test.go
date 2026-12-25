@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// A simulated watcher has a private clone with fixed config and no hooks.
+// Simulated watcher clones and their bare origin have fixed config and no hooks.
 // Keep Git running for its lifetime, with one transaction per original
 // command. Faults still apply before each command in party.run.
 type simRefWriter struct {
@@ -19,12 +19,12 @@ type simRefWriter struct {
 	out *bufio.Reader
 }
 
-func (w *simRefWriter) update(p *party, original *exec.Cmd, input string) error {
+func (w *simRefWriter) update(p *party, dir string, env []string, input string) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.cmd == nil {
 		cmd := exec.Command("git", "update-ref", "--stdin")
-		cmd.Dir, cmd.Env = original.Dir, original.Env
+		cmd.Dir, cmd.Env = dir, env
 		in, err := cmd.StdinPipe()
 		if err != nil {
 			return err
@@ -79,9 +79,8 @@ func (w *simRefWriter) close() {
 func TestSimulationRefTransactions(t *testing.T) {
 	_, f, p := simulationClones(t)
 	defer p.refs.close()
-	cmd := &exec.Cmd{Dir: f.repo.Dir}
 	head := f.git("rev-parse", "HEAD")
-	write := func(input string) error { return p.refs.update(p, cmd, input) }
+	write := func(input string) error { return p.refs.update(p, f.repo.Dir, nil, input) }
 	create := "create refs/trib/a " + head + "\n"
 	if err := write(create); err != nil {
 		t.Fatal(err)
