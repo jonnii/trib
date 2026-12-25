@@ -65,3 +65,9 @@ test("a hotfix that is being checked would start over, and the offer says so", (
   assert.deepEqual(checked("checking").from.map(f => f.name), ["main"]);
   assert.equal(checked("returned").caution, "");
 });
+
+test("checks that the rules let run later aren't called skipped", () => {
+  const later = more => offers(report({ hotfix: { fixes: [fix({ skipped: undefined, later: ["soak"], ...more })] } }))[0].from[0].note;
+  assert.match(later(), /landed before soak$/);
+  assert.match(later({ checks: [{ name: "soak", state: "passed" }] }), /landed before soak, which passed since/);
+});

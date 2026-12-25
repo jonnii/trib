@@ -17,7 +17,7 @@ import { view } from "../view.js";
 import { needs, piecesOf } from "../work.js";
 import { el } from "../words.js";
 import { places, view as workers } from "../workers.js";
-import { ago, busy, diff, events as happened, manifest, marks, pool, pooled, snapshot, states, toReview } from "./samples.js";
+import { answered, ago, busy, diff, events as happened, manifest, marks, pool, pooled, snapshot, states, toReview } from "./samples.js";
 
 const text = async path => (await fetch(path)).text();
 const [css, html] = await Promise.all([text("../page.css"), text("../index.html")]);
@@ -186,6 +186,7 @@ const components = [
       ["No workers", () => listed(workers(pooled({ wanted: undefined, workers: [] })))]] },
     { name: "Promotion review", about: "What a promotion would change, and the last question before it happens.", code: "promote.js view", examples: [
       ["To decide", review(quiet)], ["Asking once more", review(quiet, {}, "sure")], ["With the diff", review(quiet, {}, "diff")], ["It can’t be promoted", review(quiet, { refused: "0001 didn’t pass soak", changes: [] })],
+      ["A hotfix, with what its maker answered", async () => { const d = states.hotfixReady(), [f] = d.stages.at(-1).environment.hotfix.fixes; return review(() => d, { verification: "hotfix", ...answered(f) })(); }],
       ["Going back", review(quiet, { back: true, look: [] })], ["Loading failed", async () => { answers["manifest.json"] = null; await new Promise(done => openPromotion("production", null, done)); return listed(promotion(quiet())); }]] },
     { name: "How long things took", about: "Bars, with the longest at full width.", code: "parts.js times", examples: [["", () => place("div", "times", ...times(states.times()).filter(Boolean))]] },
   ]],

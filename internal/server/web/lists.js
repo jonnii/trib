@@ -43,6 +43,15 @@ function brief(p) {
   return "";
 }
 
+// runLink opens a landing run among the events. Older versions of trib don't say which it was.
+export function runLink(run, from) {
+  const b = el("button", "fold", "See this run of the checks");
+  b.type = "button";
+  b.dataset.show = `run ${run}`;
+  b.dataset.key = `run ${run} of ${from}`;
+  return b;
+}
+
 function progress(p) {
   if (p.state === "closed") return p.handed ? "handed over, but doesn’t land" : "its branch is still there";
   if (p.handed) return { back: `handed back ${age(since(p.at))} ago`, held: `held for ${age(since(p.at))}`, checking: p.failed ? `failed ${age(since(p.at))} ago` : `being checked for ${length(Math.max(1, Math.floor(since(p.at))))}`,
@@ -73,6 +82,7 @@ function line(p, here) {
     p.first?.why ? el("p", "why", `Put first: ${p.first.why}`) : null,
     p.folders?.length ? el("p", "detail", `changes ${p.lines ? `${plural(p.lines, "line")} in ` : ""}${p.folders.map(folderName).join(", ")}`) : null,
     p.ring ? el("p", "detail", checksText(p)) : null,
+    p.run ? runLink(p.run, p.name) : null,
     p.evidence ? el("p", "detail", "Evidence for this tip · ", p.passed.map(name => `${name} @ ${short(p.evidence[name])}`).join(", ")) : null,
     p.unproven?.length ? el("p", "detail", `No matching evidence · ${p.unproven.join(", ")}`) : null,
     p.on ? el("p", "detail", `Builds on ${p.on}${p.onSource ? ` (${p.onSource})` : ""}`) : null,
