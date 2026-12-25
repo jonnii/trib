@@ -82,7 +82,7 @@ func TestThePageIsAskedOnceItSaysSo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &promoter{page: newPageLink(asks)}
+	p := &promoter{Trib: &Trib{page: newPageLink(asks)}}
 	collect := func(want int) {
 		t.Helper()
 		if p.collect(context.Background(), nil); asked != want {

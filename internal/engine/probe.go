@@ -99,7 +99,8 @@ func (l *lander) suspectEnvironment(ctx context.Context, head string, failed []p
 
 func (l *lander) startProbe(ctx context.Context, p *probe) *probe {
 	p.why = makingSure
-	return l.beside(ctx, p, func(ctx context.Context, side *Trib) { l.look(ctx, side, p) })
+	side := l.independentChecks(apart(l.backend))
+	return l.beside(ctx, p, func(ctx context.Context) { l.look(ctx, side, p) })
 }
 
 // look runs the check where it passed before. Whoever made the work waits for only that, so
@@ -144,10 +145,10 @@ func (l *lander) tryAgain(ctx context.Context, a *attempt, tip string, checks []
 	}
 	first := names(f.checks)
 	p := &probe{commit: a.head, why: tryingAgain, second: &secondTry{}}
-	history := l.history.forGroup()
-	return l.beside(ctx, p, func(ctx context.Context, side *Trib) {
-		side.history, side.clean, side.inputs, side.grace = history, l.clean, l.inputs, l.grace
-		p.second.trib = side
+	side := l.parallelChecks(apart(l.backend))
+	side.grace = l.grace
+	p.second.trib = side
+	return l.beside(ctx, p, func(ctx context.Context) {
 		var again *failure
 		p.err = l.insist(ctx, p, func() (err error) {
 			_, again, err = side.confirm(ctx, tip, checks, f, nil)
@@ -181,9 +182,7 @@ func (l *lander) takeIn() {
 	l.learned = nil
 }
 
-func (l *lander) beside(ctx context.Context, p *probe, find func(context.Context, *Trib)) *probe {
-	side := newTrib(l.repo, apart(l.backend), l.out) // so that landing doesn't wait for it
-	side.live, side.limits = l.live, l.limits
+func (l *lander) beside(ctx context.Context, p *probe, find func(context.Context)) *probe {
 	whole := l.lasting(ctx) // the turn that starts a probe is over long before that is
 	ctx, p.cancel = context.WithCancel(whole)
 	p.done = make(chan struct{})
@@ -192,7 +191,7 @@ func (l *lander) beside(ctx context.Context, p *probe, find func(context.Context
 		defer l.probed.ring()
 		defer close(p.done)
 		defer p.cancel()
-		find(ctx, side)
+		find(ctx)
 		p.stopped = whole.Err() != nil
 	})
 	return p

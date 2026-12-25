@@ -44,8 +44,7 @@ func (t *Trib) checkClean(ctx context.Context, p *plan) {
 	}
 	fmt.Fprintf(t.out, "%s: checking %s again from nothing\n", p.stage.Name, short(p.target))
 	backend := apart(t.backend)
-	side := newTrib(t.repo, backend, t.out)
-	side.live = t.live
+	side := t.independentChecks(backend)
 	t.searches.wg.Go(func() {
 		defer finish()
 		result := CleanCheck{Commit: p.target, Passed: last.Passed}
