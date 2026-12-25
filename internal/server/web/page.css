@@ -101,6 +101,8 @@ a { color: var(--link); }
 .offer .title { font-size: var(--text); font-weight: 500; }
 .offer .go { min-width: 9.5rem; justify-content: center; white-space: nowrap; }
 @media (max-width: 480px) { .offer .go { min-width: 0; } .offer h2 .detail { display: none; } }
+#offers { container-type: inline-size; }
+@container (max-width: 29rem) { .offer h2 .detail { display: none; } }
 
 #asks { margin-top: var(--far); }
 h2 { font-size: var(--head); line-height: 1.35; }
@@ -117,7 +119,7 @@ h2 { font-size: var(--head); line-height: 1.35; }
 .next h3 { font-size: var(--body); font-weight: 600; }
 .next .why { margin-top: var(--near); }
 .next .go { justify-content: center; }
-@container (min-width: 34rem) { .next { grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: .75rem 1rem; } }
+@container (min-width: 27rem) { .next { grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: .75rem 1rem; } }
 #asks > .fold { margin-left: var(--indent); }
 
 /* All work: a dot for each piece, over buttons for each stretch of the river. */
@@ -140,8 +142,11 @@ h2 { font-size: var(--head); line-height: 1.35; }
 .band[aria-pressed=true] { background: var(--picked); }
 .band > * { flex: none; max-width: 7.875rem; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .band b { font-size: var(--text); }
+.band.batches { position: relative; }
+.band.batches b { white-space: normal; text-wrap: balance; }
+.band.batches > .detail { position: absolute; transform: translateY(-50%); }
 .band.bad b { color: var(--bad); }
-.band .places { max-width: none; margin-block: var(--near); }
+.band .places { margin-block: var(--near); }
 /* The branch and its stages, like git log with its tags. */
 #bands:not(:empty) + #log { margin-top: var(--far); }
 #log { position: relative; }
@@ -183,7 +188,7 @@ h2 { font-size: var(--head); line-height: 1.35; }
 #tools { float: right; position: relative; z-index: 1; display: flex; gap: var(--around); margin: -.625rem 0 var(--near) var(--around); }
 #close { min-height: 44px; }
 #find { display: block; width: 100%; margin-top: var(--far); }
-#find, #by { min-height: var(--press-height); padding: 0 .75rem; border: 1px solid var(--edge); border-radius: var(--round); background: var(--ground); color: inherit; font: inherit; }
+#find, #by { height: var(--press-height); padding: 0 .75rem; border: 1px solid var(--edge); border-radius: var(--round); background: var(--ground); color: inherit; font: inherit; }
 #by { padding: 0 .5rem; font-size: var(--small); }
 #find::placeholder { color: var(--quiet); opacity: 1; }
 .part { padding: var(--apart) 0 var(--near); font-size: var(--text); font-weight: 600; }
@@ -262,7 +267,7 @@ html:not(.raised) #happened .part { display: none; }
 
 @media (min-width: 900px) {
   html, .raised { scroll-padding: 1rem 0; }
-  body, .raised body { max-width: 74rem; padding: 1.5rem 2rem 4rem; }
+  body, .raised body { max-width: none; padding: 1.5rem 2rem 4rem; }
   #flow { margin-top: 0; }
   #work { display: grid; grid-template: "flow offers" auto "flow asks" auto "flow find" auto "flow pane" auto "flow events" 1fr / 27rem minmax(0, 1fr); gap: 0 var(--far); margin-top: var(--apart); }
   #flow { grid-area: flow; align-self: start; position: sticky; }
@@ -277,6 +282,12 @@ html:not(.raised) #happened .part { display: none; }
   #happened, .raised #happened { overflow: visible; }
   #raise { display: none; }
   .band > * { max-width: 9rem; }
+}
+/* With room for a third column the events are in it, beside what is picked and not below that. */
+@media (min-width: 84rem) {
+  #work { grid-template: "flow offers events" auto "flow asks events" auto "flow find events" auto "flow pane events" 1fr / clamp(27rem, 25vw, 34rem) minmax(0, 4fr) minmax(0, 3fr); }
+  #events, .raised #events { align-self: start; margin-top: var(--beside); }
+  .picked #pane { max-height: none; overflow: visible; }
 }
 /* The branch, with what happened on it: a line for each commit, with its stages in it. */
 #river { position: relative; --side: var(--indent); }
@@ -392,12 +403,21 @@ body { font-variant-numeric: tabular-nums; }
   html:not(.raised) #happened .none { padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 
-/* A place for each check that a worker can run at once, hatched like the lines of the branch. */
-.places { display: flex; flex-wrap: wrap; gap: var(--near) var(--beside); }
-.worker { display: flex; gap: 3px; }
+/* A place for each check that a worker can run at once, hatched like the lines of the branch. It
+   fills up from below until the check has run for as long as it usually does. */
+.places { --place: 14px; --gap: 3px; display: flex; flex-wrap: wrap; gap: 4px var(--beside); }
+.band .places { max-width: 7.875rem; overflow: visible; white-space: normal; }
+.worker { display: flex; flex-wrap: wrap; gap: 4px var(--gap); }
 .line > .place { margin-left: 2.5px; align-self: center; }
-.place { flex: none; width: 14px; height: 14px; border: 1.5px solid var(--bed); border-radius: 4px; }
-.place.busy { --c: var(--water); border-color: var(--c); background: repeating-linear-gradient(135deg, var(--c) 0 2px, var(--ground) 2px 4.25px); }
+.place { flex: none; width: var(--place, 14px); height: var(--place, 14px); border: 1.5px solid var(--bed); border-radius: calc(var(--place, 14px) * .28); }
+.place.busy { --c: var(--water); border-color: var(--c); background: linear-gradient(var(--ground) calc(100% - var(--part, 100%)), transparent 0), repeating-linear-gradient(135deg, var(--c) 0 2px, var(--ground) 2px 4.25px); }
+.line.slow > .time { font-weight: 600; color: var(--ink); }
+/* Many workers, a line for each. */
+.crew > li { display: grid; grid-template-columns: 4.5rem auto minmax(0, 1fr); column-gap: var(--beside); align-items: baseline; padding: var(--near) 0; font-size: var(--text); }
+.crew b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+.crew .worker { align-self: center; flex-wrap: nowrap; min-width: calc(4 * 14px + 9px); --gap: 3px; }
+.crew .running { display: flex; flex-wrap: wrap; column-gap: var(--between); }
+.job.slow > .detail { font-weight: 600; color: var(--ink); }
 .trouble.detail, .why.trouble { color: var(--bad); }
 
 /* A stack is one thing in a list: how far it has got as a bar, then each step with its number. */

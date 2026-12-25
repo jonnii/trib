@@ -19,7 +19,8 @@ import (
 const maxTogether = 32
 
 // lander lands work on one branch. It merges everything in line and checks the
-// result once. If that fails, it halves the work until it has found what to hand back.
+// result once. If that fails, it looks for what to hand back with a quick check that failed,
+// or else by trying half of the work, and so on.
 type lander struct {
 	worker *workerReporter
 	// recovered are the checks that passed in the watcher before this one.
@@ -337,7 +338,9 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		fmt.Fprintf(l.out, "%s is broken at %s, trying one at a time\n", l.branch, short(head))
 	case splitBatch:
 		fmt.Fprintf(l.out, "%d together failed, trying fewer\n", len(a.work))
-		if n := len(next.cleared); n > 0 {
+		if n := len(next.cleared); n > 0 && a.narrowed {
+			fmt.Fprintf(l.out, "%d of them go first\n", n)
+		} else if n > 0 {
 			fmt.Fprintf(l.out, "%d of them can't be to blame for %s, so they go first\n", n, strings.Join(names(a.failed), ", "))
 		}
 	case rejectSingle:
@@ -459,9 +462,11 @@ type attempt struct {
 	before []string // the failed checks that fail without the work too
 	// suspects are those that can be to blame, if there was more than one.
 	suspects []Request
-	stopped  *Stop  // set if it isn't about the work at all
-	probe    *probe // finds out whether that is so, unless it is clear
-	later    string // why it has to be tried again, if it wasn't about the work either
+	narrowed bool      // whether the quickest check found those, so the rest passes it
+	unsure   []Request // unless this is set, about which nothing is known yet
+	stopped  *Stop     // set if it isn't about the work at all
+	probe    *probe    // finds out whether that is so, unless it is clear
+	later    string    // why it has to be tried again, if it wasn't about the work either
 }
 
 // A landingPlan pins the base and the tree after each merge. The temporary
@@ -604,7 +609,7 @@ func (l *lander) planLanding(head string, work []Request, a *attempt) (*landingP
 	}
 	for i := range p.checks {
 		c := &p.checks[i]
-		c.alone = len(a.work) == 1
+		c.telling = len(a.work) == 1 || l.groups == nil && pinpoints(*c, p.checks)
 		c.once = len(a.work) > 1 || l.canWait(a)                          // nothing is handed back for that yet
 		c.second = l.canWait(a) && slices.Contains(l.batch.failed, c.key) // it failed among other work
 	}
@@ -689,6 +694,11 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 			if len(a.work) > 1 && len(a.before) == 0 {
 				if a.suspects, err = l.suspects(head, a, batch.trees); err != nil {
 					return nil, err
+				}
+				if l.groups == nil { // they look for it several at a time
+					if err := l.narrow(ctx, a, tip, p.checks); err != nil {
+						return nil, err
+					}
 				}
 			}
 			if l.hotfix == "" && l.report.Stopped == nil && decision.checkEnvironment {

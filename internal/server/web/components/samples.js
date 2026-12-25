@@ -111,6 +111,12 @@ export const pool = more => ({ wanted: 2, waiting: { fast: 1 }, next: [job("vet"
   { name: "worker-7f9c", most: 3, take: { fast: 2, other: 1 }, jobs: [job("test", "fast", "e".repeat(40), 40, { tape: "test" }), job("test", "fast", "f".repeat(40), 31)] },
   { name: "worker-b21d", most: 3, take: { fast: 2, other: 1 }, jobs: [job("soak", "soak", "0001".repeat(10), 74)] }], ...more });
 
+// crew is this many workers, of which every fifth has nothing to do, and one check seems stuck.
+export const crew = n => ({ wanted: n, workers: Array.from({ length: n }, (_, i) => {
+  const jobs = [["test", 400], ["lint", 7], ["vet", 3], ["test", 50], ["test", 22]].map(([check, seconds], k) => job(check, "fast", "f".repeat(40), i ? seconds % 60 + k : seconds));
+  return { name: `worker-${(0x7f9c + i * 4099).toString(16)}`, most: 4 - i % 2, take: { fast: 3, other: 1 }, jobs: i % 5 === 4 ? [] : [jobs[i % 5], ...i % 3 ? [jobs[(i + 2) % 5]] : []] };
+}) });
+
 export const pooled = more => snapshot((d, { queue }) => { queue.worker.pool = pool(more); });
 
 const fix = (d, stage, fixes, more) => {
@@ -124,6 +130,21 @@ const fix = (d, stage, fixes, more) => {
 export const states = {
   healthy: () => snapshot(),
   busy: () => busy(),
+  fourWorkers: () => busy((d, { queue }) => { queue.worker.pool = pool(crew(4)); }),
+  manyWorkers: () => busy((d, { queue }) => { queue.worker.pool = pool(crew(16)); }),
+  hugeCrew: () => busy((d, { queue }) => { queue.worker.pool = pool(crew(80)); }),
+  batches: () => snapshot((d, { queue: q }) => {
+    q.requests = [
+      request("cart/total", "Round totals in the cart", "sam", "checking", { run: "land", since: minutes(12) }),
+      request("stock/api", "Read stock from the new API", "lee", "checking", { run: "stock", among: 2, since: minutes(4) }),
+      request("search/index", "Index products by name", "ann", "checking", { run: "search", among: 1 }),
+      request("stock/count", "Count items in the basket", "lee", "checking", { run: "stock", among: 2, since: minutes(4) }),
+      request("mail/queue", "Send receipts from a queue", "kim", "checking", { run: "mail", among: 1, ahead: 1, on: "cart/total", since: ago(16) }),
+      request("mail/plain", "Send plain text receipts", "kim", "waiting", { on: "mail/queue" })];
+    q.worker.checks = [...all(["format", "vet"]), running("test", 60)];
+    q.worker.pool = pool();
+    d.batchChecks = { stock: [...all(["format"]), running("test", 30)], search: [...all(["format", "vet"]), running("test", 20)], mail: [running("format", 6)] };
+  }),
   slow: () => busy(d => { d.dials = dials({ wait: { value: 1053, off: true, since: minutes(42), why: "The last 6 runs landed at most 3 pieces each, while up to 16 waited." } }); }),
   outage: () => busy(d => {
     d.dials = dials({ landing: { value: 187200, off: true, since: minutes(3120), why: "trib keeps trying the same work and stops each time, 28 times so far. It says “context canceled”." },
@@ -142,8 +163,10 @@ export const states = {
     Object.assign(soak, { state: "checking", target: at(2), checks: all(["soak"], "waiting") });
     queue.requests = [request("cart/total", "Round totals in the cart", "sam", "checking"), request("mail/queue", "Send mail from a queue", "kim", "waiting")];
   }),
-  broken: () => snapshot((d, { fast, at }) => {
-    back(fast, 3, at(3));
+  broken: () => snapshot((d, { fast, soak, staging, production, at }) => {
+    for (const stage of [fast, soak, staging]) back(stage, 3, at(3));
+    Object.assign(staging.environment, { running: at(3), behind: 3 });
+    Object.assign(production.environment, { ready: at(3), newer: 2 });
     failing(fast, at(0), "test");
     fast.outages = [{ commit: at(0), checks: ["test"], began: minutes(5) }];
     fast.searches = [{ check: "test", among: 3 }];
@@ -192,6 +215,9 @@ export const states = {
   nothingReady: () => snapshot((d, { soak, production, at }) => { back(soak, 5, at(5)); checking(soak, at(0), running("soak", 74)); Object.assign(production.environment, { ready: "", newer: 0 }); }),
   deploying: () => snapshot((d, { production, at }) => { production.environment.promotions.unshift({ commit: at(0), from: at(5), by: "ann on the page", time: ago(42), accepted: ago(40), started: true, state: "deploying" }); }),
   deployFailed: () => snapshot((d, { production, at }) => { production.environment.promotions.unshift({ commit: at(0), from: at(5), by: "ann on the page", time: minutes(8), accepted: minutes(8), started: true, ended: minutes(6), state: "failed", why: "the new version never answered" }); }),
+  flaky: () => busy(d => {
+    d.stages[0].flaky = [70, 300, 2000].map((n, i) => ({ check: "test", by: i ? "commit" : "land", branch: i ? "" : "cart/total", commit: d.commits[i].sha, time: minutes(n), failed: 1, output: i ? "" : "--- FAIL: TestCartKeepsItsPrices (5.01s)\n    cart_test.go:88: timed out waiting until the cart is saved" }));
+  }),
   times: () => snapshot((d, { fast, at, queue }) => {
     fast.outages = [{ commit: at(2), culprit: at(3), checks: ["test"], began: minutes(400), ended: minutes(380), fixed: at(1), why: "the cache kept old prices" }];
     fast.flaky = [{ check: "test", by: "land", branch: "cart/total", commit: at(1), time: minutes(70) }, { check: "test", by: "commit", commit: at(4), time: minutes(300) }];
@@ -242,10 +268,12 @@ export const events = {
 export function manifest(data, more) {
   const proof = (test = "commit") => [...checks.slice(0, 2).map(name => ({ name, by: "commit" })), { name: "test", by: test }];
   const change = (c, i) => ({ ...c, made: i ? [c.author] : [c.author, "an agent"], files: ["checkout/basket.go", "checkout/basket_test.go"].slice(i % 2), added: 40 - 9 * i, cut: 6 * i, proof: i === 2 ? [...proof(), { name: "opens", by: "none" }] : proof(i ? "land" : "commit") });
-  const changes = data.commits.slice(0, 4).map(change), to = data.commits[0];
+  const ready = data.stages.find(s => s.name === "production").environment.ready;
+  const start = Math.max(0, data.commits.findIndex(c => c.sha === ready));
+  const changes = data.commits.slice(start, 5).map(change), to = data.commits[start];
   return { version: 1, stage: "production", after: "staging", from: data.commits[5].sha, to, changes, files: 7, added: 106, cut: 36, verification: "verified",
     proof: [...proof("land"), { name: "soak", by: "run" }, { name: "opens", by: "run" }], look: ["deploy/Dockerfile changed, which says how this is deployed", "1 change has a check that nothing says passed"],
-    choices: [{ ...to, verification: "verified" }, { ...data.commits[1], verification: "verified" }], ...more };
+    choices: [{ ...to, verification: "verified" }, { ...data.commits[start + 1], verification: "verified" }], ...more };
 }
 
 // released is what went to production: a hotfix and its way back, a failed try, and routine ones.

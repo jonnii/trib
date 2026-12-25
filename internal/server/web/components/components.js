@@ -26,7 +26,7 @@ import { needs, piecesOf } from "../work.js";
 import { el } from "../words.js";
 import { places, view as workers } from "../workers.js";
 import { faultsOf, report, styleFaults } from "./design.js";
-import { answered, ago, busy, diff, events as happened, manifest, marks, landedBefore, missed, pool, pooled, released, snapshot, states, toReview } from "./samples.js";
+import { answered, ago, busy, crew, diff, events as happened, manifest, marks, landedBefore, missed, pool, pooled, released, snapshot, states, toReview } from "./samples.js";
 
 const text = async path => (await fetch(path)).text();
 const [css, html] = await Promise.all([text("../page.css"), text("../index.html")]);
@@ -156,7 +156,7 @@ const components = [
     { name: "Gaps", about: "The closer two things are, the more they belong together.", examples: [["", gaps]] },
     { name: "Corners", about: "Boxes, buttons, fields and labels share one.", code: "--round", examples: [["", () => { const node = el("div", ""); Object.assign(node.style, { width: "8rem", height: "4rem", background: "var(--shoal)", borderRadius: "var(--round)" }); return node; }]] },
     { name: "Buttons", about: "Only a promotion is a filled button, so that it stands out. Everything else is a quiet one or a link.", code: ".go .fold", examples: [
-      ["Promotion", () => button("go", "Promote main")],
+      ["Promotion", () => button("go", "Promote 00010001")],
       ["Quiet", () => place("section", "asks", button("go", "See why"))],
       ["Link", () => button("fold", "Other versions")],
       ["Link that can’t be used", () => button("fold", "Following pay/wallet · No recent activity", { disabled: true })]] },
@@ -202,33 +202,34 @@ const components = [
     { name: "Dials", about: "Whether work goes through as it should. The bar is the normal range, and the dot is how it is now.", code: "dials.js, parts/dials.js", examples: [
       ["All in range", measured(states.healthy)], ["Work waits long", measured(states.slow)], ["Nothing lands", measured(states.outage)], ["Nothing happened lately", measured(states.idle)], ["A new project, where nothing is usual yet", measured(states.young)]] },
     { name: "Behind a dial", about: "What somebody gets who picks one: how it was before, and what it comes from.", code: "behind.js, history.js, parts/chart.js", examples: [
-      ["Waiting for a landing", deep("landing", states.broken)], ["Time to land", deep("wait")], ["Checks take", deep("checks")], ["Landed on the first try", deep("first")], ["Newest version", deep("ready", states.stageFailed)],
+      ["Waiting for a landing", deep("landing", states.broken)], ["Time to land", deep("wait")], ["Checks take", deep("checks")], ["Landed on the first try", deep("first")], ["What is flaky", deep("first", states.flaky)], ["Newest version", deep("ready", states.stageFailed)],
       ["A new project", deep("wait", states.young, () => ({ landings: landedBefore().landings.slice(-1), checks: ["test"], failed: [] }))], ["Nothing landed yet", deep("checks", states.idle, () => ({ landings: [], checks: ["test"], failed: [] }))], ["It can’t be had", deep("wait", states.healthy, () => null)]] },
     { name: "Promote", about: "What can go to an environment now, or why nothing can. It is always there.", code: "parts.js offered, offeredShort", examples: [
-      ["Ready", offer(states.healthy)], ["A hotfix and main are ready", offer(states.hotfixReady)], ["A promotion would send back a hotfix", offer(states.hotfixChecked)], ["Nothing is ready", offer(states.nothingReady)], ["It lacks a hotfix", offer(states.lacks)],
+      ["Ready", offer(states.healthy)], ["An earlier commit passed", offer(states.broken)], ["A hotfix and main are ready", offer(states.hotfixReady)], ["A promotion would send back a hotfix", offer(states.hotfixChecked)], ["Nothing is ready", offer(states.nothingReady)], ["It lacks a hotfix", offer(states.lacks)],
       ["Deploying", offer(states.deploying)], ["Deploying failed", offer(states.deployFailed)],
       ["On a phone, ready", offer(states.hotfixReady, offeredShort)], ["On a phone, nothing is ready", offer(states.nothingReady, offeredShort)], ["On a phone, deploying failed", offer(states.deployFailed, offeredShort)]] },
     { name: "Needs attention", about: "What only a person can move on. The biggest blocker comes first.", code: "parts.js asks, askedShort", examples: [
-      ["A few", attention(states.busy)], ["Many", attention(manyLeft)], ["A hotfix that can’t get into main", attention(states.hotfixStuck)],
+      ["A few", attention(states.busy)], ["Many", attention(manyLeft)], ["A hotfix that can’t get into main", attention(states.hotfixStuck)], ["A flaky check, after all the rest", attention(states.flaky, { open: new Set(["asks"]) })],
       ["On a phone", attention(states.busy, {}, askedShort)], ["On a phone, only one", attention(states.hotfixStuck, {}, askedShort)]] },
   ]],
   ["River", [
     { name: "Dots", about: "A dot is a piece of work. It is hollow until it is handed over, and larger if it changes more. The ring fills up with the checks that passed.", code: "flow.js dot", examples: [["", dots]] },
     { name: "River", about: "All work on its way, over the branch and its stages.", code: "stream.js drawStream", narrow: true, examples: [
-      ["Busy", stream(states.busy)], ["A hotfix goes first, and a check failed", stream(states.urgent)], ["Nothing is on its way", stream(states.healthy)], ["One piece is queued", stream(states.one)], ["Nothing can land", stream(states.stopped)], ["One stretch is picked", stream(states.busy, { view: { show: "line" } })],
+      ["Busy", stream(states.busy)], ["Parallel batches and a batch ahead", stream(states.batches)], ["A hotfix goes first, and a check failed", stream(states.urgent)], ["Nothing is on its way", stream(states.healthy)], ["One piece is queued", stream(states.one)], ["Nothing can land", stream(states.stopped)], ["One stretch is picked", stream(states.busy, { view: { show: "line" } })],
       ["What a search finds stands out", stream(states.busy, { lit: matcher("search") })], ["One person’s work stands out", stream(states.busy, { view: { me: "ann" } })],
       ["Pointing at a dot", stream(states.busy, { tip: "search/box" })]] },
     { name: "Branch and stages", about: "Like git log with its tags. A label shows what a stage has got to, and a dashed one where it is going.", code: "log.js logLine", narrow: true, examples: [
       ["Checking", stream(states.waiting, { upper: false })], ["Deploying", stream(states.deploying, { upper: false })], ["Broken", stream(states.broken, { upper: false })], ["A stage failed", stream(states.stageFailed, { upper: false })],
       ["In quarantine", stream(states.quarantine, { upper: false })], ["Production runs a hotfix", stream(states.hotfix, { upper: false })], ["The hotfix is in main", stream(states.hotfixLanded, { upper: false })],
       ["The hotfix can’t get into main", stream(states.hotfixStuck, { upper: false })], ["A stage is picked", stream(states.healthy, { upper: false, view: { show: "stage production" } })]] },
-    { name: "Workers", about: "A square for each check that can run at once.", code: "workers.js places", examples: [
-      ["Busy", worker(pooled)], ["More than six places", worker(() => pooled({ workers: [{ ...pool().workers[0], most: 16 }], waiting: {} }))],
+    { name: "Workers", about: "A square for each check that can run at once, those of one worker together. It fills up until the check has run for as long as it usually does.", code: "workers.js places", examples: [
+      ["Busy", worker(pooled)], ["Four workers, one is very slow", worker(() => pooled(crew(4)))], ["Sixteen", worker(() => pooled(crew(16)))], ["Sixty, a square for each", worker(() => pooled(crew(60)))], ["More than can be drawn", worker(() => pooled(crew(200)))],
       ["One is starting", worker(() => pooled({ workers: pool().workers.slice(1), waiting: {} }))], ["None", worker(() => pooled({ wanted: undefined, workers: [] }))]] },
   ]],
   ["Lists", [
     { name: "Work", about: "A line for each piece of work. A stack is one thing, with a bar for how far it has got and all its steps.", code: "lists.js listStretch", examples: [
-      ["In progress", stretch("drafts")], ["Queued, with a stack and work that was put first", stretch("line")], ["Handed back, one opened", stretch("back", "stock/api")], ["To approve", stretch("review")], ["A hotfix goes first", stretch("line", "", {}, states.urgent)], ["A check failed", stretch("aside", "stock/api", {}, states.urgent)], ["No answer about it, opened", stretch("aside", "mail/queue", {}, states.unanswered)], ["Being checked, opened", stretch("checking", "cart/total")],
+      ["In progress", stretch("drafts")], ["Queued, with a stack and work that was put first", stretch("line")], ["Handed back, one opened", stretch("back", "stock/api")], ["To approve", stretch("review")], ["A hotfix goes first", stretch("line", "", {}, states.urgent)], ["A check failed", stretch("aside", "stock/api", {}, states.urgent)], ["No answer about it, opened", stretch("aside", "mail/queue", {}, states.unanswered)], ["Landing, opened", stretch("checking", "cart/total")],
+      ["Checking in parallel", stretch("parallel", "stock/api", {}, states.batches)], ["Checking ahead", stretch("ahead", "mail/queue", {}, states.batches)],
       ["By author", stretch("drafts", "", { by: "author" })], ["What a search finds", () => looking({ find: "search" }, () => { const d = busy(); return listed(listMatches(upperOf(d, piecesOf(d)), matcher("search"), "")); })],
       ["A search without matches", () => looking({ find: "x" }, () => listed(listMatches([], () => false, "")))],
       ["All work at a glance", () => looking({}, () => { const d = busy(), pieces = piecesOf(d); return listed(overview(upperOf(d, pieces), pieces, new Set())); })]] },
@@ -240,7 +241,7 @@ const components = [
       ["Landing runs", list(happened.runs)], ["A run that failed, opened", list(happened.runs, { open: `[data-key="event run 1"]` })], ["There are older ones", list(happened.single.slice(0, 2), { more: true })],
       ["None yet", list([])], ["A search without matches", list([], { find: "x" })], ["More can’t be loaded", list(happened.single.slice(0, 2), { more: true, breaks: true })]] },
     { name: "Worker list", about: "What each worker runs, and what waits.", code: "workers.js view", examples: [
-      ["Busy", () => listed(workers(pooled()))], ["No worker takes a check", () => listed(workers(pooled({ waiting: { soak: 1 }, no_taker: ["soak"], next: [{ check: "soak", kind: "soak", commit: "", since: ago(131) }] })))],
+      ["Busy", () => listed(workers(pooled()))], ["Sixteen workers", () => listed(workers(pooled(crew(16))))], ["No worker takes a check", () => listed(workers(pooled({ waiting: { soak: 1 }, no_taker: ["soak"], next: [{ check: "soak", kind: "soak", commit: "", since: ago(131) }] })))],
       ["No workers", () => listed(workers(pooled({ wanted: undefined, workers: [] })))]] },
     { name: "Output of a check", about: "What a check prints while it runs. It is there once somebody picks the check’s name.", code: "output.js fill", examples: [
       ["Running", output({ state: "running" }, "=== RUN   TestCart\n--- PASS: TestCart (0.02s)\n=== RUN   TestCheckout\n    waiting for the payment service\n")],
@@ -271,7 +272,7 @@ function dots() {
 
 function worker(data) {
   return () => {
-    const band = el("div", "band", ...places(data()).filter(Boolean));
+    const band = el("div", "band", ...places(data()).nodes);
     band.style.cursor = "default";
     return band;
   };

@@ -36,6 +36,7 @@ type progress struct {
 	ID       string   `json:"id,omitempty"`     // the first line: what is being checked
 	Text     string   `json:"text,omitempty"`   // to print
 	Failed   string   `json:"failed,omitempty"` // a check that failed, even if it will be made sure of
+	Sure     bool     `json:"sure,omitempty"`   // that is done
 	Done     bool     `json:"done,omitempty"`   // the last line, with one of the next three
 	Trailers []string `json:"trailers,omitempty"`
 	Broken   bool     `json:"broken,omitempty"` // checks failed
@@ -164,7 +165,7 @@ func (t *Trib) CheckStaged(ctx context.Context, opts CommitOptions) error {
 			}
 		}
 	}()
-	onFailure := func(check string) { out.Encode(progress{Failed: check}) }
+	onFailure := func(check string, sure bool) { out.Encode(progress{Failed: check, Sure: sure}) }
 	trailers, err := t.checkStaged(ctx, s, logged{out}, onFailure)
 	last := progress{Done: true, Trailers: trailers}
 	if errors.Is(err, ErrChecksFailed) {
@@ -252,8 +253,11 @@ func (t *Trib) CommitInSteps(ctx context.Context, opts CommitOptions, gitArgs []
 		fmt.Fprintln(t.out, "stopped waiting, but the checks go on; to wait for them and commit, run the same command again")
 		return ErrChecking
 	}
-	if !last.Done {
-		fmt.Fprintf(t.out, "%s failed, so nothing was committed. Mend that. Or run the same command again, to see whether it fails again and how the other checks do\n", last.Failed)
+	if !last.Done && last.Sure {
+		fmt.Fprintf(t.out, "%s failed, so nothing was committed. Run the same command again to see how the other checks do\n", last.Failed)
+		return ErrChecksFailed
+	} else if !last.Done {
+		fmt.Fprintf(t.out, "%s failed, so nothing was committed yet. trib goes on by itself: it runs that again, and if it fails again, also without your change. If you see what is wrong, mend it. If not, run the same command again to hear whether your change is why\n", last.Failed)
 		return ErrChecksFailed
 	}
 	os.Remove(at.log)
@@ -293,6 +297,7 @@ func (t *Trib) follow(ctx context.Context, at steps, id string, again bool) (las
 	}()
 	var part []byte // of a line that isn't complete yet
 	var failed []string
+	sure := map[string]bool{}
 	var since time.Time
 	gone, began, looked := false, time.Now(), time.Now()
 	for {
@@ -330,11 +335,13 @@ func (t *Trib) follow(ctx context.Context, at steps, id string, again bool) (las
 				if !slices.Contains(failed, p.Failed) {
 					failed = append(failed, p.Failed)
 				}
+				sure[p.Failed] = p.Sure
 			}
 		}
 		// The rest may be about to end too.
 		if len(failed) > 0 && time.Since(since) > time.Second {
-			return progress{Failed: strings.Join(failed, ", ")}, nil
+			all := !slices.ContainsFunc(failed, func(check string) bool { return !sure[check] })
+			return progress{Failed: strings.Join(failed, ", "), Sure: all}, nil
 		}
 		if gone {
 			return last, errors.New("the checks stopped without an answer; run it again to go on with the rest")

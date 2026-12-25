@@ -265,7 +265,7 @@ func TestStagesBeforePeople(t *testing.T) {
 }
 
 func TestMeasureDials(t *testing.T) {
-	a, b := twoMachines(t)
+	a, b := timedMachines(t)
 	s, err := a.Snapshot(t.Context(), "main")
 	if err != nil {
 		t.Fatal(err)

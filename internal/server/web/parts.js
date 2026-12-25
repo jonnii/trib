@@ -43,17 +43,19 @@ function promotes(b, o, commit, key) {
   return b;
 }
 
+// The branch may have moved past the commit that passed. Name the same target as the preview.
+const promotion = (o, f) => promotes(el("button", "go", f.hotfix ? "Promote hotfix" : `Promote ${short(f.commit)}`), o, f.commit, f.name);
+
 // offered draws what can be promoted to a stage now. It is always there, so that people know
 // where to look, and says why if nothing can.
 export function offered(o) {
-  const press = (className, label, commit, key) => promotes(el("button", className, label), o, commit, key);
-  const other = press("fold", "Other versions", o.runs, "other");
+  const other = promotes(el("button", "fold", "Other versions"), o, o.runs, "other");
   return el("section", "offer",
     el("div", "top", el("h2", "", `Promote to ${o.stage}`, el("span", "detail", o.runs ? ` now ${short(o.runs)}` : "")), el("div", "acts", releasesButton(o.stage), other)),
     o.caution ? el("p", "caution", o.caution) : null,
     o.news ? el("p", o.bad ? "why trouble" : "detail", o.news) : null,
     o.from.length ? el("ul", "", ...o.from.map(f => {
-      const go = press("go", `Promote ${f.name}`, f.commit, f.name), label = el("span", `label${f.hotfix ? " hotfix" : ""}`, el("b", "", f.name));
+      const go = promotion(o, f), label = el("span", `label${f.hotfix ? " hotfix" : ""}`, el("b", "", f.name));
       return el("li", "", el("div", "", el("div", "from", label, el("span", "title", f.title)), el("p", "detail", f.note)), go);
     })) : null,
     o.rest ? el("p", "detail", o.rest) : null);
@@ -77,7 +79,7 @@ export function offeredShort(o) {
   const why = o.news || o.rest, cut = why.search(/: /), title = cut < 0 ? why.replace(/\.$/, "") : why.slice(0, cut), more = cut < 0 ? "" : why.slice(cut + 2).replace(/\.$/, "");
   return el("section", "offer",
     o.caution ? el("p", "caution", o.caution) : null,
-    ...o.from.map(f => line("div", { sign: dot(f.hotfix ? "hotfix" : "landed"), ...shortOf(f, o.stage), end: promotes(el("button", "go", `Promote ${f.name}`), o, f.commit, f.name), loud: true })),
+    ...o.from.map(f => line("div", { sign: dot(f.hotfix ? "hotfix" : "landed"), ...shortOf(f, o.stage), end: promotion(o, f), loud: true })),
     o.from.length ? null : promotes(line("button", { sign: dot(o.moving ? "ready" : o.bad ? "trouble" : "closed"), title, by: [`to ${o.stage}`, more].filter(Boolean).join(" · "), end: chevron(), loud: true }), o, o.runs, "other"),
     o.from.length && o.news ? el("p", o.bad ? "why trouble" : "detail", o.news) : null,
     o.from.length && o.rest ? el("p", "detail", o.rest) : null);
@@ -151,6 +153,12 @@ function bars(title, className, times) {
   })));
 }
 
+// printed is what a flaky check said when it failed, as far as trib still knows.
+function printed(s, all) {
+  const f = all.find(f => f.output);
+  return f ? more(`flaky ${s.name} ${f.check}`, `What it printed ${age(since(f.time))} ago`, el("pre", "", f.output)) : null;
+}
+
 // flakes lists the checks of a stage that failed and then passed on the same files, the ones
 // that do that most first.
 export function flakes(s) {
@@ -159,7 +167,7 @@ export function flakes(s) {
   const where = f => ({ land: `landing ${f.branch}`, commit: `before ${short(f.commit)} was committed`, clean: `${short(f.commit)} from nothing` })[f.by] ?? short(f.commit);
   return el("section", "timings", el("h2", "", `What failed in ${s.name}, then passed`), el("ul", "", ...by.map(all => el("li", "",
     el("span", "", `${all[0].check} · ${all.length === 1 ? "once" : `${all.length} times`}`),
-    el("span", "detail", `last ${age(since(all[0].time))} ago, ${where(all[0])}`)))));
+    el("span", "detail", `last ${age(since(all[0].time))} ago, ${where(all[0])}`), printed(s, all)))));
 }
 
 function ending(o) {
