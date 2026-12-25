@@ -32,6 +32,7 @@ type simOptions struct {
 	risk                 bool // a hook says how risky work is
 	quarantines, reverts bool // what the watcher does about a broken main
 	declared             bool // checks say which files they need
+	quick                bool // one of those takes much less time than the other
 	later                bool // there is a second, slower stage
 	flaky, net           int  // percentage of checks, and of fetches and pushes, that fail for no reason
 	bugs                 int  // percentage of the work that has one
@@ -439,6 +440,9 @@ func (w *world) say(who, what string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	for line := range strings.Lines(what) {
+		if who == "watcher" && strings.Contains(line, " fails from ") {
+			w.seen["culprits found with a quick check"]++
+		}
 		w.log = append(w.log, fmt.Sprintf("%9s %-10s %s", time.Since(w.start).Round(time.Second/10), who, strings.TrimRight(line, "\n")))
 		if *simSeed != 0 {
 			fmt.Println(w.log[len(w.log)-1])
@@ -573,6 +577,9 @@ func (b simBackend) Run(ctx context.Context, job Job, out io.Writer) (res Result
 		n := b.nth[key]
 		b.mu.Unlock()
 		took := 5*time.Second + time.Duration(pick(b.seed, key, n)%uint64(40*time.Second))
+		if b.quick && job.Check == "a" {
+			took /= 8
+		}
 		if b.slow != nil {
 			took *= time.Duration(b.slow())
 		}
