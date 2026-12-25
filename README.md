@@ -585,6 +585,11 @@ first, and `person`, which is the author unless `TRIB_PERSON` said otherwise. Co
 handed it over. The merge that lands work repeats them. Like all of a commit, they are there
 for anyone who can read the repository. Nothing checks that they are true.
 
+On the dashboard, choose **By person** or **By agent session** in the work list or
+search results. Search for a person and group by session to see their threads.
+Work appears under each session that contributed to it. If the tool supplied no
+session ID, its work appears together under the tool’s name with “session unknown”.
+
 ### In the queue
 
 `trib status` and the page show what is in the queue. `trib times` shows how long
