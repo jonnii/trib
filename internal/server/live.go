@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"regexp"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jonnii/trib/internal/engine"
+	"github.com/jonnii/trib/internal/httpx"
 )
 
 const (
@@ -39,8 +39,6 @@ const (
 	// hooksAtOnce is how many of the forge's messages are read at the same time. Anyone can
 	// send some, and only the adapter can tell which are from the forge.
 	hooksAtOnce = 2
-	// longestHook is how long one can be. Longer ones are rare, and trib finds out anyway.
-	longestHook = 2 << 20
 )
 
 // live passes news on: to the people who look at the page, and to trib watch.
@@ -375,16 +373,10 @@ func (l *live) forge(read func(context.Context, map[string]string, []byte) ([]en
 		case <-r.Context().Done():
 			return
 		}
-		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, longestHook))
+		headers, body, err := httpx.ReadWebhook(w, r)
 		if err != nil {
 			http.Error(w, "can't read that", http.StatusRequestEntityTooLarge)
 			return
-		}
-		headers := map[string]string{}
-		for name, values := range r.Header {
-			if name = strings.ToLower(name); name != "authorization" && name != "cookie" {
-				headers[name] = values[0]
-			}
 		}
 		news, err := read(r.Context(), headers, body)
 		if errors.Is(err, engine.ErrNotForge) {

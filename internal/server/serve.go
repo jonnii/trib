@@ -4,14 +4,12 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"crypto/subtle"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
-	"net"
 	"net/http"
 	"os"
 
@@ -22,6 +20,7 @@ import (
 	"time"
 
 	"github.com/jonnii/trib/internal/engine"
+	"github.com/jonnii/trib/internal/httpx"
 )
 
 //go:embed web
@@ -32,10 +31,6 @@ const refreshEvery = 3 * time.Second
 
 // healthEvery is the same for people without the password.
 const healthEvery = 30 * time.Second
-
-// shortestPassword rules out ones that could be guessed, since nothing limits how
-// often someone can try.
-const shortestPassword = 20
 
 // versionMark is where index.html says which version of the page it belongs to.
 const versionMark = `data-version=""`
@@ -59,32 +54,25 @@ func pageVersion(files fs.FS) (string, error) {
 // keeps what people decide there for the trib watch that asks for it.
 // Without a password, it only listens to this machine.
 func Serve(ctx context.Context, t *engine.Trib, out io.Writer, branch, addr, password string, hosted bool) error {
-	if password != "" && len(password) < shortestPassword {
-		return fmt.Errorf("%s needs at least %d characters", engine.PasswordVariable, shortestPassword)
+	if err := httpx.CheckPassword(password, engine.PasswordVariable); err != nil {
+		return err
 	}
 	var token string
 	if !hosted {
 		token = os.Getenv(engine.MetricsTokenVariable)
-		if token != "" && (password == "" || len(token) < shortestPassword) {
-			return fmt.Errorf("%s requires %s and a token of at least %d characters", engine.MetricsTokenVariable, engine.PasswordVariable, shortestPassword)
+		if token != "" && (password == "" || len(token) < httpx.MinSecretLength) {
+			return fmt.Errorf("%s requires %s and a token of at least %d characters", engine.MetricsTokenVariable, engine.PasswordVariable, httpx.MinSecretLength)
 		}
 	}
-	host, _, err := net.SplitHostPort(addr)
-	if err != nil {
-		return err
-	}
-	if password == "" && !engine.Loopback(host) {
-		return fmt.Errorf("%q can be reached from other machines, so set %s or use 127.0.0.1", addr, engine.PasswordVariable)
-	}
-	listener, err := net.Listen("tcp", addr)
+	listener, err := httpx.Listen(addr, password, engine.PasswordVariable)
 	if err != nil {
 		return err
 	}
 	srv := &http.Server{
 		Handler:        handler(ctx, t, branch, password, token, hosted),
 		ReadTimeout:    5 * time.Second,
-		IdleTimeout:    2 * time.Minute,
-		MaxHeaderBytes: 16 << 10,
+		IdleTimeout:    httpx.IdleTimeout,
+		MaxHeaderBytes: httpx.MaxHeaderBytes,
 	}
 	defer context.AfterFunc(ctx, func() { srv.Close() })()
 	fmt.Fprintf(out, "showing %s at http://%s\n", branch, listener.Addr())
@@ -92,12 +80,6 @@ func Serve(ctx context.Context, t *engine.Trib, out io.Writer, branch, addr, pas
 		return err
 	}
 	return nil
-}
-
-// same compares secrets without the time it takes giving away how close they are.
-func same(a, b string) bool {
-	x, y := sha256.Sum256([]byte(a)), sha256.Sum256([]byte(b))
-	return subtle.ConstantTimeCompare(x[:], y[:]) == 1
 }
 
 // Files are the ones that the page is made of.
@@ -313,23 +295,18 @@ func handler(ctx context.Context, t *engine.Trib, branch, password, token string
 			return
 		}
 		if password != "" {
-			scrape := token != "" && r.Method == "GET" && r.URL.Path == "/metrics" && same(r.Header.Get("Authorization"), "Bearer "+token)
-			if _, given, _ := r.BasicAuth(); !scrape && !same(given, password) {
-				w.Header().Set("WWW-Authenticate", `Basic realm="trib", charset="UTF-8"`)
-				http.Error(w, "wrong or missing password", http.StatusUnauthorized)
+			scrape := token != "" && r.Method == "GET" && r.URL.Path == "/metrics" && httpx.SameSecret(r.Header.Get("Authorization"), "Bearer "+token)
+			if _, given, _ := r.BasicAuth(); !scrape && !httpx.SameSecret(given, password) {
+				httpx.RequirePassword(w)
 				return
 			}
-		} else if host, _, err := net.SplitHostPort(r.Host); !engine.Loopback(r.Host) && (err != nil || !engine.Loopback(host)) {
+		} else if !httpx.LoopbackHost(r.Host) {
 			// Another site can point its own name at this machine to read the page
 			// through a visitor's browser, but the browser still says which name it used.
 			http.Error(w, "unknown host", http.StatusForbidden)
 			return
 		}
-		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
-		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("Cache-Control", "no-store")
+		httpx.PageHeaders(w.Header(), "'none'")
 		if _, pattern := open.Handler(r); pattern != "" {
 			open.ServeHTTP(w, r)
 			return

@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/jonnii/trib/internal/httpx"
 )
 
 // StageAsk is an Ask for one of several stages.
@@ -26,7 +27,7 @@ type pageAsks struct {
 
 func newPageAsks(page, password string) (*pageAsks, error) {
 	u, err := url.Parse(page)
-	if err != nil || u.Host == "" || u.Scheme != "https" && (u.Scheme != "http" || !Loopback(u.Hostname())) {
+	if err != nil || u.Host == "" || u.Scheme != "https" && (u.Scheme != "http" || !httpx.Loopback(u.Hostname())) {
 		return nil, fmt.Errorf("-page needs an https address, not %q", page)
 	}
 	if password == "" {
@@ -75,11 +76,6 @@ const PasswordVariable = "TRIB_PASSWORD"
 
 // MetricsTokenVariable grants read-only access to the metrics endpoint.
 const MetricsTokenVariable = "TRIB_METRICS_TOKEN"
-
-func Loopback(host string) bool {
-	ip := net.ParseIP(host)
-	return host == "localhost" || ip != nil && ip.IsLoopback()
-}
 
 func (t *Trib) WatchPage(page, password string) error {
 	client, err := newPageAsks(page, password)
