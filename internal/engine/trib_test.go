@@ -809,7 +809,9 @@ func TestChecksRunAsAnotherUser(t *testing.T) {
 	if os.Getuid() != 0 {
 		t.Skip("needs root")
 	}
-	f := newFixture(t)
+	// trib commit gives checks a temporary directory that only their own user can enter.
+	t.Setenv("TMPDIR", "/tmp")
+	f := newSerialFixture(t)
 	as, err := lookupAccount("nobody")
 	if err != nil {
 		t.Fatal(err)
