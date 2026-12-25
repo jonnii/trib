@@ -317,10 +317,10 @@ function drawPromotion() {
 }
 
 // A dial explains itself to whoever points at it or gets there by keyboard. A finger opens it.
-let pointed = "";
-function explained(key = pointed) {
+let explaining = "";
+function explained(key = explaining) {
   const tip = $("explain"), d = key && dialsOf(data).find(o => `dial ${o.key}` === key), node = d && $("dials").querySelector(`[data-key="${key}"]`);
-  pointed = node ? key : "";
+  explaining = node ? key : "";
   tip.hidden = !node;
   if (!node) return;
   put(tip, explain(d));
