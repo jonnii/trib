@@ -303,7 +303,8 @@ func (l *lander) joins(u *unlanded, q Request, v *Verdict, behind []Verdict) boo
 	}
 	return len(l.below[q.SHA]) > 0 && !slices.ContainsFunc(l.below[q.SHA], func(p Request) bool {
 		return p.consolidated() || isHotfixBranch(p.Branch) || verdict(behind, p.id()) != nil ||
-			verdict(l.report.Returned, p.id()) != nil || verdict(l.report.Held, p.id()) != nil
+			verdict(l.report.Returned, p.id()) != nil || verdict(l.report.Held, p.id()) != nil ||
+			verdict(l.report.Probing, p.id()) != nil
 	})
 }
 

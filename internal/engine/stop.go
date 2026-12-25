@@ -50,55 +50,23 @@ func (l *lander) verified(head string) (string, error) {
 
 // environment says whether checks fail on a commit that is known to have passed them, in
 // which case the line has to stop. It only counts if they do so twice.
-func (l *lander) environment(ctx context.Context, good string, only func(plannedCheck) bool) (*Stop, error) {
+func (t *Trib) environment(ctx context.Context, good, stage string, only func(plannedCheck) bool) (*Stop, error) {
 	if good == "" {
 		return nil, nil
 	}
 	want := func(c plannedCheck) bool {
 		// A check that isn't trusted may have passed when it shouldn't.
-		return !l.doubts(c) && (only == nil || only(c))
+		return !t.doubts(c) && (only == nil || only(c))
 	}
-	failed, _, _, err := l.tryAll(ctx, good, l.stage, want)
+	failed, _, _, err := t.tryAll(ctx, good, stage, want)
 	if err != nil || len(failed) == 0 {
 		return nil, err
 	}
-	failed, output, _, err := l.tryAll(ctx, good, l.stage, func(c plannedCheck) bool { return slices.Contains(names(failed), c.name) })
+	failed, output, _, err := t.tryAll(ctx, good, stage, func(c plannedCheck) bool { return slices.Contains(names(failed), c.name) })
 	if err != nil || len(failed) == 0 {
 		return nil, err
 	}
 	return &Stop{Commit: good, Checks: names(failed), Output: tail(output)}, nil
-}
-
-// suspectEnvironment looks into checks that failed with some work. before are those that
-// the branch fails without it too.
-func (l *lander) suspectEnvironment(ctx context.Context, head string, failed []plannedCheck, before []string) (*Stop, error) {
-	among := func(checks []plannedCheck) func(plannedCheck) bool {
-		return func(c plannedCheck) bool {
-			return slices.ContainsFunc(checks, func(f plannedCheck) bool { return f.name == c.name && f.Equal(c.Check) })
-		}
-	}
-	var passed, others []plannedCheck
-	for _, c := range failed {
-		if slices.Contains(before, c.name) {
-			others = append(others, c)
-		} else if l.passes(head, c) {
-			passed = append(passed, c)
-		}
-	}
-	if len(passed) > 0 {
-		if s, err := l.environment(ctx, head, among(passed)); err != nil || s != nil {
-			return s, err
-		}
-	}
-	if len(others) == 0 || l.examined == head {
-		return nil, nil
-	}
-	good, err := l.verified(head)
-	if err != nil || good == head {
-		return nil, err
-	}
-	l.examined = head
-	return l.environment(ctx, good, among(others))
 }
 
 // halt stops the line.
@@ -107,6 +75,7 @@ func (l *lander) halt(s *Stop) {
 	s.Next = s.Since.Add(l.every)
 	l.report.Stopped = s
 	l.batch.forget()
+	l.dropProbes() // the work is back in line
 	if l.groups != nil {
 		l.groups.drop()
 	}
