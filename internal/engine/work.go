@@ -67,13 +67,11 @@ func (t *Trib) Work(ctx, closing context.Context, watcher, password string, take
 		offer: Offer{Name: fmt.Sprintf("%s-%s", host, strings.ToLower(rand.Text()[:6])), Take: take, Most: most}}
 	limit, _ := os.ReadFile("/sys/fs/cgroup/cpu.max")
 	cpuMax := strings.TrimSpace(string(limit))
-	if w.logger != nil {
-		w.logger.Info("Worker started", "event", "worker.started", "worker", w.offer.Name,
-			"logical_cpus", runtime.NumCPU(), "gomaxprocs", runtime.GOMAXPROCS(0), "cpu_max", cpuMax,
-			"max_jobs", most, "take", take)
-	} else {
-		fmt.Fprintf(w.out, "worker %s: %d logical CPUs, GOMAXPROCS=%d, cpu.max=%q\n", w.offer.Name, runtime.NumCPU(), runtime.GOMAXPROCS(0), cpuMax)
-	}
+	w.logger.Info("Worker started", "event", "worker.started", "worker", w.offer.Name,
+		"logical_cpus", runtime.NumCPU(), "gomaxprocs", runtime.GOMAXPROCS(0), "cpu_max", cpuMax,
+		"max_jobs", most, "take", take,
+		linef("worker %s: %d logical CPUs, GOMAXPROCS=%d, cpu.max=%q\nworking for %s, takes %s",
+			w.offer.Name, runtime.NumCPU(), runtime.GOMAXPROCS(0), cpuMax, w.base, w.offer))
 	w.run(ctx, closing)
 	return nil
 }
@@ -83,9 +81,6 @@ func (w *workshop) run(ctx, closing context.Context) {
 	asking, stop := context.WithCancel(ctx)
 	defer stop()
 	defer context.AfterFunc(closing, stop)()
-	if w.logger == nil {
-		fmt.Fprintf(w.out, "working for %s as %s, takes %s\n", w.base, w.offer.Name, w.offer)
-	}
 	defer w.jobs.Wait()
 	wait := time.Second
 	for {
@@ -97,20 +92,14 @@ func (w *workshop) run(ctx, closing context.Context) {
 		}
 		if asking.Err() != nil {
 			if ctx.Err() == nil {
-				if w.logger != nil {
-					w.logger.Info("Finishing outstanding jobs", "event", "worker.draining", "worker", w.offer.Name)
-				} else {
-					fmt.Fprintln(w.out, "takes no more work, and finishes what it has")
-				}
+				w.logger.Info("Finishing outstanding jobs", "event", "worker.draining", "worker", w.offer.Name,
+					linef("takes no more work, and finishes what it has"))
 			}
 			return
 		}
 		if err != nil {
-			if w.logger != nil {
-				w.logger.Warn("Can't get work", "event", "worker.retry", "worker", w.offer.Name, "error", err, "retry_ms", wait.Milliseconds())
-			} else {
-				fmt.Fprintf(w.out, "trib: can't get work: %v\nretrying in %s\n", err, wait)
-			}
+			w.logger.Warn("Can't get work", "event", "worker.retry", "worker", w.offer.Name, "error", err, "retry_ms", wait.Milliseconds(),
+				linef("trib: can't get work: %v\nretrying in %s", err, wait))
 			pause(asking, wait)
 			wait = min(wait*2, 10*time.Second)
 			continue
@@ -218,17 +207,10 @@ func (c *call) end() (heard bool) {
 // end.
 func (w *workshop) do(leaving, closing context.Context, sent *SentJob) {
 	job := sent.execution()
-	var logger *slog.Logger
-	if w.logger != nil {
-		logger = jobLogger(w.logger, job).With("worker", w.offer.Name, "job_id", sent.ID)
-	}
+	logger := jobLogger(w.logger, job).With("worker", w.offer.Name, "job_id", sent.ID)
 	finish := w.measure(sent, logger)
 	defer finish()
-	if logger != nil {
-		logger.Info("Job started", "event", "worker.job.started")
-	} else {
-		fmt.Fprintf(w.out, "  run   %-12s on %s\n", job.Check, short(job.Commit))
-	}
+	logger.Info("Job started", "event", "worker.job.started", linef("  run   %-12s on %s", job.Check, short(job.Commit)))
 	ctx, stop := context.WithCancelCause(leaving)
 	defer stop(nil)
 	nobody := func() { stop(errNobody) }
@@ -274,37 +256,20 @@ func (w *workshop) do(leaving, closing context.Context, sent *SentJob) {
 	still()
 	switch {
 	case errors.Is(context.Cause(ctx), errNobody):
-		if logger != nil {
-			logger.Info("Job stopped", "event", "worker.job.stopped", "reason", errNobody.Error())
-		} else {
-			fmt.Fprintf(w.out, "  stop  %-12s %v\n", job.Check, errNobody)
-		}
+		logger.Info("Job stopped", "event", "worker.job.stopped", "reason", errNobody.Error(),
+			linef("  stop  %-12s %v", job.Check, errNobody))
 	case leaving.Err() != nil:
-		if logger != nil {
-			logger.Info("Job stopped", "event", "worker.job.stopped", "reason", "worker leaving")
-		}
+		logger.Info("Job stopped", "event", "worker.job.stopped", "reason", "worker leaving")
 		say(JobNews{Leaves: true})
 	case err != nil:
-		if logger != nil {
-			logger.Error("Couldn't run job", "event", "worker.job.error", "error", err)
-		} else {
-			fmt.Fprintf(w.out, "couldn't run %s: %v\n", job.Check, err)
-		}
+		logger.Error("Couldn't run job", "event", "worker.job.error", "error", err, linef("couldn't run %s: %v", job.Check, err))
 		w.mu.Lock()
 		w.trouble = time.Now()
 		w.mu.Unlock()
 		say(JobNews{Error: err.Error()})
 	default:
 		res.Setup += got
-		if logger != nil {
-			logCheckResult(logger, res)
-		} else {
-			word := "pass"
-			if !res.Passed {
-				word = "FAIL"
-			}
-			fmt.Fprintf(w.out, "  %s  %-12s run %s, setup %s, queue %s\n", word, job.Check, round(res.Run), round(res.Setup), round(res.Queue))
-		}
+		logCheckResult(logger, string(job.Check), res)
 		printed := output.Bytes()
 		if cut := len(printed) - mostOutput; cut > 0 {
 			printed = append(fmt.Appendf(nil, "(%d bytes left out)\n", cut), printed[cut:]...)
@@ -408,19 +373,14 @@ func (w *workshop) measure(sent *SentJob, logger *slog.Logger) func() {
 		peak := w.running[sent]
 		delete(w.running, sent)
 		w.mu.Unlock()
-		after := throttled()
-		if logger != nil {
-			if before >= 0 && after >= before {
-				logger = logger.With("cgroup_throttled_ms", (after - before).Milliseconds())
-			}
-			logger.Info("Worker resources during job", "event", "worker.job.resources", "elapsed_ms", time.Since(start).Milliseconds(), "peak_jobs", peak)
-			return
-		}
+		took := time.Since(start)
 		throttle := ""
-		if before >= 0 && after >= before {
+		if after := throttled(); before >= 0 && after >= before {
+			logger = logger.With("cgroup_throttled_ms", (after - before).Milliseconds())
 			throttle = ", cgroup throttled " + (after - before).String()
 		}
-		fmt.Fprintf(w.out, "  worker %s %s on %s: elapsed %s, peak jobs %d%s\n", w.offer.Name, sent.Job.Check, short(sent.Job.Commit), round(time.Since(start)), peak, throttle)
+		logger.Info("Worker resources during job", "event", "worker.job.resources", "elapsed_ms", took.Milliseconds(), "peak_jobs", peak,
+			linef("  worker %s %s on %s: elapsed %s, peak jobs %d%s", w.offer.Name, sent.Job.Check, short(sent.Job.Commit), round(took), peak, throttle))
 	}
 }
 

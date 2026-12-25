@@ -21,11 +21,11 @@ func TestWorkerMeasurements(t *testing.T) {
 	}
 	f := newFixture(t)
 	w := &workshop{Trib: f.Trib}
-	first := w.measure(&SentJob{}, nil)
-	second := w.measure(&SentJob{}, nil)
+	first := w.measure(&SentJob{}, w.logger)
+	second := w.measure(&SentJob{}, w.logger)
 	second()
 	first()
-	w.measure(&SentJob{}, nil)()
+	w.measure(&SentJob{}, w.logger)()
 	if got := f.said(); strings.Count(got, "peak jobs 2") != 2 || strings.Count(got, "peak jobs 1") != 1 {
 		t.Fatal(got)
 	}
@@ -153,7 +153,7 @@ func TestWorkerJobLogs(t *testing.T) {
 	}
 
 	var watcher bytes.Buffer
-	logCheckResult(jobLogger(serviceLogger(&watcher, "watcher"), job), res)
+	logCheckResult(jobLogger(serviceLogger(&watcher, "watcher"), job), string(job.Check), res)
 	var event map[string]any
 	if err := json.Unmarshal(watcher.Bytes(), &event); err != nil || event["worker"] != worker || event["job_id"] != id {
 		t.Fatalf("watcher did not identify the same attempt: %s", &watcher)

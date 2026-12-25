@@ -177,7 +177,7 @@ func (t *Trib) takenOut(s *Snapshot, stage string, o Outage, config *Config) (fo
 		return nil, nil
 	}
 	add := func(commit, removed, why, bring string) error {
-		if back, err := t.repo.brought(commit, removed, s.Branch); err != nil || back {
+		if back, err := t.repo.brought(commit, removed, s.Branch, removed == o.Reverted); err != nil || back {
 			return err
 		}
 		of, err := t.repo.history(commit, 0, 1)
@@ -230,10 +230,14 @@ func (r Repo) pick(commit string) (string, error) {
 
 // brought says whether a commit that was taken out is back, going by what git and trib
 // write in the messages of commits that do that.
-func (r Repo) brought(commit, removed, ref string) (bool, error) {
+func (r Repo) brought(commit, removed, ref string, reverted bool) (bool, error) {
 	patterns := []string{"--grep=^" + backTrailer + ": " + commit, "--grep=cherry picked from commit " + commit}
-	if undone, err := r.commit(removed + "^2"); err == nil {
-		patterns = append(patterns, "--grep=This reverts commit "+undone)
+	// A revert lands as a merge. A quarantine has just one parent, so
+	// looking up its second parent would fail on every explanation.
+	if reverted {
+		if undone, err := r.commit(removed + "^2"); err == nil {
+			patterns = append(patterns, "--grep=This reverts commit "+undone)
+		}
 	}
 	out, err := r.git(append(append([]string{"log", "--max-count=1", "--format=%H"}, patterns...), removed+".."+ref)...)
 	return out != "", err

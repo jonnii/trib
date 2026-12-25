@@ -300,6 +300,56 @@ func TestWorkIsNotBlamedForAnOutageThatJustEnded(t *testing.T) {
 	}
 }
 
+func TestMatchingFailuresWhenTheOutageEndsBeforeTheProbe(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		recovers, different bool
+		wantRuns            int32
+	}{
+		{"recovered", true, false, 6},
+		{"still broken", false, false, 8},
+		{"unrelated failures", false, true, 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, b := healing(t, `checks:
+  a: echo a
+  b: echo b
+stages: [{name: fast, checks: [a, b]}]
+`)
+			main := a.remoteMain()
+			var probed atomic.Bool
+			var runs atomic.Int32
+			b.backend = hookBackend{b.backend, func(_ context.Context, job Job, out io.Writer) (Result, error) {
+				if job.Commit == main {
+					probed.Store(true)
+					return Result{Passed: true}, nil
+				}
+				runs.Add(1)
+				if tc.recovers && probed.Load() {
+					return Result{Passed: true}, nil
+				}
+				if tc.different {
+					io.WriteString(out, string(job.Check))
+				}
+				io.WriteString(out, "database unavailable\n")
+				return Result{}, nil
+			}}
+			a.work("work", "change", "")
+			stop := b.watch()
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			err := a.Land(ctx, "main", LandOptions{Wait: WaitOptions{Interval: 20 * time.Millisecond}})
+			stop()
+			if tc.recovers && err != nil || !tc.recovers && !errors.Is(err, ErrReturned) {
+				t.Fatalf("landing: %v\n%s", err, b.out)
+			}
+			if (a.remoteMain() != main) != tc.recovers || runs.Load() != tc.wantRuns {
+				t.Fatalf("wrong landing after %d checks:\n%s", runs.Load(), b.out)
+			}
+		})
+	}
+}
+
 func TestAProbeGetsTheNextFreeWorker(t *testing.T) {
 	_, b := twoMachines(t)
 	p, _ := pooled(t, b)

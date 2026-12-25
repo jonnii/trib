@@ -157,6 +157,25 @@ func (r Repo) lockRefs() (unlock func()) {
 	return lock.(*sync.Mutex).Unlock
 }
 
+func fetchArgs(branch string, specs []string) []string {
+	args := []string{"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--prune", remoteName}
+	if !isHotfixBranch(branch) { // which may not be there, and comes with the copies below
+		args = append(args, "+refs/heads/"+branch+":"+remoteBranchRef(branch))
+	}
+	return append(args, specs...)
+}
+
+// Waiting follows a full sync. Poll only what answer reads, without marking
+// the rest of the repository fresh. Hotfixes also need the environment tag.
+func (r Repo) fetchQueue(ctx context.Context, branch string) error {
+	if isHotfixBranch(branch) {
+		return r.fetch(ctx, branch)
+	}
+	defer r.lockRefs()()
+	_, err := r.commands().Remote(ctx, fetchArgs(branch, protocol.QueueRefspecs())...)
+	return err
+}
+
 // fetch updates the remote's branch and makes the local tags, progress reports and copies of its branches match the remote's. It has to force the tags,
 // because git otherwise refuses to move a tag it already has.
 func (r Repo) fetch(ctx context.Context, branch string) error {
@@ -176,11 +195,7 @@ func (r Repo) fetchSince(ctx context.Context, branch string, requested time.Time
 			return nil
 		}
 	}
-	args := []string{"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--prune", remoteName}
-	if !isHotfixBranch(branch) { // which may not be there, and comes with the copies below
-		args = append(args, "+refs/heads/"+branch+":"+remoteBranchRef(branch))
-	}
-	args = append(args, protocol.FetchRefspecs()...)
+	args := fetchArgs(branch, protocol.FetchRefspecs())
 	r.deepen(ctx, args)
 	started := time.Now()
 	_, err := r.commands().Remote(ctx, args...)
