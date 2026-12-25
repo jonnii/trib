@@ -801,6 +801,11 @@ search results. Search for a person and group by session to see their threads.
 Work appears under each session that contributed to it. If the tool supplied no
 session ID, its work appears together under the tool’s name with “session unknown”.
 
+To see everything that way, choose **By agent session** in the menu at the top of the page, where
+you can also highlight one person's work. It lists each person with their agent sessions, those with
+work on its way first. A session goes by the title of its latest work and says how much of it is
+in progress, queued or landed. Open one to see that work, and to make it stand out in the river.
+
 ### In the queue
 
 `trib status` and the page show what is in the queue. `trib times` shows how long

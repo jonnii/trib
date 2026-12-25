@@ -83,11 +83,11 @@ const approvalOf = stack => ({
   pending: "awaiting approval", consolidated: "approved together", individual: "approved individually",
 })[stack.approval];
 
-const sessionName = a => a.session ? `${a.name} · ${a.session}` : `${a.name} (session unknown)`;
+export const sessionName = a => a.session ? `${a.name} · ${a.session}` : `${a.name} (session unknown)`;
 
 // work draws a piece of work. As a step of a stack it has its number for a sign and says at the end
 // where it is, and its key is another one if it is listed as work elsewhere.
-function work(p, { step, end, elsewhere, holds, by } = {}) {
+export function work(p, { step, end, elsewhere, holds, by } = {}) {
   const track = el("button", "fold", view.track === p.name ? "Stop following" : "Follow branch");
   track.type = "button";
   track.dataset.track = p.name;
@@ -115,7 +115,7 @@ function work(p, { step, end, elsewhere, holds, by } = {}) {
   return d;
 }
 
-const places = { draft: "in progress", back: "handed back", review: "to approve", held: "held", ready: "queued", aside: "set aside", checking: "being checked" };
+export const places = { draft: "in progress", back: "handed back", review: "to approve", held: "held", ready: "queued", aside: "set aside", checking: "being checked" };
 
 // elsewhere says where the rest of a stack is.
 export function elsewhere(rest) {

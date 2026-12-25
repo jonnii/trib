@@ -198,6 +198,7 @@ h2 + .part, #happened > .part:first-child { padding-top: var(--beside); }
 .piece.bad .by { color: var(--bad); }
 .piece > :not(summary) { margin-left: var(--indent); }
 .piece > :last-child:not(summary) { margin-bottom: var(--between); }
+.session > :is(.piece, .line) { margin-left: 0; }
 .dot.draft, .dot.held, .dot.closed { background: none; }
 .dot.draft, .dot.closed { --c: var(--hollow); }
 .dot.hotfix { --c: var(--hotfix); }

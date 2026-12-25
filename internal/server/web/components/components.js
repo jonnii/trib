@@ -20,6 +20,7 @@ import { askedShort, asks, checksOf, offered, offeredShort, put, row, times } fr
 import { act, offers, open as openPromotion, view as promotion } from "../promote.js";
 import { colorLevels, drawRiver } from "../river.js";
 import { headline, rows } from "../rows.js";
+import { listOf, peopleOf } from "../sessions.js";
 import { drawStream, tipOf, upperOf } from "../stream.js";
 import { view } from "../view.js";
 import { needs, piecesOf } from "../work.js";
@@ -99,6 +100,10 @@ const stream = (data, options = {}) => box => looking(options.view, () => {
   tip.hidden = false;
   tip.replaceChildren(...tipOf(under, plan));
   Object.assign(tip.style, { left: `${Math.min(under.x + 10, flow.clientWidth - tip.offsetWidth)}px`, top: `${under.y + 12}px` });
+});
+const by = (open, data = states.busy) => () => looking({}, () => {
+  const d = data(), nodes = listOf(peopleOf(d, piecesOf(d)), d);
+  return listed(open ? opened(open, nodes) : nodes);
 });
 const stretch = (key, open, change, data = states.busy) => () => looking({ show: key, ...change }, () => {
   const d = data(), pieces = piecesOf(d);
@@ -232,6 +237,8 @@ const components = [
       ["By author", stretch("drafts", "", { by: "author" })], ["What a search finds", () => looking({ find: "search" }, () => { const d = busy(); return listed(listMatches(upperOf(d, piecesOf(d)), matcher("search"), "")); })],
       ["A search without matches", () => looking({ find: "x" }, () => listed(listMatches([], () => false, "")))],
       ["All work at a glance", () => looking({}, () => { const d = busy(), pieces = piecesOf(d); return listed(overview(upperOf(d, pieces), pieces, new Set())); })]] },
+    { name: "By agent session", about: "All work by who made it: each person, and the agent sessions that worked for them. Those with work on its way come first. The one that is open stands out in the river.", code: "sessions.js listOf", examples: [
+      ["Busy", by()], ["One opened", by("[data-key^='session ']")], ["Nobody used an agent", by("", states.stageFailed)]] },
     { name: "History", about: "What happened on the branch, a line for each commit.", code: "parts.js row, river.js", examples: [
       ["Healthy", past(quiet)], ["A commit is picked", past(quiet, `commit ${quiet().commits[1].sha}`)], ["A stage is picked", past(quiet, "stage production")], ["Being checked", past(states.waiting)], ["Broken", past(states.broken)], ["The cause is known", past(states.found)],
       ["Repaired", past(states.repaired)], ["In quarantine", past(states.quarantine)], ["Production runs a hotfix", past(states.hotfix)]] },

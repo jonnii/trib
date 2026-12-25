@@ -5,6 +5,11 @@ const settled = () => new Promise(done => setTimeout(done, 100));
 const text = node => node?.textContent ?? "";
 const sheet = () => $("pane").classList.contains("sheet");
 
+function sessions() {
+  $("me").selectedIndex = $("me").options.length - 1;
+  $("me").dispatchEvent(new Event("change"));
+}
+
 const phone = [
   ["what needs people", "#asks .line", () => sheet() && text($("list")).includes("Needs attention") && Boolean($("list").querySelector(".next .go"))],
   ["work in that list", "#list .line", () => sheet() && Boolean($("list").querySelector(".piece[open]"))],
@@ -18,6 +23,8 @@ const phone = [
   ["a dial", ".dials li:nth-child(2) .dial", () => sheet() && Boolean($("list").querySelector(".chart .spot"))],
   ["Close", "#close", () => !sheet() && document.activeElement.dataset.key === "dial wait"],
   ["a stretch of the river", ".band", () => sheet() && Boolean($("list").querySelector(".piece"))],
+  ["Close", "#close", () => !sheet()],
+  ["the menu’s sessions", sessions, () => sheet() && $("list").querySelectorAll(".part").length > 1],
   ["Close", "#close", () => !sheet()],
   ["All events", "#raise", () => document.documentElement.classList.contains("raised")],
   ["Show less", "#raise", () => !document.documentElement.classList.contains("raised")],
@@ -39,6 +46,9 @@ const wide = [
   ["a stretch of the river", ".band", () => Boolean($("list").querySelector(".piece"))],
   ["work in that list", "#list .piece > summary", () => Boolean($("list").querySelector(".piece[open]"))],
   ["back", () => history.back(), () => !$("list").querySelector(".piece[open]")],
+  ["the menu’s sessions", sessions, () => $("list").querySelectorAll(".part").length > 1],
+  ["one session", "#list .piece > summary", () => Boolean($("list").querySelector(".piece[open] .piece, .piece[open] [data-show^=commit]")) && Boolean($("dots").querySelector(".dim"))],
+  ["Close", "#close", () => !text($("list")).includes("By agent session")],
   ["a stage", "#log .label", () => !$("river").hidden],
   ["Close", "#close", () => $("river").hidden],
 ];
