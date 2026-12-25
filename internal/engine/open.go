@@ -14,6 +14,7 @@ type Stage = config.Stage
 
 // Options controls local execution and the watcher's maintenance tasks.
 type Options struct {
+	BudgetLocal                      bool
 	Lookahead                        bool
 	Jobs                             int
 	Ahead                            bool // Watch tries the next batch on top of the one that runs, on idle workers
@@ -31,6 +32,12 @@ func Open(dir string, out io.Writer, opts Options) (*Trib, error) {
 		return nil, err
 	}
 	backend := newLocal(repo, opts.Jobs)
+	if opts.BudgetLocal {
+		backend.budget, err = localBudget()
+		if err != nil {
+			return nil, err
+		}
+	}
 	if opts.CheckUser != "" {
 		if backend.as, err = lookupAccount(opts.CheckUser); err != nil {
 			return nil, err

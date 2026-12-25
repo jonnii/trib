@@ -75,7 +75,7 @@ func verifyCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 	}
 
 	t, err := engine.Open(".", serviceOutput(flags.Name()), engine.Options{
-		Jobs: jobs, Groups: groups, Ahead: ahead, CheckUser: checkUser, Local: local, Revert: reverting,
+		BudgetLocal: flags.Name() != "watch", Jobs: jobs, Groups: groups, Ahead: ahead, CheckUser: checkUser, Local: local, Revert: reverting,
 		Quarantine: quarantining, Clean: clean, CleanEvery: cleanEvery, Drain: drain, Lookahead: lookahead,
 	})
 	if err != nil {

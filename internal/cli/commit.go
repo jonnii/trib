@@ -43,7 +43,7 @@ func commitCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 	if jobs < 1 {
 		return errors.New("-jobs must be at least 1")
 	}
-	t, err := engine.Open(".", os.Stdout, engine.Options{Jobs: jobs, Clean: clean})
+	t, err := engine.Open(".", os.Stdout, engine.Options{BudgetLocal: true, Jobs: jobs, Clean: clean})
 	if err != nil {
 		return err
 	}

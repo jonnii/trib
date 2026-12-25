@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"sync"
@@ -59,7 +60,8 @@ type Job struct {
 	// earlier runs could be the reason for, before it runs again from nothing.
 	Doubt func(output []byte, took time.Duration)
 
-	slot string // which of the jobs at once it is, on a worker
+	scratch string
+	slot    string // which of the jobs at once it is, on a worker
 }
 
 // Result is the answer to a job, and where the time went.
@@ -87,10 +89,11 @@ type Backend interface {
 
 // Local runs each job on this machine, in a checkout that no other job is using.
 type Local struct {
-	repo  Repo
-	slots chan struct{}
-	trees *sync.Mutex // git can't add a checkout while it removes the last one
-	as    *account    // who checks run as, or nil for the current user
+	budget *checkBudget
+	repo   Repo
+	slots  chan struct{}
+	trees  *sync.Mutex // git can't add a checkout while it removes the last one
+	as     *account    // who checks run as, or nil for the current user
 	// with is a command that gives checks this machine's tools, and gets their shell as its
 	// arguments. It is about the machine and not the check, so no evidence has it.
 	with []string
@@ -166,6 +169,21 @@ func (l *Local) Run(ctx context.Context, job Job, out io.Writer) (res Result, er
 	case <-ctx.Done():
 		return res, ctx.Err()
 	}
+	if l.budget != nil {
+		slot, err := l.budget.acquire(ctx)
+		if err != nil {
+			return res, err
+		}
+		defer slot.Close()
+		job.scratch, err = l.budget.scratch(slot)
+		if err != nil {
+			return res, err
+		}
+		defer os.RemoveAll(job.scratch)
+		if err := l.budget.space(l.repo.Dir, l.budget.dir, job.scratch); err != nil {
+			return res, err
+		}
+	}
 	res.Queue = time.Since(start)
 	if l.numbers != nil {
 		n := l.numbers.take()
@@ -226,7 +244,7 @@ func (l *Local) runKept(ctx context.Context, job Job, k *kept, out io.Writer, re
 // runClean runs a job in a new checkout, and removes it afterwards.
 func (l *Local) runClean(ctx context.Context, job Job, out io.Writer, res *Result) error {
 	start := time.Now()
-	tmp, err := os.MkdirTemp("", "trib-")
+	tmp, err := os.MkdirTemp(job.scratch, "trib-")
 	if err != nil {
 		return err
 	}
@@ -276,6 +294,15 @@ func (l *Local) check(ctx context.Context, job Job, dir, temp string, out io.Wri
 	}
 	if l.numbers != nil {
 		cmd.Env = append(cmd.Env, SlotVariable+"="+job.slot, "TMPDIR="+temp)
+	}
+	if job.scratch != "" {
+		dir, err := os.MkdirTemp(job.scratch, "tmp-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(dir)
+		cpus := min(2, runtime.GOMAXPROCS(0))
+		cmd.Env = append(cmd.Env, "TMPDIR="+dir, "GOTMPDIR="+dir, "GOMAXPROCS="+strconv.Itoa(cpus))
 	}
 	took, err := finish(ctx, cmd)
 	res.Run += took
