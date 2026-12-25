@@ -57,7 +57,7 @@ func Open(dir string, out io.Writer, opts Options) (*Trib, error) {
 // with its own cache, reporting and verification state.
 func (t *Trib) watchTask(backend Backend) *Trib {
 	task := newTrib(t.repo, backend, t.out)
-	task.events, task.page = t.events, t.page
+	task.events, task.page, task.nextRunID = t.events, t.page, t.nextRunID
 	return task
 }
 

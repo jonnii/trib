@@ -238,10 +238,18 @@ func (t *Trib) deploys(ref, name string) error {
 	return nil
 }
 
+// PreviewPromotion already fetched the repository. Leave the full fetch
+// timestamp alone when polling a subset of refs.
+func (r Repo) fetchPromotion(ctx context.Context, branch string) error {
+	defer r.lockRefs()()
+	_, err := r.commands().Remote(ctx, fetchArgs(branch, protocol.PromotionRefspecs())...)
+	return err
+}
+
 func (t *Trib) awaitPromotion(ctx context.Context, branch, stage, commit, id string, every time.Duration) error {
 	progress := pollProgress{out: t.out}
 	for {
-		ref, _, err := t.sync(ctx, branch)
+		err := t.repo.fetchPromotion(ctx, branch)
 		if err == nil {
 			var rep PromotionReport
 			if rep, err = t.repo.promotions(stage); err == nil {
@@ -252,7 +260,7 @@ func (t *Trib) awaitPromotion(ctx context.Context, branch, stage, commit, id str
 				case PromotionStateDeploying:
 					progress.say(fmt.Sprint(p))
 				case PromotionStateDone:
-					s, err := t.stageNow(ref, stage)
+					s, err := t.stageNow(remoteBranchRef(branch), stage)
 					switch {
 					case err != nil:
 						return err

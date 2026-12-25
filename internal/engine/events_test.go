@@ -125,6 +125,7 @@ func TestStreamEventsFollowsOnlyNewEvents(t *testing.T) {
 }
 
 func TestEventsFromTwoWriters(t *testing.T) {
+	t.Parallel()
 	t.Run("local", func(t *testing.T) { testEventsFromTwoWriters(t, twoMachines) })
 	t.Run("git", func(t *testing.T) { testEventsFromTwoWriters(t, gitTransferMachines) })
 }
@@ -239,6 +240,7 @@ func TestEditsAddUp(t *testing.T) {
 // A push that brings a report brings what changed it too, and an older one never comes after
 // a newer one.
 func TestReportsFollowFromEvents(t *testing.T) {
+	t.Parallel()
 	t.Run("local", func(t *testing.T) { testReportsFollowFromEvents(t, twoMachines) })
 	t.Run("git", func(t *testing.T) { testReportsFollowFromEvents(t, gitTransferMachines) })
 }

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jonnii/trib/internal/config"
@@ -152,11 +153,13 @@ func TestFollowReportsEachFailedCheckOnce(t *testing.T) {
 	if err := os.WriteFile(at.log, []byte(log), 0600); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	tr := Trib{out: io.Discard}
-	got, err := tr.follow(ctx, at, "one", false)
-	if err != nil || got.Failed != "build, test, test, lint" {
-		t.Fatalf("failed checks: %q, %v", got.Failed, err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		tr := Trib{out: io.Discard}
+		got, err := tr.follow(ctx, at, "one", false)
+		if err != nil || got.Failed != "build, test, test, lint" {
+			t.Fatalf("failed checks: %q, %v", got.Failed, err)
+		}
+	})
 }

@@ -79,7 +79,7 @@ func gitCaller() string {
 			continue
 		}
 		switch name {
-		case "Repo.run", "Repo.ask", "Repo.git":
+		case "Repo.run", "Repo.ask", "Repo.git", "Repo.fetchSince":
 			continue
 		}
 		path = append(path, name)

@@ -23,25 +23,24 @@ const newsAge = 10 * time.Second
 // cameBack is work from this clone that was handed back or needs restacking.
 type cameBack struct {
 	marker
-	restack bool
-	why     string
-	branch  string // the local branch to mend it on, if there is one
-	here    bool   // what is checked out builds on it
-	newer   bool   // what is checked out is that branch, with commits that weren't handed over
+	Verdict
+	branch string // the local branch to mend it on, if there is one
+	here   bool   // what is checked out builds on it
+	newer  bool   // what is checked out is that branch, with commits that weren't handed over
 }
 
 // cameBack lists work that needs attention and that nobody handed over
 // again. It leaves out what only other worktrees are about.
-func (r Repo) cameBack(target string) ([]cameBack, error) {
-	var rep QueueReport
-	if err := r.readReport(protocol.Queue+target, &rep); err != nil {
+func (r Repo) cameBack(state *submissionState) ([]cameBack, error) {
+	rep, err := state.report()
+	if err != nil {
 		return nil, err
 	}
 	actions := rep.needsAttention()
 	if len(actions) == 0 {
 		return nil, nil
 	}
-	markers, err := r.markers(target)
+	markers, err := state.markers()
 	if err != nil {
 		return nil, err
 	}
@@ -61,11 +60,11 @@ func (r Repo) cameBack(target string) ([]cameBack, error) {
 		} else if again {
 			continue
 		}
-		c := cameBack{marker: m, why: action.Why, restack: action.Restack}
+		c := cameBack{marker: m, Verdict: action}
 		if c.here, err = r.contains(head, m.head); err != nil {
 			return nil, err
 		}
-		if c.restack {
+		if c.Restack {
 			// A held request only blocks work that still includes its old base.
 			if c.here {
 				found = append(found, c)
@@ -95,8 +94,8 @@ func (r Repo) cameBack(target string) ([]cameBack, error) {
 
 // tellCameBack prints what came back, except the work on one branch. That is for a command
 // which is about that work anyway.
-func (t *Trib) tellCameBack(out io.Writer, target, except string) {
-	found, err := t.repo.cameBack(target)
+func (t *Trib) tellCameBack(out io.Writer, state *submissionState, except string) {
+	found, err := t.repo.cameBack(state)
 	if err != nil {
 		return // this is only beside what the command is for
 	}
@@ -106,12 +105,15 @@ func (t *Trib) tellCameBack(out io.Writer, target, except string) {
 			continue
 		}
 		work := c.marker.branch
-		if c.restack {
-			fmt.Fprintf(out, "\nrestack needed on %s: %s\n", work, c.why)
+		if c.Restack {
+			fmt.Fprintf(out, "\nrestack needed on %s: %s\n", work, c.Why)
 			continue
 		}
-		fmt.Fprintf(out, "\nhanded back: %s (%s): %s\n", c.title, work, c.why)
+		fmt.Fprintf(out, "\nhanded back: %s (%s): %s\n", c.title, work, c.Why)
 		switch {
+		case c.Refused:
+			fmt.Fprintln(out, "  "+reviewRequired)
+			continue
 		case c.newer:
 			fmt.Fprintln(out, "  Fix it here if your newer commits don't already, then run trib land.")
 		case work == on:
@@ -132,7 +134,7 @@ func (t *Trib) listen(ctx context.Context, target string) (tell func()) {
 		return func() {}
 	}
 	if t.repo.fetchedWithin(newsAge) {
-		return func() { t.tellCameBack(t.out, target, "") }
+		return func() { t.tellCameBack(t.out, t.repo.submissionState(target), "") }
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	heard := make(chan error, 1)
@@ -142,7 +144,7 @@ func (t *Trib) listen(ctx context.Context, target string) (tell func()) {
 		select {
 		case err := <-heard:
 			if err == nil {
-				t.tellCameBack(t.out, target, "")
+				t.tellCameBack(t.out, t.repo.submissionState(target), "")
 			}
 		case <-time.After(newsTime):
 		}
@@ -171,7 +173,7 @@ func (t *Trib) sayQueued(ctx context.Context, target, branch, request string) er
 		return err
 	}
 	next := "on a branch on top of this one if it needs this work, or else on one off " + target
-	if goOn, err := t.repo.leavesInLine(target); err == nil && goOn {
+	if goOn, err := t.repo.submissionState(target).leavesInLine(); err == nil && goOn {
 		next = "here if it needs this work, or else on a branch off " + target
 	}
 	fmt.Fprintln(t.out, "No need to wait. Go on with what comes next: "+next+".\n"+

@@ -489,7 +489,7 @@ func TestRewrittenParentRequiresRestackingWaitingChild(t *testing.T) {
 	wantAll(t, out, "restack needed on top", "from base", "run trib land again")
 	a.git("rebase", "--onto", "base", strings.TrimSpace(old), "top")
 	out, _ = a.saying(func() error {
-		a.tellCameBack(a.out, "main", "")
+		a.tellCameBack(a.out, a.repo.submissionState("main"), "")
 		return nil
 	})
 	if strings.Contains(out, "restack needed") {

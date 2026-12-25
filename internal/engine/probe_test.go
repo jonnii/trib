@@ -107,34 +107,36 @@ func TestShutdownDoesNotHandBackWhatAProbeIsAbout(t *testing.T) {
 	a.git("switch", "-q", "main")
 	a.work("good", "fine", "")
 	good := a.git("rev-parse", "HEAD")
-	inner := b.backend
-	reached, open := make(chan struct{}, 1), make(chan struct{})
-	b.backend = hookBackend{b.backend, func(ctx context.Context, job Job, out io.Writer) (Result, error) {
-		if job.Commit == main {
-			<-ctx.Done()
-			return Result{}, ctx.Err()
-		}
-		if on, _ := b.repo.contains(job.Commit, good); on {
-			select {
-			case reached <- struct{}{}:
-			default:
+	onFakeClock(t, func(t *testing.T) {
+		inner := b.backend
+		reached, open := make(chan struct{}, 1), make(chan struct{})
+		b.backend = hookBackend{b.backend, func(ctx context.Context, job Job, out io.Writer) (Result, error) {
+			if job.Commit == main {
+				<-ctx.Done()
+				return Result{}, ctx.Err()
 			}
-			<-open
+			if on, _ := b.repo.contains(job.Commit, good); on {
+				select {
+				case reached <- struct{}{}:
+				default:
+				}
+				<-open
+			}
+			return inner.Run(ctx, job, out)
+		}}
+		stop := b.watch()
+		eventually(t, "it is set aside", func() bool { return a.request("bad").State == QueueStateHeld })
+		a.handOver()
+		<-reached
+		go func() {
+			time.Sleep(500 * time.Millisecond) // the probe is over, and the landing goes on
+			close(open)
+		}()
+		stop()
+		if strings.Contains(b.out.String(), "handed back") {
+			t.Errorf("got:\n%s", b.out)
 		}
-		return inner.Run(ctx, job, out)
-	}}
-	stop := b.watch()
-	eventually(t, "it is set aside", func() bool { return a.request("bad").State == QueueStateHeld })
-	a.handOver()
-	<-reached
-	go func() {
-		time.Sleep(500 * time.Millisecond) // the probe is over, and the landing goes on
-		close(open)
-	}()
-	stop()
-	if strings.Contains(b.out.String(), "handed back") {
-		t.Errorf("got:\n%s", b.out)
-	}
+	}, a, b)
 }
 
 func TestWorkIsHandedBackIfTheEnvironmentCanNotBeChecked(t *testing.T) {
@@ -301,6 +303,7 @@ func TestWorkIsNotBlamedForAnOutageThatJustEnded(t *testing.T) {
 }
 
 func TestMatchingFailuresWhenTheOutageEndsBeforeTheProbe(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name                string
 		recovers, different bool

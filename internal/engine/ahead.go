@@ -110,6 +110,6 @@ func (g *groups) goAhead(head string, work []Request, related [][]Request) error
 	for _, q := range below.work {
 		on.tips = append(on.tips, q.SHA)
 	}
-	run := newRun(g.source(m.work), head)
+	run := g.newRun(g.source(m.work), head)
 	return g.beginOn(on, m, nil, run)
 }

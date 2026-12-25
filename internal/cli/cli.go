@@ -66,7 +66,7 @@ func (c command) usage() string {
 		return c.help + ref
 	case "promote", "serve", "adapter":
 		return c.help + ref + local
-	case "reconcile", "status", "conflicts", "explain", "times", "events":
+	case "reconcile", "status", "conflicts", "explain", "times", "events", "evidence":
 		return c.help + local
 	}
 	return c.help
@@ -190,6 +190,11 @@ var commands = []command{
       -follow                            keep showing them as they happen; with the page's
                                          address in TRIB_PAGE, it listens there
 `, inspectCommand},
+	{"evidence", `  trib evidence [-ref main] [commit]     show which checks passed on a commit, or else on
+                                         HEAD, and where that is written down
+      -in-toto                           print an in-toto test result for each pass, for
+                                         other tools to sign or to check
+`, evidenceCommand},
 	{"explain", `  trib explain [-ref main] [-json]       show all there is to know about what is
                                          broken or was handed back: the output, the
                                          suspects and how to reproduce it
@@ -224,6 +229,12 @@ var commands = []command{
       -connect name                      let people connect accounts on the page, with the
                                          adapter trib-connect-<name>
 `, hostCommand},
+	{"profile", `  trib profile cpu|heap|trace|goroutines [-of watch]
+                                         look into the trib watch that runs in this clone, or
+                                         with -of the trib work or serve; for go tool pprof,
+                                         or go tool trace for a trace; goroutines are text
+      -for 10s                           how long to look, for cpu and trace
+`, profileCommand},
 	{"skill", `  trib skill                             print a skill for coding agents, as SKILL.md
 `, skillCommand},
 }

@@ -64,6 +64,26 @@ func TestNextStepFollowsCurrentHold(t *testing.T) {
 	}
 }
 
+func TestReturnedStepUsesSubmissionMode(t *testing.T) {
+	for _, tc := range []struct {
+		target string
+		r      Request
+		want   string
+	}{
+		{"main", Request{Combines: true}, "trib land --stack --abort"},
+		{hotfixBranch("production"), Request{}, "trib land -hotfix production"},
+		{"main", Request{Of: "work"}, "trib explain -only work"},
+	} {
+		tc.r.State = QueueStateReturned
+		tc.r.Branch = "topic"
+		q := Queue{Requests: []Request{tc.r}}
+		q.nextSteps(tc.target)
+		if got := q.Requests[0].Next; !strings.Contains(got, tc.want) || strings.Contains(got, "-again") {
+			t.Errorf("next = %q, want %q without -again", got, tc.want)
+		}
+	}
+}
+
 func TestStatusEvidenceFollowsInputs(t *testing.T) {
 	a, _ := twoMachines(t)
 	a.git("switch", "-qc", "work")

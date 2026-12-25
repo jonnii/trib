@@ -69,6 +69,30 @@ func approved(commits ...string) (reviews []adapter.Review) {
 	return reviews
 }
 
+// Check one pass of land -wait against the action shown by reconcile.
+func (f *fixture) wantReviewStep(want string) {
+	t := f.t
+	t.Helper()
+	rows, err := f.Reconcile(t.Context(), "main", nil)
+	if err != nil || len(rows) != 1 || !strings.Contains(rows[0].Next, want) {
+		t.Fatalf("reconcile = %+v, %v, want %q", rows, err, want)
+	}
+	r := rows[0]
+	f.out.Reset()
+	done, err := f.answer(t.Context(), "main", r.Branch, r.SHA, newLandProgress(f.Trib.out), true)
+	var wantErr error
+	if r.State == "returned" {
+		wantErr = ErrReturned
+	}
+	if done != (wantErr != nil) || !errors.Is(err, wantErr) {
+		t.Fatalf("answer for %s: done=%v err=%v", r.State, done, err)
+	}
+	out := f.out.String()
+	if !strings.Contains(out, r.Next) || strings.Contains(out, "-again") || strings.Contains(out, "resubmit") {
+		t.Errorf("want only review advice %q, got %q", r.Next, out)
+	}
+}
+
 func TestAPullRequestWaitsForAnApproval(t *testing.T) {
 	a, b := withForge(t, "")
 	a.onTop("work", "origin/main", "one")
@@ -85,6 +109,7 @@ func TestAPullRequestWaitsForAnApproval(t *testing.T) {
 	a.handOver()
 	b.mustTick()
 	a.wantState("held", "pull request #1 needs a person's approval: https://forge.example/work")
+	a.wantReviewStep("Get approval for pull request #1")
 
 	// A new submission that changes files needs a fresh approval.
 	a.write("sneaked", "")
@@ -117,6 +142,12 @@ func TestWorkIsHandedBackIfSomeoneAsksForChanges(t *testing.T) {
 	b.pulls(adapter.Pull{Branch: "work", Reviews: append(approved(head), adapter.Review{By: "bo", Says: adapter.Changes, Commit: head})})
 	b.mustTick()
 	a.wantState("returned", "bo asked for changes in pull request #1")
+	a.wantReviewStep("request another review of pull request #1")
+	a.out.Reset()
+	a.listen(t.Context(), "main")()
+	if out := a.out.String(); !strings.Contains(out, "bo asked for changes") || strings.Contains(out, "run trib land") {
+		t.Errorf("review notice: %q", out)
+	}
 	if err := a.land(); !errors.Is(err, ErrReturned) {
 		t.Errorf("err = %v", err)
 	}
@@ -132,6 +163,7 @@ func TestADraftWaits(t *testing.T) {
 	b.pulls(adapter.Pull{Branch: "work", Draft: true, Reviews: approved(a.git("rev-parse", "work"))})
 	b.mustTick()
 	a.wantState("held", "is still a draft")
+	a.wantReviewStep("Mark pull request #1 on work ready")
 }
 
 func TestWorkCannotCarryAnUnapprovedBranchAlong(t *testing.T) {
@@ -396,6 +428,7 @@ func TestClosingAPullRequestStopsTheWork(t *testing.T) {
 	b.closes(last)
 	b.mustTick()
 	a.wantState("returned", "pull request #1 was closed without merging")
+	a.wantReviewStep("Reopen pull request #1")
 	if p := a.queued().Requests[0].Pull; p == nil || p.State != "closed" {
 		t.Errorf("pull = %+v", p)
 	}
@@ -409,6 +442,7 @@ func TestClosingAPullRequestStopsTheWork(t *testing.T) {
 	a.handOver()
 	b.mustTick()
 	a.wantState("returned", "pull request #1 was closed without merging")
+	a.wantReviewStep(reviewRequired)
 	b.pulls(adapter.Pull{Branch: "work", Reviews: approved(a.git("rev-parse", "work"))})
 	b.mustTick()
 	a.wantLanded("work")
