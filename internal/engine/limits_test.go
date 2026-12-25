@@ -1,8 +1,12 @@
 package engine
 
 import (
+	"context"
+	"errors"
+	"io"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -122,5 +126,29 @@ func TestASecondTryCountsIfNothingElseLanded(t *testing.T) {
 	stop()
 	if ran := a.ran(); ran != "other" {
 		t.Errorf("ran %q, want other once\n%s", ran, b.out)
+	}
+}
+
+func TestWorkIsHandedBackIfItCanNotBeTriedOnceMore(t *testing.T) {
+	a, b := healing(t, secondWaits(t.TempDir()))
+	b.reverts, b.patience, b.drain = false, 0, time.Minute // as in production
+	inner := b.backend
+	var ran atomic.Int32
+	b.backend = hookBackend{b.backend, func(ctx context.Context, job Job, out io.Writer) (Result, error) {
+		if job.Check == "test" && ran.Add(1) > 1 {
+			return Result{}, errors.New("no worker")
+		}
+		return inner.Run(ctx, job, out)
+	}}
+	a.work("bad", "bad", "")
+	a.handOver()
+	stop := b.watch()
+	eventually(t, "it is handed back", func() bool { return a.request("bad").State == QueueStateReturned })
+	stop()
+	if r := a.request("bad"); !strings.Contains(r.Why, "couldn't try that once more: test: no worker") || len(r.Checks) != 1 {
+		t.Errorf("returned = %+v", r)
+	}
+	if n := ran.Load(); n != 1+probeTries {
+		t.Errorf("ran %d times:\n%s", n, b.out)
 	}
 }

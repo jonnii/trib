@@ -330,7 +330,7 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 	defer t.searches.wg.Wait()
 	schedule := newWatchSchedule(every)
 	later := &followers{by: map[string]*follower{}}
-	queue := &lander{Trib: t, branch: branch, stage: stageName, later: later, every: every, probed: make(bell, 1), whole: ctx}
+	queue := &lander{Trib: t, branch: branch, stage: stageName, later: later, every: every, probed: make(bell, 1), watching: ctx}
 	defer later.close()
 	queue.risk.done = make(bell, 1)
 	defer queue.risk.drop()

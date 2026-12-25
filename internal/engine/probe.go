@@ -28,9 +28,14 @@ type probe struct {
 	// have failed because of what is over now, so it gets another try.
 	recovered bool
 	err       error
+	stopped   bool // because Watch ends, so there is no answer
 }
 
-const makingSure = "; making sure that it isn't because of the environment"
+const (
+	makingSure = "; making sure that it isn't because of the environment"
+	// probeTries is how often a probe is tried if its check can't run.
+	probeTries = 3
+)
 
 const tryingAgain = "; trying that once more, while other work goes on"
 
@@ -94,14 +99,32 @@ func (l *lander) suspectEnvironment(ctx context.Context, head string, failed []p
 
 func (l *lander) startProbe(ctx context.Context, p *probe) *probe {
 	p.why = makingSure
-	return l.beside(ctx, p, func(ctx context.Context, side *Trib) { p.look(ctx, side, l.stage) })
+	return l.beside(ctx, p, func(ctx context.Context, side *Trib) { l.look(ctx, side, p) })
 }
 
 // look runs the check where it passed before.
-func (p *probe) look(ctx context.Context, side *Trib, stage string) {
-	p.stop, p.recovered, p.err = side.environment(ctx, p.commit, stage, func(c plannedCheck) bool {
-		return c.name == p.check.name && c.Equal(p.check.Check)
+func (l *lander) look(ctx context.Context, side *Trib, p *probe) {
+	p.err = l.insist(ctx, p, func() (err error) {
+		p.stop, p.recovered, err = side.environment(ctx, p.commit, l.stage, func(c plannedCheck) bool {
+			return c.name == p.check.name && c.Equal(p.check.Check)
+		})
+		return err
 	})
+}
+
+// insist tries again if checks can't run, up to probeTries times.
+func (l *lander) insist(ctx context.Context, p *probe, run func() error) error {
+	for try := 1; ; try++ {
+		err := run()
+		if err == nil || ctx.Err() != nil || try == probeTries {
+			return err
+		}
+		fmt.Fprintf(l.out, "can't run checks on %s: %v\n", short(p.commit), err)
+		select {
+		case <-ctx.Done():
+		case <-time.After(l.every):
+		}
+	}
 }
 
 // canWait says whether some work can be tried once more beside the line. trib's own work
@@ -123,9 +146,12 @@ func (l *lander) tryAgain(ctx context.Context, a *attempt, tip string, checks []
 	return l.beside(ctx, p, func(ctx context.Context, side *Trib) {
 		side.history, side.clean, side.inputs, side.grace = history, l.clean, l.inputs, l.grace
 		p.second.trib = side
-		_, again, err := side.confirm(ctx, tip, checks, f, nil)
-		if err != nil || again == nil {
-			p.err = err
+		var again *failure
+		p.err = l.insist(ctx, p, func() (err error) {
+			_, again, err = side.confirm(ctx, tip, checks, f, nil)
+			return err
+		})
+		if p.err != nil || again == nil {
 			return
 		}
 		p.second.f = again
@@ -135,7 +161,7 @@ func (l *lander) tryAgain(ctx context.Context, a *attempt, tip string, checks []
 			return
 		}
 		p.check = quickest(again.checks)
-		p.look(ctx, side, l.stage)
+		l.look(ctx, side, p)
 	})
 }
 
@@ -156,7 +182,8 @@ func (l *lander) takeIn() {
 func (l *lander) beside(ctx context.Context, p *probe, find func(context.Context, *Trib)) *probe {
 	side := newTrib(l.repo, apart(l.backend), l.out) // so that landing doesn't wait for it
 	side.live, side.limits = l.live, l.limits
-	ctx, p.cancel = context.WithCancel(l.lasting(ctx))
+	whole := l.lasting(ctx) // the turn that starts a probe is over long before that is
+	ctx, p.cancel = context.WithCancel(whole)
 	p.done = make(chan struct{})
 	l.probes = append(l.probes, p)
 	l.searches.wg.Go(func() {
@@ -164,6 +191,7 @@ func (l *lander) beside(ctx context.Context, p *probe, find func(context.Context
 		defer close(p.done)
 		defer p.cancel()
 		find(ctx, side)
+		p.stopped = whole.Err() != nil
 	})
 	return p
 }
@@ -188,6 +216,9 @@ func (l *lander) settle() (*Stop, error) {
 		if answered && p.stop != nil {
 			return p.stop, nil
 		}
+		if answered && p.err != nil && p.stopped {
+			continue // the next Watch tries the work again
+		}
 		had := len(p.work)
 		p.work = slices.DeleteFunc(p.work, func(v Verdict) bool { _, ok := l.about[v.Request]; return !ok })
 		withdrawn := had > 0 && len(p.work) == 0 && p.head == ""
@@ -197,28 +228,38 @@ func (l *lander) settle() (*Stop, error) {
 		p.cancel()
 		l.probes = slices.DeleteFunc(l.probes, func(o *probe) bool { return o == p })
 		l.report.Probing = slices.DeleteFunc(l.report.Probing, func(v Verdict) bool { return verdict(p.work, v.Request) != nil })
-		if p.err != nil && !withdrawn {
-			if p.head != "" {
-				l.examined = "" // ask again
-			}
-			return nil, p.err // the work is in line again
-		}
 		if p.second != nil && answered {
 			l.learned = append(l.learned, p.second.trib)
-			if p.second.f == nil {
+			if p.second.f == nil && p.err == nil {
 				for _, v := range p.work {
 					fmt.Fprintf(l.out, "%s passed when it was tried again, so it is back in line\n", short(string(v.Request)))
 				}
 				continue
 			}
-			f := p.second.f
 			if p.second.others {
-				fmt.Fprintf(l.out, "%s failed the second time, so that work is tried again\n", strings.Join(names(f.checks), ", "))
+				fmt.Fprintf(l.out, "%s failed the second time, so that work is tried again\n", strings.Join(names(p.second.f.checks), ", "))
 				continue
 			}
+			if f := p.second.f; f != nil {
+				for i := range p.work {
+					v := &p.work[i]
+					v.Why, v.Log, v.Checks = explain(l.branch, p.commit, f.checks, nil)+unfinished(f.unfinished), tail(f.output), names(f.checks)
+				}
+			}
+		}
+		if p.err != nil && !withdrawn {
+			// The work did fail. Putting it back in line would have it fail and wait for
+			// this again and again, ahead of everything else.
+			if p.head != "" {
+				l.examined = "" // ask again for other work
+			}
+			why := fmt.Sprintf("; trib couldn't find out whether that is because of the environment, since %s didn't run on %s: %v",
+				p.check.name, short(p.commit), p.err)
+			if p.second != nil && p.second.f == nil {
+				why = fmt.Sprintf("; trib couldn't try that once more: %v", p.err)
+			}
 			for i := range p.work {
-				v := &p.work[i]
-				v.Why, v.Log, v.Checks = explain(l.branch, p.commit, f.checks, nil)+unfinished(f.unfinished), tail(f.output), names(f.checks)
+				p.work[i].Why += why
 			}
 		}
 		if p.recovered {
