@@ -109,7 +109,7 @@ func (l *eventLog) preparePublication(ctx context.Context, events []Event, with 
 	if err != nil {
 		return nil, err
 	}
-	pack := reportPack{repo: l.repo}
+	pack := reportBatch{repo: l.repo}
 	tx := slices.Clone(with)
 	tip := l.tip
 	if len(batch) > 0 {

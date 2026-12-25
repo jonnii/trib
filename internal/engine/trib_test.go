@@ -67,6 +67,7 @@ func TestMain(m *testing.M) {
 	os.Setenv("PATH", testAdapter(cache)+":"+os.Getenv("PATH"))
 	os.Setenv(adapter.PrivatePrefix+"SECRET", "hush")
 	runGit = simulated(fixtureTransport(testGit))
+	newReportStorage = simulatedReports
 	runProgram = simulatedPrograms(runProgram)
 	environmentClient.Transport = simulatedSites{http.DefaultTransport}
 	debug.SetGCPercent(400) // there is little to collect, and the processors have enough to do
