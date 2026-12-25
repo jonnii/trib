@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -29,11 +30,25 @@ func (f *fixture) earlierRequest() {
 }
 
 type gitCost struct {
-	runs int
-	cpu  time.Duration
+	Runs int           `json:"processes"`
+	CPU  time.Duration `json:"cpu_ns"`
 }
 
-var gitCosts = map[string]gitCost{}
+type costTable map[string]gitCost
+
+func (table costTable) add(key string, cpu time.Duration) {
+	costsMu.Lock()
+	defer costsMu.Unlock()
+	cost := table[key]
+	cost.Runs++
+	cost.CPU += cpu
+	table[key] = cost
+}
+
+// Each simulation has its own directory containing all clones and the
+// bare origin. Parallel seeds must not charge one another for Git work.
+var seedCosts sync.Map // simulation directory -> costTable
+var gitCosts = costTable{}
 var costsMu sync.Mutex
 
 func testGit(cmd *exec.Cmd) error {
@@ -48,18 +63,21 @@ func testGit(cmd *exec.Cmd) error {
 		}
 	}
 	err := cmd.Run()
-	if (*profileGit || *profileCallers) && cmd.ProcessState != nil {
+	if cmd.ProcessState == nil || !*profileGit && !*profileCallers && *simReport == "" {
+		return err
+	}
+	cpu := cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime()
+	if *simReport != "" {
+		if table, ok := seedCosts.Load(filepath.Dir(cmd.Dir)); ok {
+			table.(costTable).add(op, cpu)
+		}
+	}
+	if *profileGit || *profileCallers {
 		group := cmd.Dir
 		if *profileCallers {
 			group = gitCaller()
 		}
-		key := group + " " + op
-		costsMu.Lock()
-		cost := gitCosts[key]
-		cost.runs++
-		cost.cpu += cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime()
-		gitCosts[key] = cost
-		costsMu.Unlock()
+		gitCosts.add(group+" "+op, cpu)
 	}
 	return err
 }
@@ -95,6 +113,6 @@ func reportGitCosts() {
 	defer costsMu.Unlock()
 	for _, key := range slices.Sorted(maps.Keys(gitCosts)) {
 		cost := gitCosts[key]
-		fmt.Printf("git.profile %d %s %s\n", cost.runs, cost.cpu, key)
+		fmt.Printf("git.profile %d %s %s\n", cost.Runs, cost.CPU, key)
 	}
 }

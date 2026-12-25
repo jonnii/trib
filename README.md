@@ -2226,6 +2226,12 @@ go test ./internal/engine -run TestSimulation -v -sim.budget 1m # the same, but 
 go test ./internal/engine -run TestSimulation -sim.seed 7       # one, and all that happened in it
 ```
 
+Add `-sim.report /tmp/seeds.jsonl` to record each seed's coverage, failures,
+real elapsed time (`elapsed_ns`) and Git costs by command (`git`). The process counts and
+CPU nanoseconds cover the same Git commands as `-git.callers`. Setup and independent
+checks that invoke Git directly are outside those counts. Compare seeds with the
+same work and parallelism.
+
 It has to settle within a few hours, on its own clock, and then:
 
 - main has every line of all work, once, and nothing that was taken out
