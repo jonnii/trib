@@ -82,6 +82,8 @@ type EnvironmentSnapshot struct {
 	Ready   string `json:"ready,omitempty"`   // the newest commit that passed it, if that is newer
 	Newer   int    `json:"newer,omitempty"`   // how many commits newer
 	Refused string `json:"refused,omitempty"` // why Ready can't come here, if it can't
+	// Hooks are about Ready, not the checks of what runs here.
+	Hooks []PromotionHook `json:"hooks,omitempty"`
 	// Same is the newest commit that needn't be put here, because all since Running only
 	// changed ignored files. It is empty if there is none.
 	Same string `json:"same,omitempty"`
@@ -203,6 +205,14 @@ func (t *Trib) environmentSnapshot(head string, config *Config, stage Stage) (*E
 			return nil, err
 		}
 		e.Refused = decision.refused
+		if e.Refused == "" && stage.Promotion != nil {
+			review, err := t.repo.reviewPromotion(head, rep, e.Running, passed)
+			if err != nil {
+				return nil, err
+			}
+			e.Hooks = review.Hooks
+			e.Refused, _ = review.block(stage)
+		}
 	}
 	return e, nil
 }

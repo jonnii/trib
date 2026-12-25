@@ -36,6 +36,10 @@ type Manifest struct {
 	Verification Verification `json:"verification"`
 	// Choices include skipped commits so they can be inspected.
 	Choices []Choice `json:"choices"`
+	// Candidate says To meets the requirements for this destination.
+	Candidate bool `json:"candidate"`
+	// Hooks are for this destination, running version and exact target.
+	Hooks []PromotionHook `json:"hooks,omitempty"`
 	// Refused says why To can't go there, if it can't.
 	Refused string `json:"refused,omitempty"`
 	// Hotfix is set if To is a hotfix, on top of what runs there and not on the branch.
@@ -162,6 +166,30 @@ func (t *Trib) Manifest(ref, stageName, commit string) (*Manifest, error) {
 	if from != to {
 		if m.Look, err = t.startsOver(ref, stage.Name, to); err != nil {
 			return nil, err
+		}
+	}
+	m.Candidate = m.Refused == "" && from != to
+	if stage.Promotion != nil && m.Refused == "" {
+		rep, err := t.repo.promotions(stage.Name)
+		if err != nil {
+			return nil, err
+		}
+		review, err := t.repo.reviewPromotion(head, rep, from, to)
+		if err != nil {
+			return nil, err
+		}
+		m.Hooks = review.Hooks
+		why, _ := review.block(stage)
+		m.Candidate = m.Candidate && why == ""
+		if why != "" && review.Commit == "" && (from == to || to != passed && to != tip) {
+			// An older version may never have been up for review. Asking
+			// starts the hooks, and the watcher still requires their passes.
+			m.Look = append(m.Look, "The watcher will check promotion hooks for this version when asked to deploy it.")
+		} else {
+			m.Refused = why
+		}
+		for _, h := range review.Hooks {
+			m.Look = append(m.Look, h.String())
 		}
 	}
 	if fixes != nil {

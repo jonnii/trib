@@ -55,7 +55,8 @@ const (
 // Promotion is an Ask and what came of it.
 type Promotion struct {
 	Ask
-	ID string `json:"id"` // of the commit that holds the Ask
+	ID     string           `json:"id"`               // of the commit that holds the Ask
+	Review *PromotionReview `json:"review,omitempty"` // hook evidence at the decision
 	// State is deploying, done, failed or refused. Done means that it runs there, and
 	// not that it passed the stage's checks.
 	State    PromotionState `json:"state"`
@@ -68,7 +69,8 @@ type Promotion struct {
 
 // PromotionReport is what the machine that deploys last said about a stage.
 type PromotionReport struct {
-	Past []Promotion `json:"past"` // newest first
+	Reviews []PromotionReview `json:"reviews,omitempty"` // current promotion checks, newest first
+	Past    []Promotion       `json:"past"`              // newest first
 	// Strays are the services that run something else than the last promotion put there.
 	Strays []Stray `json:"strays,omitempty"`
 }
@@ -348,6 +350,7 @@ type promoter struct {
 	told      bool      // the page says that somebody asked for something
 	collected time.Time // when it last said what
 
+	hooks   promotionHooks
 	strayed map[string]time.Time // when it last looked for strays, by stage
 }
 
@@ -359,12 +362,16 @@ func (t *Trib) startPromoting(ctx context.Context, branch string, every time.Dur
 		asked = p.page.asked
 	}
 	poll := pollLoop{stagger: every * 2 / 3, every: every, wake: asked, problem: "can't promote"}
-	return poll.start(ctx, p.out, func(woken bool) (bool, error) {
+	stop := poll.start(ctx, p.out, func(woken bool) (bool, error) {
 		if woken {
 			p.told = true
 		}
 		return false, p.round(ctx, every)
 	})
+	return func() {
+		stop()
+		p.hooks.wg.Wait()
+	}
 }
 
 func (p *promoter) round(ctx context.Context, every time.Duration) error {
@@ -373,7 +380,7 @@ func (p *promoter) round(ctx context.Context, every time.Duration) error {
 	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(config.Stages, func(s Stage) bool { return s.Deploy != "" }) {
+	if !slices.ContainsFunc(config.Stages, func(s Stage) bool { return s.Deploy != "" || s.Promotion != nil }) {
 		return nil
 	}
 	// The rest of Watch fetches too, unless it is busy with something.
@@ -382,13 +389,30 @@ func (p *promoter) round(ctx context.Context, every time.Duration) error {
 	} else if err := p.repo.fetch(ctx, p.branch); err != nil {
 		return err
 	}
+	// The fetch may have introduced a required hook. Use one revision for
+	// the policy, the checks and the decision to accept a new request.
+	head, err := p.repo.commit(ref)
+	if err != nil {
+		return err
+	}
+	config, err = p.repo.config(head)
+	if err != nil {
+		return err
+	}
+	hooks := hookRound{results: p.hooks.collect()}
 	var errs []error
 	if err := p.collect(ctx, config); err != nil {
 		errs = append(errs, err)
 	}
 	for _, stage := range config.Stages {
+		if stage.Promotion != nil {
+			if err := p.reviewStage(ctx, config, head, stage, &hooks); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", stage.Name, err))
+				continue
+			}
+		}
 		if stage.Deploy != "" {
-			err := p.advance(ctx, config, ref, stage)
+			err := p.advance(ctx, config, head, stage)
 			if err == nil {
 				err = p.findStrays(ctx, stage)
 			}
@@ -397,6 +421,7 @@ func (p *promoter) round(ctx context.Context, every time.Duration) error {
 			}
 		}
 	}
+	p.startHooks(ctx, hooks.jobs)
 	return errors.Join(errs...)
 }
 
@@ -420,6 +445,20 @@ func (p *promoter) advance(ctx context.Context, config *Config, ref string, stag
 		why, err := p.refuse(config, ref, stage, asked)
 		if err != nil {
 			return err
+		}
+		if why == "" && stage.Promotion != nil {
+			review, err := p.repo.reviewPromotion(ref, rep, asked.From, asked.Commit)
+			if err != nil {
+				return err
+			}
+			if review.Commit != "" {
+				now.Review = &review
+			}
+			var checking bool
+			why, checking = review.block(stage)
+			if checking {
+				return nil // never accept while waiting, recheck From and freshness next poll
+			}
 		}
 		if why != "" {
 			now.end(PromotionStateRefused, why, time.Now().UTC())

@@ -21,6 +21,8 @@ func testAdapter(dir string) string {
 		"trib-stacks-test": landingScript + strings.TrimPrefix(script, "#!/bin/sh\n") + "}\n",
 		"trib-forge-test":  strings.ReplaceAll(strings.ReplaceAll(script, "stacks", "pulls"), "asked", "asked-pulls"),
 		"trib-deploy-test": strings.ReplaceAll(strings.ReplaceAll(script, "stacks", "deploy"), "asked", "asked-deploy"),
+		"trib-hook-review": "#!/bin/sh\ncat > .git/asked-review && test -n \"$TRIB_ADAPTER_SECRET\" && cat .git/review\n",
+		"trib-hook-warn":   "#!/bin/sh\ncat > .git/asked-warn && cat .git/warn\n",
 		"trib-hook-test":   "#!/bin/sh\ntest -n \"$TRIB_ADAPTER_SECRET\" && printf '%s\\n' \"$(cat)\" >> .git/told\n",
 		"trib-hook-risk": `#!/bin/sh
 work=$(tr '{' '\n' | sed -n 's/.*"commit":"\([0-9a-f]*\)".*"files":\["\([a-z]*\)"\].*/\1 \2/p')

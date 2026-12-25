@@ -129,3 +129,27 @@ func TestTimeToLand(t *testing.T) {
 		}
 	}
 }
+
+func TestPromotionHooks(t *testing.T) {
+	const stages = "checks: {a: run}\nstages:\n  - {name: fast, checks: [a]}\n  - name: qa\n    checks: [a]\n"
+	const deploy = stages + "    environment: https://qa.example/version\n    promotion: "
+	c, err := Parse([]byte(deploy + "{required: [audit, signoff], advisory: [risk]}"))
+	if err != nil || c.Stages[1].Promotion.Required[1] != "signoff" || c.Stages[1].Promotion.Advisory[0] != "risk" {
+		t.Fatalf("promotion hooks: %+v, %v", c, err)
+	}
+	for _, bad := range []string{
+		stages + "    promotion: {required: [audit]}",
+		deploy + "{}",
+		deploy + "{require: [audit]}",
+		deploy + "{required: [../audit]}",
+		deploy + "{advisory: [bad name]}",
+		deploy + "{required: [audit], advisory: [audit]}",
+		deploy + "{required: [audit, audit]}",
+		deploy + "{required: [audit]}\noptional: [stages.promotion]",
+		deploy + "{required: [audit]}\noptional: [stages.promotion.required]",
+	} {
+		if _, err := Parse([]byte(bad)); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}
