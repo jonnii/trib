@@ -260,6 +260,11 @@ func (w *world) resize(want int) {
 // The first machine takes all kinds of work, so that nothing waits for somebody
 // who never comes. It can still crash, get slow or lose its connection.
 func (w *world) worker(lifetime context.Context, who string, first bool) {
+	// Stagger the first connection just like later reconnects. Otherwise
+	// workers race each other and the watcher's listener at the same instant.
+	if !w.sleepContext(lifetime, 0, who) {
+		return
+	}
 	take := map[string]int{Other: 1 + int(pick(w.seed, who, "other")%2)}
 	if !first {
 		take = []map[string]int{{"fast": 2}, {"fast": 2, "slow": 1}, take}[pick(w.seed, who, "take")%3]

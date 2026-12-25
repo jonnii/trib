@@ -26,7 +26,10 @@ const (
 	RunInterrupted = "interrupted" // trib had to stop, or couldn't go on
 )
 
-func newRun(from, base string) Run {
+func (l *lander) newRun(from, base string) Run {
+	if l.nextRunID != nil {
+		return Run{ID: l.nextRunID(l.branch), From: from, Base: base}
+	}
 	id := make([]byte, 6)
 	rand.Read(id)
 	return Run{ID: hex.EncodeToString(id), From: from, Base: base}

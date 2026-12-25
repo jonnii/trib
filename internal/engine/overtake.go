@@ -209,7 +209,7 @@ func (o *overtaking) look(ctx context.Context) error {
 	if len(work) == 0 {
 		return nil
 	}
-	landing, run := o.head, newRun("", o.head).ID
+	landing, run := o.head, o.newRun("", o.head).ID
 	for i, q := range work {
 		if landing, err = o.commitTimed(clock, trees[i], landing, q, len(work), run, nil); err != nil {
 			return err

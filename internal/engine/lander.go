@@ -261,7 +261,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	if grouped && from == "" {
 		from = l.groups.source(work)
 	}
-	run := newRun(from, head)
+	run := l.newRun(from, head)
 	a, err := l.landIn(ctx, run, head, work)
 	for err == nil && a.overtaken {
 		// Its checks passed, and still count on top of what landed meanwhile.
@@ -469,7 +469,7 @@ type preparedLanding struct {
 }
 
 func (l *lander) land(ctx context.Context, head string, work []Request) (*attempt, error) {
-	return l.landIn(ctx, newRun("", head), head, work)
+	return l.landIn(ctx, l.newRun("", head), head, work)
 }
 
 // landIn is one more go at landing something in a run.
