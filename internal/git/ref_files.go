@@ -21,7 +21,7 @@ func (d Directories) fileRefs() bool {
 
 // ReadRefs reads HEAD and loose and packed refs. A false result means
 // the caller must ask Git, including for reftable storage.
-func (d Directories) ReadRefs() (map[string]string, bool) {
+func (d Directories) ReadRefs() (RefSnapshot, bool) {
 	own, shared := d.Worktree, d.Common
 	if !d.fileRefs() {
 		return nil, false

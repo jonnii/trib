@@ -134,7 +134,7 @@ func toPush(r Repo, args []string) (reports map[string]string, there Repo, ok bo
 		case leased:
 			refs, ok := there.refs()
 			name, was, _ := strings.Cut(lease, ":")
-			if !ok || refs.id(name) != was {
+			if !ok || refs.ID(name) != was {
 				return nil, there, false
 			}
 			free[name] = true
@@ -299,15 +299,15 @@ func toFetch(r Repo, args []string) (reports map[string]string, remote Repo, ok 
 				continue
 			}
 			found = true
-			if copies && here.id(to+rest) != there.id(name) {
+			if copies && here.ID(to+rest) != there.ID(name) {
 				if to+rest == name && isReport(name) {
-					reports[name] = there.id(name)
+					reports[name] = there.ID(name)
 					continue
 				}
 				return nil, remote, false
 			}
 			// Git updates its usual copy of a branch too, wherever it was asked to put it.
-			if branch, ok := strings.CutPrefix(name, "refs/heads/"); ok && here.id("refs/remotes/origin/"+branch) != there.id(name) {
+			if branch, ok := strings.CutPrefix(name, "refs/heads/"); ok && here.ID("refs/remotes/origin/"+branch) != there.ID(name) {
 				return nil, remote, false
 			}
 		}
