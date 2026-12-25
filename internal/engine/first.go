@@ -153,15 +153,13 @@ func (rep *QueueReport) passOn(found map[string]First, requests []Request) map[s
 	return found
 }
 
-// inLine puts requests in the order in which they are tried, and says which go first. Those
-// include what the ones that were put first build on. Hotfixes still come before them.
-func (rep *QueueReport) inLine(u *unlanded, requests []Request) ([]Request, map[string]First) {
-	first := rep.prioritized(u, requests)
-	for _, branch := range slices.Sorted(maps.Keys(first)) {
-		f := first[branch]
-		if f.For != "" {
-			continue
-		}
+// inLine orders requests and returns both the branches that go first and the branches
+// explicitly put first. The former include their dependencies. Hotfixes still go before them.
+func (rep *QueueReport) inLine(u *unlanded, requests []Request) (ordered []Request, first, explicit map[string]First) {
+	explicit = rep.prioritized(u, requests)
+	first = maps.Clone(explicit)
+	for _, branch := range slices.Sorted(maps.Keys(explicit)) {
+		f := explicit[branch]
 		f.For, f.Away = branch, nil
 		below := map[string]bool{}
 		for _, q := range requests {
@@ -192,23 +190,22 @@ func (rep *QueueReport) inLine(u *unlanded, requests []Request) ([]Request, map[
 		}
 		return 2
 	}
-	ordered := inPlace(requests, rep.Places)
+	ordered = inPlace(requests, rep.Places)
 	slices.SortStableFunc(ordered, func(a, b Request) int {
 		if c := cmp.Compare(rank(a), rank(b)); c != 0 || rank(a) != 1 {
 			return c
 		}
 		return first[a.Branch].Time.Compare(first[b.Branch].Time)
 	})
-	return u.inOrder(ordered), first
+	return u.inOrder(ordered), first, explicit
 }
 
 // line is inLine for the machine that lands the work, which remembers who goes first.
 func (l *lander) line(u *unlanded, requests []Request) []Request {
-	ordered, first := l.report.inLine(u, requests)
+	ordered, first, explicit := l.report.inLine(u, requests)
 	l.first = first
-	put := l.report.prioritized(u, requests)
 	now := time.Now()
-	for branch, f := range put {
+	for branch, f := range explicit {
 		ready := false
 		for _, q := range requests {
 			if q.Branch != branch {
@@ -224,12 +221,12 @@ func (l *lander) line(u *unlanded, requests []Request) []Request {
 		} else if f.Away == nil {
 			f.Away = &now
 		}
-		put[branch] = f
+		explicit[branch] = f
 	}
-	if len(put) == 0 {
-		put = nil
+	if len(explicit) == 0 {
+		explicit = nil
 	}
-	l.report.First = put
+	l.report.First = explicit
 	l.report.MadeWay = slices.DeleteFunc(slices.Clone(l.report.MadeWay), func(v Verdict) bool {
 		return !slices.ContainsFunc(requests, func(q Request) bool { return q.id() == v.Request })
 	})

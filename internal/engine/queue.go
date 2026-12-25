@@ -255,7 +255,7 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 	if err := t.repo.readReport(protocol.Queue+branch, &rep); err != nil {
 		return nil, err
 	}
-	requests, first := rep.inLine(u, requests)
+	requests, first, _ := rep.inLine(u, requests)
 	for i := range requests {
 		rep.applyVerdict(&requests[i])
 		if f, ok := first[requests[i].Branch]; ok {
