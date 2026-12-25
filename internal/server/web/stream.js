@@ -58,6 +58,9 @@ export function drawStream({ flow, dots, bands, log: lines }, data, upper, log, 
     probe.remove();
   }
   const plan = layout(flow.clientWidth, upper);
+  // With no work, notices or worker slots, all three controls fit on one line on a phone.
+  plan.compact = matchMedia("(max-width: 899px)").matches && upper.length > 0 && upper.every(b => b.folded);
+  bands.classList.toggle("compact", plan.compact);
   put(bands, plan.bands.map(band));
   plan.lanes = inOrder(lanesOf(data).filter(l => log.some(line => line.labels?.some(o => o.key === `next ${l.name}`))));
   // What is at a commit already is above what is on its way there.
