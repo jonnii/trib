@@ -39,6 +39,7 @@ func (t *Trib) checkInput(c plannedCheck, commit string, checkout bool) (input, 
 	defer t.inputs.mu.Unlock()
 	if time.Since(t.inputs.since) > inputTTL {
 		t.inputs.known, t.inputs.since = map[string]input{}, time.Now()
+		t.inputs.checkouts = map[string]string{}
 	}
 	id := fmt.Sprintf("%s %q %q", tree, c.Files, c.Always())
 	in, ok := t.inputs.known[id]
@@ -57,12 +58,17 @@ func (t *Trib) checkInput(c plannedCheck, commit string, checkout bool) (input, 
 	}
 	if !in.only {
 		in.commit = commit // several commits can have the same tree
-	} else if checkout && in.commit == "" {
-		in.commit, err = t.repo.commitTree(context.Background(), "trib: only the files that a check declares\n", in.tree)
-		if err != nil {
-			return input{}, err
+	} else if checkout {
+		// Different candidates can expose exactly the same files. Give them
+		// the same parentless checkout even when prepared at different times.
+		in.commit = t.inputs.checkouts[in.tree]
+		if in.commit == "" {
+			in.commit, err = t.repo.commitTree(context.Background(), "trib: only the files that a check declares\n", in.tree)
+			if err != nil {
+				return input{}, err
+			}
+			t.inputs.checkouts[in.tree] = in.commit
 		}
-		t.inputs.known[id] = in
 	}
 	return in, nil
 }
