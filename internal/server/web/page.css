@@ -5,7 +5,7 @@
   --quiet: light-dark(#5f6368, #a3a7ab);
   --line: light-dark(#e2e2e2, #343434);
   /* Around what people can press or type in, so that it is seen as that. */
-  --edge: light-dark(#868e96, #747b82);
+  --edge: light-dark(#7c848c, #747b82);
   --bed: light-dark(#d5d9de, #41464c);
   --shoal: light-dark(#e6f0fb, #1d2c3c);
   --hollow: light-dark(#7d8894, #8b96a1);
@@ -22,7 +22,9 @@
   --bad: light-dark(#c32c2d, #f06a6b);
   --bad-ground: light-dark(#fdf0f0, #2e1c1c);
   --press: light-dark(#0f4c97, #2b69b5);
-  /* Text is one of four sizes: the headline, 1rem for headings, and these for lines and what is said about them. */
+  /* Text is one of five sizes: the headline, headings, what the page says itself, lines, and what is said about them. */
+  --title: 1.625rem;
+  --body: 1rem;
   --text: .9375rem;
   --small: .8125rem;
   --head: 1.125rem;
@@ -41,14 +43,14 @@
 body {
   max-width: 72rem; margin: 0 auto; padding: 1.5rem 1rem 4rem;
   background: var(--ground); color: var(--ink);
-  font: 1rem/1.45 system-ui, sans-serif;
+  font: var(--body)/1.45 system-ui, sans-serif;
 }
-code, .sha { font: .8125rem/1.5 ui-monospace, monospace; }
+code, .sha { font: var(--small)/1.5 ui-monospace, monospace; }
 h1, h2, h3, p, ul { margin: 0; padding: 0; }
 ul { list-style: none; }
 header { display: flex; align-items: center; gap: 1rem; }
 header img { align-self: center; margin-right: -.375rem; }
-h1 { flex: 1; font-size: 1rem; }
+h1 { flex: 1; font-size: var(--body); }
 #hosted { display: flex; align-items: baseline; gap: .75rem; font-size: var(--small); }
 #project { max-width: 12rem; font: inherit; }
 #fresh, .detail { color: var(--quiet); font-size: var(--small); font-weight: 400; }
@@ -56,7 +58,7 @@ h1 { flex: 1; font-size: 1rem; }
 #problem, #state.bad { background: var(--bad-ground); border-radius: var(--round); padding: 1rem; margin-top: 1rem; }
 #problem, .why, #state p { white-space: pre-wrap; overflow-wrap: anywhere; }
 #state { padding: 1.5rem 0 0; }
-#state h2 { font-size: 1.625rem; line-height: 1.2; letter-spacing: -.015em; text-wrap: balance; overflow-wrap: anywhere; }
+#state h2 { font-size: var(--title); line-height: 1.2; letter-spacing: -.015em; text-wrap: balance; overflow-wrap: anywhere; }
 #state p { margin-top: .25rem; max-width: 60ch; }
 #state:not(.bad) p { color: var(--quiet); }
 a { color: var(--link); }
@@ -262,7 +264,7 @@ html:not(.raised) #happened .part { display: none; }
   #find { grid-area: find; }
   /* What is picked must not push the events out of sight. */
   #pane { grid-area: pane; margin-top: var(--apart); }
-  .picked #pane { max-height: 60dvh; margin-top: .625rem; padding-top: .625rem; overflow: auto; }
+  .picked #pane { max-height: 60dvh; margin-top: 1rem; padding-top: var(--beside); overflow: auto; }
   #events, .raised #events { grid-area: events; position: static; display: block; height: auto; margin-top: var(--far); padding: 0; border: 0; box-shadow: none; }
   html:not(.raised) #happened .part { display: block; }
   #happened, .raised #happened { overflow: visible; }
@@ -317,7 +319,7 @@ h3 { font-size: var(--text); font-weight: 500; }
   .row .title { padding-block: .6875rem; }
   .row .label { min-height: 44px; }
 }
-pre { margin: .25rem 0; font: .8125rem/1.5 ui-monospace, monospace; white-space: pre-wrap; max-height: 20rem; overflow: auto; }
+pre { margin: .25rem 0; font: var(--small)/1.5 ui-monospace, monospace; white-space: pre-wrap; max-height: 20rem; overflow: auto; }
 #output pre { max-height: 40dvh; margin-top: var(--beside); padding: var(--beside); border-radius: var(--round); background: var(--picked); overflow-wrap: anywhere; }
 .fold.printed { min-height: 24px; font-weight: inherit; }
 
@@ -338,15 +340,15 @@ summary::-webkit-details-marker { display: none; }
 #list .change > summary .time { grid-area: 1 / 2; text-align: right; }
 #list .change > summary .by { grid-area: 2 / 1 / 2 / -1; }
 .change > :not(summary) { margin-left: 0; }
-.files li { font: .8125rem/1.5 ui-monospace, monospace; }
+.files li { font: var(--small)/1.5 ui-monospace, monospace; }
 .diff span { display: block; min-height: 1.5em; }
 .diff .plus { color: var(--good); }
 .diff .minus { color: var(--bad); }
 
 #more { margin-top: 2rem; }
-#more > summary { min-height: 44px; font-size: 1rem; }
+#more > summary { min-height: 44px; font-size: var(--body); }
 .timings { margin-top: 1.5rem; }
-.timings h2 { font-size: 1rem; }
+.timings h2 { font-size: var(--body); }
 .timings ul { margin-top: .5rem; }
 .timings li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; padding: .5rem 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .timings .sha { color: var(--quiet); margin-right: .75rem; }

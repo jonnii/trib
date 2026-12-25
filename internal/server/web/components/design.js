@@ -1,0 +1,138 @@
+// Measures what is drawn against the four things that the design rests on, see AGENTS.md. It
+// looks at what the browser made of it, so it also finds what comes from two rules together.
+import { el } from "../words.js";
+
+const readable = 4.5, seen = 3, near = .75;
+
+const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+const known = new Map();
+function paint(color) {
+  if (!known.has(color)) {
+    canvas.clearRect(0, 0, 1, 1);
+    canvas.fillStyle = color;
+    canvas.fillRect(0, 0, 1, 1);
+    known.set(color, [...canvas.getImageData(0, 0, 1, 1).data]);
+  }
+  return known.get(color);
+}
+const over = ([r, g, b, a], under) => [r, g, b].map((v, i) => v * a / 255 + under[i] * (1 - a / 255));
+const light = color => {
+  const [r, g, b] = color.map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+  return .2126 * r + .7152 * g + .0722 * b;
+};
+export function contrast(a, b) {
+  const [dark, bright] = [light(a), light(b)].sort((x, y) => x - y);
+  return (bright + .05) / (dark + .05);
+}
+
+const above = node => node.parentElement ?? node.getRootNode().host;
+
+// behind returns the color that a node is on.
+function behind(node) {
+  if (!node) return [255, 255, 255];
+  const color = paint(getComputedStyle(node).backgroundColor);
+  return color[3] === 255 ? color.slice(0, 3) : over(color, behind(above(node)));
+}
+
+const shown = node => node.checkVisibility({ visibilityProperty: true }) && node.getClientRects().length > 0;
+const called = node => `“${(node.innerText || node.value || node.placeholder || node.id || node.className).trim().replace(/\s+/g, " ").slice(0, 40)}”`;
+const times = n => `${n.toFixed(1)}:1`;
+const px = n => `${Math.round(n * 10) / 10}px`;
+
+function* texts(root) {
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) {
+    const node = walk.currentNode.parentElement;
+    if (walk.currentNode.data.trim() && !node.closest("svg, option, script, style, noscript") && shown(node)) yield node;
+  }
+}
+
+function contrasts(root) {
+  const found = [];
+  for (const node of new Set(texts(root))) {
+    const back = behind(node), is = contrast(over(paint(getComputedStyle(node).color), back), back);
+    const needs = node.closest("[aria-hidden=true]") ? seen : readable; // a sign, beside words that say the same
+    if (is < needs) found.push(`Contrast: ${called(node)} has ${times(is)} with what is behind it, and needs ${times(needs)}`);
+  }
+  for (const node of controls(root)) {
+    const back = behind(above(node)), style = getComputedStyle(node);
+    const is = Math.max(contrast(over(paint(style.borderTopColor), back), back), contrast(behind(node), back));
+    if (is < seen) found.push(`Contrast: the edge of ${called(node)} has ${times(is)}, and what people can press or type in needs ${times(seen)}`);
+  }
+  return found;
+}
+
+const controls = root => [...root.querySelectorAll(".go, input, select")].filter(shown);
+
+function repetition(root) {
+  const style = getComputedStyle(root), of = name => parseFloat(style.getPropertyValue(name)) * (style.getPropertyValue(name).trim().endsWith("rem") ? 16 : 1);
+  const sizes = ["--title", "--head", "--body", "--text", "--small"].map(of), high = of("--press-height"), odd = new Map();
+  for (const node of texts(root)) {
+    const size = parseFloat(getComputedStyle(node).fontSize);
+    if (!sizes.some(s => Math.abs(s - size) < .1)) odd.set(size, node);
+  }
+  return [...[...odd].map(([size, node]) => `Repetition: ${called(node)} is ${px(size)} high, and text is one of ${sizes.map(px).join(", ")}`),
+    ...controls(root).filter(n => Math.abs(n.offsetHeight - high) > near).map(n => `Repetition: ${called(n)} is ${px(n.offsetHeight)} high, and buttons and fields are ${px(high)}`)];
+}
+
+// What stands at the same place in every list, and where that is taken from.
+const edges = [
+  ["dots", "#asks .dot, #list .piece .dot, #happened .knot", box => (box.left + box.right) / 2],
+  ["titles", "#asks h3, #list .piece:not(.change) .title, #happened li:not(ol li) > * .text", box => box.left],
+  ["times", "#list .piece .time, #happened .time, #rows .time", box => box.right],
+];
+
+function alignment(root) {
+  const found = [];
+  for (const [what, where, edge] of edges) {
+    const at = [...root.querySelectorAll(where)].filter(shown).map(node => [edge(node.getBoundingClientRect()), node]);
+    const odd = at.find(([x]) => Math.abs(x - at[0][0]) > near);
+    if (odd) found.push(`Alignment: the ${what} of ${called(at[0][1].closest("li, details, .piece, .row") ?? at[0][1])} and ${called(odd[1].closest("li, details, .piece, .row") ?? odd[1])} are ${px(Math.abs(odd[0] - at[0][0]))} apart`);
+  }
+  if (root.scrollWidth > root.clientWidth + near) found.push(`Alignment: it is ${px(root.scrollWidth - root.clientWidth)} wider than the room for it`);
+  return found;
+}
+
+// A heading belongs to what is below it, so it has to be closer to that.
+function positioning(root) {
+  const found = [], box = node => node.getBoundingClientRect(), beside = (node, step) => {
+    for (let n = node[step]; n; n = n[step]) if (shown(n) && box(n).height > 0) return n;
+  };
+  for (const node of [...root.querySelectorAll("#list > :is(h2, h3), #happened > h3, #asks > h2")].filter(shown)) {
+    const before = beside(node, "previousElementSibling"), after = beside(node, "nextElementSibling");
+    if (!before || !after || before.matches("h2, h3")) continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const own = range.getBoundingClientRect(), up = own.top - box(before).bottom, down = box(after).top - own.bottom;
+    if (up <= down) found.push(`Positioning: ${called(node)} is ${px(up)} below what is before it and ${px(down)} above what it is about`);
+  }
+  return found;
+}
+
+export const faultsOf = root => [...contrasts(root), ...repetition(root), ...alignment(root), ...positioning(root)];
+
+// pageFaults is about what only the whole page has: its sections and its two columns.
+export function pageFaults() {
+  const $ = id => document.getElementById(id), found = [], style = getComputedStyle(document.documentElement);
+  const gap = name => parseFloat(style.getPropertyValue(name)) * 16, box = node => node.getBoundingClientRect();
+  const wide = matchMedia("(min-width: 900px)").matches;
+  const sections = (wide ? ["offers", "asks", "find", "pane", "events"] : ["offers", "asks"]).map($).filter(n => shown(n) && box(n).height > 0);
+  sections.slice(1).forEach((node, i) => {
+    const is = box(node).top + parseFloat(getComputedStyle(node).paddingTop) - box(sections[i]).bottom, should = gap(node.id === "pane" ? "--apart" : "--far");
+    if (Math.abs(is - should) > near) found.push(`Positioning: #${node.id} is ${px(is)} below #${sections[i].id}, and that is ${px(should)}`);
+  });
+  const first = document.querySelector(".band b"), beside = sections[0]?.querySelector("h2");
+  if (wide && first && beside) {
+    const off = Math.abs((box(first).top + box(first).bottom) / 2 - (box(beside).top + box(beside).bottom) / 2);
+    if (off > 2) found.push(`Alignment: the two columns start ${px(off)} apart`);
+  }
+  return found;
+}
+
+// report puts what was found on the page, where the test in internal/server/design and people read it.
+export function report(faults) {
+  const list = el("ul", "", ...faults.map(f => el("li", "", f)));
+  list.id = "faults";
+  document.body.prepend(list);
+  document.documentElement.dataset.faults = faults.length;
+}
