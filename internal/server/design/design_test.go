@@ -21,9 +21,17 @@ const browserVariable = "TRIB_BROWSER"
 func TestPageDesign(t *testing.T) {
 	browser := open(t, findBrowser(t))
 	files := http.FileServer(http.Dir("../web"))
+	mux := http.NewServeMux()
+	mux.Handle("/", files)
+	// The page of trib host has the same styles, so it can break by a change to them.
+	mux.Handle("/host/", http.StripPrefix("/host/", http.FileServer(http.Dir("../../host/web"))))
+	mux.Handle("/host/page/", http.StripPrefix("/host/page/", files))
+	for name, file := range map[string]string{"check.html": "host.html", "check.js": "host.js"} {
+		mux.HandleFunc("/host/"+name, func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, "testdata/"+file) })
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		httpx.PageHeaders(w.Header(), "'none'")
-		files.ServeHTTP(w, r)
+		mux.ServeHTTP(w, r)
 	}))
 	t.Cleanup(srv.Close)
 	type size struct{ width, height int }
@@ -32,21 +40,24 @@ func TestPageDesign(t *testing.T) {
 		name, path string
 		size       size
 	}{
-		{"parts, light", "?check&theme=light", wide},
-		{"parts, dark", "?check&theme=dark", wide},
-		{"parts, phone", "?check&width=phone", phone},
-		{"healthy", "whole.html?check&state=healthy", wide},
-		{"busy", "whole.html?check&state=busy", wide},
-		{"busy, dark", "whole.html?check&state=busy&theme=dark", wide},
-		{"busy, phone", "whole.html?check&state=busy", phone},
-		{"broken", "whole.html?check&state=broken", wide},
-		{"broken, phone", "whole.html?check&state=broken", phone},
-		{"quarantine", "whole.html?check&state=quarantine", wide},
-		{"hotfix is ready", "whole.html?check&state=hotfixReady", wide},
-		{"hotfix is ready, phone", "whole.html?check&state=hotfixReady", phone},
+		{"parts, light", "components/?check&theme=light", wide},
+		{"parts, dark", "components/?check&theme=dark", wide},
+		{"parts, phone", "components/?check&width=phone", phone},
+		{"healthy", "components/whole.html?check&state=healthy", wide},
+		{"busy", "components/whole.html?check&state=busy", wide},
+		{"busy, dark", "components/whole.html?check&state=busy&theme=dark", wide},
+		{"busy, phone", "components/whole.html?check&state=busy", phone},
+		{"broken", "components/whole.html?check&state=broken", wide},
+		{"broken, phone", "components/whole.html?check&state=broken", phone},
+		{"quarantine", "components/whole.html?check&state=quarantine", wide},
+		{"hotfix is ready", "components/whole.html?check&state=hotfixReady", wide},
+		{"hotfix is ready, phone", "components/whole.html?check&state=hotfixReady", phone},
+		{"trib host", "host/check.html", wide},
+		{"trib host, dark", "host/check.html?theme=dark", wide},
+		{"trib host, phone", "host/check.html", phone},
 	} {
 		t.Run(look.name, func(t *testing.T) {
-			faults, err := browser.faults(srv.URL+"/components/"+look.path, look.size.width, look.size.height)
+			faults, err := browser.faults(srv.URL+"/"+look.path, look.size.width, look.size.height)
 			if err != nil {
 				t.Fatal(err)
 			}
