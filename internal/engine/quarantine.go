@@ -438,6 +438,7 @@ func (t *Trib) tryAll(ctx context.Context, commit, stageName string, want func(p
 		wg.Go(func() {
 			var job Job
 			if job, errs[i] = t.job(c, commit); errs[i] == nil {
+				job.Aside = job.Aside || t.aside
 				results[i], errs[i] = t.backend.Run(ctx, job, &outputs[i])
 			}
 		})
