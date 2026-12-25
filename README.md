@@ -918,7 +918,8 @@ at once, the one that is landing included:
   While the branch itself is broken, trib goes one step at a time, as it does without this.
 
 This needs machines: every group runs its own checks, so without more workers (or a
-higher `-jobs`) they only wait for each other. The batch that is landing goes first. In
+higher `-jobs`) they only wait for each other. `trib status`, the page and the watcher's log
+say so if `-groups` is more than the workers that there can be. The batch that is landing goes first. In
 a test with 400 branches in line, 5% of them broken, and one check of 5 seconds, 11 landed
 in a minute with one batch at a time and 108 with eight groups, on four checks at once.
 
