@@ -5,7 +5,14 @@ const settled = () => new Promise(done => setTimeout(done, 100));
 const text = node => node?.textContent ?? "";
 const sheet = () => $("pane").classList.contains("sheet");
 
+function search(value) {
+  $("find").value = value;
+  $("find").dispatchEvent(new Event("input"));
+}
+
 const phone = [
+  ["search above the river", () => search("cart"), () => !sheet() && $("list").querySelector(".piece") && $("find").offsetTop < $("pane").offsetTop && $("pane").offsetTop < $("flow").offsetTop],
+  ["clear search", () => search(""), () => $("pane").hidden],
   ["what needs people", "#asks .line", () => sheet() && text($("list")).includes("Needs attention") && Boolean($("list").querySelector(".next .go"))],
   ["work in that list", "#list .line", () => sheet() && Boolean($("list").querySelector(".piece[open]"))],
   ["back", () => history.back(), () => sheet() && text($("list")).includes("Needs attention")],
