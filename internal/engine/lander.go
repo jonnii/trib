@@ -33,7 +33,8 @@ type lander struct {
 	loaded        bool
 	published     string // the report the remote has
 	about         map[RequestID]Request
-	below         map[string][]Request // what each piece of work in line builds on, by commit
+	newer         map[RequestID]Request // what was handed over while checks run, which about may lack
+	below         map[string][]Request  // what each piece of work in line builds on, by commit
 
 	batch    batchPolicy
 	examined string        // the newest commit, if it fails and the last verified one doesn't
@@ -873,7 +874,10 @@ func (l *lander) share(ctx context.Context, report string, with git.Transaction,
 		json.Unmarshal([]byte(l.published), &was)
 		json.Unmarshal([]byte(report), &now)
 		events = queueEvents(&was, &now, func(kind EventKind, request RequestID) Event {
-			q := l.about[request]
+			q, ok := l.about[request]
+			if !ok {
+				q = l.newer[request]
+			}
 			return Event{Kind: kind, Commit: q.SHA, Branch: q.Branch, Title: q.Title, By: q.Author}
 		})
 		events = changing(events, strings.TrimPrefix(protocol.Queue, protocol.Root)+l.branch, []byte(report))
