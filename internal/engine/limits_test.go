@@ -73,6 +73,7 @@ stages:
 }
 
 func TestOtherWorkLandsDuringASecondTry(t *testing.T) {
+	t.Parallel()
 	for _, answer := range []string{"pass", "fail"} {
 		t.Run(answer, func(t *testing.T) {
 			dir := t.TempDir()

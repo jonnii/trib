@@ -164,6 +164,7 @@ func TestWorkOnTopOfWhatIsQuarantinedWaits(t *testing.T) {
 }
 
 func TestQuarantineOutlivesTheProcess(t *testing.T) {
+	t.Parallel()
 	t.Run("reported", func(t *testing.T) { outlives(t, true) })
 	t.Run("only in the history", func(t *testing.T) { outlives(t, false) })
 }
@@ -195,6 +196,7 @@ func outlives(t *testing.T, reported bool) {
 }
 
 func TestMainBreaksAgainBeforeTheQuarantineIsOver(t *testing.T) {
+	t.Parallel()
 	t.Run("with work waiting", func(t *testing.T) { breaksAgain(t, "one") })
 	// Then there is still what has to be put back, and trib can't tell what that is on a
 	// broken branch.
