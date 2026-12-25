@@ -21,11 +21,11 @@ func TestHowManyWorkers(t *testing.T) {
 		want  int
 	}{
 		{0, load{}, 1},
-		{time.Minute, load{workers: 1, each: 2, running: 2}, 1},
-		{time.Minute, load{workers: 1, each: 2, running: 2, waiting: 3}, 3},
-		{time.Minute, load{workers: 1, each: 2, running: 2, waiting: 5}, 3}, // the others are still starting
-		{time.Minute, load{workers: 3, each: 2, running: 6, waiting: 9}, 4},
-		{time.Minute, load{workers: 4, each: 2, running: 1}, 4}, // which one would go?
+		{time.Minute, load{workers: 1, each: 2, busy: 1}, 1},
+		{time.Minute, load{workers: 1, each: 2, busy: 1, waiting: 3}, 3},
+		{time.Minute, load{workers: 1, each: 2, busy: 1, waiting: 5}, 3}, // the others are still starting
+		{time.Minute, load{workers: 3, each: 2, busy: 3, waiting: 9}, 4},
+		{time.Minute, load{workers: 4, each: 2, busy: 1}, 4}, // which one would go?
 		{4 * time.Minute, load{workers: 4, each: 2}, 4},
 		{2 * time.Minute, load{workers: 4, each: 2}, 1},
 		{time.Hour, load{workers: 1, each: 2}, 1},
@@ -43,6 +43,106 @@ func TestHowManyWorkers(t *testing.T) {
 	if got := none.decide(now, load{aside: true}); got != 1 {
 		t.Errorf("wants %d for what nobody waits for", got)
 	}
+}
+
+func TestSustainedSpareWorkers(t *testing.T) {
+	now := time.Now()
+	s := scaler{Scale: Scale{1, 4}, want: 4, canDrain: true}
+	check := func(after time.Duration, l load, want int) {
+		t.Helper()
+		now = now.Add(after)
+		if got := s.decide(now, l); got != want {
+			t.Fatalf("with %+v got %d workers, want %d", l, got, want)
+		}
+	}
+	light := load{workers: 4, busy: 1}
+	check(0, light, 4)
+	for _, burst := range []load{
+		{workers: 4, busy: 3},
+		{workers: 4, pending: true},
+		{workers: 4, aside: true},
+		{workers: 4, waiting: 1},
+		{workers: 3, busy: 1},
+		{workers: 6, busy: 1},
+	} {
+		check(scaleIdle, burst, 4)
+		check(scaleEvery, light, 4)
+	}
+	check(scaleIdle-scaleEvery, light, 4)
+	check(scaleEvery, load{workers: 4, busy: 2}, 2)
+	check(scaleIdle, load{workers: 2, busy: 1, draining: true}, 2)
+	check(scaleEvery, load{workers: 2, busy: 1}, 2)
+	check(scaleIdle, load{workers: 2, busy: 1}, 1)
+	check(scaleIdle, load{workers: 1, busy: 1}, 1)
+	check(scaleEvery, load{workers: 1, busy: 1, waiting: 3}, 4)
+}
+
+func TestScaleDownLimits(t *testing.T) {
+	for _, tc := range []struct {
+		minimum, workers, busy int
+		drain                  bool
+		want                   int
+	}{
+		{1, 4, 1, false, 4}, // the adapter might kill the busy worker
+		{1, 4, 0, true, 1},  // fully idle
+		{3, 4, 1, true, 3},
+		{0, 3, 1, true, 2},
+		{0, 1, 1, true, 1},
+		{0, 1, 0, true, 0},
+	} {
+		s := scaler{Scale: Scale{tc.minimum, tc.workers}, want: tc.workers, canDrain: tc.drain}
+		l := load{workers: tc.workers, busy: tc.busy}
+		now := time.Now()
+		s.decide(now, l)
+		if got := s.decide(now.Add(scaleIdle), l); got != tc.want {
+			t.Errorf("%+v gave %d", tc, got)
+		}
+	}
+}
+
+func TestScaleWhileChecksRun(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		p := newPool(Repo{}, testPassword, &bytes.Buffer{})
+		for _, name := range []string{"a", "b", "c", "d"} {
+			p.workers[name] = &poolWorker{Name: name, Most: 2, Take: map[string]int{Other: 2}, seen: time.Now().Add(time.Hour)}
+		}
+		p.workers["a"].busy = 2
+		p.waiting = []*task{{queued: time.Now()}}
+		if l := p.load(); l.busy != 1 || !l.pending || l.waiting != 0 {
+			t.Fatalf("two checks on one worker and a new arrival: %+v", l)
+		}
+		p.waiting = nil
+		p.workers["a"].closing = true
+		if l := p.load(); !l.draining || l.workers != 3 {
+			t.Fatalf("one worker still draining: %+v", l)
+		}
+		p.workers["a"].closing = false
+		start := time.Now()
+		go p.keep(ctx, Scale{1, 4}, func(want int) (adapter.WorkersAnswer, error) {
+			if want == 1 {
+				return adapter.WorkersAnswer{Have: 2, Why: "deploying"}, nil
+			}
+			return adapter.WorkersAnswer{Have: want, CanDrain: time.Since(start) >= scaleIdle}, nil
+		})
+		time.Sleep(2 * scaleIdle)
+		if got := *p.status().Wanted; got != 4 {
+			t.Fatalf("asked for %d before five minutes with draining", got)
+		}
+		time.Sleep(time.Minute)
+		if got := *p.status().Wanted; got != 2 {
+			t.Fatalf("asked for %d after five minutes with draining", got)
+		}
+		p.mu.Lock()
+		delete(p.workers, "c")
+		delete(p.workers, "d")
+		p.mu.Unlock()
+		time.Sleep(scaleIdle + time.Minute)
+		if got := *p.status().Wanted; got != 2 {
+			t.Fatalf("kept asking for %d after a refused reduction", got)
+		}
+	})
 }
 
 // Workers that do nothing but connect come and go as an adapter says.
