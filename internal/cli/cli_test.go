@@ -1,8 +1,13 @@
 package cli
 
 import (
+	"errors"
+	"flag"
+	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/jonnii/trib/internal/engine"
 )
 
 func TestCommandHelp(t *testing.T) {
@@ -41,6 +46,27 @@ func TestCommandValidation(t *testing.T) {
 		var out strings.Builder
 		if err := run(t.Context(), strings.Fields(args), &out); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v, want error containing %q", args, err, want)
+		}
+	}
+}
+
+func TestExitCode(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want int
+	}{
+		{nil, 0}, {flag.ErrHelp, 0},
+		{engine.ErrChecksFailed, 1}, {engine.ErrReturned, 1}, {engine.ErrRefused, 1}, {engine.ErrAdapter, 1},
+		{errors.New("unknown command"), 2},
+		{engine.ErrWaiting, 3}, {engine.ErrChecking, 3}, {engine.ErrPromoting, 3},
+	} {
+		if got := exitCode(tc.err); got != tc.want {
+			t.Errorf("exitCode(%v) = %d, want %d", tc.err, got, tc.want)
+		}
+		if tc.err != nil {
+			if got := exitCode(fmt.Errorf("command: %w", tc.err)); got != tc.want {
+				t.Errorf("wrapped %v: got %d, want %d", tc.err, got, tc.want)
+			}
 		}
 	}
 }
