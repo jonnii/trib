@@ -270,14 +270,7 @@ func (o *observer) changed(before, handed map[string]string, head string, first 
 			continue
 		}
 		e := Event{Kind: WorkPushed, Branch: tip.branch, Commit: tip.sha, Title: tip.title, By: tip.author}
-		var own []workCommit
-		below := u.reach(tip.sha)
-		for _, c := range u.work {
-			if below[c.sha] {
-				own = append(own, c)
-			}
-		}
-		started, _ := announced(own, tip.branch)
+		started, _ := announced(u.own(tip.sha, ""), tip.branch)
 		if started != nil {
 			e.Title = started.title
 		}
