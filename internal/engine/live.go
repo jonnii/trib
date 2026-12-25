@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"hash"
 	"io"
 	"regexp"
 	"slices"
@@ -350,23 +351,39 @@ func (r Repo) publish(ctx context.Context, ref, report string, shared bool) erro
 	return err
 }
 
-// addReport stores a report in a commit. Git could make the file, the directory and the
-// commit one at a time, but takes all three at once as a pack, which is what it sends when
-// it pushes. See git help format-pack.
-func (r Repo) addReport(ctx context.Context, report string, parents ...string) (commit string, err error) {
-	return r.reportCommit(ctx, "trib: progress report", report, parents...)
+const progressSubject = "trib: progress report"
+
+func (r Repo) addReport(ctx context.Context, report string, parents ...string) (string, error) {
+	return r.reportCommit(ctx, progressSubject, report, parents...)
 }
 
-func (r Repo) reportCommit(ctx context.Context, subject, report string, parents ...string) (commit string, err error) {
-	newHash := sha1.New
-	if config, ok := r.shared("config"); ok && usesSHA256.MatchString(config) {
-		newHash = sha256.New
+func (r Repo) reportCommit(ctx context.Context, subject, report string, parents ...string) (string, error) {
+	p := reportPack{repo: r}
+	id := p.commit(subject, report, parents...)
+	return id, p.store(ctx)
+}
+
+// A reportPack collects the objects needed for one publication. The IDs
+// are known before Git stores them, so commits can refer to earlier ones.
+type reportPack struct {
+	repo    Repo
+	data    bytes.Buffer
+	objects uint32
+	newHash func() hash.Hash
+}
+
+func (p *reportPack) commit(subject, report string, parents ...string) string {
+	pack := &p.data
+	if p.objects == 0 {
+		p.newHash = sha1.New
+		if config, ok := p.repo.shared("config"); ok && usesSHA256.MatchString(config) {
+			p.newHash = sha256.New
+		}
+		pack.WriteString("PACK")
+		binary.Write(pack, binary.BigEndian, [2]uint32{2, 0})
 	}
-	const objects = 3
-	var pack bytes.Buffer
-	pack.WriteString("PACK")
-	binary.Write(&pack, binary.BigEndian, [2]uint32{2, objects})
 	add := func(kind byte, name, content string) []byte {
+		p.objects++
 		size := len(content)
 		first := kind<<4 | byte(size&15)
 		for size >>= 4; size > 0; size >>= 7 {
@@ -375,11 +392,11 @@ func (r Repo) reportCommit(ctx context.Context, subject, report string, parents 
 		}
 		pack.WriteByte(first)
 		z := compressors.Get().(*zlib.Writer)
-		z.Reset(&pack)
+		z.Reset(pack)
 		io.WriteString(z, content)
 		z.Close()
 		compressors.Put(z)
-		id := newHash()
+		id := p.newHash()
 		fmt.Fprintf(id, "%s %d\x00%s", name, len(content), content)
 		return id.Sum(nil)
 	}
@@ -391,11 +408,20 @@ func (r Repo) reportCommit(ctx context.Context, subject, report string, parents 
 		before.WriteString("parent " + parent + "\n")
 	}
 	id := add(1, "commit", fmt.Sprintf("tree %x\n%sauthor %s\ncommitter %s\n\n%s\n", tree, before.String(), by, by, subject))
-	sum := newHash()
-	sum.Write(pack.Bytes())
-	pack.Write(sum.Sum(nil))
-	_, err = r.commands().Input(ctx, pack.String(), "unpack-objects", "-q")
-	return hex.EncodeToString(id), err
+	return hex.EncodeToString(id)
+}
+
+func (p *reportPack) store(ctx context.Context) error {
+	if p.objects == 0 {
+		return nil
+	}
+	// The pack header ends with the object count. Include it in the checksum.
+	binary.BigEndian.PutUint32(p.data.Bytes()[8:12], p.objects)
+	sum := p.newHash()
+	sum.Write(p.data.Bytes())
+	p.data.Write(sum.Sum(nil))
+	_, err := p.repo.commands().Input(ctx, p.data.String(), "unpack-objects", "-q")
+	return err
 }
 
 // compressors are kept, because each takes most of a megabyte.
