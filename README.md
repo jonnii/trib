@@ -2140,9 +2140,15 @@ trib watch -land -workers :7338 -scale 1-4 -scale-with local
 ```
 
 When a check that somebody waits for has had no room for 15 seconds, there will be more workers,
-up to four here. When nothing has run for 5 minutes, there will be one again. In between trib
-doesn't stop any, because a check could be running there. All of them are alike, so give each a
-setup that takes every kind of work, or keep one that does running yourself.
+up to four here. After 5 idle minutes, trib goes straight back to the minimum. Give each worker
+a setup that takes every kind of work, or keep one that does running yourself.
+
+With an adapter that lets checks finish on departing workers, such as [Railway](ADAPTERS.md#workers)
+with a long enough draining time, trib can also shrink a busy pool. If the work fits on half the
+workers (rounded up) for 5 minutes and nothing is waiting, trib asks for that many, down to the
+minimum. For example, one long check can leave four workers running. After 5 minutes trib asks for
+two. Once the new workers have connected and the old ones have finished, another 5 minutes of
+light work can take it down to one. The local adapter waits for the whole pool to be idle.
 
 ## Finding what broke
 

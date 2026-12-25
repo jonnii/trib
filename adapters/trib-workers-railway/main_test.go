@@ -14,6 +14,7 @@ import (
 
 func TestWorkers(t *testing.T) {
 	regions, status, deployments, changes := `{"us-east": {"numReplicas": 1}, "us-west": null}`, "SUCCESS", 1, []string{}
+	drain := 0
 	itself, refuses := false, false // whether Railway starts it again by itself, or not at all
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var q struct {
@@ -45,7 +46,7 @@ func TestWorkers(t *testing.T) {
 		case strings.Contains(q.Query, "deployments("):
 			fmt.Fprintf(w, `{"data": {"deployments": {"edges": [{"node": {"id": "d%d", "status": %q}}]}}}`, deployments, status)
 		default:
-			fmt.Fprintf(w, `{"data": {"environment": {"config": {"services": {"s-worker": {"deploy": {"multiRegionConfig": %s}}}}}}}`, regions)
+			fmt.Fprintf(w, `{"data": {"environment": {"config": {"services": {"s-worker": {"deploy": {"drainingSeconds": %d, "multiRegionConfig": %s}}}}}}}`, drain, regions)
 		}
 	}))
 	defer srv.Close()
@@ -53,13 +54,17 @@ func TestWorkers(t *testing.T) {
 	ask := func(want, have int, did ...string) {
 		t.Helper()
 		changes = nil
-		if a, err := r.workers(context.Background(), want, "worker"); err != nil || a.Have != have || !slices.Equal(changes, did) {
+		if a, err := r.workers(context.Background(), want, "worker"); err != nil || a.Have != have || a.CanDrain != (drain == 600) || !slices.Equal(changes, did) {
 			t.Errorf("%+v, %v; want %d. It did %q", a, err, have, changes)
 		}
 	}
 	one, two := `{"multiRegionConfig":{"us-east":{"numReplicas":1}}}`, `{"multiRegionConfig":{"us-east":{"numReplicas":2}}}`
 	ask(1, 1)
 	ask(0, 1) // it can't go lower
+	drain = 10
+	ask(1, 1)
+	drain = 600
+	ask(1, 1) // the watcher learns it can shrink a busy pool before the first resize
 	ask(2, 2, two, "again")
 	itself = true
 	ask(2, 2, two)

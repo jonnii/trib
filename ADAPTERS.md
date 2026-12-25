@@ -299,9 +299,13 @@ watch -scale 1-4 -scale-with local` asks `trib-workers-local` for that many. Thi
 
 trib asks when the number changes, and the same again every minute, so that a worker that died is
 replaced. Start and stop only what it takes to get there, and answer right away. trib counts on a
-worker once that connects, not once the adapter says so. It asks for fewer only when nothing runs, so
-any of them can go. Send SIGTERM: a worker then says that it stops, and a check that it still got
-goes to another one. The adapter gets `TRIB_WORK_PASSWORD`, which the workers need.
+worker once that connects, not once the adapter says so. The adapter gets `TRIB_WORK_PASSWORD`,
+which the workers need.
+
+By default trib asks for fewer workers only after 5 idle minutes. An adapter that lets running
+checks finish when it shrinks the pool can include `"can_drain": true` in its answers. Then trib
+can also [ask for fewer while checks run](README.md#running-checks-on-other-machines).
+Send SIGTERM once so the departing workers stop taking new work and finish what they have.
 
 **On one machine:** `go install github.com/jonnii/trib/adapters/trib-workers-local@latest`, and
 set `TRIB_ADAPTER_LOCAL_WORKER` to the command for one worker. It runs each in the background in a
@@ -312,8 +316,9 @@ its log next to that. They go on when `trib watch` stops, and wait for the next 
 `trib work`, named in `TRIB_ADAPTER_RAILWAY_WORKER`. It uses the same `TRIB_ADAPTER_RAILWAY_TOKEN` as
 [deployment](#deployment). The service has to run in one region, and Railway keeps at least one
 replica. Railway starts the last deployment again with the new number, so it is the same commit, but
-the workers are all new ones. Give the service a draining time as long as its slowest check, such as
-600 seconds, so that the old ones finish what they run. It is under Settings, Deploy.
+the workers are all new ones. Set the draining time under Settings, Deploy to at least the length
+of the slowest check. At 600 seconds or more the adapter reports `can_drain`. Checks that outlast
+the draining time may have to run again.
 
 If you write one yourself: don't commit the number as a change to the environment, as `railway
 scale` does. For a service pinned to a commit, Railway then deployed the newest one of its branch.

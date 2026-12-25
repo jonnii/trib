@@ -15,7 +15,7 @@ import (
 const (
 	scaleEvery = 5 * time.Second
 	scaleAfter = 15 * time.Second // how long a check waits before it is worth another worker
-	scaleIdle  = 5 * time.Minute  // how long nothing runs before there are fewer again
+	scaleIdle  = 5 * time.Minute  // how long capacity must go unused before giving it up
 	scaleAgain = time.Minute      // how often the adapter hears the number, in case a worker is gone
 	scaleSlow  = 5 * time.Minute  // how long a new worker can take to show up
 )
@@ -36,33 +36,49 @@ func ParseScale(s string) (Scale, error) {
 
 // load is what a pool has to do and what it has for that.
 type load struct {
-	workers int
-	each    int // how many checks one of them runs at once
-	running int
-	waiting int  // checks that have waited for a while and that another worker would help
-	aside   bool // there is something that nobody waits for
+	workers  int
+	each     int  // how many checks one of them runs at once
+	busy     int  // workers running checks, regardless of how many each runs
+	draining bool // a departing worker is still finishing a check
+	pending  bool // a new check or merge question, even before it can cause scale-up
+	waiting  int  // checks that have waited for a while and that another worker would help
+	aside    bool // there is something that nobody waits for
 }
 
 // scaler works out how many workers there should be. It knows nothing of how they come and
 // go: something else starts and stops them, and they show up by connecting.
 type scaler struct {
 	Scale
-	want  int
-	since time.Time // when it last wanted more
-	used  time.Time // when there was last something to do
+	want       int
+	since      time.Time // when it last wanted more
+	used       time.Time // when there was last something to do
+	canDrain   bool      // the adapter can let checks finish during a resize
+	spareSince time.Time // when the work first fit on half the workers
 }
 
 // decide returns how many workers there should be now. More come only once those it wanted
-// before are there, so that a slow start doesn't look like a lack of workers. Fewer come only
-// when nothing runs, because it can't choose which ones go.
+// before are there, so that a slow start doesn't look like a lack of workers.
 func (s *scaler) decide(now time.Time, l load) int {
 	if s.since.IsZero() {
 		s.since = now // those that there should be at least are on their way
 	}
-	if s.used.IsZero() || l.running > 0 || l.waiting > 0 || l.aside {
+	pending := l.waiting > 0 || l.aside || l.pending || l.draining
+	if s.used.IsZero() || l.busy > 0 || pending {
 		s.used = now
 	}
 	s.want = min(max(s.want, s.Min), s.Max)
+
+	// Count occupied machines, since two checks may need separate workers
+	// even if each has two slots. Wait for each rollout to settle before
+	// measuring the next step. A completely idle pool goes straight to Min.
+	half := max(s.Min, s.want-s.want/2)
+	switch {
+	case !s.canDrain || pending || l.workers != s.want || l.busy > half || half >= s.want:
+		s.spareSince = time.Time{}
+	case s.spareSince.IsZero():
+		s.spareSince = now
+	}
+
 	switch {
 	case l.waiting > 0 && (l.workers >= s.want || now.Sub(s.since) > scaleSlow):
 		each := max(l.each, 1)
@@ -73,6 +89,9 @@ func (s *scaler) decide(now time.Time, l load) int {
 		s.want, s.since = 1, now
 	case now.Sub(s.used) >= scaleIdle:
 		s.want = s.Min
+	case l.busy > 0 && !s.spareSince.IsZero() && now.Sub(s.spareSince) >= scaleIdle:
+		s.want = half
+		s.spareSince = time.Time{}
 	}
 	return s.want
 }
@@ -82,10 +101,16 @@ func (s *scaler) decide(now time.Time, l load) int {
 func (p *Pool) load() (l load) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	l.pending = len(p.questions) > 0
 	for _, w := range p.workers {
+		if w.closing && w.busy > 0 {
+			l.draining = true
+		}
 		if p.open(w) {
 			l.workers++
-			l.running += w.busy
+			if w.busy > 0 {
+				l.busy++
+			}
 			l.each = max(l.each, w.Most)
 		}
 	}
@@ -96,6 +121,8 @@ func (p *Pool) load() (l load) {
 			l.aside = true
 		case l.workers == 0 || time.Since(t.queued) >= scaleAfter:
 			l.waiting++
+		default:
+			l.pending = true
 		}
 	}
 	return l
@@ -148,7 +175,8 @@ func (p *Pool) keep(ctx context.Context, scale Scale, ask func(want int) (adapte
 	s := scaler{Scale: scale, want: p.load().workers}
 	asked, said, trouble := time.Time{}, -1, ""
 	for ctx.Err() == nil {
-		want := s.decide(time.Now(), p.load())
+		l := p.load()
+		want := s.decide(time.Now(), l)
 		p.mu.Lock()
 		p.wanted = &want
 		p.mu.Unlock()
@@ -156,6 +184,12 @@ func (p *Pool) keep(ctx context.Context, scale Scale, ask func(want int) (adapte
 			answer, err := ask(want)
 			if ctx.Err() != nil {
 				return
+			}
+			s.canDrain = err == nil && answer.CanDrain && answer.Have == want
+			// A deployment can refuse a reduction. Measure spare capacity
+			// again instead of retrying it a minute later under a new load.
+			if want < said && l.busy > 0 && err == nil && answer.Have > want {
+				s.want = min(said, answer.Have)
 			}
 			why := answer.Why
 			if err != nil {

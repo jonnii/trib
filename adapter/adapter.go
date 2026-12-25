@@ -206,6 +206,9 @@ type WorkersRequest struct {
 type WorkersAnswer struct {
 	Have int    `json:"have"`
 	Why  string `json:"why,omitempty"` // why that isn't what trib wants
+	// CanDrain lets trib ask for fewer workers while checks run. Stopping
+	// workers must give their checks time to finish, even on a full rollout.
+	CanDrain bool `json:"can_drain,omitempty"`
 }
 
 // Workers is the main function of an adapter that answers WorkersRequests.

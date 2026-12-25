@@ -55,6 +55,7 @@ func (r railway) workers(ctx context.Context, want int, service string) (a adapt
 			Config struct {
 				Services map[string]struct {
 					Deploy struct {
+						DrainingSeconds   int
 						MultiRegionConfig map[string]*struct{ NumReplicas int }
 					}
 				}
@@ -66,7 +67,11 @@ func (r railway) workers(ctx context.Context, want int, service string) (a adapt
 		return a, err
 	}
 	region := ""
-	for name, there := range now.Environment.Config.Services[id].Deploy.MultiRegionConfig {
+	deploy := now.Environment.Config.Services[id].Deploy
+	// Resizing replaces even the busy replicas. Only opt in with at least
+	// the ten-minute grace period recommended for workers.
+	a.CanDrain = deploy.DrainingSeconds >= 600
+	for name, there := range deploy.MultiRegionConfig {
 		if there == nil {
 			continue
 		}
