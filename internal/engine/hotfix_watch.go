@@ -242,11 +242,7 @@ func (s *stageHotfixes) landNext(ctx context.Context, config *Config, ref, head 
 	}
 	s.cleanRequests(ctx, scan.stale)
 	requests := scan.requests
-	s.about = map[RequestID]Request{}
-	for _, q := range requests {
-		s.about[q.id()] = q
-	}
-	s.report.Returned = slices.DeleteFunc(s.report.Returned, func(v Verdict) bool { return s.about[v.Request].SHA == "" })
+	s.about = s.report.trackRequests(requests)
 	was := s.report.Behind
 	s.report.Behind = nil
 	if len(requests) == 0 {
@@ -260,7 +256,7 @@ func (s *stageHotfixes) landNext(ctx context.Context, config *Config, ref, head 
 		return false, err
 	}
 	for _, q := range requests {
-		if verdict(s.report.Returned, q.id()) != nil {
+		if s.report.returned(q.id()) != nil {
 			continue
 		}
 		v, err := s.approval(u, config, head, q)
@@ -275,20 +271,16 @@ func (s *stageHotfixes) landNext(ctx context.Context, config *Config, ref, head 
 			s.report.Behind = append(s.report.Behind, *v)
 			continue
 		}
-		why, err := s.repo.stray(q.SHA, head, ref)
+		rules, rejected, err := s.repo.checkHotfix(ref, s.hotfix, head, &q)
 		if err != nil {
 			return false, err
 		}
-		if why == "" {
-			if q.skipped, q.why, err = s.repo.skips(head + ".." + q.SHA); err != nil {
-				return false, err
-			}
-			if len(q.skipped) > 0 && q.why == "" {
-				why = fmt.Sprintf("it skips %s and doesn't say why. Add a trailer %s: with the reason", strings.Join(q.skipped, ", "), reasonTrailer)
-			}
+		why := rejected.why
+		if rejected.missingSkipReason {
+			why = fmt.Sprintf("it skips %s and doesn't say why. Add a trailer %s: with the reason", strings.Join(q.skipped, ", "), reasonTrailer)
 		}
 		if why == "" {
-			if why, err = s.meetsRules(ref, head, &q); err != nil {
+			if why, err = s.checkAnswers(rules, &q); err != nil {
 				return false, err
 			}
 		}
@@ -312,16 +304,8 @@ func (s *stageHotfixes) landNext(ctx context.Context, config *Config, ref, head 
 	return false, nil
 }
 
-// meetsRules says why a hotfix can't be checked as it is, if so: it skips what it needs, or
-// lacks answers. It adds the answers to the request.
-func (s *stageHotfixes) meetsRules(ref, head string, q *Request) (why string, err error) {
-	rules, err := s.repo.hotfixRules(ref, s.hotfix, head)
-	if err != nil {
-		return "", err
-	}
-	if why := rules.refuses(q.skipped); why != "" {
-		return why, nil
-	}
+// checkAnswers adds the submitted answers to the request and reports missing ones.
+func (s *stageHotfixes) checkAnswers(rules hotfixRules, q *Request) (why string, err error) {
 	if q.marker != "" {
 		message, err := s.repo.git("log", "-1", "--format=%B", q.marker)
 		if err != nil {
@@ -359,7 +343,7 @@ func (l *lander) movedOn(ctx context.Context, head string) (bool, error) {
 // so that this may help. Nobody hands it over, so nobody can do that again.
 func (l *lander) retryHotfix(head string, requests []Request) error {
 	for _, q := range requests {
-		v := verdict(l.report.Returned, q.id())
+		v := l.report.returned(q.id())
 		if !isHotfixBranch(q.Branch) || v == nil || l.retried == head {
 			continue
 		}

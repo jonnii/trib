@@ -423,21 +423,30 @@ func (rep *QueueReport) applyVerdict(q *Request) {
 	}
 }
 
-// reconcile indexes every current attempt for reporting and returns eligible
-// work in queue order. A new handover of the same tip retires the old verdict.
-// The caller gives up the requests slice, which is reused for waiting.
-func (r *QueueReport) reconcile(requests []Request) (current map[RequestID]Request, waiting []Request) {
-	current = make(map[RequestID]Request, len(requests))
+// trackRequests indexes current attempts and removes returns for old handovers.
+func (r *QueueReport) trackRequests(requests []Request) map[RequestID]Request {
+	current := make(map[RequestID]Request, len(requests))
 	for _, q := range requests {
 		current[q.id()] = q
 	}
-	gone := func(v Verdict) bool {
+	r.Returned = pruneVerdicts(r.Returned, current)
+	return current
+}
+
+func pruneVerdicts(verdicts []Verdict, current map[RequestID]Request) []Verdict {
+	return slices.DeleteFunc(verdicts, func(v Verdict) bool {
 		_, ok := current[v.Request]
 		return !ok
-	}
-	r.Returned = slices.DeleteFunc(r.Returned, gone)
-	r.Held = slices.DeleteFunc(r.Held, gone)
-	r.Probing = slices.DeleteFunc(r.Probing, gone)
+	})
+}
+
+// reconcile indexes every current attempt for reporting and returns eligible
+// work in queue order. The caller gives up the requests slice, which is reused
+// for waiting.
+func (r *QueueReport) reconcile(requests []Request) (current map[RequestID]Request, waiting []Request) {
+	current = r.trackRequests(requests)
+	r.Held = pruneVerdicts(r.Held, current)
+	r.Probing = pruneVerdicts(r.Probing, current)
 	// Behind is rebuilt by holdBack on each scan.
 	return current, slices.DeleteFunc(requests, r.blocked)
 }

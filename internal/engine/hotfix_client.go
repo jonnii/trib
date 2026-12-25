@@ -40,24 +40,16 @@ func (t *Trib) LandHotfix(ctx context.Context, main, stage string, opts HotfixOp
 	if err != nil {
 		return err
 	}
-	if why, err := t.repo.stray(head, base, ref); err != nil {
-		return err
-	} else if why != "" {
-		return errors.New("this can't become a hotfix: " + why)
-	}
-	skipped, why, err := t.repo.skips(base + ".." + head)
+	q := Request{SHA: head}
+	rules, rejected, err := t.repo.checkHotfix(ref, stage, base, &q)
 	if err != nil {
 		return err
 	}
-	if len(skipped) > 0 && why == "" {
-		return fmt.Errorf("this skips %s and doesn't say why; add a trailer %s: with the reason", strings.Join(skipped, ", "), reasonTrailer)
+	if rejected.missingSkipReason {
+		return fmt.Errorf("this skips %s and doesn't say why; add a trailer %s: with the reason", strings.Join(q.skipped, ", "), reasonTrailer)
 	}
-	rules, err := t.repo.hotfixRules(ref, stage, base)
-	if err != nil {
-		return err
-	}
-	if why := rules.refuses(skipped); why != "" {
-		return errors.New("this can't become a hotfix: " + why)
+	if rejected.why != "" {
+		return errors.New("this can't become a hotfix: " + rejected.why)
 	}
 	target := hotfixBranch(stage)
 	var trailers []string

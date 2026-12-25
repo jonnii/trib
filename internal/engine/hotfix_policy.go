@@ -41,6 +41,32 @@ func (r Repo) hotfixRules(ref, stage, commit string) (hotfixRules, error) {
 	return h, nil
 }
 
+// hotfixRejection holds a policy decision so each caller can report it in context.
+type hotfixRejection struct {
+	why               string
+	missingSkipReason bool
+}
+
+// checkHotfix applies the shared policy before handover and again when landing.
+func (r Repo) checkHotfix(ref, stage, base string, q *Request) (hotfixRules, hotfixRejection, error) {
+	why, err := r.stray(q.SHA, base, ref)
+	if err != nil || why != "" {
+		return hotfixRules{}, hotfixRejection{why: why}, err
+	}
+	q.skipped, q.why, err = r.skips(base + ".." + q.SHA)
+	if err != nil {
+		return hotfixRules{}, hotfixRejection{}, err
+	}
+	if len(q.skipped) > 0 && q.why == "" {
+		return hotfixRules{}, hotfixRejection{missingSkipReason: true}, nil
+	}
+	rules, err := r.hotfixRules(ref, stage, base)
+	if err != nil {
+		return hotfixRules{}, hotfixRejection{}, err
+	}
+	return rules, hotfixRejection{why: rules.refuses(q.skipped)}, nil
+}
+
 // refuses says why a hotfix can't skip some checks, if so.
 func (h hotfixRules) refuses(skipped []string) string {
 	var needed []string
