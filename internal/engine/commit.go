@@ -104,7 +104,11 @@ func (engine *Trib) checkStaged(ctx context.Context, s *staged, out io.Writer, o
 		fmt.Fprintln(t.out, saySkipped("this version of trib", s.config.Skipped))
 	}
 	if usesMise(s.config, s.stage) {
+		tools, batchErr := t.repo.commands().TreeFiles(ctx, s.tree, cfg.ToolFiles())
 		files := func(name string) string {
+			if batchErr == nil {
+				return tools[name]
+			}
 			data, _ := t.repo.git("cat-file", "blob", s.tree+":"+name)
 			return data
 		}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -76,4 +77,50 @@ func (r Repository) output(ctx context.Context, env []string, input string, args
 		err = fmt.Errorf("git %s: %w\n%s", args[0], err, strings.TrimSpace(stderr.String()))
 	}
 	return stdout.String(), err
+}
+
+// TreeFiles reads optional files from one tree in one cat-file process.
+// Missing paths and entries that aren't blobs are absent from the result.
+func (r Repository) TreeFiles(ctx context.Context, tree string, paths []string) (map[string]string, error) {
+	if !IsID(tree) {
+		return nil, fmt.Errorf("invalid tree ID %q", tree)
+	}
+	var input strings.Builder
+	for _, path := range paths {
+		if strings.ContainsAny(path, "\n\x00") {
+			return nil, fmt.Errorf("invalid batch path %q", path)
+		}
+		input.WriteString(tree + ":" + path + "\n")
+	}
+	out, err := r.output(ctx, nil, input.String(), "cat-file", "--batch")
+	if err != nil {
+		return nil, err
+	}
+	files := make(map[string]string, len(paths))
+	for _, path := range paths {
+		header, rest, ok := strings.Cut(out, "\n")
+		if !ok {
+			return nil, fmt.Errorf("missing cat-file response for %q", path)
+		}
+		out = rest
+		if header == tree+":"+path+" missing" {
+			continue
+		}
+		fields := strings.Fields(header)
+		if len(fields) != 3 || !IsID(fields[0]) {
+			return nil, fmt.Errorf("unexpected cat-file header %q", header)
+		}
+		size, err := strconv.Atoi(fields[2])
+		if err != nil || size < 0 || size >= len(out) || out[size] != '\n' {
+			return nil, fmt.Errorf("invalid cat-file size for %q", path)
+		}
+		if fields[1] == "blob" {
+			files[path] = out[:size]
+		}
+		out = out[size+1:]
+	}
+	if out != "" {
+		return nil, fmt.Errorf("extra cat-file output")
+	}
+	return files, nil
 }
