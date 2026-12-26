@@ -1,1 +1,1 @@
-[{"n":15386,"time":"2026-12-26T01:47:43.2Z","kind":"noted","changes":{"live/soak":[{"at":["updated"],"to":"2026-12-26T01:47:43.19765946Z"}]}}]
+[{"n":15387,"time":"2026-12-26T01:47:49.034Z","kind":"branches-deleted","commits":["70d8c25026d81a95fdef6b52ef4baf1562052c10","93cd2b9a532b252ca90ad56adf9adae283e59741","da992383aaaea53db9fcf115342450d4f2a95837"],"branches":["claude/project-thread-ac9imr","claude/project-thread-pfaoct","ui/quieter-dashboard"]}]
