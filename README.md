@@ -1399,7 +1399,8 @@ that wants to land. After giving way for 10 minutes, a check runs next to it.
 [Workers](#running-checks-on-other-machines) don't share a machine between the two either.
 
 A stage can check a commit where it runs, instead of its files. Give it an
-`environment`: a URL that answers with the full hash of the commit running there.
+`environment`: a URL that answers with the full hash of the commit running there, or
+[a step](https://jonnii.github.io/trib/release-script/#say-what-runs-there) that finds out.
 
 ```yaml
 stages:

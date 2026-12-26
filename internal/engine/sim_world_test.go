@@ -745,13 +745,21 @@ func (w *world) config() string {
 		if w.steps() {
 			deploy = "[before, sim]"
 		}
+		address := w.live.url
+		if w.asksStep() {
+			address = "whats-live"
+		}
 		if w.staged {
 			stages += "  - {name: staging, checks: [smoke], environment: \"" + w.staging.url + "\"}\n"
 		}
-		stages += "  - {name: production, checks: [smoke], environment: \"" + w.live.url + "\", deploy: " + deploy + rules + "}\n"
+		stages += "  - {name: production, checks: [smoke], environment: \"" + address + "\", deploy: " + deploy + rules + "}\n"
 	}
 	if w.steps() {
-		stages += "steps: {package: {run: sim package, gives: [id]}, before: {run: sim step, needs: [package]}}\n"
+		stages += "steps: {package: {run: sim package, gives: [id]}, before: {run: sim step, needs: [package]}"
+		if w.asksStep() {
+			stages += ", whats-live: {run: sim live, gives: [package_id]}"
+		}
+		stages += "}\n"
 	}
 	if w.risk {
 		stages += "hooks: {risk: sim}\n"

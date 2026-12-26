@@ -13,6 +13,7 @@ anyone else, including those who open pull requests from forks.
 | **A check**, so any code that somebody hands over | Read the repository and use the network. With `-check-user` it can't read trib's keys and passwords. Without that, it can read whatever trib itself can. |
 | **An adapter or a hook** | It runs as trib does. Adapters see every `TRIB_ADAPTER_` variable, so also each other's tokens. |
 | **A step from the repository** | It runs on a worker as a check does, and gets the `TRIB_SECRET_` variables that it names. So whoever can land a change to one can use its secrets. Take only `release` on the worker that has them, or the code of other checks runs beside them. |
+| **A step that decides about a promotion** | The newest commit on the branch says which it is and what it does, and not the commit that wants to go out. So whoever can land work can change it, but a hotfix can't. |
 | **An installed step**, `trib-step-<name>` | It runs as trib does, but gets only the secrets that it names, and none of the `TRIB_ADAPTER_` variables. |
 | **The forge**, by webhook | Make trib look sooner. Its messages are signed, and trib then asks the forge or git itself. |
 | **Anyone else** | Read `/health` and `/version` of a page. In a public repository they also see all that trib keeps in it, such as what a failed check printed. |

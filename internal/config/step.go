@@ -257,3 +257,35 @@ func (c *Config) IsStep(name string) bool {
 	_, ok := c.Steps[name]
 	return ok
 }
+
+// AsksStep says whether a step tells what the stage's environment runs. Otherwise it has an
+// address that does.
+func (s Stage) AsksStep() bool { return validName.MatchString(s.Environment) }
+
+func (c *Config) validQuestion(s Stage) error {
+	name := s.Environment
+	step, ok := c.Steps[name]
+	switch {
+	case !ok:
+		return fmt.Errorf("is %q, which is neither a URL nor a step", name)
+	case len(step.Needs) > 0:
+		return fmt.Errorf("is asked of step %q, which can't need others: it only says what runs there", name)
+	case slices.Equal(step.Gives, []string{"commit"}):
+		return nil
+	}
+	known := map[string]bool{}
+	for _, part := range c.InOrder(s.Deploy) {
+		for _, value := range c.Steps[part].Gives {
+			known[Variable(part, value)] = true
+		}
+	}
+	for _, value := range step.Gives {
+		if !known[value] {
+			return fmt.Errorf("is asked of step %q, which gives %q; that has to be commit, or else what a step that deploys there gives, such as package_version", name, value)
+		}
+	}
+	if len(step.Gives) == 0 {
+		return fmt.Errorf("is asked of step %q, which has to give the commit that runs there", name)
+	}
+	return nil
+}

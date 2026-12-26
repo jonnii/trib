@@ -16,7 +16,7 @@ func TestBackgroundCheckState(t *testing.T) {
 	parent.limits = limits{times: 7}
 
 	task := parent.watchTask(nil)
-	if task.events != parent.events || task.page != parent.page || task.live != nil || task.inputs == parent.inputs {
+	if task.events != parent.events || task.page != parent.page || task.environments != parent.environments || task.live != nil || task.inputs == parent.inputs {
 		t.Fatal("watch tasks share communication but own their reporter and cache")
 	}
 	probe := parent.independentChecks(nil)

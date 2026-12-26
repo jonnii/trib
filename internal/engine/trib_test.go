@@ -50,6 +50,7 @@ func TestMain(m *testing.M) {
 		os.Setenv(secretPrefix+name, value)
 	}
 	notYetWait, notYetMost = 50*time.Millisecond, 50*time.Millisecond
+	askEvery = 50 * time.Millisecond
 	config := filepath.Join(cache, "gitconfig")
 	if err := os.WriteFile(config, []byte("[maintenance]\n\tauto = false\n[receive]\n\tautogc = false\n[pack]\n\tthreads = 1\n[core]\n\talternateRefsCommand = true\n"), 0o644); err != nil {
 		panic(err)

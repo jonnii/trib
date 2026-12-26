@@ -25,8 +25,8 @@ var environmentClient = &http.Client{Timeout: 10 * time.Second}
 
 var commitID = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 
-// running asks a stage's environment which commit it runs.
-func running(ctx context.Context, stage Stage) (string, error) {
+// runningAt asks a stage's environment at its address which commit it runs.
+func runningAt(ctx context.Context, stage Stage) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, stage.Environment, nil)
 	if err != nil {
 		return "", err
@@ -53,7 +53,7 @@ func running(ctx context.Context, stage Stage) (string, error) {
 // observe moves an environment's tag to the commit that it says it runs. The tag
 // can move back, because an environment can.
 func (t *Trib) observe(ctx context.Context, ref string, stage Stage, shared bool) error {
-	commit, err := running(ctx, stage)
+	commit, err := t.running(ctx, ref, stage, time.Now().Add(-askEvery))
 	if err != nil {
 		return err
 	}
@@ -235,7 +235,8 @@ type follower struct {
 	stage string
 	stop  func()
 	idle  chan struct{} // holds a token unless a round is under way
-	next  time.Time     // only touched by whoever holds the token
+	next  time.Time     // this and the rest are only touched by whoever holds the token
+	began time.Time     // when the last round did
 	wait  time.Duration
 }
 
@@ -304,10 +305,11 @@ func (fs *followers) tick(ctx context.Context, t *Trib, branch, ref string, shar
 		default:
 			continue
 		}
-		if time.Now().Before(f.next) {
+		if time.Now().Before(f.next) && !f.changedSince(stage, f.began) {
 			f.idle <- struct{}{}
 			continue
 		}
+		f.began = time.Now()
 		go func() {
 			defer func() { f.idle <- struct{}{} }()
 			p, err := f.step(ctx, branch, ref, f.stage, shared)
@@ -323,6 +325,16 @@ func (fs *followers) tick(ctx context.Context, t *Trib, branch, ref string, shar
 	return nil
 }
 
+// changedSince says whether a promotion got to an environment since then. One that couldn't
+// say what it runs may well be able to now.
+func (t *Trib) changedSince(stage Stage, since time.Time) bool {
+	if !stage.Deploys() {
+		return false
+	}
+	rep, err := t.repo.promotions(stage.Name)
+	return err == nil && len(rep.Past) > 0 && rep.Past[0].State == PromotionStateDone && rep.Past[0].Ended.After(since)
+}
+
 // close waits for every round to end, once the context they run in is cancelled.
 func (fs *followers) close() {
 	for _, f := range fs.all() {
@@ -335,8 +347,8 @@ func (fs *followers) close() {
 var errMoved = errors.New("the environment changed")
 
 // stillRunning makes sure that checks were about the commit they were meant for.
-func stillRunning(ctx context.Context, stage Stage, commit string) error {
-	now, err := running(ctx, stage)
+func (t *Trib) stillRunning(ctx context.Context, ref string, stage Stage, commit string) error {
+	now, err := t.running(ctx, ref, stage, time.Now())
 	if err == nil && now != commit {
 		return errMoved
 	}

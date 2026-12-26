@@ -102,13 +102,20 @@ const (
 	hookRetry   = 30 * time.Second
 )
 
-func (p *promoter) runHook(ctx context.Context, call hookCall, hook PromotionHook) {
+func (p *promoter) runHook(ctx context.Context, job hookJob) {
+	call, hook := job.call, job.hook
 	if p.hooks.running == nil {
 		p.hooks.running = make(map[hookCall]<-chan PromotionHook)
 	}
 	done := make(chan PromotionHook, 1)
 	p.hooks.running[call] = done
 	p.hooks.wg.Go(func() {
+		if job.config.IsStep(hook.Name) {
+			hook = p.decide(ctx, job)
+			hook.Checked = time.Now().UTC()
+			done <- hook
+			return
+		}
 		var a adapter.PromotionAnswer
 		err := p.repo.askAdapter(ctx, "trib-hook-"+hook.Name, call.request, &a)
 		hook.Checked = time.Now().UTC()
@@ -152,6 +159,9 @@ func (h *promotionHooks) collect() map[hookCall]PromotionHook {
 type hookJob struct {
 	call hookCall
 	hook PromotionHook
+	// The branch decides who has a say, and not the commit that wants to go somewhere.
+	config *Config
+	head   string
 }
 
 type hookRound struct {
@@ -175,7 +185,7 @@ func (p *promoter) startHooks(ctx context.Context, jobs []hookJob) {
 		if len(p.hooks.running) >= hooksAtOnce {
 			break
 		}
-		p.runHook(ctx, job.call, job.hook)
+		p.runHook(ctx, job)
 	}
 }
 
@@ -255,7 +265,7 @@ func (p *promoter) reviewStage(ctx context.Context, c *Config, head string, stag
 				continue
 			}
 			if p.hooks.running[call] == nil {
-				round.jobs = append(round.jobs, hookJob{call, hook})
+				round.jobs = append(round.jobs, hookJob{call, hook, c, head})
 			}
 		}
 	}

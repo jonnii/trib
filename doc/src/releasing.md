@@ -11,8 +11,9 @@ up to the tools you already have. This page shows what fits and what doesn't yet
    show what would change first.
 3. **Something deploys it.** That is [a script of yours](release-script.md),
    [an adapter](adapters.md#deployment), or several of them in a row.
-4. **The app says what it runs.** TRIB asks the address in the stage's `environment`, and only
-   calls the release done once that answers with the new commit.
+4. **The app says what it runs.** TRIB asks the address in the stage's `environment`, or
+   [a step](release-script.md#say-what-runs-there), and only calls the release done once that answers
+   with the new commit.
 5. **Checks run there,** and the commit passes the stage. `trib releases production` lists what
    went out, when and who asked.
 
@@ -27,11 +28,12 @@ To go back, promote an older commit that passed. An urgent fix can go
 | Railway | [The adapter for it](adapters.md#deployment), with `deploy: railway` |
 | Octopus Deploy, Kubernetes, a cloud's command line or a mix | [A script of your own](release-script.md) |
 | Make a package, push it to a store, then deploy it | [Two scripts](release-script.md): one makes the package once, the other deploys it to each stage |
-| Somebody has to approve it, or a change board does | [A promotion hook](#ask-somebody-first) |
-| Another service checks each version, such as a security scan | [A promotion hook](#ask-somebody-first), which can also be advisory |
+| Somebody has to approve it, or a change board does | [A step that is asked first](#ask-somebody-first) |
+| Another service checks each version, such as a security scan | [The same](#ask-somebody-first), which can also be advisory |
 | Several test environments in a row | One [stage](stages.md) for each, in order |
 | Several regions, one after the other | One stage for each region, or [one step](release-script.md#several-steps) for each |
 | Something before or after, such as a migration or a cache to clear | [Another step](release-script.md#several-steps) |
+| The app can't say what it runs, but something else knows | [A step that says it](release-script.md#say-what-runs-there) |
 | An app store's review, or a rollout that takes hours | [A step that waits](release-script.md#wait-for-something) |
 | Tell people about failures | [A hook](hooks.md) for `broken` or `handed-back`. For a finished release, add a step |
 
@@ -41,6 +43,7 @@ This is all in `trib.yaml`:
 steps:
   migrate: {run: ops/migrate, secrets: [DATABASE_URL]}
   release: {run: ops/release, secrets: [OCTOPUS_KEY]}
+  change-board: {run: ops/change-board, secrets: [BOARD_KEY]}
 
 stages:
   - name: fast
@@ -59,31 +62,41 @@ stages:
 
 ## Ask somebody first
 
-A promotion hook is a program called `trib-hook-<name>`, which you install where `trib watch` runs. TRIB gives it the commit and the
-destination as JSON, and it answers yes, no or not yet. This one asks a made-up change board:
+Name [a step](release-script.md) under `promotion`, and TRIB asks it about each commit that is ready
+for that stage. It agrees by ending well, says no by failing, and not yet with exit status 75. What it
+prints last is the reason that people see. This one asks a made-up change board:
 
-```sh title="trib-hook-change-board"
+```sh title="ops/change-board"
 #!/bin/sh
-set -eu
-commit=$(jq -r .commit)
-case $(curl -fsS "$TRIB_ADAPTER_CHANGES_URL/ticket/$commit") in
-  approved) echo '{"passed": true, "reason": "The change board approved it"}' ;;
-  rejected) echo '{"passed": false, "reason": "The change board said no"}' ;;
-  *) echo '{"pending": true, "reason": "Waiting for the change board"}' ;;
+case $(curl -fsS -H "x-key: $BOARD_KEY" "https://board.example.com/ticket/$TRIB_COMMIT") in
+  approved) echo "the change board approved it" ;;
+  rejected) echo "the change board said no"; exit 1 ;;
+  *) echo "waiting for the change board"; exit 75 ;;
 esac
 ```
 
+```yaml
+steps:
+  change-board: {run: ops/change-board, secrets: [BOARD_KEY]}
+```
+
+It also gets `TRIB_STAGE`, and `TRIB_FROM` for the commit that runs there now. The script comes from the
+newest commit on the branch, so an older commit or a hotfix can't bring an easier one along. TRIB can ask
+more than once, so it should do no harm if it runs again.
+
 While it says not yet, TRIB asks again about every 30 seconds and refuses to deploy the commit.
-A yes only makes the commit ready: somebody still has to promote it. Going back asks the hook
-too. [Promotion hooks](adapters.md#promotion-hooks) has everything it gets and can answer.
+A yes only makes the commit ready: somebody still has to promote it. Going back asks too.
+
+A name that isn't a step is [a program that you install](adapters.md#promotion-hooks) next to
+`trib watch`.
 
 ## What TRIB doesn't do yet
 
 - **It promotes commits, not packages.** [A step](release-script.md#hand-something-on) can say which
   package belongs to a commit. TRIB then keeps that with the release, but you can't promote a package
   that no commit has.
-- **Your app needs an address that says what it runs.** Without one, such as for a mobile app or a
-  library, TRIB can't tell that a release is done.
+- **Something has to know what runs there.** If neither the app nor any of your tools can tell, such
+  as for a library that people install, TRIB can't tell that a release is done.
 - **It deploys only when somebody asks,** staging included. If staging should have everything that
   lands, let your platform deploy main there.
 - **An adapter has 30 minutes.** After that TRIB calls the deployment failed, even if it is still

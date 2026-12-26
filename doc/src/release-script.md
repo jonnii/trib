@@ -119,8 +119,8 @@ The steps after it get each one as a variable with the name of the step in front
   the step in it. Keep large things in your store, and hand on where they are.
 - `url` is special: it becomes the link to follow the deployment.
 - Each commit that changes anything has its own package. With `files`, commits that change none of
-  those share one. `environment` still has to answer with the commit that you promoted, so don't
-  build the commit into a package that several share.
+  those share one. Don't build the commit into such a package, since `environment` has to answer with
+  the one that you promoted. [A step](#say-what-runs-there) can go by the package instead.
 
 ## Several steps
 
@@ -133,6 +133,34 @@ aren't steps are [adapters](adapters.md#deployment):
 
 What deploys a commit is what its own `trib.yaml` says, so production gets it the same way as
 staging did. That also goes for an older commit that you go back to.
+
+## Say what runs there
+
+If your app has no address that answers with its commit, `environment` can be a step. It asks
+something that knows, such as your deployment server or the app store:
+
+```yaml
+steps:
+  whats-live:
+    run: echo "package_version=$(ops/live-version "$TRIB_STAGE")" >>"$TRIB_GIVES"
+    gives: [package_version]
+    secrets: [OCTOPUS_KEY]
+
+stages:
+  - name: production
+    environment: whats-live
+    deploy: release
+```
+
+- It gives either `commit`, in full, or what a step that deploys there gave, by the name that the next
+  steps get it as. Here that is the `version` of `package`. TRIB then looks up the commit that it
+  released with that version.
+- TRIB can only know packages that it released. Until the first one is there, it doesn't know what
+  production runs. You can promote anyway.
+- It asks about every minute, and after each release. The step has 5 minutes to answer. With `-scale`,
+  that keeps one worker running. An [installed program](#keep-the-script-away-from-the-repository)
+  needs none.
+- A worker that takes `release=1` can't answer while it deploys something. Give it `release=2`.
 
 ## Wait for something
 
@@ -149,7 +177,7 @@ case $(curl -fsS "$STORE/review/$TRIB_COMMIT") in
 esac
 ```
 
-A step has 30 minutes, with all of its tries. Set `limit` for more, such as `limit: 72h`.
+A step that deploys has 30 minutes, with all of its tries. Set `limit` for more, such as `limit: 72h`.
 
 ## Keep the script away from the repository
 
@@ -180,7 +208,7 @@ on the server, because that can push and has every token.
 | `gives` | Names of the values that it leaves for others |
 | `needs` | Steps that have to be done before it, once for all stages |
 | `files` | Patterns for the only files it sees. Without them it sees all |
-| `limit` | How long it can take in all, 30 minutes if you don't say |
+| `limit` | How long it can take in all. Without it that is 30 minutes, or 5 for a step that only answers something |
 
 ## If something goes wrong
 

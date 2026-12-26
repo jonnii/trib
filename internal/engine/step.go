@@ -176,9 +176,24 @@ func (e *stepFailed) Error() string {
 // runStep runs a step once. An error that is Untold says that it isn't done yet, and any other
 // that it failed, or that nobody can tell. say hears what it waits for, and nothing once it runs.
 func (t *Trib) runStep(ctx context.Context, name string, step cfg.Step, commit string, vars []string, given map[string]string, say func(string)) (map[string]string, error) {
-	var output bytes.Buffer
-	var said lastWords
-	out := io.MultiWriter(&output, &said)
+	given, output, err := t.tryStep(ctx, name, step, commit, vars, given, false, say)
+	fmt.Fprintf(t.out, "  step  %-12s on %s: %s\n", name, short(commit), stepEnd(err))
+	if err != nil && output.all.Len() > 0 {
+		fmt.Fprintf(t.out, "%s\n", strings.TrimRight(tail(output.all.String()), "\n"))
+	}
+	return given, err
+}
+
+// stepOutput is what a step printed.
+type stepOutput struct {
+	all  bytes.Buffer
+	said lastWords
+}
+
+// tryStep is runStep without telling anybody. asks says that it only answers a question.
+func (t *Trib) tryStep(ctx context.Context, name string, step cfg.Step, commit string, vars []string, given map[string]string, asks bool, say func(string)) (map[string]string, *stepOutput, error) {
+	output := &stepOutput{}
+	out := io.MultiWriter(&output.all, &output.said)
 	run := t.stepOnWorker
 	if step.On == cfg.OnServer {
 		run = t.stepHere
@@ -186,18 +201,14 @@ func (t *Trib) runStep(ctx context.Context, name string, step cfg.Step, commit s
 	for variable, value := range step.Given(given) {
 		vars = append(vars, variable+"="+value)
 	}
-	res, err := run(ctx, name, step, commit, vars, out, say)
+	res, err := run(ctx, name, step, commit, vars, out, asks, say)
 	if err == nil && !res.Passed {
-		err = &stepFailed{said.String()}
+		err = &stepFailed{output.said.String()}
 	}
 	if err == nil {
 		err = gaveAll(res.Given, step.Gives) // an older worker doesn't know that it has to
 	}
-	fmt.Fprintf(t.out, "  step  %-12s on %s: %s\n", name, short(commit), stepEnd(err))
-	if err != nil && output.Len() > 0 {
-		fmt.Fprintf(t.out, "%s\n", strings.TrimRight(tail(output.String()), "\n"))
-	}
-	return res.Given, err
+	return res.Given, output, err
 }
 
 func stepEnd(err error) string {
@@ -210,7 +221,7 @@ func stepEnd(err error) string {
 	return err.Error()
 }
 
-func (t *Trib) stepOnWorker(ctx context.Context, name string, step cfg.Step, commit string, vars []string, out io.Writer, say func(string)) (Result, error) {
+func (t *Trib) stepOnWorker(ctx context.Context, name string, step cfg.Step, commit string, vars []string, out io.Writer, asks bool, say func(string)) (Result, error) {
 	with := cfg.Params{}
 	for _, kv := range vars {
 		name, value, _ := strings.Cut(kv, "=")
@@ -222,7 +233,7 @@ func (t *Trib) stepOnWorker(ctx context.Context, name string, step cfg.Step, com
 		return Result{}, err
 	}
 	job := Job{Check: CheckName(name), Command: script, Commit: in.commit, Kind: cfg.ReleaseKind,
-		Rank: 1, Urgent: true, Step: true, Secrets: step.Secrets, Gives: step.Gives, Waits: say}
+		Rank: 1, Urgent: true, Step: true, Secrets: step.Secrets, Gives: step.Gives, Asks: asks, Waits: say}
 	job.Turn = func(running bool) {
 		if running {
 			say("")
@@ -233,7 +244,7 @@ func (t *Trib) stepOnWorker(ctx context.Context, name string, step cfg.Step, com
 
 // stepHere runs an installed program on this machine. Unlike an adapter it gets only the
 // secrets that it names.
-func (t *Trib) stepHere(ctx context.Context, name string, step cfg.Step, _ string, vars []string, out io.Writer, _ func(string)) (res Result, err error) {
+func (t *Trib) stepHere(ctx context.Context, name string, step cfg.Step, _ string, vars []string, out io.Writer, _ bool, _ func(string)) (res Result, err error) {
 	job := Job{Check: CheckName(name), Secrets: step.Secrets, Gives: step.Gives}
 	secrets, err := secretEnv(job)
 	if err != nil {

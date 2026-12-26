@@ -487,7 +487,7 @@ func (p *promoter) advance(ctx context.Context, config *Config, ref string, stag
 		was = now
 	}
 	if config.RollsOut(stage) {
-		return p.rollOut(ctx, config, stage, rep, now)
+		return p.rollOut(ctx, config, ref, stage, rep, now)
 	}
 	observation := deploymentObservation{adapter: stage.Deploy[0]}
 	observation.deployErr = p.repo.askAdapter(ctx, "trib-deploy-"+stage.Deploy[0], adapter.DeployRequest{Version: adapter.Version, Ask: "deploy",
@@ -497,7 +497,11 @@ func (p *promoter) advance(ctx context.Context, config *Config, ref string, stag
 	}
 	observation.waited = time.Since(now.Accepted)
 	if observation.deployErr == nil && observation.answer.State == adapter.Deployed {
-		observation.running, observation.runningErr = running(ctx, stage)
+		runs, err := p.lately(ctx, ref, stage, now.Accepted, now.Commit)
+		if err != nil || runs == nil {
+			return err // it takes a step, and other stages shouldn't wait for that
+		}
+		observation.running, observation.runningErr = runs.commit, runs.err
 	}
 	now = now.observed(observation, time.Now().UTC())
 	if now == was {

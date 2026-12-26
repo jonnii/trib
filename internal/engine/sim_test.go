@@ -255,7 +255,11 @@ func (w *world) settle(clients []*client) (why string) {
 			calm = 0
 		} else if calm++; calm >= 5 {
 			w.mu.Lock()
-			extra := len(w.machines) - w.workers.Min
+			least := w.workers.Min
+			if w.workers.Max > 0 && w.asksStep() {
+				least = max(least, 1) // for the questions
+			}
+			extra := len(w.machines) - least
 			w.mu.Unlock()
 			if extra == 0 {
 				return ""

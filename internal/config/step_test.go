@@ -102,3 +102,26 @@ func TestStepsThatCannotBe(t *testing.T) {
 		t.Error("checks of a stage called release would run where the keys are")
 	}
 }
+
+func TestAStepForTheEnvironment(t *testing.T) {
+	const package1 = "  package: {run: a, gives: [version]}\n  release: {run: a, needs: [package]}\n"
+	for steps, why := range map[string]string{
+		"  live: {run: a, gives: [commit]}\n":                                   "",
+		package1 + "  live: {use: a, gives: [package_version]}\n":               "",
+		"  other: {run: a}\n":                                                   "neither a URL nor a step",
+		"  live: a\n":                                                           "has to give the commit",
+		package1 + "  live: {run: a, gives: [version]}\n":                       "such as package_version",
+		package1 + "  live: {run: a, gives: [commit], needs: [package]}\n":      "can't need others",
+		package1 + "  live: {run: a, gives: [commit, package_version]}\n":       "has to be commit, or else",
+		"  live: {run: a, gives: [commit]}\n  agree: {run: a, needs: [live]}\n": "can't need one",
+	} {
+		file := strings.Replace(string(withSteps("release", steps)), "'https://qa.example/version'", "live, promotion: {required: [agree], advisory: [adapter]}", 1)
+		if !strings.Contains(steps, "agree:") {
+			file += "  agree: a\n"
+		}
+		_, err := Parse([]byte(file))
+		if why == "" && err != nil || why != "" && (err == nil || !strings.Contains(err.Error(), why)) {
+			t.Errorf("%s: %v", steps, err)
+		}
+	}
+}

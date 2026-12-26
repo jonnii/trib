@@ -25,11 +25,17 @@ const (
 // steps says whether the production of a simulation takes a step before its adapter.
 func (w *world) steps() bool { return w.production && w.chance(50, "steps") }
 
+// asksStep says whether a step tells what the production runs, by its package.
+func (w *world) asksStep() bool { return w.steps() && w.chance(50, "asks a step") }
+
 // step runs what goes before a deployment. It has an effect, so it may only start again if it
 // said that it isn't done yet.
 func (b simBackend) step(ctx context.Context, job Job, out io.Writer) (res Result, err error) {
 	if job.Check == "package" {
 		return b.makePackage(ctx, job)
+	}
+	if job.Check == "whats-live" {
+		return b.whatsLive(ctx)
 	}
 	if !strings.Contains(job.Command, "package_id='made of ") {
 		b.fail("a step doesn't get the package it needs: %s", job.Command)
@@ -100,6 +106,22 @@ func (b simBackend) makePackage(ctx context.Context, job Job) (res Result, err e
 	case <-time.After(5*time.Second + time.Duration(pick(b.seed, "package", commit)%uint64(time.Minute))):
 	}
 	res.Passed, res.Given = true, map[string]string{"id": "made of " + commit}
+	return res, nil
+}
+
+// whatsLive says which package the production has.
+func (b simBackend) whatsLive(ctx context.Context) (res Result, err error) {
+	select {
+	case <-ctx.Done():
+		return res, ctx.Err()
+	case <-time.After(time.Second + time.Duration(pick(b.seed, "live", time.Now().UnixNano())%uint64(10*time.Second))):
+	}
+	if b.chance(b.net, "live", time.Now().UnixNano()) {
+		b.count("steps that didn't say what runs")
+		return res, nil
+	}
+	b.count("steps that said what runs")
+	res.Passed, res.Given = true, map[string]string{"package_id": "made of " + b.live.running()}
 	return res, nil
 }
 
