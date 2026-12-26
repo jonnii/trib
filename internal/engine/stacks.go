@@ -173,17 +173,23 @@ func (u *unlanded) reach(commit string) map[string]bool {
 	if seen, ok := u.below[commit]; ok {
 		return seen
 	}
+	seen := reachable(u.parents, commit)
+	u.below[commit] = seen
+	return seen
+}
+
+// reachable stops at the edges of the history Git selected.
+func reachable(parents map[string][]string, commit string) map[string]bool {
 	seen, next := map[string]bool{commit: true}, []string{commit}
 	for len(next) > 0 {
-		for _, p := range u.parents[next[0]] {
-			if _, ok := u.parents[p]; ok && !seen[p] {
+		for _, p := range parents[next[0]] {
+			if _, ok := parents[p]; ok && !seen[p] {
 				seen[p] = true
 				next = append(next, p)
 			}
 		}
 		next = next[1:]
 	}
-	u.below[commit] = seen
 	return seen
 }
 
