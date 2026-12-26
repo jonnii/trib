@@ -1,1 +1,1 @@
-[{"n":16214,"time":"2026-12-26T10:20:46.151Z","kind":"work-dropped","branch":"design/terminal-preview","commit":"63146dbace2186ecc1fc99e5a1e3d827ac2d65a9","title":"Build the read-only terminal prototype in Go with Bubble Tea","by":"jonnii"}]
+[{"n":16215,"time":"2026-12-26T10:20:52.259Z","kind":"work-handed-over","branch":"refactor/dashboard-cache","commit":"0edce8229579032c041d3e9672a94ed9986c7994","title":"Centralize dashboard refresh and stale status handling","by":"jonnii","id":"0c8544e73d9f99b2155a341bf823e795fab3c4ac"}]
