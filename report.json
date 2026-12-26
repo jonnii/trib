@@ -1,1 +1,1 @@
-[{"n":16937,"time":"2026-12-26T12:15:20.94Z","kind":"noted","changes":{"promote/done/production":[{"at":["past",0,"why"],"to":"page is building"}]}}]
+[{"n":16938,"time":"2026-12-26T12:15:40.147Z","kind":"work-started","branch":"claude/project-thread-oguwmd","commit":"7f17baf8cab335db7b25bece6516d34e7765730e","title":"Deploy with steps that run a project's own scripts","by":"Claude"}]
