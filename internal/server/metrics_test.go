@@ -14,7 +14,8 @@ import (
 	"github.com/jonnii/trib/internal/engine"
 )
 
-func TestMetrics(t *testing.T) {
+func pageRepo(t *testing.T) (*engine.Trib, func(...string) string) {
+	t.Helper()
 	dir := t.TempDir()
 	git := func(args ...string) string {
 		t.Helper()
@@ -32,16 +33,21 @@ func TestMetrics(t *testing.T) {
 		t.Fatal(err)
 	}
 	git("add", "trib.yaml")
+	tr, err := engine.Open(dir, io.Discard, engine.Options{Local: true, Jobs: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tr, git
+}
+
+func TestMetrics(t *testing.T) {
+	tr, git := pageRepo(t)
 	land := func(wait string) engine.Commit {
 		git("commit", "--allow-empty", "-m", "test", "-m", "Trib-Landed: secret-branch request=abc waited="+wait)
 		return engine.Commit{SHA: git("rev-parse", "HEAD")}
 	}
 	land("invalid")
 	first := land("15s")
-	tr, err := engine.Open(dir, io.Discard, engine.Options{Local: true, Jobs: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
 	const token = "test-only-metrics-secret"
 	page := handler(t.Context(), tr, "main", "password", map[string]string{"/metrics": token}, false, nil)
 	get := func(h http.Handler, path, auth string, status int) string {
