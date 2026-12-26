@@ -6,7 +6,7 @@ import { median } from "./history.js";
 import { gateOf } from "./rows.js";
 import { age, el, length, list, plural, short, since } from "./words.js";
 
-const poolOf = data => data.queue?.worker?.pool ?? null;
+export const poolOf = data => data.queue?.worker?.pool ?? null;
 // How places are drawn below the name of the stretch: as squares of this many pixels, smaller if
 // there are many. Above the most of the last, each worker is one square, and then only a number.
 const sizes = [{ most: 16, side: 14, gap: 3 }, { most: 60, side: 9, gap: 2 }], mostWorkers = 90;
@@ -200,7 +200,7 @@ export function viewOne(data, name) {
   const pool = poolOf(data), w = pool?.workers.find(o => o.name === name);
   const all = el("button", "fold", "All workers");
   all.type = "button";
-  all.dataset.show = "checking";
+  all.dataset.show = "workers";
   all.dataset.key = "all workers";
   const title = el("h2", "", "Worker ", w ? namesOf(pool.workers).get(w) : name.split("-").at(-1));
   if (!w) return [title, el("p", "none", "It isn’t connected any more. Workers are replaced when their number changes, and after a promotion."), all];

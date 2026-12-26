@@ -10,6 +10,7 @@ test("the path says what people look at", () => {
     [{}, ""],
     [{ show: "main" }, "history"],
     [{ show: "checking" }, "landing"],
+    [{ show: "workers" }, "workers"],
     [{ show: "stage production" }, "stages/production"],
     [{ show: "releases production" }, "releases/production"],
     [{ show: "worker rep 1/b?" }, "workers/rep%201/b%3F"],

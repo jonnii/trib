@@ -9,7 +9,7 @@ export const below = path => new URL(path, root);
 
 // What `show` in the view is, and its path. trib serve has the paths too, in address.go.
 const places = {
-  main: "history", events: "events", needs: "needs", groups: "groups", away: "away", environments: "environments", quarantine: "quarantine",
+  main: "history", events: "events", needs: "needs", groups: "groups", away: "away", environments: "environments", workers: "workers", quarantine: "quarantine",
   drafts: "in-progress", back: "handed-back", review: "to-approve", line: "queued", aside: "set-aside",
   ahead: "checking-ahead", parallel: "checking-in-parallel", checking: "landing",
 };
@@ -60,8 +60,8 @@ export function parse(url) {
   for (const name of single) view[name] = query.get(name) ?? "";
   const name = rest.join("/");
   if (first === "promote" && name) [view.show, view.stage, view.commit] = ["promote", rest[0], rest[1] ?? ""];
+  else if (Object.hasOwn(kindAt, first) && name) view.show = `${kindAt[first]} ${name}`; // workers is also a place
   else if (Object.hasOwn(placeAt, first)) view.show = placeAt[first];
-  else if (Object.hasOwn(kindAt, first) && name) view.show = `${kindAt[first]} ${name}`;
   if (implied(view.show)) view.open.add(implied(view.show)).add("events");
   return view;
 }

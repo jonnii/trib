@@ -2,7 +2,7 @@
 import { $, sheet, text } from "./tools.js";
 
 export const everywhere = [
-  ["Environments", "#environments", () => $("list").querySelectorAll(".environment").length === 2 && $("river").hidden],
+  ["Environments", "#sections [data-show=environments]", () => $("list").querySelectorAll(".environment").length === 2 && $("river").hidden],
   ["Requirements", "#list .environment:last-child summary", () => text($("list").querySelector(".environment details[open]")).includes("soak")],
   ["Current version", "#list .environment [data-promote=production]", () => text($("list")).includes("to production") && location.pathname.startsWith("/promote/production/")],
   ["Back to environments", () => history.back(), () => Boolean($("list").querySelector(".environment details[open]"))],

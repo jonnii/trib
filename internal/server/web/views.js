@@ -25,8 +25,9 @@ import run from "./views/run.js";
 import search from "./views/search.js";
 import stretch from "./views/stretch.js";
 import worker from "./views/worker.js";
+import workers from "./views/workers.js";
 
-const views = [away, dial, environments, events, groups, needs, output, promote, releases, run, worker];
+const views = [away, dial, environments, events, groups, needs, output, promote, releases, run, worker, workers];
 
 // history is the river of what landed. It is on the page itself, not in the list.
 export const history = { key: "main", draw: () => [] };

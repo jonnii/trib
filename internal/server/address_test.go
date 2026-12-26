@@ -35,7 +35,7 @@ func TestThePageAndItsScriptKnowTheSamePaths(t *testing.T) {
 
 func TestPeopleOnlyComeBackToThePage(t *testing.T) {
 	for address, want := range map[string]string{
-		"/": "/", "/?find=a+b": "/?find=a+b", "/landing": "/landing", "/promote/production/74d9?me=ann": "/promote/production/74d9?me=ann",
+		"/": "/", "/?find=a+b": "/?find=a+b", "/landing": "/landing", "/workers": "/workers", "/promote/production/74d9?me=ann": "/promote/production/74d9?me=ann",
 		"/workers/a%20b/c": "/workers/a%20b/c",
 		"":                 "", "/promote": "", "/landing/x": "", "/status.json": "", "landing": "", "//evil.example/landing": "", "//landing": "",
 		"https://evil.example/landing": "", `/\evil.example`: "", "/sign-in": "", "javascript:alert(1)": "",

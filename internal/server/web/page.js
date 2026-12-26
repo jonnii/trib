@@ -19,6 +19,7 @@ import { explain as explainPlace, workerOf } from "./workers.js";
 import { colorLevels, drawRiver } from "./river.js";
 import { headline, rows, troubled } from "./rows.js";
 import { go, read, save, start, view } from "./view.js";
+import { links } from "./sections.js";
 import * as views from "./views.js";
 import { needs, piecesOf } from "./work.js";
 import { age, el, personOf, short, since } from "./words.js";
@@ -137,8 +138,6 @@ function drawWork(bad, measured) {
   point();
   const matches = upper.length ? matcher(view.find) : null, looked = views.lookedAt(view.show, upper, Boolean(matches));
   const showingEnvironments = looked.key === "environments";
-  $("environments").hidden = !data.stages.some(s => s.environment);
-  $("environments").setAttribute("aria-expanded", String(showingEnvironments));
   // On a phone both are lines to leave room for the river.
   put($("offers"), showingEnvironments ? [] : offers(data).map(mobile.matches ? offeredShort : offered));
   put($("released"), mobile.matches ? data.stages.filter(s => s.environment?.deploys).map(s => releasesLine(s.name)) : []);
@@ -156,6 +155,7 @@ function drawWork(bad, measured) {
   drawNames(pieces);
 
   const page = { data, upper, pieces, measured, wanted, matches, by, sorted, mobile: mobile.matches };
+  put($("sections"), links(page, view.show));
   views.follow(looked, data, draw);
   const content = looked.draw(page, looked.name);
   $("work").classList.toggle("picked", !looked.quiet);
@@ -182,7 +182,8 @@ function drawWork(bad, measured) {
 // pin keeps the river in sight while people read what is beside it, or its lower end if it
 // is higher than the window. On a phone nothing is beside it.
 function pin() {
-  $("flow").style.top = mobile.matches ? "" : `${Math.min(16, innerHeight - $("flow").offsetHeight - 16)}px`;
+  const top = document.querySelector("header").offsetHeight + 8; // that stays at the top
+  $("flow").style.top = mobile.matches ? "" : `${Math.min(top, innerHeight - $("flow").offsetHeight - 16)}px`;
 }
 
 // showProjects lists the other projects of a trib host, once.
@@ -342,6 +343,13 @@ $("dials").addEventListener("focusin", e => { if (e.target.matches(":focus-visib
 $("dials").addEventListener("focusout", () => explained(""));
 addEventListener("keydown", e => { if (e.key === "Escape") explained(""); });
 
+// A section opens in place, unless somebody wants it in another tab or window.
+$("sections").addEventListener("click", e => {
+  const to = e.target.closest("[data-show]")?.dataset.show;
+  if (!to || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  show(to);
+});
 // Picking the same again lets go of it.
 $("dials").addEventListener("click", e => {
   const to = e.target.closest("[data-show]")?.dataset.show;
@@ -392,7 +400,7 @@ $("work").addEventListener("click", e => {
   const name = to.piece ?? under(e)?.piece.name;
   tip();
   // Picking the same again lets go of it.
-  const again = to.show === view.show && !view.find && ($("flow").contains(e.target) || to.show === "environments") && (!name || view.open.has(`piece ${name}`));
+  const again = to.show === view.show && !view.find && $("flow").contains(e.target) && (!name || view.open.has(`piece ${name}`));
   if (again) show("events");
   else show(to.show, name);
   revealRow();
