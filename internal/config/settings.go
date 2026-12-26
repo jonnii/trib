@@ -33,6 +33,7 @@ var settings = map[string]bool{
 	"stages.hotfix":        false, // nobody would have to answer its questions
 	"stages.hotfix.checks": false,
 	"stages.hotfix.attest": false,
+	"steps":                false, // an older version would look for an adapter with that name
 	"ignore":               true,
 	"adapters":             false,
 	"adapters.stacks":      true,

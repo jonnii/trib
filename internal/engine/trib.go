@@ -514,7 +514,7 @@ func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) 
 	_, err := t.runChecks(ctx, p.target, p.checks, t.live.check)
 	t.live.timed(p.target)
 	if p.stage.Environment != "" && (err == nil || errors.Is(err, ErrChecksFailed)) {
-		moved := stillRunning(ctx, p.stage, p.running)
+		moved := t.stillRunning(ctx, p.target, p.stage, p.running)
 		if errors.Is(moved, errMoved) {
 			fmt.Fprintf(t.out, "%s changed during the checks, starting again\n", p.stage.Name)
 			t.history.forgetPasses()

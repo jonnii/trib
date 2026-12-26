@@ -68,6 +68,8 @@ type Result struct {
 	Queue  time.Duration // waiting for somewhere to run
 	Setup  time.Duration // preparing the files
 	Run    time.Duration // the command itself
+	// Given has the values that a step left for others.
+	Given map[string]string `json:",omitempty"`
 }
 
 // Backend runs jobs somewhere. Run blocks until the job ends, writes the
@@ -349,6 +351,14 @@ func (l *Local) check(ctx context.Context, job Job, dir, temp string, out io.Wri
 		cpus := min(2, runtime.GOMAXPROCS(0))
 		cmd.Env = append(cmd.Env, "TMPDIR="+dir, "GOTMPDIR="+dir, "GOMAXPROCS="+strconv.Itoa(cpus))
 	}
+	given := filepath.Join(temp, "gives")
+	if job.Step {
+		env, err := stepEnv(job, given)
+		if err != nil {
+			return err
+		}
+		cmd.Env = append(cmd.Env, env...)
+	}
 	took, err := finish(ctx, cmd)
 	res.Run += took
 	if late && ctx.Err() == nil {
@@ -363,6 +373,10 @@ func (l *Local) check(ctx context.Context, job Job, dir, temp string, out io.Wri
 		return &Untold{Checks: []string{string(job.Check)}, Said: said.String()}
 	}
 	res.Passed = err == nil
+	if job.Step && res.Passed {
+		res.Given, err = readGiven(given, job.Gives)
+		return err
+	}
 	return nil
 }
 

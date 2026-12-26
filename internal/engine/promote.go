@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -65,6 +66,8 @@ type Promotion struct {
 	Accepted time.Time      `json:"accepted"`          // when trib saw it
 	Started  bool           `json:"started,omitempty"` // whether the adapter has begun
 	Ended    *time.Time     `json:"ended,omitempty"`
+	// Given has what the steps before the deployment answered, such as a package's digest.
+	Given map[string]string `json:"given,omitempty"`
 }
 
 // PromotionReport is what the machine that deploys last said about a stage.
@@ -351,6 +354,7 @@ type promoter struct {
 	collected time.Time // when it last said what
 
 	hooks   promotionHooks
+	release releases
 	strayed map[string]time.Time // when it last looked for strays, by stage
 }
 
@@ -371,6 +375,7 @@ func (t *Trib) startPromoting(ctx context.Context, branch string, every time.Dur
 	return func() {
 		stop()
 		p.hooks.wg.Wait()
+		p.release.wg.Wait()
 	}
 }
 
@@ -483,6 +488,9 @@ func (p *promoter) advance(ctx context.Context, config *Config, ref string, stag
 		}
 		was = now
 	}
+	if len(stage.Release) > 0 {
+		return p.advanceRelease(ctx, ref, stage, rep, now)
+	}
 	observation := deploymentObservation{adapter: stage.Deploy}
 	observation.deployErr = p.repo.askAdapter(ctx, "trib-deploy-"+stage.Deploy, adapter.DeployRequest{Version: adapter.Version, Ask: "deploy",
 		Stage: stage.Name, Commit: now.Commit, Since: now.Accepted}, &observation.answer)
@@ -491,10 +499,10 @@ func (p *promoter) advance(ctx context.Context, config *Config, ref string, stag
 	}
 	observation.waited = time.Since(now.Accepted)
 	if observation.deployErr == nil && observation.answer.State == adapter.Deployed {
-		observation.running, observation.runningErr = running(ctx, stage)
+		observation.running, observation.runningErr = p.running(ctx, ref, stage)
 	}
 	now = now.observed(observation, time.Now().UTC())
-	if now == was {
+	if reflect.DeepEqual(now, was) {
 		return nil
 	}
 	rep.Past[slices.IndexFunc(rep.Past, func(o Promotion) bool { return o.ID == id })] = now
@@ -507,7 +515,7 @@ func (p *promoter) advance(ctx context.Context, config *Config, ref string, stag
 // findStrays asks now and then whether every service still runs what was promoted. It only
 // says so if not: somebody may have had a reason.
 func (p *promoter) findStrays(ctx context.Context, stage Stage) error {
-	if time.Since(p.strayed[stage.Name]) < strayEvery {
+	if len(stage.Release) > 0 || time.Since(p.strayed[stage.Name]) < strayEvery {
 		return nil
 	}
 	rep, err := p.repo.promotions(stage.Name)

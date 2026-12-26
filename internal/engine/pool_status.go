@@ -118,7 +118,7 @@ func (p *Pool) status() *PoolStatus {
 			s.Waiting = map[string]int{}
 		}
 		kind := string(t.job.Kind)
-		if s.Waiting[kind]++; s.Waiting[kind] == 1 && !p.served(t.job.Kind) {
+		if s.Waiting[kind]++; s.Waiting[kind] == 1 && !p.served(t.job) {
 			s.NoTaker = append(s.NoTaker, kind)
 		}
 	}

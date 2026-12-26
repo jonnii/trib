@@ -22,6 +22,9 @@ const File = "trib.yaml"
 type Config struct {
 	Checks map[string]Check `yaml:"checks"` // by name
 	Stages []Stage          `yaml:"stages"`
+	// Steps are what a project does to the world, by name. A stage's deploy, environment and
+	// promotion can name one.
+	Steps map[string]Step `yaml:"steps"`
 	// Ignore has patterns for the files that never need a build. No check gets them, unless
 	// it declares its files itself, and an environment needn't run a commit that changes
 	// nothing else.
@@ -64,7 +67,11 @@ type Stage struct {
 	Environment string `yaml:"environment"`
 	// Deploy is the name in trib-deploy-<name>, the adapter that puts a commit in the
 	// environment when somebody promotes it. Without one, trib only says what is ready.
-	Deploy string `yaml:"deploy"`
+	Deploy string `yaml:"-"`
+	// Release is what putting a commit there takes, in order: steps, and adapters among them.
+	// It is empty if that is only an adapter.
+	Release  []string `yaml:"-"`
+	DeployBy names    `yaml:"deploy"`
 	// Promotion names hooks for this destination, separate from the checks run there.
 	Promotion *PromotionHooks `yaml:"promotion"`
 	// Notice has patterns for the files that a person should hear about before they
@@ -134,6 +141,12 @@ func Parse(data []byte) (*Config, error) {
 	}
 	c.Skipped = skipped
 	for i, s := range c.Stages {
+		if len(s.DeployBy) > 0 {
+			c.Stages[i].Deploy = strings.Join(s.DeployBy, ", ")
+			if _, step := c.Steps[s.DeployBy[0]]; step || len(s.DeployBy) > 1 {
+				c.Stages[i].Release = s.DeployBy
+			}
+		}
 		for _, use := range s.Uses {
 			c.Stages[i].Checks = append(c.Stages[i].Checks, use.Name)
 		}
@@ -217,6 +230,9 @@ func (c *Config) validate() error {
 	if len(c.Stages) == 0 {
 		return errors.New("no stages defined")
 	}
+	if err := c.validSteps(); err != nil {
+		return err
+	}
 	seen := map[string]bool{}
 	for i, s := range c.Stages {
 		if !validName.MatchString(s.Name) {
@@ -230,15 +246,15 @@ func (c *Config) validate() error {
 		if len(s.Checks) == 0 {
 			return fmt.Errorf("stage %q has no checks", s.Name)
 		}
-		if s.Environment != "" {
+		if _, step := c.Steps[s.Environment]; s.Environment != "" && !step {
 			if u, err := url.Parse(s.Environment); err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
 				return fmt.Errorf("stage %q needs a URL for its environment, not %q", s.Name, s.Environment)
 			}
-			// Work is checked against the first stage before it lands, when it
-			// isn't running anywhere.
-			if i == 0 {
-				return fmt.Errorf("stage %q is the first, so it can't have an environment", s.Name)
-			}
+		}
+		// Work is checked against the first stage before it lands, when it
+		// isn't running anywhere.
+		if i == 0 && s.Environment != "" {
+			return fmt.Errorf("stage %q is the first, so it can't have an environment", s.Name)
 		}
 		if s.Environment == "" && (s.Deploy != "" || len(s.Notice) > 0) {
 			return fmt.Errorf("stage %q needs an environment before anything can be deployed there", s.Name)
@@ -246,8 +262,10 @@ func (c *Config) validate() error {
 		if s.Environment == "" && s.Lands {
 			return fmt.Errorf("stage %q needs an environment that runs trib before that can land work", s.Name)
 		}
-		if s.Deploy != "" && !validName.MatchString(s.Deploy) {
-			return fmt.Errorf("the adapter that deploys to %s must be a name of lowercase letters, digits, - or _, not %q", s.Name, s.Deploy)
+		for _, name := range s.DeployBy {
+			if !validName.MatchString(name) {
+				return fmt.Errorf("the adapter that deploys to %s must be a name of lowercase letters, digits, - or _, not %q", s.Name, name)
+			}
 		}
 		if s.Promotion != nil {
 			if err := s.Promotion.validate(s); err != nil {

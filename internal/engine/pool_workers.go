@@ -40,6 +40,8 @@ type Offer struct {
 	On Platform `json:"on,omitempty"`
 	// Merge names the merge tools that it has.
 	Merge []string `json:"merge,omitempty"`
+	// Secrets names those that it has for steps.
+	Secrets []string `json:"secrets,omitempty"`
 }
 
 // lane returns what a kind of job counts as on a worker, and whether it takes them at all.
@@ -55,9 +57,9 @@ func (w *poolWorker) room(kind StageName) bool {
 	return ok && w.busy < w.Most && w.running[lane] < w.Take[lane]
 }
 
-func (p *Pool) served(kind StageName) bool {
+func (p *Pool) served(job Job) bool {
 	for _, w := range p.workers {
-		if _, ok := w.lane(kind); ok && p.open(w) {
+		if _, ok := w.lane(job.Kind); ok && w.trusted(job) && p.open(w) {
 			return true
 		}
 	}
