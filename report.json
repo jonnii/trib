@@ -1,1 +1,1 @@
-[{"n":15254,"time":"2026-12-26T01:42:39.867Z","kind":"check-passed","branch":"feat/sim-evidence","commit":"f1a1038c30a59458dda939fffc2b906720dfd357","title":"Compare evidence strategies on identical queue workloads","stage":"fast","check":"static-analysis","seconds":123.460457413,"among":1,"run":"2169e8b0697a"}]
+[{"n":15255,"time":"2026-12-26T01:42:41.017Z","kind":"noted","changes":{"queue/main":[{"at":["checking"],"gone":true},{"at":["run"],"gone":true}]}}]
