@@ -6,42 +6,46 @@ script as a **step**, and TRIB runs it on a [worker](setup.md) and says how it w
 In this example, a shop makes a package, pushes it to an artifact store and has a deployment server
 such as Octopus Deploy roll it out. The addresses are made up, so replace those calls with yours.
 
-## 1. Write the script
+## 1. Write the scripts
 
-It ends well once the release is done. The last lines it prints say why if it fails.
+One makes the package, and leaves its version and digest for the other one in the file `$TRIB_GIVES`:
+
+```sh title="ops/package"
+#!/bin/sh
+set -eu
+version=2026.12.$(echo "$TRIB_COMMIT" | cut -c1-8)
+work=$(mktemp -d) && trap 'rm -rf "$work"' EXIT
+# An earlier try may have got this far.
+if ! curl -fsS -o "$work/package" "$SHOP/store/shop-$version.tgz" 2>/dev/null; then
+  tar cz src >"$work/package"
+  curl -fsS -o /dev/null -T "$work/package" -H "x-key: $STORE_KEY" "$SHOP/store/shop-$version.tgz"
+fi
+echo "version=$version" >>"$TRIB_GIVES"
+echo "digest=$(sha256sum "$work/package" | cut -d' ' -f1)" >>"$TRIB_GIVES"
+```
+
+The other one deploys that package, and ends well once that is done. The last lines it prints say
+why if it fails.
 
 ```sh title="ops/release"
 #!/bin/sh
 set -eu
-work=$(mktemp -d) && trap 'rm -rf "$work"' EXIT
-version=2026.12.$(echo "$TRIB_COMMIT" | cut -c1-8)
-package=shop-$version.tgz
-
-# Make the package once, so that production gets the one that staging had.
-if ! curl -fsS -o "$work/$package" "$SHOP/store/$package" 2>/dev/null; then
-  echo "packaging $version"
-  git archive HEAD | gzip >"$work/$package"
-  curl -fsS -o /dev/null -T "$work/$package" -H "x-key: $STORE_KEY" "$SHOP/store/$package"
+if ! curl -fsS -o /dev/null "$SHOP/releases/$package_version" 2>/dev/null; then
+  curl -fsS -o /dev/null -H "x-key: $OCTOPUS_KEY" "$SHOP/releases" -d "{\"version\":\"$package_version\",
+    \"package\":\"shop-$package_version.tgz\",\"digest\":\"$package_digest\",\"commit\":\"$TRIB_COMMIT\"}"
 fi
-
-# An earlier try may have got this far.
-if ! curl -fsS -o /dev/null "$SHOP/releases/$version" 2>/dev/null; then
-  digest=$(sha256sum "$work/$package" | cut -d' ' -f1)
-  curl -fsS -o /dev/null -H "x-key: $OCTOPUS_KEY" "$SHOP/releases" \
-    -d "{\"version\":\"$version\",\"package\":\"$package\",\"digest\":\"$digest\",\"commit\":\"$TRIB_COMMIT\"}"
-fi
-
 id=$(curl -fsS -H "x-key: $OCTOPUS_KEY" "$SHOP/deployments" \
-  -d "{\"version\":\"$version\",\"env\":\"$TRIB_STAGE\"}")
-echo "deployment $id of $version is running"
+  -d "{\"version\":\"$package_version\",\"env\":\"$TRIB_STAGE\"}")
+echo "deployment $id of $package_version is running"
 until [ "$(curl -fsS "$SHOP/deployments/$id")" = done ]; do sleep 1; done
 ```
 
-- It starts in a fresh checkout of the commit, with these variables: `TRIB_COMMIT`, `TRIB_STAGE`,
+- A step starts in a fresh checkout of the commit, with these variables: `TRIB_COMMIT`, `TRIB_STAGE`,
   `TRIB_FROM` for the commit that ran there before, and `TRIB_PROMOTION`, which is different each
   time somebody promotes.
-- **It has to be safe to run again.** TRIB never repeats a step by itself, but promoting a commit a
-  second time, or going back to it, does. So the script looks for each thing before it makes it.
+- **A release has to be safe to run again.** TRIB never repeats a step by itself, but promoting a
+  commit a second time, or going back to it, does. So the script looks for each thing before it
+  makes it.
 - It should fail if the deployment does. This made-up server only has `done`. For a real one, also
   look for its other results.
 
@@ -49,10 +53,16 @@ until [ "$(curl -fsS "$SHOP/deployments/$id")" = done ]; do sleep 1; done
 
 ```yaml
 steps:
+  package:
+    run: ops/package
+    gives: [version, digest]
+    with: {SHOP: "https://deploy.example.com"}
+    secrets: [STORE_KEY]
   release:
     run: ops/release
+    needs: [package]
     with: {SHOP: "https://deploy.example.com"}
-    secrets: [STORE_KEY, OCTOPUS_KEY]
+    secrets: [OCTOPUS_KEY]
 
 stages:
   - name: fast
@@ -65,6 +75,10 @@ stages:
 
 `environment` has to answer with the full hash of the commit that runs there. TRIB only calls the
 release done once it does.
+
+`release` needs `package`, so TRIB runs that first. **A step that others need runs once.** TRIB keeps
+what it gave for the same command and files, so production gets the very package that staging had, and
+so does a version that you go back to. That is why such a step doesn't hear which stage it is for.
 
 ## 3. Give a worker the keys
 
@@ -91,6 +105,22 @@ asked for 5db743e8 on production
 deploying 5db743e8, asked by Ann: release is running
 production runs 5db743e8, and it passed there
 ```
+
+`trib releases production` then says which package went out, and so does the dashboard.
+
+## Hand something on
+
+A step lists what it gives in `gives`, and writes a line with `name=value` for each to `$TRIB_GIVES`.
+The steps after it get each one as a variable with the name of the step in front, such as
+`$package_digest`. For a step called `web-app` it is `$web_app_digest`.
+
+- Without all that it lists, the step has failed.
+- Everybody who can read the repository can see these values, so TRIB refuses one that has a secret of
+  the step in it. Keep large things in your store, and hand on where they are.
+- `url` is special: it becomes the link to follow the deployment.
+- Each commit that changes anything has its own package. With `files`, commits that change none of
+  those share one. `environment` still has to answer with the commit that you promoted, so don't
+  build the commit into a package that several share.
 
 ## Several steps
 
@@ -133,9 +163,9 @@ steps:
 ```
 
 That runs a program called `trib-step-shop` on the machine that runs `trib watch`, which needs its
-secrets there. With `on: worker` it runs on a worker instead. Its parameters have `TRIB_WITH_` in
-front, such as `TRIB_WITH_region`. A script from the repository can't run on the server, because that
-can push and has every token.
+secrets there. With `on: worker` it runs on a worker instead. Its parameters, and what other steps
+gave, have `TRIB_WITH_` in front, such as `TRIB_WITH_region`. A script from the repository can't run
+on the server, because that can push and has every token.
 
 ## Everything a step can have
 
@@ -147,6 +177,8 @@ can push and has every token.
 | `on` | `worker` or `server`. Only `use` can have `server`, and has it if you don't say |
 | `with` | Parameters, which are variables for the step |
 | `secrets` | Names of what only this step gets |
+| `gives` | Names of the values that it leaves for others |
+| `needs` | Steps that have to be done before it, once for all stages |
 | `files` | Patterns for the only files it sees. Without them it sees all |
 | `limit` | How long it can take in all, 30 minutes if you don't say |
 
@@ -157,6 +189,8 @@ can push and has every token.
 | `release: it failed: …` | It ended with those lines. The end of its output is in the log of `trib watch` |
 | `release waits, because no worker takes release and has OCTOPUS_KEY` | Start a worker that has it, or look for a typo in the name |
 | `nobody can tell how it ended` or `trib watch was replaced while release ran` | It was cut off, and could have done its work. See what your deployment tool says before you promote again |
+| `it ended well, but left no digest in $TRIB_GIVES` | It didn't write all that `gives` lists |
+| `waits for package, which runs for staging` | Both need the same package, so it is made only once |
 | `waits until release has ended, which still runs for …` | Somebody promoted something else meanwhile. TRIB lets the running step end first, and skips the ones after it |
 | `everything ran, but the environment says that it runs …` | The app still answers with another commit. TRIB keeps asking until 30 minutes are over |
 | `this version of trib doesn't know the setting "steps"` | Update `trib watch` and the workers first |

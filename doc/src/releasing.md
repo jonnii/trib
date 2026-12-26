@@ -26,7 +26,7 @@ To go back, promote an older commit that passed. An urgent fix can go
 | The platform deploys whatever lands on main | Only `environment` and checks. TRIB follows along |
 | Railway | [The adapter for it](adapters.md#deployment), with `deploy: railway` |
 | Octopus Deploy, Kubernetes, a cloud's command line or a mix | [A script of your own](release-script.md) |
-| Make a package, push it to a store, then deploy it | [The same script](release-script.md), which makes the package once and deploys it to each stage |
+| Make a package, push it to a store, then deploy it | [Two scripts](release-script.md): one makes the package once, the other deploys it to each stage |
 | Somebody has to approve it, or a change board does | [A promotion hook](#ask-somebody-first) |
 | Another service checks each version, such as a security scan | [A promotion hook](#ask-somebody-first), which can also be advisory |
 | Several test environments in a row | One [stage](stages.md) for each, in order |
@@ -79,8 +79,9 @@ too. [Promotion hooks](adapters.md#promotion-hooks) has everything it gets and c
 
 ## What TRIB doesn't do yet
 
-- **It doesn't know about packages.** It promotes a commit, and doesn't record which package went
-  out. Your script has to find the right one again, as [the example](release-script.md) does.
+- **It promotes commits, not packages.** [A step](release-script.md#hand-something-on) can say which
+  package belongs to a commit. TRIB then keeps that with the release, but you can't promote a package
+  that no commit has.
 - **Your app needs an address that says what it runs.** Without one, such as for a mobile app or a
   library, TRIB can't tell that a release is done.
 - **It deploys only when somebody asks,** staging included. If staging should have everything that

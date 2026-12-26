@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -89,7 +90,7 @@ func TestOrdinaryChecksShareTheirExecution(t *testing.T) {
 		close(backend.finish)
 		for _, done := range []<-chan answer{second, third} {
 			got := <-done
-			if got.err != nil || got.result != (Result{Run: time.Second, Twice: true}) ||
+			if got.err != nil || !reflect.DeepEqual(got.result, Result{Run: time.Second, Twice: true}) ||
 				got.output != "check failed" || !slices.Equal(got.turns, []bool{true}) {
 				t.Fatalf("shared answer = %+v", got)
 			}

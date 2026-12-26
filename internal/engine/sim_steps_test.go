@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -27,6 +28,12 @@ func (w *world) steps() bool { return w.production && w.chance(50, "steps") }
 // step runs what goes before a deployment. It has an effect, so it may only start again if it
 // said that it isn't done yet.
 func (b simBackend) step(ctx context.Context, job Job, out io.Writer) (res Result, err error) {
+	if job.Check == "package" {
+		return b.makePackage(ctx, job)
+	}
+	if !strings.Contains(job.Command, "package_id='made of ") {
+		b.fail("a step doesn't get the package it needs: %s", job.Command)
+	}
 	found := simPromotion.FindStringSubmatch(job.Command)
 	if found == nil {
 		b.fail("a step doesn't hear which promotion it is for: %s", job.Command)
@@ -70,6 +77,30 @@ func (b simBackend) step(ctx context.Context, job Job, out io.Writer) (res Resul
 	}
 	b.mu.Unlock()
 	return res, err
+}
+
+// makePackage is the step that others need. A trib watch that is replaced right after it can
+// forget the answer, so there can be a few more than commits.
+func (b simBackend) makePackage(ctx context.Context, job Job) (res Result, err error) {
+	if strings.Contains(job.Command, "TRIB_STAGE") || strings.Contains(job.Command, "TRIB_PROMOTION") {
+		b.fail("a package hears what it is for: %s", job.Command)
+	}
+	commit := simStepCommit.FindStringSubmatch(job.Command)[1]
+	b.mu.Lock()
+	b.nth["package "+commit]++
+	again := b.nth["package "+commit] > 1
+	b.mu.Unlock()
+	b.count("packages")
+	if again {
+		b.count("packages made again")
+	}
+	select {
+	case <-ctx.Done():
+		return res, ctx.Err()
+	case <-time.After(5*time.Second + time.Duration(pick(b.seed, "package", commit)%uint64(time.Minute))):
+	}
+	res.Passed, res.Given = true, map[string]string{"id": "made of " + commit}
+	return res, nil
 }
 
 // afterStep makes sure that a deployment comes after the step before it.
