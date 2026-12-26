@@ -1,1 +1,1 @@
-[{"n":16264,"time":"2026-12-26T10:25:29.729Z","kind":"stage-passed","commit":"a282745ff85e5f7b83bea76a4b0ab7cf19db772c","stage":"staging"}]
+[{"n":16265,"time":"2026-12-26T10:25:45.881Z","kind":"check-passed","branch":"design/terminal-preview","commit":"ae2f9b02a126e2db891c5de85379868c063b332d","title":"Add a mise task for the terminal prototype","stage":"fast","check":"static-analysis","seconds":76.904080173,"among":1,"run":"685046277524"}]
