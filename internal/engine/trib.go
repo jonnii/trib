@@ -22,6 +22,8 @@ type failure struct {
 	unfinished []string
 	// before are the checks that trib commit found to fail without the change too.
 	before []string
+	// untold is about checks that couldn't tell, or nil.
+	untold *Untold
 }
 
 func (f *failure) Error() string { return ErrChecksFailed.Error() }

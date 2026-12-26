@@ -72,7 +72,7 @@ type Result struct {
 // Backend runs jobs somewhere. Run blocks until the job ends, writes the
 // command's output to out as it arrives, and stops early if ctx is cancelled.
 // An error means the backend couldn't get an answer, which is not the same as
-// the check failing.
+// the check failing. It is an *Untold if the check said so itself.
 type Backend interface {
 	Run(ctx context.Context, job Job, out io.Writer) (Result, error)
 }
@@ -237,6 +237,10 @@ func (l *Local) runKept(ctx context.Context, job Job, k *kept, out io.Writer, re
 	defer func() { k.release(reusable) }()
 	var output bytes.Buffer
 	if err := l.check(ctx, job, k.dir, k.temp(), &output, res); err != nil {
+		if untold(err) != nil {
+			reusable = true // that is about something else than the files
+			output.WriteTo(out)
+		}
 		return err
 	}
 	if res.Passed || k.fresh || job.Once || res.Late > 0 {
@@ -315,7 +319,8 @@ func (l *Local) check(ctx context.Context, job Job, dir, temp string, out io.Wri
 		job.Tape.begin()
 		out = io.MultiWriter(out, job.Tape)
 	}
-	cmd := l.command(limited, dir, out, shell[0], shell[1:]...)
+	var said lastWords
+	cmd := l.command(limited, dir, io.MultiWriter(out, &said), shell[0], shell[1:]...)
 	stop := cmd.Cancel
 	cmd.Cancel = func() error {
 		if ctx.Err() != nil {
@@ -350,6 +355,9 @@ func (l *Local) check(ctx context.Context, job Job, dir, temp string, out io.Wri
 	var exit *exec.ExitError
 	if err != nil && !errors.As(err, &exit) {
 		return err
+	}
+	if exit != nil && exit.ExitCode() == untoldStatus {
+		return &Untold{Checks: []string{string(job.Check)}, Said: said.String()}
 	}
 	res.Passed = err == nil
 	return nil

@@ -403,7 +403,7 @@ func (l *lander) refuseConflicts(head string, waiting, work []Request) error {
 		_, why, err := l.repo.merge(head, q.SHA, l.branch)
 		if err != nil {
 			fmt.Fprintf(l.out, "can't tell whether %s conflicts with %s: %v\n", short(q.SHA), l.branch, err)
-			l.noAnswer(q, head, err.Error()) // the others don't have to wait for that
+			l.noAnswer(q, head, err) // the others don't have to wait for that
 			continue
 		}
 		if why == "" {
@@ -661,6 +661,9 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 		return nil, nil
 	}
 	var f *failure
+	if errors.As(err, &f) && f.untold != nil && a.work[0].reverts != "" {
+		return nil, f.untold // the check that it is for may be among those
+	}
 	// A revert has already got its own check to pass. If others were failing before
 	// it, they have their own culprits.
 	if errors.As(err, &f) && (a.work[0].reverts == "" || !l.knownBroken(head, f.checks)) {
@@ -679,7 +682,7 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 		if decision.confirm {
 			if time.Since(began) > l.patience && l.canWait(a) {
 				a.failed, a.output = f.checks, tail(f.output)
-				a.why = explain(l.branch, head, f.checks, a.before) + unfinished(f.unfinished)
+				a.why = explain(l.branch, head, f.checks, a.before) + unfinished(f)
 				a.probe = l.tryAgain(ctx, a, tip, p.checks, f)
 				return nil, nil
 			}
@@ -697,7 +700,7 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 		}
 		if f != nil {
 			a.failed, a.output = f.checks, tail(f.output)
-			a.why = explain(l.branch, head, f.checks, a.before) + unfinished(f.unfinished)
+			a.why = explain(l.branch, head, f.checks, a.before) + unfinished(f)
 			if len(a.work) > 1 && len(a.before) == 0 {
 				if a.suspects, err = l.suspects(head, a, batch.trees); err != nil {
 					return nil, err
