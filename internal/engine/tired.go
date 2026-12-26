@@ -116,10 +116,10 @@ func (l *lander) setAside(head string, waiting []Request) (left []Request, err e
 		left = append(left, q)
 	}
 	if len(aside) > 0 && len(l.standing(left)) == 0 {
-		for _, q := range waiting {
-			u, ok := aside[q.id()]
-			if wait := min(l.every<<min(u.Times-triesAlone, 10), maxRetry); ok && time.Since(u.Last) >= wait {
-				delete(aside, q.id())
+		for id, u := range aside {
+			wait := min(l.every<<min(u.Times-triesAlone, 10), maxRetry)
+			if time.Since(u.Last) >= wait {
+				delete(aside, id)
 			}
 		}
 		left = slices.DeleteFunc(slices.Clone(waiting), func(q Request) bool {
