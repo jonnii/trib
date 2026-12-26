@@ -117,7 +117,7 @@ func (e Event) String() string {
 	case CheckPassed:
 		said = fmt.Sprintf("%s: %s passed in %s", where, e.Check, seconds(e.Seconds))
 	case CheckFailed:
-		said = fmt.Sprintf("%s: %s failed in %s", where, e.Check, seconds(e.Seconds))
+		said = fmt.Sprintf("%s: %s failed in %s", where, withNames(e.Check, e.Tests, len(e.Tests)), seconds(e.Seconds))
 	case CheckSkipped:
 		said = fmt.Sprintf("%s: %s skipped, evidence in %s", where, e.Check, short(e.Evidence))
 		if e.Evidence == "" {

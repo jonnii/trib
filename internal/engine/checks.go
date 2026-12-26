@@ -284,7 +284,7 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 				fmt.Fprintf(t.out, "        %s failed again, so it runs without your change too, on %s\n", c.name, short(t.base))
 				mu.Unlock()
 				same := false
-				same, verdict = t.failsWithout(ctx, c)
+				same, verdict = t.failsWithout(ctx, c, res.Tests)
 				err = ctx.Err()
 				mu.Lock()
 				if same {
@@ -325,11 +325,17 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 			}
 			state := CheckStatePassed
 			if !res.Passed {
+				c.tests = res.Tests
 				state, failed = CheckStateFailed, append(failed, c)
 				twice = twice && res.Twice
 				hurry()
 			}
-			note(i, func(s *CheckStatus) { s.State, s.Seconds = state, res.Run.Seconds() })
+			note(i, func(s *CheckStatus) {
+				s.State, s.Seconds, s.Tests = state, res.Run.Seconds(), testNames(c.tests.failed())
+			})
+			if res.Tests != nil && res.Tests.Trouble != "" {
+				fmt.Fprintf(t.out, "        %s: %s\n", c.name, res.Tests.Trouble)
+			}
 			if res.Passed {
 				output.Reset() // only failures are worth reading
 			}
@@ -346,12 +352,16 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 			} else {
 				t.out.Write(output.Bytes())
 			}
+			if failed := c.tests.failed(); len(failed) > 0 {
+				fmt.Fprintf(t.out, "        %d of %d tests failed: %s\n", len(failed), len(c.tests.Results), listed(testNames(failed), len(failed)))
+			}
 			if !res.Passed && t.onFailure != nil {
 				t.onFailure(c.name, true)
 			}
 			if !res.Passed {
-				fmt.Fprintf(&printed, "%s:\n%s\n", c.name, output.Bytes())
-				t.history.recordFailure(c, output.String())
+				said := failureOf(c.tests, output.String())
+				fmt.Fprintf(&printed, "%s:\n%s\n", c.name, said)
+				t.history.recordFailure(c, said)
 				if t.persist {
 					if err := t.repo.remember(failedNote + string(c.key)); err != nil {
 						fmt.Fprintf(t.out, "        couldn't note that it failed: %v\n", err)
@@ -360,7 +370,9 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 				return
 			}
 			if res.First != "" {
-				t.history.recordFailure(c, res.First)
+				first := c
+				first.tests = res.Before
+				t.history.recordFailure(first, failureOf(res.Before, res.First))
 			}
 			if distrusted {
 				t.live.trust(c)

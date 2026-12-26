@@ -28,6 +28,7 @@ type Flake struct {
 	Time   time.Time `json:"time"`             // when it passed
 	Failed int       `json:"failed"`           // how often it failed before that
 	Output string    `json:"output,omitempty"` // the end of what it printed the last time it failed
+	Tests  []string  `json:"tests,omitempty"`  // which of its tests failed then, if its report said so
 }
 
 const (
@@ -42,7 +43,7 @@ const (
 
 // flake describes a check that passed on a commit after it had failed.
 func (t *Trib) flake(c plannedCheck, commit string, before failures) Flake {
-	f := Flake{Check: c.name, Key: c.key, Commit: commit, By: "run", Time: time.Now(), Failed: before.count, Output: before.output}
+	f := Flake{Check: c.name, Key: c.key, Commit: commit, By: "run", Time: time.Now(), Failed: before.count, Output: before.output, Tests: before.tests}
 	if past, err := t.repo.past(commit); err == nil && len(past) > 0 {
 		f.landing(past[0].message)
 	}
@@ -155,7 +156,7 @@ func (f Flake) Where() string {
 // work to go on, so trib explain leaves it out.
 func (f Flake) explain(stage string, config *Config) Break {
 	return Break{Kind: "flaky", Stage: stage, Branch: f.Branch, Commit: f.Commit, Since: &f.Time, Output: f.Output,
-		Why:       fmt.Sprintf("%s failed and then passed on the same files, %s", f.Check, f.Where()),
-		Checks:    brokenChecks(config, []string{f.Check}),
+		Why:       fmt.Sprintf("%s failed and then passed on the same files, %s", withNames(f.Check, f.Tests, len(f.Tests)), f.Where()),
+		Checks:    withTests(brokenChecks(config, []string{f.Check}), failedTests{f.Check: f.Tests}),
 		Reproduce: append([]string{"git worktree add --detach ../" + short(f.Commit) + " " + f.Commit, "cd ../" + short(f.Commit)}, commandsOf(config, []string{f.Check})...)}
 }

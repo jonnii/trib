@@ -1,6 +1,9 @@
 package engine
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func TestCheckHistoryRetry(t *testing.T) {
 	var h checkHistory
@@ -13,7 +16,7 @@ func TestCheckHistoryRetry(t *testing.T) {
 		t.Fatal("lost zero-duration pass")
 	}
 	h.forgetPasses()
-	if len(h.passed) != 0 || len(h.failed) != 1 || h.failed[check.key] != (failures{count: 2, output: "second"}) {
+	if len(h.passed) != 0 || len(h.failed) != 1 || !reflect.DeepEqual(h.failed[check.key], failures{count: 2, output: "second"}) {
 		t.Fatalf("retry history: %+v", h)
 	}
 }

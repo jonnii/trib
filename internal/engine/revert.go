@@ -243,6 +243,8 @@ type Outage struct {
 	// printed. Only the newest few outages have that.
 	Latest string `json:"latest,omitempty"`
 	Output string `json:"output,omitempty"`
+	// Tests are those that failed on Latest, by check, as far as reports say.
+	Tests failedTests `json:"tests,omitempty"`
 	// Response is the last thing trib did about it, if anything: retest, revert,
 	// quarantine or stop. Why is what it went by.
 	Response string `json:"response,omitempty"`
@@ -314,7 +316,7 @@ func (r *reporter) broke(commit string, checks []plannedCheck, output string) {
 			rep.Outages = rep.Outages[:min(len(rep.Outages), keepTimings)]
 			o = &rep.Outages[0]
 		}
-		o.Latest, o.Output = commit, tail(output)
+		o.Latest, o.Output, o.Tests = commit, tail(output), testsOf(checks)
 		for i := keepOutputs; i < len(rep.Outages); i++ {
 			rep.Outages[i].Output = ""
 		}

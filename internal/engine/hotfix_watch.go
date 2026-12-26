@@ -291,7 +291,7 @@ func (s *stageHotfixes) landNext(ctx context.Context, config *Config, ref, head 
 		case len(a.conflicts) > 0:
 			s.handBack(a.conflicts[0])
 		case a.why != "":
-			s.handBack(Verdict{Request: q.id(), Time: time.Now(), Why: a.why, Log: a.output, Checks: names(a.failed), Run: a.run.ID})
+			s.handBack(Verdict{Request: q.id(), Time: time.Now(), Why: a.why, Log: a.output, Checks: names(a.failed), Tests: testsOf(a.failed), Run: a.run.ID})
 		}
 		return true, nil // or the environment changed, and it goes on top of something else
 	}

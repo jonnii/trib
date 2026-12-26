@@ -45,6 +45,8 @@ type Request struct {
 	Log   string     `json:"output,omitempty"` // the end of what the failing checks printed
 	// Checks are the ones that failed, if it was handed back for that or is about to be.
 	Checks []string `json:"checks,omitempty"`
+	// Tests are those that failed in them, as far as their reports say.
+	Tests failedTests `json:"tests,omitempty"`
 	// Tries is how often trib tried it by itself without an answer, if it is held for that.
 	Tries int `json:"tries,omitempty"`
 	// Among is how much work it is tried with, if that is beside what is landing.
@@ -162,16 +164,17 @@ func (r *QueueReport) batchSize(waiting int) int {
 }
 
 type Verdict struct {
-	BlockedBy string    `json:"blockedBy,omitempty"`
-	Base      string    `json:"base,omitempty"` // observed parent commit included in this request
-	Restack   bool      `json:"restack,omitempty"`
-	Request   RequestID `json:"request"`
-	Time      time.Time `json:"time"`
-	Why       string    `json:"why,omitempty"`
-	Log       string    `json:"output,omitempty"`
-	Checks    []string  `json:"checks,omitempty"`
-	Refused   bool      `json:"refused,omitempty"` // someone asked for changes to it
-	Run       string    `json:"run,omitempty"`     // the landing run that found this out, if one did
+	BlockedBy string      `json:"blockedBy,omitempty"`
+	Base      string      `json:"base,omitempty"` // observed parent commit included in this request
+	Restack   bool        `json:"restack,omitempty"`
+	Request   RequestID   `json:"request"`
+	Time      time.Time   `json:"time"`
+	Why       string      `json:"why,omitempty"`
+	Log       string      `json:"output,omitempty"`
+	Checks    []string    `json:"checks,omitempty"`
+	Tests     failedTests `json:"tests,omitempty"`
+	Refused   bool        `json:"refused,omitempty"` // someone asked for changes to it
+	Run       string      `json:"run,omitempty"`     // the landing run that found this out, if one did
 }
 
 // landings lists what recently landed on a branch, newest first. If request isn't
@@ -324,13 +327,14 @@ func (rep *QueueReport) applyVerdict(q *Request) {
 	}
 	if returned != nil {
 		q.State, q.Since, q.Why, q.Log, q.Checks = QueueStateReturned, returned.Time, returned.Why, returned.Log, returned.Checks
+		q.Tests = returned.Tests
 	} else if wait != nil {
 		q.State, q.Since, q.Why = QueueStateHeld, wait.Time, wait.Why
 		switch reason {
 		case heldDirectly:
 			q.Log = wait.Log
 		case heldForProbe:
-			q.Log, q.Checks = wait.Log, wait.Checks
+			q.Log, q.Checks, q.Tests = wait.Log, wait.Checks, wait.Tests
 		case heldAside:
 			q.Tries = rep.Unanswered[id].Times
 		case heldBehind:

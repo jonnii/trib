@@ -74,6 +74,8 @@ type CheckStatus struct {
 	Seconds float64    `json:"seconds,omitempty"`
 	// Tape is what the page can ask trib watch for, to see what the check printed so far.
 	Tape string `json:"tape,omitempty"`
+	// Tests are those that failed, if its report says so.
+	Tests []string `json:"tests,omitempty"`
 }
 
 // SearchStatus is a hunt for the commit that broke a check.

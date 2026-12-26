@@ -67,6 +67,9 @@ type Result struct {
 	Note   string        // anything odd about how the answer came about
 	Queue  time.Duration // waiting for somewhere to run
 	Setup  time.Duration // preparing the files
+	Tests  *Tests        `json:",omitempty"` // what its test reports say, if it has any
+	// Before is what they said when it failed, if it then ran again from nothing.
+	Before *Tests        `json:",omitempty"`
 	Run    time.Duration // the command itself
 }
 
@@ -202,6 +205,7 @@ func (l *Local) Run(ctx context.Context, job Job, out io.Writer) (res Result, er
 		fmt.Fprintf(&first, "stopped after %s\n", round(res.Late))
 		res.Late = 0
 	}
+	res.Before = res.Tests
 	if job.Doubt != nil {
 		job.Doubt(first.Bytes(), res.Run)
 	}
@@ -251,6 +255,7 @@ func (l *Local) runKept(ctx context.Context, job Job, k *kept, out io.Writer, re
 		_, err := out.Write(output.Bytes())
 		return err
 	}
+	res.Before = res.Tests
 	if job.Doubt != nil {
 		job.Doubt(output.Bytes(), res.Run)
 	}
@@ -349,8 +354,17 @@ func (l *Local) check(ctx context.Context, job Job, dir, temp string, out io.Wri
 		cpus := min(2, runtime.GOMAXPROCS(0))
 		cmd.Env = append(cmd.Env, "TMPDIR="+dir, "GOTMPDIR="+dir, "GOMAXPROCS="+strconv.Itoa(cpus))
 	}
+	res.Tests = nil
+	if job.Tests != "" {
+		if err := clearReports(dir, job.Tests); err != nil {
+			return fmt.Errorf("clearing the test reports of %s: %w", job.Check, err)
+		}
+	}
 	took, err := finish(ctx, cmd)
 	res.Run += took
+	if job.Tests != "" && ctx.Err() == nil {
+		res.Tests = readReports(dir, job.Tests)
+	}
 	if late && ctx.Err() == nil {
 		res.Late = max(took, job.Limit) // whatever it says after that
 		return nil

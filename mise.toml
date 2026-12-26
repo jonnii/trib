@@ -66,7 +66,7 @@ description = "Test every Go package outside the engine shards"
 run = '''
 all=$(go list ./...) || exit 1
 packages=$(printf '%s\n' "$all" | grep -Fxv github.com/jonnii/trib/internal/engine)
-test -n "$packages" && go test -vet=off $packages
+test -n "$packages" && go tool gotestsum --format pkgname-and-test-fails --hide-summary all --junitfile junit.xml -- -vet=off $packages
 '''
 
 [tasks.test]
@@ -75,7 +75,7 @@ depends = ["test:engine", "test:packages"]
 
 [tasks."test:page"]
 description = "Run the page's own tests in Chromium, and measure its contrast, sizes, edges and gaps"
-run = "go test -vet=off -count=1 -run '^TestPage' ./internal/server/design"
+run = "go tool gotestsum --format pkgname-and-test-fails --hide-summary all --junitfile junit.xml -- -vet=off -count=1 -run '^TestPage' ./internal/server/design"
 env = {TRIB_BROWSER = "find"}
 
 [tasks."test:scripts"]

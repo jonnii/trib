@@ -50,6 +50,7 @@ type BrokenCheck struct {
 	Name    string   `json:"name"`
 	Command string   `json:"command"`
 	Files   []string `json:"files,omitempty"` // all it sees, if it declares that
+	Tests   []string `json:"tests,omitempty"` // those that failed in it, if its report says so
 	Env     []string `json:"env,omitempty"`   // the variables it gets, besides the usual ones, if it declares those
 }
 
@@ -119,7 +120,7 @@ func (t *Trib) brokenStage(s *Snapshot, st StageSnapshot, config *Config) (*Brea
 	}
 	o := st.Outages[0]
 	b := &Break{Kind: "broken", Stage: st.Name, Commit: o.Latest, Since: &o.Began, Output: o.Output,
-		Why: fmt.Sprintf("%s failed on %s", strings.Join(o.Checks, ", "), s.Branch), Checks: brokenChecks(config, o.Checks)}
+		Why: fmt.Sprintf("%s failed on %s", strings.Join(o.Checks, ", "), s.Branch), Checks: withTests(brokenChecks(config, o.Checks), o.Tests)}
 	if b.Commit == "" {
 		b.Commit = o.Commit
 	}
@@ -185,7 +186,7 @@ func (t *Trib) takenOut(s *Snapshot, stage string, o Outage, config *Config) (fo
 			return err
 		}
 		found = append(found, Break{Kind: "taken-out", Stage: stage, Branch: of[0].Branch, Commit: commit, Title: of[0].Title, Author: of[0].Author,
-			Since: &o.Began, Why: why, Checks: brokenChecks(config, o.Checks), Output: o.Output,
+			Since: &o.Began, Why: why, Checks: withTests(brokenChecks(config, o.Checks), o.Tests), Output: o.Output,
 			Reproduce: append([]string{"git fetch origin", "git switch -c " + quote("mend-"+short(commit)) + " " + quote(s.Branch), bring}, commandsOf(config, o.Checks)...),
 			Next:      landIt})
 		return nil
@@ -250,7 +251,7 @@ func (t *Trib) handedBack(onto string, r Request, config *Config) Break {
 	}
 	why := r.Why
 	b := Break{Kind: "handed-back", Branch: r.Branch, Commit: r.SHA, Title: r.Title, Author: r.Author, Since: &r.Since, Why: why,
-		Checks: brokenChecks(config, r.Checks), Output: r.Log, Next: landIt,
+		Checks: withTests(brokenChecks(config, r.Checks), r.Tests), Output: r.Log, Next: landIt,
 		Reproduce: append([]string{"git fetch origin", "git switch " + quote(r.Branch), "git merge " + quote(onto)}, commandsOf(config, r.Checks)...)}
 	if strings.HasSuffix(why, restacking) {
 		b.Next = "Restack or mend it there, then run trib commit and trib land."
@@ -261,7 +262,7 @@ func (t *Trib) handedBack(onto string, r Request, config *Config) Break {
 func brokenChecks(config *Config, names []string) (found []BrokenCheck) {
 	for _, name := range names {
 		if c, ok := config.Checks[name]; ok {
-			found = append(found, BrokenCheck{name, c.Script(), c.Files, c.Env})
+			found = append(found, BrokenCheck{Name: name, Command: c.Script(), Files: c.Files, Env: c.Env})
 		}
 	}
 	return found
