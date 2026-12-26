@@ -1,1 +1,1 @@
-[{"n":16599,"time":"2026-12-26T11:41:52.841Z","kind":"promotion-changed","commit":"93cd1225a5689c118b6d4a67cfb7d0d07a86603a","by":"admin on the page","stage":"production","id":"794012ca93f3f54f70d672a499d5b4cc1a4308a1","state":"done"}]
+[{"n":16600,"time":"2026-12-26T11:42:50.891Z","kind":"work-started","branch":"claude/project-thread-lp595p","commit":"335bf55a35576dc554c358049c261320fffeaeca","title":"Add git hooks that block pushes to main and note missing evidence","by":"Claude"}]
