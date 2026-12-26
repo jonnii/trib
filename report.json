@@ -1,1 +1,1 @@
-[{"n":15227,"time":"2026-12-26T01:39:46.053Z","kind":"check-passed","branch":"feat/sim-evidence","commit":"f1a1038c30a59458dda939fffc2b906720dfd357","title":"Compare evidence strategies on identical queue workloads","stage":"fast","check":"test","seconds":124.58190613,"among":3,"run":"1d99f30f7153"}]
+[{"n":15228,"time":"2026-12-26T01:40:13.475Z","kind":"work-started","branch":"refactor/ordered-only","commit":"2fdbb3c5c52828d9ea6759d19231ab87150d223e","title":"Retire independent queue groups and reserve parallel batches for failure isolation","by":"jonnii"}]
