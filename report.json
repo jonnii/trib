@@ -1,1 +1,1 @@
-[{"n":16440,"time":"2026-12-26T10:35:27.516Z","kind":"check-passed","branch":"refactor/landing-events","commit":"d658453740e05e24f82de2544946dd76e6c2d700","title":"Use shared event interpretation for landing reports and analytics","stage":"fast","check":"test-packages","seconds":37.160399828,"among":1,"run":"0ef5d633c150"}]
+[{"n":16441,"time":"2026-12-26T10:36:02.034Z","kind":"noted","changes":{"live/soak":[{"at":["updated"],"to":"2026-12-26T10:36:02.03360067Z"}]}}]
