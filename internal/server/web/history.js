@@ -109,3 +109,14 @@ export function saved(all, checks) {
   const sum = k => each.reduce((n, c) => n + c[k], 0);
   return { each, ran: sum("ran"), kept: sum("kept"), runs: landed.length, none: landed.filter(r => !checks.some(c => r[c])).length };
 }
+
+// unproven counts the work of each day that came without evidence, of all that changed something
+// a check needs, and has that work, newest first. It is null if there was none to count.
+export function unproven(all) {
+  const days = new Map();
+  for (const l of all.filter(l => l.evidence)) {
+    const day = dayStart(l.time), d = days.get(day) ?? { day, without: 0, of: 0 };
+    days.set(day, { day, without: d.without + (l.evidence === "none"), of: d.of + 1 });
+  }
+  return days.size ? { days: [...days.values()], work: all.filter(l => l.evidence === "none").toReversed() } : null;
+}
