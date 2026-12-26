@@ -1,1 +1,1 @@
-[{"n":15919,"time":"2026-12-26T02:13:50.257Z","kind":"noted","changes":{"live/soak":[{"at":["updated"],"to":"2026-12-26T02:13:50.256206835Z"}]}}]
+[{"n":15920,"time":"2026-12-26T02:13:50.522Z","kind":"check-passed","branch":"refactor/retire-queue-aliases","commit":"bf0b11dd5e7e95968364a9b86567969b73540b93","title":"Remove the old watcher flag and dashboard URL after migrating production","stage":"fast","check":"static-analysis","seconds":33.0886033,"among":1,"run":"176fa412bc46"}]
