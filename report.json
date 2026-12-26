@@ -1,1 +1,1 @@
-[{"n":17521,"time":"2026-12-26T16:01:41.71Z","kind":"noted","changes":{"promote/done/production":[{"at":["past",0,"why"],"to":"watcher is building"}]}}]
+[{"n":17522,"time":"2026-12-26T16:02:24.893Z","kind":"noted","changes":{"promote/done/production":[{"at":["past",0,"why"],"to":"watcher is deploying"}]}}]
