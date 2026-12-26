@@ -1512,6 +1512,11 @@ Below that is what is behind the dial: every landing of the last three days and 
 every run of each check and what evidence saved, which runs landed nothing, and when a stage was
 broken.
 
+Behind the check duration, each check says whether it got slower or faster. That compares its last ten
+runs in landing with up to 40 before them. As times go up and down anyway, it only counts if the usual
+time changed by a fifth or more and the new runs are clearly on that side. If most other checks
+changed the same way at the same time, it says that the cause is probably the workers.
+
 If you didn't look at the page for half an hour, it says below the dials what happened while you were
 away: how much landed and from how many agents, and what went wrong and was fixed.
 "See all" lists it, by agent session. It goes once you have closed that list or hidden it, or after ten

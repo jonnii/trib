@@ -72,5 +72,6 @@ export const key = items => el("p", "key", ...items.map(([look, text]) => {
   return el("span", "", sign, text);
 }));
 
-// measure is a name with its value, over a chart of it.
-export const measure = (name, value, note, chart) => el("li", "", el("p", "measure", el("span", "", name), el("span", "", el("b", "", value), note ? el("span", "detail", ` ${note}`) : null)), chart);
+// measure is a name with its value, over a chart of it. A trend says which way that goes, how
+// much, and more about it.
+export const measure = (name, value, note, chart, trend) => el("li", "", el("p", "measure", el("span", "", name, trend ? el("span", `trend ${trend.way}`, trend.text) : null), el("span", "", el("b", "", value), note ? el("span", "detail", ` ${note}`) : null)), trend?.more ? el("p", "detail", trend.more) : null, chart);
