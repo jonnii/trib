@@ -40,6 +40,7 @@ func (f *fixture) waitsAhead(branch string) func() bool {
 
 func TestTheNextBatchIsTriedAheadOfItsTurn(t *testing.T) {
 	a, b, open := gated(t)
+	b.together = 4 // extra slots must not start a competing batch
 	stop := b.watch()
 	defer stop()
 	eventually(t, "main is verified", func() bool { return b.verified("fast") })

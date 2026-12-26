@@ -34,6 +34,7 @@ type Trib struct {
 	limits    limits
 	patience  time.Duration // how long a run can take whose failure is made sure of right away
 	grace     time.Duration // how long other checks of work go on after one failed, at least
+	parallel  bool          // independent groups may also start before a failure
 	together  int           // how many batches of work Watch tries at once
 	ahead     bool          // whether it tries the next one on top of those
 	repo      Repo

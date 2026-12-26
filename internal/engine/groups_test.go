@@ -3,6 +3,7 @@ package engine
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -78,6 +79,7 @@ func grouping(t *testing.T, settings string, files ...string) (a, b *fixture, g 
 
 func TestRelatedWorkSharesAGroup(t *testing.T) {
 	_, b, g, waiting := grouping(t, parts, "web/a", "x", "web/b", "api/a", "x", "y", "api/b")
+	g.parallel = true
 	head := b.git("rev-parse", "origin/main")
 	related, err := g.related(head, waiting)
 	if err != nil {
@@ -172,6 +174,7 @@ func TestWorkThatOnlyFailsTogetherLandsOneAfterAnother(t *testing.T) {
 	}
 	files[1], files[38] = "clash-a", "clash-b"
 	a, b, _, _ := grouping(t, plain, files...)
+	b.parallel = true // exercise the independent groups fallback
 	b.together = 4
 	stop := b.watch()
 	defer stop()
@@ -269,5 +272,15 @@ func TestAFailureCountsAfterOtherWorkLanded(t *testing.T) {
 	}
 	if g.broken != "" || len(g.split) != 2 {
 		t.Errorf("tries %v next, and %q is broken", g.split, g.broken)
+	}
+}
+
+func TestOrdinaryWorkUsesOneOrderedBatch(t *testing.T) {
+	_, b, g, waiting := grouping(t, parts, "web/a", "api/b", "web/c", "api/d")
+	head := b.git("rev-parse", "origin/main")
+	g.batch.limit = 3
+	work, err := g.choose(head, waiting)
+	if err != nil || !slices.Equal(batchIDs(work), batchIDs(waiting[:3])) || len(g.running) != 0 {
+		t.Fatalf("got %s with %d groups, %v", describe(work), len(g.running), err)
 	}
 }

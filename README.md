@@ -916,8 +916,14 @@ of recent successful runs when at least three timings are available.
 
 ### Testing several groups at once
 
-By default trib tries one batch at a time. `trib watch -land -groups 8` tries up to eight
-at once, the one that is landing included:
+By default trib fills one batch in queue order. `trib watch -land -groups 8`
+can try up to eight groups at once to find the cause of a failure. While the queue
+is healthy, the workers share the checks of one batch. With `-ahead` they can
+also start the next batch on top of that one.
+
+Add `-parallel` to get the earlier behavior of `-groups 8`, where trib starts
+independent groups even when nothing has failed. In that mode the eight groups
+include the one that is landing. Here's how it chooses them.
 
 - Work that changes the same files, or files that the same check declares, goes into one
   group. Work that has nothing to do with each other is kept apart, unless all of it fits.

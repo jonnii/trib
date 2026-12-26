@@ -136,8 +136,10 @@ var commands = []command{
                                          -stage, it follows every stage
       -land                              also land the work handed over by trib
                                          land, together if they pass together
-      -groups 8                          try up to that many batches of work at once,
-                                         and land what passed together; needs -land
+      -groups 8                          search for a failure in up to eight groups
+                                         at once; needs -land
+      -parallel                          also try independent groups before a failure
+                                         as in earlier versions; needs -groups > 1
       -ahead                             try the next batch while one is still being
                                          checked, as if that had landed, on workers
                                          that are idle; needs -land and -workers
