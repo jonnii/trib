@@ -1,1 +1,1 @@
-[{"n":16020,"time":"2026-12-26T02:20:29.99Z","kind":"work-started","branch":"feat/announcement-client","commit":"7c0af9ebbd68c81a20324424dd50729dc34a618a","title":"Publish announcements without adding branch commits","by":"jonnii"}]
+[{"n":16021,"time":"2026-12-26T02:20:53.181Z","kind":"check-passed","branch":"refactor/drop-queue-aliases","commit":"e7ed3ff918b057eb2a524e92f297eccc9eb3b506","title":"Retire -groups and /checking-in-parallel after the production switch","stage":"fast","check":"static-analysis","seconds":97.135191214,"among":1,"run":"4cfb9aafd406"}]
