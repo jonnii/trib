@@ -1,1 +1,1 @@
-[{"n":16587,"time":"2026-12-26T11:39:49.256Z","kind":"noted","changes":{"promote/done/production":[{"at":["past",0,"why"],"to":"worker is building"}]}}]
+[{"n":16588,"time":"2026-12-26T11:40:14.281Z","kind":"work-started","branch":"claude/project-thread-c1zfq6","commit":"40469e8f5eec9d7294d0e4c7b5e3f373580b10e3","title":"Line up promotions with their commit","by":"Claude"}]
