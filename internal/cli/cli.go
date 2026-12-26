@@ -198,6 +198,11 @@ var commands = []command{
                                          HEAD, and where that is written down
       -in-toto                           print an in-toto test result for each pass, for
                                          other tools to sign or to check
+      -stats                             explain reuse and reruns in recent landings
+      -n 100, -since 2h                  limit -stats by run count or age
+      -without 'dir/*.go'                estimate reuse if these files could be left out
+                                         of checks, repeat for more patterns
+      -json                              print -stats for programs
 `, evidenceCommand},
 	{"explain", `  trib explain [-ref main] [-json]       show all there is to know about what is
                                          broken or was handed back: the output, the

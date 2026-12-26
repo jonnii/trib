@@ -536,6 +536,45 @@ passes that way, the evidence counts again, so an outage doesn't spoil it for go
 - The commit keeps the confidence tags that it has, and can still be promoted. Look at
   `trib status` first.
 
+### Where landing could reuse more evidence
+
+`trib evidence -stats` looks at the last 100 complete landing runs on main.
+Use it to find out which checks ran again and why.
+
+```sh
+trib evidence -stats -n 200 -since 24h
+trib evidence -stats -without 'web/*.css' -without 'web/*.js'
+trib evidence -stats -json
+```
+
+The estimate at the top uses the current checks, as on the page. Each reused pass
+counts for the median time of that check, starting with its first measured run
+in the sample. The table includes retired checks too. A batch counts once.
+The times are worker time spent on successful checks recorded in landing commits.
+Checks can run together, so use `trib bottlenecks` to estimate the wait.
+
+- **Reused** means the landing has no new pass for that check. Checks explicitly
+  skipped at landing are left out.
+- **Missing** means at least one submitted tip had the same inputs and no tip
+  had the matching evidence. Look for places to use `trib commit`. This moves
+  work to commit time. The possible savings assume the same landings and inputs.
+- **Main** means a single tip differed from the landing. **Batch** means the
+  result differed from every tip in a batch. Changes on main can contribute to both.
+- **Other** includes a check skipped on the submitted tip, a pass that ran again
+  despite recorded evidence, or a key that can't be reproduced.
+
+The agent table counts each submitted tip separately. It uses the first recorded
+agent on the landing, or `unknown`, and looks for evidence in the tip's recent
+history using the landing's check definitions. This includes inherited passes.
+These counts describe the records and make no decision about which passes to trust.
+
+For each changed check, the file list counts differences from the tip with
+evidence that differed in the fewest input files. Several files can contribute
+to one miss. `-without` estimates the most worker time you could save if **all**
+the differences from any proven tip matched the given patterns. Patterns use
+Go's `path.Match` on repository paths, so `*` stays within a directory.
+This doesn't change the checks or establish that a file is safe to leave out.
+
 ### Showing the evidence to other tools
 
 `trib evidence` lists each check that a commit had to pass, and what says that it did. It only

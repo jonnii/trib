@@ -19,10 +19,38 @@ import (
 
 func evidenceCommand(ctx context.Context, flags *flag.FlagSet, args []string) error {
 	ref := flags.String("ref", "main", "")
+	stats := flags.Bool("stats", false, "")
+	asJSON := flags.Bool("json", false, "")
+	since := flags.Duration("since", 0, "")
+	options := engine.EvidenceOptions{}
+	flags.IntVar(&options.Runs, "n", 100, "")
+	flags.Func("without", "", func(pattern string) error { options.Without = append(options.Without, pattern); return nil })
 	inToto := flags.Bool("in-toto", false, "")
 	local := flags.Bool("local", false, "")
 	if err := flags.Parse(args); err != nil {
 		return err
+	}
+	if *stats {
+		if *inToto || flags.NArg() != 0 {
+			return errors.New("use -stats without -in-toto or a commit")
+		}
+		if *since < 0 {
+			return errors.New("-since can't be less than zero")
+		}
+		if *since > 0 {
+			options.From = time.Now().Add(-*since)
+		}
+	} else {
+		var needsStats string
+		flags.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "json", "n", "since", "without":
+				needsStats = f.Name
+			}
+		})
+		if needsStats != "" {
+			return fmt.Errorf("-%s needs -stats", needsStats)
+		}
 	}
 	if flags.NArg() > 1 {
 		return errors.New("usage: trib evidence [-ref main] [-in-toto] [commit]")
@@ -34,6 +62,16 @@ func evidenceCommand(ctx context.Context, flags *flag.FlagSet, args []string) er
 	t, err := engine.Open(".", os.Stdout, engine.Options{Jobs: runtime.NumCPU(), Local: *local})
 	if err != nil {
 		return err
+	}
+	if *stats {
+		s, err := t.EvidenceStats(ctx, *ref, options)
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return writeJSON(os.Stdout, s)
+		}
+		return writeEvidenceStats(os.Stdout, s, *ref, options.Without)
 	}
 	p, err := t.Prove(ctx, *ref, commit)
 	if err != nil {
