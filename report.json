@@ -1,1 +1,1 @@
-[{"n":17117,"time":"2026-12-26T12:37:15.349Z","kind":"run-ended","branch":"claude/project-thread-qw5y71","commit":"8133fe5c7f8072d985aa22293fca76ce79ead2c5","title":"Merge steps that run a project's own scripts into muting tests","by":"Claude","among":1,"state":"passed","run":"5f2cef167d58","base":"ff9ebb65a97ade6838fdfbd0825e88e1a687c59b"}]
+[{"n":17118,"time":"2026-12-26T12:37:16.423Z","kind":"noted","changes":{"queue/main":[{"at":["checking"],"gone":true},{"at":["run"],"gone":true}]}}]
