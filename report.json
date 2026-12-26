@@ -1,1 +1,1 @@
-[{"n":17261,"time":"2026-12-26T13:13:26.199Z","kind":"run-ended","branch":"claude/project-thread-oguwmd","commit":"fc22ddef89862a13b73a31c84a7fffabd2928b7a","title":"Let steps say what an environment runs and decide about promotions","by":"Claude","among":1,"state":"passed","run":"68f26a4974e5","base":"af5552fec8692b1a6b6b2d2f20835ebb28d827e6"}]
+[{"n":17262,"time":"2026-12-26T13:13:27.469Z","kind":"noted","changes":{"queue/main":[{"at":["checking"],"gone":true},{"at":["run"],"gone":true}]}}]
