@@ -43,7 +43,7 @@ type HotfixOut struct {
 }
 
 // Away returns what happened between two times. The snapshot is of how things are now.
-func (t *Trib) Away(branch string, s *Snapshot, from, to time.Time) (*Away, error) {
+func (t *Reader) Away(branch string, s *Snapshot, from, to time.Time) (*Away, error) {
 	if s == nil || len(s.Commits) == 0 {
 		return &Away{From: from, To: to, Landed: []PastLanding{}, Fixed: []FixedWork{}, Paused: []Pause{}, Hotfixes: []HotfixOut{}}, nil
 	}

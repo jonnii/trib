@@ -55,7 +55,7 @@ const (
 )
 
 // History returns how work got onto a branch lately. The head is a commit on that.
-func (t *Trib) History(branch, head string) (*History, error) {
+func (t *Reader) History(branch, head string) (*History, error) {
 	config, err := t.repo.config(head)
 	if err != nil {
 		return nil, err

@@ -159,7 +159,7 @@ func (r *landingRun) reused(check string) bool {
 const runLanded = "landed"
 
 // Bottlenecks looks for them in the newest landing runs of a branch.
-func (t *Trib) Bottlenecks(ctx context.Context, branch string, options BottleneckOptions) (*Bottlenecks, error) {
+func (t *Reader) Bottlenecks(ctx context.Context, branch string, options BottleneckOptions) (*Bottlenecks, error) {
 	head, shared, err := t.sync(ctx, branch)
 	if err != nil {
 		return nil, err

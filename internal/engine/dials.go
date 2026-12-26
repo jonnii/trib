@@ -372,7 +372,7 @@ type usualCache struct {
 
 // usualChecks returns how long the checks usually take, by those that landed work up to a
 // commit. A check that is too new to tell is left out.
-func (t *Trib) usualChecks(head string, names []string, now time.Time) (map[string]time.Duration, error) {
+func (t *Reader) usualChecks(head string, names []string, now time.Time) (map[string]time.Duration, error) {
 	c := t.usual
 	c.mu.Lock()
 	defer c.mu.Unlock()

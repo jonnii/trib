@@ -13,7 +13,11 @@ import (
 
 func (f *fixture) releases() []Release {
 	f.t.Helper()
-	r, err := f.SharedReleases(f.t.Context(), "main", "production", 100)
+	reader, err := OpenReader(f.repo.Dir, f.local)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	r, err := reader.SharedReleases(f.t.Context(), "main", "production", 100)
 	if err != nil {
 		f.t.Fatal(err)
 	}

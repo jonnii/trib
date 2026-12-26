@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,7 +44,7 @@ func bottlenecksCommand(ctx context.Context, flags *flag.FlagSet, args []string)
 	if since > 0 {
 		options.From = time.Now().Add(-since)
 	}
-	t, err := engine.Open(".", os.Stdout, engine.Options{Jobs: runtime.NumCPU(), Local: local})
+	t, err := engine.OpenReader(".", local)
 	if err != nil {
 		return err
 	}

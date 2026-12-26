@@ -29,7 +29,7 @@ type ReleaseReport struct {
 }
 
 // SharedReleases is Releases, after hearing what is new from the others.
-func (t *Trib) SharedReleases(ctx context.Context, branch, stage string, most int) (*ReleaseReport, error) {
+func (t *Reader) SharedReleases(ctx context.Context, branch, stage string, most int) (*ReleaseReport, error) {
 	ref, _, err := t.sync(ctx, branch)
 	if err != nil {
 		return nil, err
@@ -39,7 +39,7 @@ func (t *Trib) SharedReleases(ctx context.Context, branch, stage string, most in
 
 // Releases lists the newest promotions of a stage that trib began to deploy, with what each
 // one changed. It leaves out those that trib refused, since they never got that far.
-func (t *Trib) Releases(ref, stageName string, most int) (*ReleaseReport, error) {
+func (t *Reader) Releases(ref, stageName string, most int) (*ReleaseReport, error) {
 	config, err := t.repo.config(ref)
 	if err != nil {
 		return nil, err
@@ -94,7 +94,7 @@ func (t *Trib) Releases(ref, stageName string, most int) (*ReleaseReport, error)
 }
 
 // released says whether trib ever put a commit in an environment.
-func (t *Trib) released(ref, commit string) (bool, error) {
+func (t *Reader) released(ref, commit string) (bool, error) {
 	config, err := t.repo.config(ref)
 	if err != nil {
 		return false, err
