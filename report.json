@@ -1,1 +1,1 @@
-[{"n":15347,"time":"2026-12-26T01:46:43.197Z","kind":"noted","changes":{"live/soak":[{"at":["updated"],"to":"2026-12-26T01:46:43.197403679Z"}]}}]
+[{"n":15348,"time":"2026-12-26T01:47:23.252Z","kind":"check-passed","branch":"perf/soak-budget","commit":"457dee6b5d8e16f8c7232e3ee11ce256f75a5a15","title":"Run two simulations at a time in a 75-second soak","stage":"fast","check":"test-3","seconds":168.72214989,"among":2,"run":"43504e5ea51a"}]
