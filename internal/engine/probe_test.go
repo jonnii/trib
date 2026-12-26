@@ -388,3 +388,24 @@ func TestAProbeGetsTheNextFreeWorker(t *testing.T) {
 		return len(p.waiting) == 1 && p.waiting[0].job.Urgent
 	})
 }
+
+func TestSlowCheckRecoversDuringConfirmation(t *testing.T) {
+	a, b, _ := dependent(t)
+	onFakeClock(t, func(t *testing.T) {
+		b.patience = 0
+		var runs atomic.Int32
+		b.backend = hookBackend{b.backend, func(ctx context.Context, job Job, out io.Writer) (Result, error) {
+			n := runs.Add(1)
+			time.Sleep(35 * time.Second)
+			return Result{Passed: n > 2, Run: 35 * time.Second}, nil
+		}}
+		a.work("one", "one", "")
+		a.handOver()
+		stop := b.watch()
+		inTheEnd(t, "the work lands after the outage", func() bool { return strings.Contains(a.files(), "one") })
+		stop()
+		if a.returned() != "" {
+			t.Fatalf("returned good work: %s", b.out)
+		}
+	}, a, b)
+}
