@@ -1,1 +1,1 @@
-[{"n":17467,"time":"2026-12-26T14:51:41.055Z","kind":"run-ended","branch":"claude/project-thread-nnz2o8","commit":"76d173e7eb4ffdab1abd745fd38b67338a6f6d0a","title":"Measure how long the page's answers take in /metrics","by":"Claude","among":1,"state":"passed","run":"1c9111616c8e","base":"5ac487104e57213e9cc562b68f7ebb30d0e88d9b"}]
+[{"n":17468,"time":"2026-12-26T14:51:42.072Z","kind":"noted","changes":{"queue/main":[{"at":["checking"],"gone":true},{"at":["run"],"gone":true}]}}]
