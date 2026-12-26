@@ -1,1 +1,1 @@
-[{"n":16770,"time":"2026-12-26T12:00:41.105Z","kind":"stage-passed","commit":"08475cefc5fab5415fd2fe9a76a65ae78b4909e0","stage":"soak"}]
+[{"n":16771,"time":"2026-12-26T12:00:42.926Z","kind":"noted","changes":{"live/staging":[{"at":["early"],"gone":true},{"at":["updated"],"to":"2026-12-26T12:00:42.925944035Z"}]}}]
