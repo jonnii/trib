@@ -16,6 +16,13 @@ func TestHotfixEventShowsReasonOnce(t *testing.T) {
 	}
 }
 
+func TestUnknownEventDoesNotCountAsAResult(t *testing.T) {
+	e := Event{Kind: "future", Check: "test", Seconds: 5}
+	if _, ok := e.CheckStatus(); ok || e.Kind.ranCheck() || failedRun("future") {
+		t.Fatal("unrecognized result was counted")
+	}
+}
+
 func TestCheckEvents(t *testing.T) {
 	for _, c := range []struct {
 		was, now CheckStatus
@@ -23,11 +30,19 @@ func TestCheckEvents(t *testing.T) {
 	}{
 		{CheckStatus{}, CheckStatus{State: "passed", Evidence: "abc"}, Event{Kind: CheckSkipped, Evidence: "abc"}},
 		{CheckStatus{State: "waiting"}, CheckStatus{State: "passed", Reused: true}, Event{Kind: CheckSkipped}},
+		{CheckStatus{State: "running"}, CheckStatus{State: "failed", Seconds: 2}, Event{Kind: CheckFailed, Seconds: 2}},
 		{CheckStatus{State: "running"}, CheckStatus{State: "passed", Seconds: 3}, Event{Kind: CheckPassed, Seconds: 3}},
 		// It is tried again, so the time is about the try before.
 		{CheckStatus{State: "failed", Seconds: 3}, CheckStatus{State: "running", Seconds: 3}, Event{Kind: CheckStarted}},
 	} {
 		got, _ := checkEvent(c.was, c.now)
+		status, ok := got.CheckStatus()
+		if !ok || status.State != c.now.State || status.Evidence != c.now.Evidence || status.Reused != c.now.Reused || status.Seconds != c.want.Seconds {
+			t.Errorf("read back %+v from %+v", status, got)
+		}
+		if got.Kind.ranCheck() != (c.want.Seconds > 0) {
+			t.Errorf("wrong worker accounting for %s", got.Kind)
+		}
 		if !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%+v is %+v, want %+v", c.now, got, c.want)
 		}

@@ -391,27 +391,6 @@ func stageEvents(stage string, was, now *Report) (events []Event) {
 	return events
 }
 
-// checkEvent says what happened to a check, if anything did.
-func checkEvent(was, now CheckStatus) (e Event, ok bool) {
-	if was.State == now.State && was.Evidence == now.Evidence {
-		return e, false
-	}
-	e = Event{Check: now.Name}
-	switch {
-	case now.State == "running":
-		e.Kind = CheckStarted
-	case now.State == "failed":
-		e.Kind, e.Seconds = CheckFailed, now.Seconds
-	case now.State == "passed" && (now.Evidence != "" || now.Reused):
-		e.Kind, e.Evidence = CheckSkipped, now.Evidence
-	case now.State == "passed":
-		e.Kind, e.Seconds = CheckPassed, now.Seconds
-	default:
-		return e, false
-	}
-	return e, true
-}
-
 // queueEvents says what happened to the queue between two reports about it. about returns
 // an event with what is known about the work in a request.
 func queueEvents(was, now *QueueReport, about func(kind EventKind, request RequestID) Event) (events []Event) {

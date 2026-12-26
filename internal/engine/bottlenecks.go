@@ -244,20 +244,20 @@ func landingRuns(events []Event, options BottleneckOptions) (runs []*landingRun,
 			r = &landingRun{id: e.Run, from: e.Time}
 			byID[e.Run], runs = r, append(runs, r)
 		}
-		switch e.Kind {
-		case WorkChecking:
+		switch {
+		case e.Kind == WorkChecking:
 			r.work, r.commits = append(r.work, e.Branch), append(r.commits, e.Commit)
-		case CheckPassed, CheckFailed:
+		case e.Kind.ranCheck():
 			if took := inSeconds(e.Seconds); took > 0 {
 				r.jobs = append(r.jobs, checkJob{e.Check, max(0, e.Time.Sub(r.from)-took), took})
 				r.checked = e.Time
 			}
-		case CheckSkipped:
+		case e.Kind == CheckSkipped:
 			r.skipped = append(r.skipped, e.Check)
-		case WorkLanded:
+		case e.Kind == WorkLanded:
 			r.state, r.to = runLanded, e.Time
 			r.waits = append(r.waits, e.Seconds)
-		case RunEnded:
+		case e.Kind == RunEnded:
 			r.state, r.to = e.State, e.Time
 		}
 	}
@@ -383,7 +383,7 @@ func split(from, to time.Time, runs []*landingRun, held []span) (sum [partCount]
 			part = partAgain
 		case r.passed():
 			part = partChecks
-		case r.state == RunFailed || r.state == RunSplit:
+		case failedRun(r.state):
 			part = partFailed
 		}
 		if r.state == RunPassed && !r.checked.IsZero() {
@@ -418,7 +418,7 @@ func checkCosts(events []Event, stages []Stage, runs []*landingRun, elsewhere []
 			c := CheckCost{Stage: stage.Name, Check: check}
 			var passed, commit, clean []float64
 			for _, e := range events {
-				if e.Check != check || e.Stage != stage.Name || e.Seconds <= 0 || !during(e.Time) || e.Kind != CheckPassed && e.Kind != CheckFailed {
+				if e.Check != check || e.Stage != stage.Name || e.Seconds <= 0 || !during(e.Time) || !e.Kind.ranCheck() {
 					continue
 				}
 				c.Ran++

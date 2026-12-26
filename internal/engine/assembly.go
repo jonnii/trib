@@ -109,8 +109,7 @@ func measureAssembly(events []Event, runs []*landingRun) (*Assembly, error) {
 			continue
 		}
 		a.Ahead++
-		switch r.state {
-		case RunPassed, RunFailed, RunSplit:
+		if r.state == RunPassed || failedRun(r.state) {
 			a.Hits++
 			if len(r.jobs) > 0 {
 				last := r.checked
@@ -123,7 +122,7 @@ func measureAssembly(events []Event, runs []*landingRun) (*Assembly, error) {
 				}
 				a.Overlap += max(0, (last.Sub(r.from) - first).Seconds())
 			}
-		default:
+		} else {
 			a.Discarded++
 			a.DiscardedSeconds += worker
 		}

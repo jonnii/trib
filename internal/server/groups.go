@@ -173,18 +173,8 @@ func batchChecks(queue *engine.Queue, happened func() []engine.Event) map[string
 		if !ok || e.Check == "" || seen[key] {
 			continue
 		}
-		c := engine.CheckStatus{Name: e.Check, Seconds: e.Seconds}
-		switch e.Kind {
-		case engine.CheckStarted:
-			started := e.Time
-			c.State, c.Started = engine.CheckStateRunning, &started
-		case engine.CheckPassed:
-			c.State = engine.CheckStatePassed
-		case engine.CheckSkipped:
-			c.State, c.Evidence, c.Reused = engine.CheckStatePassed, e.Evidence, e.Evidence == ""
-		case engine.CheckFailed:
-			c.State = engine.CheckStateFailed
-		default:
+		c, ok := e.CheckStatus()
+		if !ok {
 			continue
 		}
 		seen[key] = true

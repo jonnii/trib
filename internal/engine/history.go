@@ -69,7 +69,7 @@ func (t *Reader) History(branch, head string) (*History, error) {
 		return nil, err
 	}
 	for i := len(events) - 1; i >= 0 && len(h.Failed) < failedMost; i-- {
-		if e := events[i]; e.Kind == RunEnded && (e.State == "split" || e.State == "failed") {
+		if e := events[i]; e.Kind == RunEnded && failedRun(e.State) {
 			h.Failed = append(h.Failed, FailedRun{Run: e.Run, Time: e.Time, Title: e.Title, Among: max(1, e.Among), Checks: e.Checks})
 		}
 	}
