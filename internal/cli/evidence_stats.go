@@ -62,5 +62,17 @@ func writeEvidenceStats(out io.Writer, s *engine.EvidenceStats, branch string, w
 			fmt.Fprintf(w, "  %d\t%q\n", s.Files[file], file)
 		}
 	}
+	if slices.ContainsFunc(checks, func(name string) bool { return len(s.Checks[name].Shadow) > 0 }) {
+		fmt.Fprintln(w, "\nShadow predictions for submitted tips, assuming the usual checks still run")
+		fmt.Fprintln(w, "check\tpolicy\tsamples\tchanged\tmatches\treruns covered\textra agent time\tof which missed\tworker time at most")
+		for _, name := range checks {
+			for _, policy := range slices.Sorted(maps.Keys(s.Checks[name].Shadow)) {
+				p := s.Checks[name].Shadow[policy]
+				fmt.Fprintf(w, "%s\t%s\t%d\t%d\t%d\t%d\t%s\t%s\t%s\n", name, policy, p.Samples, p.Changed, p.Matches, p.Covered, orDash(p.AgentSeconds), orDash(p.MissedSeconds), orDash(p.WorkerSeconds))
+			}
+		}
+		fmt.Fprintln(w, "latest uses the target alone. queue adds waiting and checking work. queue<4 skips predictions at four or more changes to that check.")
+		fmt.Fprintln(w, "Matches count changed inputs only. Times are estimates from tip and landing passes. No predicted checks ran.")
+	}
 	return w.Flush()
 }

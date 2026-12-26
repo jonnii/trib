@@ -575,6 +575,33 @@ the differences from any proven tip matched the given patterns. Patterns use
 Go's `path.Match` on repository paths, so `*` stays within a directory.
 This doesn't change the checks or establish that a file is safe to leave out.
 
+### Would checking the predicted merge help?
+
+`trib commit -shadow` uses the fetch for conflict warnings to predict which
+inputs each first-stage check will see at landing. It runs the usual checks
+on the staged files. It records input keys and the number of queued changes
+affecting each check in separate `Trib-Shadow` trailers. These cannot satisfy
+a check. This repository's `script/trib commit` enables sampling by default.
+Use `-shadow=false` or `TRIB_SHADOW=0` to turn it off.
+
+`trib evidence -stats` compares those keys with actual landings. It samples
+passes recorded on submitted tips whose inputs still match the original
+commit. Missing snapshots, conflicting merges and slow previews can leave
+gaps. A preview uses a two-second budget and never waits on another check.
+
+- `latest` merges the staged files onto the fetched target.
+- `queue` merges waiting and checking requests in order before the staged files.
+- `queue<4` keeps the original inputs if at least four requests changed what
+  that check would see.
+
+Only predictions that change the inputs would need an extra check. A match
+means the predicted inputs were exactly the ones at landing. Extra agent time
+uses the original tip's pass duration, including time for misses. Worker time
+is the most that could be saved if those checks passed in time. Each rerun
+counts once per policy, even if several tips matched. A match on an already
+reused pass saves nothing more. These estimates cover completed landings and
+exclude abandoned commits, failures and any change in queue timing.
+
 ### Showing the evidence to other tools
 
 `trib evidence` lists each check that a commit had to pass, and what says that it did. It only

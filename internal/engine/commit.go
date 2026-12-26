@@ -32,9 +32,10 @@ func (r Repo) mergeHead() string {
 
 // CommitOptions selects the stage and any hotfix exceptions for one commit.
 type CommitOptions struct {
-	Stage string
-	Skip  string
-	Why   string
+	Shadow bool // measure predicted landing inputs alongside conflict warnings
+	Stage  string
+	Skip   string
+	Why    string
 	// Target is the branch that the work is for. CommitInSteps warns about conflicts with
 	// it and with other work on its way there, unless it is empty.
 	Target string

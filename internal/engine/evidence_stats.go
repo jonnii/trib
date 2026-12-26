@@ -45,6 +45,8 @@ type EvidenceCounts struct {
 	MissingSeconds float64 `json:"missing_seconds"`
 	WithoutSeconds float64 `json:"without_seconds"`
 
+	Shadow map[string]*PredictionCounts `json:"shadow,omitempty"`
+
 	times       []time.Duration
 	reusedSince int
 }
@@ -156,10 +158,12 @@ pages:
 }
 
 type tipEvidence struct {
-	sha      string
-	keys     map[EvidenceKey]bool
-	coverage *TipCoverage
-	skipped  []string
+	sha         string
+	keys        map[EvidenceKey]bool
+	predictions map[string]prediction
+	passes      []evidence
+	coverage    *TipCoverage
+	skipped     []string
 }
 
 // Use what was recorded in the tip's ancestry at submission, never the
@@ -189,6 +193,8 @@ func (t *Trib) measureEvidence(ctx context.Context, s *EvidenceStats, batch []ev
 			s.Agents[m.agent] = &TipCoverage{}
 		}
 		tip := tipEvidence{sha: sha, keys: map[EvidenceKey]bool{}, coverage: s.Agents[m.agent], skipped: words(said(past[0].message, skipTrailer))}
+		tip.predictions = readPredictions(past[0].message)
+		tip.passes = past[0].proofs
 		tip.coverage.Tips++
 		for _, commit := range past {
 			for _, proof := range commit.proofs {
@@ -237,11 +243,16 @@ func (t *Trib) measureEvidence(ctx context.Context, s *EvidenceStats, batch []ev
 func (t *Trib) measureCheck(ctx context.Context, s *EvidenceStats, counts *EvidenceCounts, c plannedCheck, commit string, tips []tipEvidence, proof evidence, without []string) error {
 	var landed input
 	var err error
-	if proof.key != "" {
+	if proof.key != "" || slices.ContainsFunc(tips, func(tip tipEvidence) bool {
+		_, ok := tip.predictions[c.name]
+		return ok
+	}) {
 		landed, err = t.input(c, commit)
 		if err != nil {
 			return err
 		}
+	}
+	if proof.key != "" {
 		counts.Seconds += proof.run.Seconds()
 		if proof.run > 0 {
 			counts.times = append(counts.times, proof.run)
@@ -250,6 +261,7 @@ func (t *Trib) measureCheck(ctx context.Context, s *EvidenceStats, counts *Evide
 		}
 	}
 	same, known, skipped := false, false, false
+	var predictions []predictionSample
 	var closest []string
 	possible := false
 	for _, tip := range tips {
@@ -264,6 +276,14 @@ func (t *Trib) measureCheck(ctx context.Context, s *EvidenceStats, counts *Evide
 		tip.coverage.Checks++
 		if tip.keys[key] {
 			tip.coverage.Proven++
+		}
+		if p, ok := tip.predictions[c.name]; ok && p.Tip == key {
+			for _, pass := range tip.passes {
+				if pass.check == c.name && pass.key == key {
+					predictions = append(predictions, predictionSample{p, pass.run.Seconds()})
+					break
+				}
+			}
 		}
 		if proof.key == "" {
 			continue
@@ -286,6 +306,13 @@ func (t *Trib) measureCheck(ctx context.Context, s *EvidenceStats, counts *Evide
 			closest = files
 		}
 		possible = possible || allWithout(files, without)
+	}
+	if len(predictions) > 0 {
+		actual := proof.key
+		if actual == "" {
+			actual = landed.key(c)
+		}
+		counts.score(predictions, actual, !known && !skipped && proof.key == landed.key(c), proof.run.Seconds())
 	}
 	switch {
 	case proof.key == "":
@@ -321,4 +348,58 @@ func allWithout(files, patterns []string) bool {
 		}
 	}
 	return len(files) > 0
+}
+
+// PredictionCounts compares a single policy with completed landings.
+// Each changed prediction would cost a check on the submitting machine.
+// Several predictions can match the same landing, which only runs once.
+type PredictionCounts struct {
+	Samples       int     `json:"samples"`
+	Changed       int     `json:"changed"`
+	Matches       int     `json:"matches"`
+	Covered       int     `json:"covered"`
+	AgentSeconds  float64 `json:"agent_seconds"`
+	MissedSeconds float64 `json:"missed_seconds"`
+	WorkerSeconds float64 `json:"worker_seconds"`
+}
+
+type predictionSample struct {
+	prediction
+	seconds float64
+}
+
+func (c *EvidenceCounts) score(samples []predictionSample, actual EvidenceKey, reran bool, seconds float64) {
+	if c.Shadow == nil {
+		c.Shadow = map[string]*PredictionCounts{"latest": {}, "queue": {}, "queue<4": {}}
+	}
+	for policy, counts := range c.Shadow {
+		covered := false
+		for _, p := range samples {
+			counts.Samples++
+			key := p.Queue
+			switch policy {
+			case "latest":
+				key = p.Latest
+			case "queue<4":
+				if p.Ahead >= 4 {
+					continue
+				}
+			}
+			if key == p.Tip {
+				continue
+			}
+			counts.Changed++
+			counts.AgentSeconds += p.seconds
+			if key != actual {
+				counts.MissedSeconds += p.seconds
+				continue
+			}
+			counts.Matches++
+			if reran && !covered {
+				counts.Covered++
+				counts.WorkerSeconds += seconds
+				covered = true
+			}
+		}
+	}
 }

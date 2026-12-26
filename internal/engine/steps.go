@@ -209,8 +209,10 @@ func (t *Trib) CommitInSteps(ctx context.Context, opts CommitOptions, gitArgs []
 		// They may have finished while nobody was waiting.
 		_, again = at.finished(id)
 	}
+	var predictions map[string]prediction
 	if !again {
 		os.Remove(at.log)
+		os.Remove(at.log + ".shadow")
 		cmd := start()
 		cmd.Dir = t.repo.Dir
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -221,7 +223,10 @@ func (t *Trib) CommitInSteps(ctx context.Context, opts CommitOptions, gitArgs []
 		go cmd.Wait()
 		// The checks have begun, so looking for conflicts holds nothing up.
 		if opts.Target != "" {
-			t.warnBeforeCommit(ctx, s, opts.Target)
+			predictions = t.warnBeforeCommit(ctx, s, opts.Target, opts.Shadow)
+			if len(predictions) > 0 {
+				at.savePredictions(id, opts.Target, predictions)
+			}
 		}
 	}
 	if opts.Target != "" {
@@ -266,6 +271,12 @@ func (t *Trib) CommitInSteps(ctx context.Context, opts CommitOptions, gitArgs []
 		return ErrChecksFailed
 	case last.Error != "":
 		return errors.New(last.Error)
+	}
+	if opts.Shadow {
+		if again {
+			predictions = at.loadPredictions(id, opts.Target)
+		}
+		last.Trailers = appendPredictions(last.Trailers, predictions)
 	}
 	return t.commitStaged(s, last.Trailers, gitArgs)
 }
