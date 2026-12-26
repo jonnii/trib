@@ -51,3 +51,14 @@ func TestReconcileQueue(t *testing.T) {
 		t.Fatalf("stale verdicts: %+v", report)
 	}
 }
+
+func TestQueueEstimatesUseTheWatcherCeiling(t *testing.T) {
+	for _, test := range []struct{ limit, waiting, want int }{
+		{0, 90, DefaultBatch}, {12, 90, 12}, {12, 1, 12}, {-1, 120, 120}, {-1, 0, 1},
+	} {
+		r := QueueReport{Batch: test.limit}
+		if got := r.batchSize(test.waiting); got != test.want {
+			t.Errorf("%+v got %d", test, got)
+		}
+	}
+}
