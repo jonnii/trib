@@ -1,1 +1,1 @@
-[{"n":16073,"time":"2026-12-26T02:23:04.263Z","kind":"environment-changed","commit":"12a8048a229307b48c6eeeef9c8b1b8700775bab","stage":"staging"}]
+[{"n":16074,"time":"2026-12-26T02:23:05.523Z","kind":"check-passed","branch":"feat/announcement-client","commit":"acff559f3a29e6f6c04081300d6ee888500c1205","title":"Keep work announcements out of branch history","stage":"fast","check":"test-packages","seconds":69.564891447,"among":1,"run":"d7ffbf3a0856"}]
