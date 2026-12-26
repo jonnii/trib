@@ -167,6 +167,7 @@ func (s *site) answer(asked adapter.DeployRequest) (any, error) {
 			return adapter.DeployAnswer{State: adapter.Failed, Why: "it didn't start"}, nil
 		}
 		s.count("deployments")
+		s.afterStep(asked.Commit)
 		s.say(s.name, "gets "+short(asked.Commit)+" in place of "+short(now))
 		s.deploy(asked.Commit, 10*time.Second+time.Duration(pick(s.seed, "deploy", asked.Commit)%uint64(3*time.Minute)))
 		return adapter.DeployAnswer{State: adapter.Deploying}, nil

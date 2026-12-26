@@ -45,6 +45,10 @@ func TestMain(m *testing.M) {
 	// The repositories here are too young to need cleaning, and git would start a program
 	// after every fetch and push to find that out. Nor do they borrow objects, which a push
 	// would start two more to look into.
+	for name, value := range testSecrets {
+		os.Setenv(secretPrefix+name, value)
+	}
+	notYetWait, notYetMost = 50*time.Millisecond, 50*time.Millisecond
 	config := filepath.Join(cache, "gitconfig")
 	if err := os.WriteFile(config, []byte("[maintenance]\n\tauto = false\n[receive]\n\tautogc = false\n[pack]\n\tthreads = 1\n[core]\n\talternateRefsCommand = true\n"), 0o644); err != nil {
 		panic(err)

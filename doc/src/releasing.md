@@ -9,8 +9,8 @@ up to the tools you already have. This page shows what fits and what doesn't yet
    destination. You can add [an approval or a check by another tool](#ask-somebody-first).
 2. **A person or a script asks for it,** with `trib promote production` or on the dashboard. Both
    show what would change first.
-3. **Something deploys it.** That is [an adapter](adapters.md#deployment), which can run
-   [a script of yours](release-script.md).
+3. **Something deploys it.** That is [a script of yours](release-script.md),
+   [an adapter](adapters.md#deployment), or several of them in a row.
 4. **The app says what it runs.** TRIB asks the address in the stage's `environment`, and only
    calls the release done once that answers with the new commit.
 5. **Checks run there,** and the commit passes the stage. `trib releases production` lists what
@@ -30,23 +30,28 @@ To go back, promote an older commit that passed. An urgent fix can go
 | Somebody has to approve it, or a change board does | [A promotion hook](#ask-somebody-first) |
 | Another service checks each version, such as a security scan | [A promotion hook](#ask-somebody-first), which can also be advisory |
 | Several test environments in a row | One [stage](stages.md) for each, in order |
-| Several regions, one after the other | One stage for each region, or one script that does them all |
-| A step before or after, such as a migration or a cache to clear | Put it in the script |
-| Tell people about failures | [A hook](hooks.md) for `broken` or `handed-back`. For a finished release, add it to the script |
+| Several regions, one after the other | One stage for each region, or [one step](release-script.md#several-steps) for each |
+| Something before or after, such as a migration or a cache to clear | [Another step](release-script.md#several-steps) |
+| An app store's review, or a rollout that takes hours | [A step that waits](release-script.md#wait-for-something) |
+| Tell people about failures | [A hook](hooks.md) for `broken` or `handed-back`. For a finished release, add a step |
 
-This is all in `trib.yaml`, with programs that you install where `trib watch` runs:
+This is all in `trib.yaml`:
 
 ```yaml
+steps:
+  migrate: {run: ops/migrate, secrets: [DATABASE_URL]}
+  release: {run: ops/release, secrets: [OCTOPUS_KEY]}
+
 stages:
   - name: fast
     checks: [test]
   - name: staging
     environment: https://staging.example.com/version
-    deploy: script
+    deploy: [migrate, release]
     checks: [staging-up]
   - name: production
     environment: https://www.example.com/version
-    deploy: script
+    deploy: [migrate, release]
     checks: [production-up]
     promotion:
       required: [change-board]
@@ -54,7 +59,7 @@ stages:
 
 ## Ask somebody first
 
-A promotion hook is a program called `trib-hook-<name>`. TRIB gives it the commit and the
+A promotion hook is a program called `trib-hook-<name>`, which you install where `trib watch` runs. TRIB gives it the commit and the
 destination as JSON, and it answers yes, no or not yet. This one asks a made-up change board:
 
 ```sh title="trib-hook-change-board"
@@ -80,8 +85,9 @@ too. [Promotion hooks](adapters.md#promotion-hooks) has everything it gets and c
   library, TRIB can't tell that a release is done.
 - **It deploys only when somebody asks,** staging included. If staging should have everything that
   lands, let your platform deploy main there.
-- **A deployment has 30 minutes.** After that TRIB calls it failed, even if it is still going on.
-- **Scripts run where `trib watch` runs,** and not on [workers](setup.md). Every adapter
-  and hook there can read the secrets of the others.
+- **An adapter has 30 minutes.** After that TRIB calls the deployment failed, even if it is still
+  going on. Only a step can [have more](release-script.md#wait-for-something).
+- **Adapters and hooks run where `trib watch` runs,** and each can read the secrets of the others.
+  Only steps run on [workers](setup.md) and have secrets of their own.
 - **Stages are one line for the whole repository.** Two apps in one repository can't have releases
   of their own.

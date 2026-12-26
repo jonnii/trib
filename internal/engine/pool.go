@@ -120,7 +120,11 @@ func (p *Pool) runQueued(ctx context.Context, job Job, out io.Writer, queued cha
 			p.mu.Unlock()
 		case <-notice.C:
 			if p.unserved(t) {
-				fmt.Fprintf(p.out, "%s waits, because no worker takes %s\n", job.Check, job.Kind)
+				why := fmt.Sprintf("%s waits, because no worker takes %s%s", job.Check, job.Kind, wants(job))
+				fmt.Fprintln(p.out, why)
+				if job.Waits != nil {
+					job.Waits(why)
+				}
 			}
 		case <-job.Hurry:
 			job.Hurry = nil
@@ -150,7 +154,7 @@ func (p *Pool) hurry(t *task) {
 func (p *Pool) unserved(t *task) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return t.worker == nil && !p.served(t.job.Kind)
+	return t.worker == nil && !p.served(t.job)
 }
 
 // lose ignores a timeout or broken connection from an earlier assignment.
@@ -170,6 +174,11 @@ func (p *Pool) retry(t *task, blame bool, why string) {
 		return
 	}
 	name := t.worker.Name
+	if t.job.Step {
+		p.free(t)
+		t.ended <- outcome{err: fmt.Errorf("nobody can tell how it ended: worker %s had it, and %s", name, why)}
+		return
+	}
 	fmt.Fprintf(p.out, "  lost  %-12s on %s, %s\n", t.job.Check, name, why)
 	p.free(t)
 	gone := 0

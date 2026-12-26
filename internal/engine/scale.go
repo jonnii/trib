@@ -116,7 +116,7 @@ func (p *Pool) load() (l load) {
 	}
 	for _, t := range p.waiting {
 		switch {
-		case l.workers > 0 && !p.served(t.job.Kind):
+		case l.workers > 0 && !p.served(t.job):
 		case t.job.Aside:
 			l.aside = true
 		case l.workers == 0 || time.Since(t.queued) >= scaleAfter:

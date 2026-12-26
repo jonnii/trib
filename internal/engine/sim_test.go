@@ -103,7 +103,7 @@ func simulate(t *testing.T, o simOptions) (w *world) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		w = &world{simOptions: o, t: t, minutes: &minutes, ctx: ctx, dir: dir, start: time.Now(),
-			seen: map[string]int{}, spoke: map[string]int{}, nth: map[string]int{}, codes: map[string]code{}, returned: map[string]Verdict{}, out: map[string]stays{}, racing: o.pushes}
+			seen: map[string]int{}, spoke: map[string]int{}, nth: map[string]int{}, codes: map[string]code{}, returned: map[string]Verdict{}, out: map[string]stays{}, stepped: map[string]string{}, racing: o.pushes}
 		for i := range o.outages {
 			from := time.Minute + time.Duration(pick(o.seed, "outage", i)%uint64(12*time.Minute))
 			w.outage = append(w.outage, outage{from, from + 30*time.Second + time.Duration(pick(o.seed, "lasts", i)%uint64(12*time.Minute))})

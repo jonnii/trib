@@ -35,6 +35,11 @@ echo "$work" | while read -r commit file; do
 done
 echo ']}'
 `,
+		"trib-step-test": `#!/bin/sh
+echo "purge $TRIB_STAGE $TRIB_WITH_zone $CDN $TRIB_SECRET_KEY$KEY$TRIB_ADAPTER_SECRET" >>"$TRIB_WITH_log"
+echo "with $CDN"
+exit $(cat .git/purge)
+`,
 		"trib-hook-wrong": "#!/bin/sh\necho '{}'\n",
 		"trib-hook-stuck": "#!/bin/sh\ntouch .git/stuck\nsleep 600\n",
 	} {

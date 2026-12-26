@@ -416,7 +416,8 @@ pass. An approval alone never starts a deployment.
 
 What runs somewhere needs no adapter: a stage's `environment` is a URL that answers with the
 commit. To also put commits there with [`trib promote`](README.md#promoting), name an adapter
-in the stage. `deploy: railway` runs `trib-deploy-railway`.
+in the stage. `deploy: railway` runs `trib-deploy-railway`. To run a script of your own, you need
+no adapter, but [a step](doc/src/release-script.md).
 
 ```json
 {"version": 1, "ask": "deploy", "stage": "production", "commit": "5db743e8…",

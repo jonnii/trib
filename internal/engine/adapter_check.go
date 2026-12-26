@@ -210,7 +210,7 @@ func (t *Trib) deployedBy(name, branch, stage string) (stages []string, err erro
 		return nil, err
 	}
 	for _, s := range config.Stages {
-		if s.Deploy == name {
+		if slices.Contains(s.Deploy, name) && !config.IsStep(name) {
 			stages = append(stages, s.Name)
 		}
 	}

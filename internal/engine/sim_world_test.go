@@ -97,6 +97,7 @@ type world struct {
 	pausedAt      []span             // when nothing may land
 	returned      map[string]Verdict // work that was handed back
 	out           map[string]stays   // commits that stay in quarantine
+	stepped       map[string]string  // how the step of each promotion ended, and that of each commit
 	staging, live *site              // the environments, if there are any
 }
 
@@ -614,6 +615,9 @@ type simBackend struct {
 }
 
 func (b simBackend) Run(ctx context.Context, job Job, out io.Writer) (res Result, err error) {
+	if job.Step {
+		return b.step(ctx, job, out)
+	}
 	if b.odd && b.name != "judge" && !strings.HasPrefix(b.name, "client") && time.Since(b.world.start) < 20*time.Minute && b.read(job.Commit).odd(b.seed) {
 		b.count("checks without an answer")
 		if b.untold {
@@ -711,10 +715,17 @@ func (w *world) config() string {
 		if w.rules {
 			rules = ", hotfix: {checks: [fast], attest: [\"What is broken?\"]}"
 		}
+		deploy := "sim"
+		if w.steps() {
+			deploy = "[before, sim]"
+		}
 		if w.staged {
 			stages += "  - {name: staging, checks: [smoke], environment: \"" + w.staging.url + "\"}\n"
 		}
-		stages += "  - {name: production, checks: [smoke], environment: \"" + w.live.url + "\", deploy: sim" + rules + "}\n"
+		stages += "  - {name: production, checks: [smoke], environment: \"" + w.live.url + "\", deploy: " + deploy + rules + "}\n"
+	}
+	if w.steps() {
+		stages += "steps: {before: sim step}\n"
 	}
 	if w.risk {
 		stages += "hooks: {risk: sim}\n"

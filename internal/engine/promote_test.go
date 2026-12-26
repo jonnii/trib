@@ -379,7 +379,7 @@ func TestManifestSaysWhatWasTakenOut(t *testing.T) {
 
 func TestServicesThatRunSomethingElse(t *testing.T) {
 	_, b, _, _, first := withDeploys(t)
-	stage := Stage{Name: "production", Deploy: "test"}
+	stage := Stage{Name: "production", Deploy: []string{"test"}}
 	p := &promoter{Trib: b.Trib, branch: "main"}
 	defer b.startRecording(context.Background(), "main")()
 	p.events = b.events
@@ -392,7 +392,7 @@ func TestServicesThatRunSomethingElse(t *testing.T) {
 		t.Helper()
 		b.answers("deploy", `{"services": [{"name": "page", "commit": "`+first+`"}, {"name": "watcher", "commit": "`+watcher+`"}]}`)
 		p.strayed = nil
-		if err := p.findStrays(context.Background(), stage); err != nil {
+		if err := p.findStrays(context.Background(), &Config{}, stage); err != nil {
 			t.Fatal(err)
 		}
 		rep, err := b.repo.promotions("production")
