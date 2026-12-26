@@ -1,1 +1,1 @@
-[{"n":17280,"time":"2026-12-26T13:14:41.114Z","kind":"noted","changes":{"live/soak":[{"at":["updated"],"to":"2026-12-26T13:14:41.112698064Z"}]}}]
+[{"n":17281,"time":"2026-12-26T13:14:43.88Z","kind":"branches-deleted","commits":["dc61840864cfc8d41fcfb545d53bb3cb81ea28d4"],"branches":["claude/project-thread-lp595p"]},{"n":17282,"time":"2026-12-26T13:14:43.978Z","kind":"work-gone","branch":"claude/project-thread-lp595p","commit":"22dad0cf6aa6b3813382c7dccf5b22fec76a181e","why":"the branch was deleted"}]
