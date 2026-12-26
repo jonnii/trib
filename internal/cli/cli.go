@@ -178,7 +178,8 @@ var commands = []command{
 	{"work", `  trib work -for http://...:7338         run checks for the trib watch at that address, in a
                                          clone or an empty repository; it fetches from there
       -take fast=4,soak=3                how many checks of which stages to run at once;
-                                         other=1 is for the rest, and all if left out
+                                         other=1 is for the rest, and all if left out;
+                                         release=1 takes only the steps of deployments
       -most 5                            how many at once in all
       -check-user name                   as for trib watch
       -with "mise exec --"               run each check through this command, which gives

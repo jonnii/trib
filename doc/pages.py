@@ -81,6 +81,7 @@ and `smoke` is three behind. Select a stage label to inspect its history.
         add(name, re.sub(r"\]\(#([^)]+)\)", link, content))
 
     adapters = (ROOT / "ADAPTERS.md").read_text()
+    adapters = adapters.replace("](doc/src/", "](")
     adapters = re.sub(r"\]\(README\.md#([^)]+)\)", link, adapters)
     add("adapters", adapters)
 

@@ -22,6 +22,8 @@ const File = "trib.yaml"
 type Config struct {
 	Checks map[string]Check `yaml:"checks"` // by name
 	Stages []Stage          `yaml:"stages"`
+	// Steps are what a project does to the world, by name. A stage's deploy can name them.
+	Steps map[string]Step `yaml:"steps"`
 	// Ignore has patterns for the files that never need a build. No check gets them, unless
 	// it declares its files itself, and an environment needn't run a commit that changes
 	// nothing else.
@@ -62,9 +64,10 @@ type Stage struct {
 	// Environment is set if the checks are about a commit where it runs, rather
 	// than about its files. It is a URL that answers with the commit running there.
 	Environment string `yaml:"environment"`
-	// Deploy is the name in trib-deploy-<name>, the adapter that puts a commit in the
-	// environment when somebody promotes it. Without one, trib only says what is ready.
-	Deploy string `yaml:"deploy"`
+	// Deploy is what puts a commit in the environment when somebody promotes it, in order:
+	// steps, or names in trib-deploy-<name> for adapters. Without any, trib only says what is
+	// ready.
+	Deploy Names `yaml:"deploy"`
 	// Promotion names hooks for this destination, separate from the checks run there.
 	Promotion *PromotionHooks `yaml:"promotion"`
 	// Notice has patterns for the files that a person should hear about before they
@@ -217,6 +220,9 @@ func (c *Config) validate() error {
 	if len(c.Stages) == 0 {
 		return errors.New("no stages defined")
 	}
+	if err := c.validSteps(); err != nil {
+		return err
+	}
 	seen := map[string]bool{}
 	for i, s := range c.Stages {
 		if !validName.MatchString(s.Name) {
@@ -240,14 +246,16 @@ func (c *Config) validate() error {
 				return fmt.Errorf("stage %q is the first, so it can't have an environment", s.Name)
 			}
 		}
-		if s.Environment == "" && (s.Deploy != "" || len(s.Notice) > 0) {
+		if s.Environment == "" && (s.Deploys() || len(s.Notice) > 0) {
 			return fmt.Errorf("stage %q needs an environment before anything can be deployed there", s.Name)
 		}
 		if s.Environment == "" && s.Lands {
 			return fmt.Errorf("stage %q needs an environment that runs trib before that can land work", s.Name)
 		}
-		if s.Deploy != "" && !validName.MatchString(s.Deploy) {
-			return fmt.Errorf("the adapter that deploys to %s must be a name of lowercase letters, digits, - or _, not %q", s.Name, s.Deploy)
+		for _, name := range s.Deploy {
+			if !validName.MatchString(name) {
+				return fmt.Errorf("what deploys to %s must be a name of lowercase letters, digits, - or _, not %q", s.Name, name)
+			}
 		}
 		if s.Promotion != nil {
 			if err := s.Promotion.validate(s); err != nil {

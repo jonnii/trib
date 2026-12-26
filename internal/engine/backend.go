@@ -38,6 +38,8 @@ type Job struct {
 	// Turn, if there is one, hears when a job that gives way to others or needs a worker gets
 	// its turn, and when it has to wait again.
 	Turn func(running bool)
+	// Waits, if there is one, hears why no worker can take the job.
+	Waits func(why string)
 	// Hurry, if there is one, is closed when somebody starts to wait for a job that was aside.
 	Hurry <-chan struct{}
 	// Sure has a job that failed run again from nothing, whatever it began with, so that a
@@ -195,6 +197,9 @@ func (l *Local) Run(ctx context.Context, job Job, out io.Writer) (res Result, er
 			return res, err
 		}
 	}
+	if job.Step {
+		return res, l.runClean(ctx, job, out, &res)
+	}
 	if !job.Sure {
 		err = l.runOnce(ctx, job, out, &res)
 		return res, err
@@ -337,7 +342,12 @@ func (l *Local) check(ctx context.Context, job Job, dir, temp string, out io.Wri
 		out = io.MultiWriter(out, job.Tape)
 	}
 	var said lastWords
-	cmd := l.command(limited, dir, io.MultiWriter(out, &said), shell[0], shell[1:]...)
+	out = io.MultiWriter(out, &said)
+	hide := maskFor(job, out)
+	if job.Step {
+		out = hide
+	}
+	cmd := l.command(limited, dir, out, shell[0], shell[1:]...)
 	stop := cmd.Cancel
 	cmd.Cancel = func() error {
 		if ctx.Err() != nil {
@@ -363,6 +373,13 @@ func (l *Local) check(ctx context.Context, job Job, dir, temp string, out io.Wri
 		cpus := min(2, runtime.GOMAXPROCS(0))
 		cmd.Env = append(cmd.Env, "TMPDIR="+dir, "GOTMPDIR="+dir, "GOMAXPROCS="+strconv.Itoa(cpus))
 	}
+	if job.Step {
+		env, err := secretEnv(job)
+		if err != nil {
+			return err
+		}
+		cmd.Env = append(cmd.Env, env...)
+	}
 	res.Tests = nil
 	if job.Tests != "" {
 		if err := clearReports(dir, job.Tests); err != nil {
@@ -370,6 +387,7 @@ func (l *Local) check(ctx context.Context, job Job, dir, temp string, out io.Wri
 		}
 	}
 	took, err := finish(ctx, cmd)
+	hide.flush()
 	res.Run += took
 	if job.Tests != "" && ctx.Err() == nil {
 		res.Tests = readReports(dir, job.Tests)

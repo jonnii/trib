@@ -69,7 +69,7 @@ func (p *Pool) report(id attemptID, news JobNews) (done bool) {
 		p.retry(t, false, "it is stopping")
 	case news.Error != "":
 		t.errs++
-		if t.errs < mostErrors {
+		if t.errs < mostErrors && !t.job.Step {
 			p.retry(t, false, news.Error)
 		} else {
 			name := t.worker.Name

@@ -1524,8 +1524,8 @@ or ran before trib kept history. A stage can still reuse check evidence and
 carry a pass over changes to ignored files. The stage must record the resulting
 commit as verified. Both the client and the watcher check eligibility.
 
-With an adapter for where you deploy, trib also does it. That can be [a script of your
-own](doc/src/release-script.md):
+With an adapter for where you deploy, or [a script of your own](doc/src/release-script.md), trib
+also does it:
 
 ```yaml
   - name: production

@@ -32,6 +32,10 @@ type JobSpec struct {
 	// Muted has the IDs of tests whose failures may not count. If only those failed, the job
 	// doesn't have to run again to make sure.
 	Muted []string `json:",omitempty"`
+	// Step says that the command changes something elsewhere, so it runs once and never again by
+	// itself. Secrets names what it gets from the worker.
+	Step    bool     `json:",omitempty"`
+	Secrets []string `json:",omitempty"`
 }
 
 // WorkerJob is the job object exchanged by the pool and workers. Keep the

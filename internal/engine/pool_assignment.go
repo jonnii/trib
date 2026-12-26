@@ -26,7 +26,7 @@ func (p *Pool) on(w *poolWorker, like func(*task) bool) (found []*task) {
 // same machine, so they don't share one, unless the slow one has waited for long enough.
 func (p *Pool) fits(t *task, w *poolWorker) bool {
 	switch {
-	case w.asks == nil || w.closing || !w.room(t.job.Kind):
+	case w.asks == nil || w.closing || !w.room(t.job.Kind) || !w.trusted(t.job):
 		return false
 	case p.yields(t):
 		return len(p.on(w, (*task).first)) == 0
@@ -47,7 +47,7 @@ func (p *Pool) clear(t *task) {
 		return sum
 	}
 	for _, w := range p.workers {
-		if _, ok := w.lane(t.job.Kind); !ok || !p.open(w) {
+		if _, ok := w.lane(t.job.Kind); !ok || !w.trusted(t.job) || !p.open(w) {
 			continue
 		}
 		here := p.on(w, func(o *task) bool { return p.yields(o) && o.job.Level() > t.job.Level() })
