@@ -1,1 +1,1 @@
-[{"n":15247,"time":"2026-12-26T01:41:17.612Z","kind":"check-passed","branch":"feat/sim-evidence","commit":"f1a1038c30a59458dda939fffc2b906720dfd357","title":"Compare evidence strategies on identical queue workloads","stage":"fast","check":"test-packages","seconds":41.440048955,"among":1,"run":"2169e8b0697a"}]
+[{"n":15248,"time":"2026-12-26T01:41:43.197Z","kind":"noted","changes":{"live/soak":[{"at":["updated"],"to":"2026-12-26T01:41:43.197347648Z"}]}}]
