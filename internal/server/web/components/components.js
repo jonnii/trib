@@ -242,7 +242,7 @@ const components = [
   ["River", [
     { name: "Dots", about: "A dot is a piece of work. It is hollow until it is handed over, and larger if it changes more. The ring fills up with the checks that passed.", code: "flow.js dot", examples: [["", dots]] },
     { name: "River", about: "All work on its way, over the branch and its stages.", code: "stream.js drawStream", narrow: true, examples: [
-      ["Busy", stream(states.busy)], ["Parallel batches and a batch ahead", stream(states.batches)], ["A hotfix goes first, and a check failed", stream(states.urgent)], ["Nothing is on its way", stream(states.healthy)], ["One piece is queued", stream(states.one)], ["Nothing can land", stream(states.stopped)], ["One stretch is picked", stream(states.busy, { view: { show: "line" } })],
+      ["Busy", stream(states.busy)], ["One batch ahead", stream(states.batches)], ["Finding the cause", stream(states.recovery)], ["A hotfix goes first, and a check failed", stream(states.urgent)], ["Nothing is on its way", stream(states.healthy)], ["One piece is queued", stream(states.one)], ["Nothing can land", stream(states.stopped)], ["One stretch is picked", stream(states.busy, { view: { show: "line" } })],
       ["What a search finds stands out", stream(states.busy, { lit: matcher("search") })], ["One person’s work stands out", stream(states.busy, { view: { me: "ann" } })],
       ["A lane for each session", stream(states.fewSessions, { by: "session" })], ["100 sessions, of which 4 have a lane", stream(states.manySessions, { by: "session" })], ["Lanes with failed, prioritized and hotfix work", stream(states.busy, { by: "session" })], ["A lane for each person", stream(states.batches, { by: "author" })], ["A lane for each folder", stream(states.urgent, { by: "folder" })],
       ["Pointing at a dot", stream(states.busy, { tip: "search/box" })]] },
@@ -257,7 +257,7 @@ const components = [
   ["Lists", [
     { name: "Work", about: "A line for each piece of work. A stack is one thing, with a bar for how far it has got and all its steps.", code: "lists.js listStretch", examples: [
       ["In progress", stretch("drafts")], ["Queued, with a stack and work that was put first", stretch("line")], ["Handed back, one opened", stretch("back", "stock/api")], ["To approve", stretch("review")], ["A hotfix goes first", stretch("line", "", {}, states.urgent)], ["A check failed", stretch("aside", "stock/api", {}, states.urgent)], ["No answer about it, opened", stretch("aside", "mail/queue", {}, states.unanswered)], ["Landing, opened", stretch("checking", "cart/total")],
-      ["Checking in parallel", stretch("parallel", "stock/api", {}, states.batches)], ["Checking ahead", stretch("ahead", "mail/queue", {}, states.batches)],
+      ["Finding the cause", stretch("recovery", "stock/api", {}, states.recovery)], ["Checking ahead", stretch("ahead", "mail/queue", {}, states.batches)],
       ["By author", stretch("drafts", "", { by: "author" })], ["What a search finds", () => looking({ find: "search" }, () => { const d = busy(); return listed(listMatches(upperOf(d, piecesOf(d)), matcher("search"), "")); })],
       ["A search without matches", () => looking({ find: "x" }, () => listed(listMatches([], () => false, "")))],
       ["All work at a glance", () => looking({}, () => { const d = busy(), pieces = piecesOf(d); return listed(overview(upperOf(d, pieces), pieces, new Set())); })]] },
@@ -271,7 +271,7 @@ const components = [
       ["Landing runs", list(happened.runs)], ["A run that failed, opened", list(happened.runs, { open: `[data-key="event run 1"]` })], ["There are older ones", list(happened.single.slice(0, 2), { more: true })],
       ["None yet", list([])], ["A search without matches", list([], { find: "x" })], ["More can’t be loaded", list(happened.single.slice(0, 2), { more: true, breaks: true })]] },
     { name: "Worker list", about: "What each worker runs, and what waits.", code: "workers.js view", examples: [
-      ["Busy", () => listed(workers(pooled()))], ["Sixteen workers", () => listed(workers(pooled(crew(16))))], ["More batches than workers", () => listed(workers(pooled({ crowded: 4, room: 2 })))], ["No worker takes a check", () => listed(workers(pooled({ waiting: { soak: 1 }, no_taker: ["soak"], next: [{ check: "soak", kind: "soak", commit: "", since: ago(131) }] })))],
+      ["Busy", () => listed(workers(pooled()))], ["Sixteen workers", () => listed(workers(pooled(crew(16))))], ["More parts than workers", () => listed(workers(pooled({ crowded: 4, room: 2 })))], ["No worker takes a check", () => listed(workers(pooled({ waiting: { soak: 1 }, no_taker: ["soak"], next: [{ check: "soak", kind: "soak", commit: "", since: ago(131) }] })))],
       ["No workers", () => listed(workers(pooled({ wanted: undefined, workers: [] })))]] },
     { name: "Output of a check", about: "What a check prints while it runs. It is there once somebody picks the check’s name.", code: "output.js fill", examples: [
       ["Running", output({ state: "running" }, "=== RUN   TestCart\n--- PASS: TestCart (0.02s)\n=== RUN   TestCheckout\n    waiting for the payment service\n")],

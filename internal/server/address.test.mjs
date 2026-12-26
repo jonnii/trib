@@ -10,6 +10,7 @@ test("the path says what people look at", () => {
     [{}, ""],
     [{ show: "main" }, "history"],
     [{ show: "checking" }, "landing"],
+    [{ show: "recovery" }, "finding-the-cause"],
     [{ show: "workers" }, "workers"],
     [{ show: "stage production" }, "stages/production"],
     [{ show: "releases production" }, "releases/production"],
@@ -21,6 +22,10 @@ test("the path says what people look at", () => {
     assert.equal(write(looking(change)), address);
     assert.deepEqual(parse(below(address)), looking(change));
   }
+});
+
+test("old links to parallel checks open failure isolation", () => {
+  assert.equal(parse(below("checking-in-parallel")).show, "recovery");
 });
 
 test("a commit is there with the start of its hash", () => {

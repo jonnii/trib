@@ -50,10 +50,10 @@ const { piecesOf } = await import("./web/work.js");
 const { upperOf } = await import("./web/stream.js");
 const { states } = await import("./web/components/samples.js");
 
-const below = ["aside", "ahead", "parallel", "checking"];
+const below = ["aside", "ahead", "recovery", "checking"];
 
 test("each dot is within its lane down to what is queued, on a phone and with many lanes", () => {
-  for (const state of ["busy", "batches", "urgent", "manySessions"]) for (const by of ["author", "session", "folder"]) for (const width of [320, 432]) for (const many of [1, 4]) {
+  for (const state of ["busy", "batches", "recovery", "urgent", "manySessions"]) for (const by of ["author", "session", "folder"]) for (const width of [320, 432]) for (const many of [1, 4]) {
     const data = states[state](), some = piecesOf(data);
     if (many > 1) some.forEach((p, i) => { p.author = `${i}`; });
     const upper = upperOf(data, some, ""), lanes = lanesOf(groupsFor(data, some, by), by), plan = layout(width, upper, { lanes });

@@ -11,7 +11,7 @@ import (
 // each of the kinds. web/address.js says what they stand for.
 var (
 	places = []string{"history", "events", "needs", "groups", "away", "environments", "workers", "quarantine",
-		"in-progress", "handed-back", "to-approve", "queued", "set-aside", "checking-ahead", "checking-in-parallel", "landing"}
+		"in-progress", "handed-back", "to-approve", "queued", "set-aside", "checking-ahead", "finding-the-cause", "checking-in-parallel", "landing"}
 	kinds = []string{"promote", "stages", "commits", "runs", "dials", "workers", "output", "releases"}
 )
 
