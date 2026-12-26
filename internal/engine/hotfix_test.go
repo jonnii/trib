@@ -562,7 +562,16 @@ func TestBatchMends(t *testing.T) {
 	}
 	fix := commit(one, "repair\n\nTrib-Hotfix: abcdef1")
 	next := commit(fix, "more\n\nTrib-Hotfix: abcdef2 abcdef1")
-	got, err = f.repo.batchMends(base, []Request{{SHA: fix}, {SHA: next}, {SHA: two}})
+	other := commit(two, "another fix\n\nTrib-Hotfix: abcdef3\n\nMore details")
+	merge := f.git("commit-tree", base+"^{tree}", "-p", next, "-p", other, "-m", "merge")
+	before = gitRuns(f.repo.Dir)
+	got, err = f.repo.batchMends(base, []Request{{SHA: fix}, {SHA: next}, {SHA: two}, {SHA: merge}})
+	if calls := gitRuns(f.repo.Dir) - before; calls != 1 {
+		t.Fatalf("mixed batch used %d Git calls, want one", calls)
+	}
+	if !slices.Equal(got[merge], []string{"abcdef1", "abcdef2", "abcdef3"}) {
+		t.Fatalf("merge fixes: %v", got)
+	}
 	if err != nil || !slices.Equal(got[fix], []string{"abcdef1"}) ||
 		!slices.Equal(got[next], []string{"abcdef1", "abcdef2"}) || len(got[two]) != 0 {
 		t.Fatalf("mixed batch: %v, %v", got, err)

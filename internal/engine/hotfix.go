@@ -289,8 +289,8 @@ func (r Repo) isHotfix(commit string) (bool, error) {
 	return false, nil
 }
 
-// batchMends checks the union of the histories once. Most groups name no
-// hotfixes. When one does, keep each replacement on the work that names it.
+// batchMends checks the union once. Only when a commit names a fix
+// do we need to know which of the incoming tips can reach it.
 func (r Repo) batchMends(head string, work []Request) (map[string][]string, error) {
 	var tips []string
 	for _, q := range work {
@@ -301,30 +301,37 @@ func (r Repo) batchMends(head string, work []Request) (map[string][]string, erro
 	if len(tips) == 0 {
 		return nil, nil
 	}
-	fixes, err := r.mends(head, tips)
-	if err != nil || len(fixes) == 0 {
+	out, err := r.log(head, tips, "-z", "--format=%H %P%n%B")
+	if err != nil || !strings.Contains(out, hotfixTrailer+":") {
 		return nil, err
 	}
-	if len(tips) == 1 {
-		return map[string][]string{tips[0]: fixes}, nil
+
+	parents := map[string][]string{}
+	fixes := map[string][]string{}
+	for entry := range strings.SplitSeq(strings.TrimSuffix(out, "\x00"), "\x00") {
+		line, message, ok := strings.Cut(entry, "\n")
+		id, rest, space := strings.Cut(line, " ")
+		if !ok || !space || !isID(id) {
+			return nil, fmt.Errorf("unexpected commit in hotfix history: %q", line)
+		}
+		parents[id] = strings.Fields(rest)
+		if names := words(said(message, hotfixTrailer)); len(names) > 0 {
+			fixes[id] = names
+		}
+	}
+	if len(fixes) == 0 {
+		return nil, nil
 	}
 	byTip := make(map[string][]string)
 	for _, tip := range tips {
-		if byTip[tip], err = r.mends(head, []string{tip}); err != nil {
-			return nil, err
+		var names []string
+		for id := range reachable(parents, tip) {
+			names = append(names, fixes[id]...)
 		}
+		slices.Sort(names)
+		byTip[tip] = slices.Compact(names)
 	}
 	return byTip, nil
-}
-
-func (r Repo) mends(head string, tips []string) ([]string, error) {
-	out, err := r.log(head, tips, "--format=%B")
-	if err != nil {
-		return nil, err
-	}
-	fixes := words(said(out, hotfixTrailer))
-	slices.Sort(fixes)
-	return slices.Compact(fixes), nil
 }
 
 func (r Repo) hotfixTitle(tip string, fixes []string) string {
