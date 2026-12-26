@@ -126,13 +126,20 @@ export const closedOf = pieces => pieces.filter(p => p.state === "closed").sort(
 // may be mended.
 const oftenFlaky = 3, week = 7 * 86400, day = 86400;
 
-// unsteady lists the checks that often fail and then pass on the same files. Nothing waits for
-// them, so nobody would notice.
-export const unsteady = data => data.stages.flatMap(s => Object.values(Object.groupBy(s.flaky ?? [], f => f.check)).flatMap(all => {
-  const lately = all.filter(f => since(f.time) < week), last = lately.length ? Math.min(...lately.map(f => since(f.time))) : week;
-  return lately.length < oftenFlaky || last > day ? [] : [{ key: `flaky ${s.name} ${all[0].check}`, title: `${all[0].check} is flaky`, times: lately.length, to: "dial first",
-    note: `failed and then passed ${lately.length} times this week · last ${age(last)} ago`, why: "Every time, it had to run again. Look at what it printed, and mend the test." }];
-})).sort((a, b) => b.times - a.times);
+// All flaky checks lead to the same history. Count them per stage and check, and name
+// the most frequent ones in a single row.
+export function unsteady(data) {
+  const checks = data.stages.flatMap(s => Object.values(Object.groupBy(s.flaky ?? [], f => f.check)).flatMap(all => {
+    const lately = all.filter(f => since(f.time) < week), last = Math.min(...lately.map(f => since(f.time)));
+    return lately.length < oftenFlaky || last > day ? [] : [{ name: all[0].check, times: lately.length, last }];
+  })).sort((a, b) => b.times - a.times);
+  if (!checks.length) return [];
+  const [first] = checks, single = checks.length === 1;
+  const names = checks.slice(0, 3).map(c => `${c.name} ${c.times}×`);
+  if (checks.length > names.length) names.push(`+${checks.length - names.length} more`);
+  return [{ key: "flaky", to: "dial first", title: single ? `${first.name} is flaky` : plural(checks.length, "flaky check"),
+    note: single ? `Passed on retry ${first.times} times this week · last ${age(first.last)} ago` : `Passed on retry this week · ${names.join(", ")}` }];
+}
 
 // needs lists what only a person can move on, starting with what holds up the most. Flaky
 // checks hold up nothing, so they come last.

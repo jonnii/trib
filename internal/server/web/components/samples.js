@@ -161,6 +161,13 @@ export const states = {
     production.environment.strays = [{ service: "checkout", commit: at(1), wants: at(5), since: minutes(2) }];
   }),
   healthy: () => snapshot(),
+  current: () => snapshot((d, { fast, production, at }) => {
+    Object.assign(production, { state: "waiting", waiting: "the new version hasn’t landed work yet", target: at(0), checks: [] });
+    Object.assign(production.environment, { running: at(0), behind: 0, ready: "", newer: 0 });
+    Object.assign(production.environment.promotions[0], { commit: at(0), time: minutes(5), accepted: minutes(4), ended: minutes(2) });
+    fast.flaky = ["test", "test-3", "page", "vet", "lint"].flatMap((check, i) =>
+      Array.from({ length: 8 - i }, (_, j) => ({ check, by: "land", branch: "cart/total", commit: at(j), time: minutes(70 + j * 200), failed: 1 })));
+  }),
   busy: () => busy(),
   fourWorkers: () => busy((d, { queue }) => { queue.worker.pool = pool(crew(4)); }),
   manyWorkers: () => busy((d, { queue }) => { queue.worker.pool = pool(crew(16)); }),
@@ -306,12 +313,13 @@ export const events = {
 export function manifest(data, more) {
   const proof = (test = "commit") => [...checks.slice(0, 2).map(name => ({ name, by: "commit" })), { name: "test", by: test }];
   const change = (c, i) => ({ ...c, made: i ? [c.author] : [c.author, "an agent"], files: ["checkout/basket.go", "checkout/basket_test.go"].slice(i % 2), added: 40 - 9 * i, cut: 6 * i, proof: i === 2 ? [...proof(), { name: "opens", by: "none" }] : proof(i ? "land" : "commit") });
-  const { ready, after } = data.stages.find(s => s.name === "production").environment;
+  const { ready, after, running } = data.stages.find(s => s.name === "production").environment;
   const start = Math.max(0, data.commits.findIndex(c => c.sha === ready));
   const changes = data.commits.slice(start, 5).map(change), to = data.commits[start];
-  return { version: 1, stage: "production", after, from: data.commits[5].sha, to, changes, files: 7, added: 106, cut: 36, verification: "verified",
+  const current = running === to.sha ? { changes: [], look: [] } : {};
+  return { version: 1, stage: "production", after, from: running, to, changes, files: 7, added: 106, cut: 36, verification: "verified",
     proof: [...proof("land"), { name: "soak", by: "run" }, { name: "opens", by: "run" }], look: ["deploy/Dockerfile changed, which says how this is deployed", "1 change has a check that nothing says passed"],
-    choices: [{ ...to, verification: "verified" }, { ...data.commits[start + 1], verification: "verified" }], ...more };
+    choices: [{ ...to, verification: "verified" }, { ...data.commits[start + 1], verification: "verified" }], ...current, ...more };
 }
 
 // released is what went to production: a hotfix and its way back, a failed try, and routine ones.

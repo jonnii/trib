@@ -46,19 +46,22 @@ export function promotes(b, o, commit, key) {
 // The branch may have moved past the commit that passed. Name the same target as the preview.
 const promotion = (o, f) => promotes(el("button", "go", f.hotfix ? "Promote hotfix" : `Promote ${short(f.commit)}`), o, f.commit, f.name);
 
-// offered draws what can be promoted to a stage now. It is always there, so that people know
-// where to look, and says why if nothing can.
+// A stage already at the tip needs only a status line. Its open version picker
+// has the same information and links.
 export function offered(o) {
+  if (o.current && view.show === "promote" && view.stage === o.stage && !view.find.trim()) return null;
   const other = promotes(el("button", "fold", "Other versions"), o, o.runs, "other");
+  const title = o.current ? el("h2", "current", o.stage, el("span", "detail", ` ${short(o.runs)} · Up to date`))
+    : el("h2", "", `Promote to ${o.stage}`, el("span", "detail", o.runs ? ` now ${short(o.runs)}` : ""));
   return el("section", "offer",
-    el("div", "top", el("h2", "", `Promote to ${o.stage}`, el("span", "detail", o.runs ? ` now ${short(o.runs)}` : "")), el("div", "acts", releasesButton(o.stage), other)),
+    el("div", "top", title, el("div", "acts", releasesButton(o.stage), other)),
     o.caution ? el("p", "caution", o.caution) : null,
     o.news ? el("p", o.bad ? "why trouble" : "detail", o.news) : null,
     o.from.length ? el("ul", "", ...o.from.map(f => {
       const go = promotion(o, f), label = el("span", `label${f.hotfix ? " hotfix" : ""}`, el("b", "", f.name));
       return el("li", "", el("div", "", el("div", "from", label, el("span", "title", f.title)), el("p", "detail", f.note)), go);
     })) : null,
-    o.rest ? el("p", "detail", o.rest) : null);
+    o.rest && !o.current ? el("p", "detail", o.rest) : null);
 }
 
 // releasesLine leads to what went out before. A phone has it below the river, where that ends in
@@ -76,6 +79,8 @@ const shortOf = (f, stage) => f.newer ? { title: `${plural(f.newer, "commit")} t
 // offeredShort is a line for each thing that can be promoted, with its button, or one that says
 // why nothing can and leads to the other versions.
 export function offeredShort(o) {
+  if (o.current) return el("section", "offer", promotes(line("button", { sign: dot("runs"), title: o.stage,
+    by: `${short(o.runs)} · Up to date`, end: chevron(), loud: true }), o, o.runs, "other"));
   const why = o.news || o.rest, cut = why.search(/: /), title = cut < 0 ? why.replace(/\.$/, "") : why.slice(0, cut), more = cut < 0 ? "" : why.slice(cut + 2).replace(/\.$/, "");
   return el("section", "offer",
     o.caution ? el("p", "caution", o.caution) : null,
@@ -258,5 +263,6 @@ export function asks(all, whole) {
   const rest = whole ? 0 : all.length - asksAtFirst(), open = whole || view.open.has("asks");
   const fold = rest > 0 ? button(open ? "Show fewer" : `Show ${rest} more`, "asks") : null;
   const [first, ...others] = open ? all : all.slice(0, asksAtFirst());
-  return [el("h2", "", "Needs attention", el("span", "number", ` ${all.length}`)), el("ul", "", next(first), ...others.map(ask)), fold];
+  const count = all.length > 1 ? el("span", "number", ` ${all.length}`) : null;
+  return [el("h2", "", "Needs attention", count), el("ul", "", first.key === "flaky" ? ask(first) : next(first), ...others.map(ask)), fold];
 }

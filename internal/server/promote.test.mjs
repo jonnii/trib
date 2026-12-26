@@ -32,6 +32,20 @@ test("the branch says that it has the hotfix, if that landed there before", () =
   assert.match(o.from[1].note, /has the hotfix too/);
 });
 
+test("a version at the tip can be up to date while it waits to land work", () => {
+  const atTip = { ready: "", newer: 0, running: at(0), behind: 0 };
+  const data = report(atTip);
+  assert.equal(offers(data)[0].current, true);
+  data.stages.at(-1).state = "waiting";
+  assert.equal(offers(data)[0].current, true);
+  data.stages.at(-1).state = "failed";
+  assert.equal(offers(data)[0].current, false);
+  assert.equal(offers(report({ ...atTip, hotfix: { fixes: [fix()] } }))[0].current, false);
+  assert.equal(offers(report({ ...atTip, strays: [{ service: "shop" }] }))[0].current, false);
+  assert.equal(offers(report({ ...atTip, running: at(3) }))[0].current, false);
+  assert.equal(offers(report(atTip, { asked: [{ stage: "production", commit: at(1) }] }))[0].current, false);
+});
+
 test("nothing can be promoted during a deployment, or if nothing is ready, and it says so", () => {
   const [busy] = offers(report({ promotions: [{ commit: at(1), state: "deploying", time: new Date().toISOString() }] }));
   assert.deepEqual(busy.from, []);
