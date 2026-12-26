@@ -1,1 +1,1 @@
-[{"n":15818,"time":"2026-12-26T02:07:42.056Z","kind":"noted","changes":{"live/soak":[{"at":["updated"],"to":"2026-12-26T02:07:42.056677695Z"}]}}]
+[{"n":15819,"time":"2026-12-26T02:08:03.866Z","kind":"check-passed","branch":"feat/announcement-reader","commit":"4c40e84cce78237ec2290ad49de2df8a02f3fa82","title":"Read work announcements from separate Git refs","stage":"fast","check":"test-packages","seconds":53.853165971,"among":1,"run":"961e67cd3a83"}]
