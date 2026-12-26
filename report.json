@@ -1,1 +1,1 @@
-[{"n":16158,"time":"2026-12-26T03:14:42.798Z","kind":"branches-deleted","commits":["4c40e84cce78237ec2290ad49de2df8a02f3fa82","bf0b11dd5e7e95968364a9b86567969b73540b93"],"branches":["feat/announcement-reader","refactor/retire-queue-aliases"]}]
+[{"n":16159,"time":"2026-12-26T03:24:51.183Z","kind":"branches-deleted","commits":["acff559f3a29e6f6c04081300d6ee888500c1205","e7ed3ff918b057eb2a524e92f297eccc9eb3b506"],"branches":["feat/announcement-client","refactor/drop-queue-aliases"]}]
