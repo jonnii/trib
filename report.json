@@ -1,1 +1,1 @@
-[{"n":17063,"time":"2026-12-26T12:25:12.11Z","kind":"check-started","branch":"claude/project-thread-oguwmd","commit":"b0b6746425e6edf31b04f9109dca68a244f835f9","title":"Deploy with steps that run a project's own scripts","stage":"fast","check":"static-analysis","among":1,"run":"b16589aa8436"}]
+[{"n":17064,"time":"2026-12-26T12:25:23.156Z","kind":"check-started","branch":"claude/project-thread-oguwmd","commit":"b0b6746425e6edf31b04f9109dca68a244f835f9","title":"Deploy with steps that run a project's own scripts","stage":"fast","check":"test-3","among":1,"run":"b16589aa8436"}]
