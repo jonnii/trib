@@ -51,7 +51,7 @@ export function landedBefore() {
   for (let i = 0; i < 70; i++) {
     const ago = 2 + (i % 35) * 9 + (i > 34 ? 1500 : 0), slow = i % 35 > 24 ? 700 : 0, wave = (i * 7) % 11, checks = 70 + wave * 9, again = i % 9 === 4 ? 140 : 0, line = 40 + wave * 14 + slow * (wave / 6);
     landings.push({ commit: String(i).padStart(40, "0"), title: titles[i % titles.length], time: minutes(ago), seconds: checks + again + line, run: `run${i}`, phases: { approval: 0, queue: line, again, checks },
-      ran: i % 4 === 3 ? undefined : Object.fromEntries(Object.entries(ran).slice(i % 5 === 2 ? 2 : 0).map(([name, s]) => [name, s * (.8 + wave / 20) * (i === 12 ? 2.6 : 1)])) });
+      ran: i % 4 === 3 ? undefined : Object.fromEntries(Object.entries(ran).slice(i % 5 === 2 ? 2 : 0).map(([name, s]) => [name, s * (.8 + wave / 20) * (i === 12 ? 2.6 : 1) * (name === "test" && i < 14 ? 1.6 : 1)])) });
   }
   return { landings: landings.reverse(), checks, failed: [
     { run: "r3", time: minutes(14), title: "Cache the price list", among: 3, checks: ["test"] }, { run: "r2", time: minutes(70), title: "Say which card was declined", among: 1, checks: ["vet", "test"] }] };
@@ -161,6 +161,13 @@ export const states = {
     production.environment.strays = [{ service: "checkout", commit: at(1), wants: at(5), since: minutes(2) }];
   }),
   healthy: () => snapshot(),
+  current: () => snapshot((d, { fast, production, at }) => {
+    Object.assign(production, { state: "waiting", waiting: "the new version hasn’t landed work yet", target: at(0), checks: [] });
+    Object.assign(production.environment, { running: at(0), behind: 0, ready: "", newer: 0 });
+    Object.assign(production.environment.promotions[0], { commit: at(0), time: minutes(5), accepted: minutes(4), ended: minutes(2) });
+    fast.flaky = ["test", "test-3", "page", "vet", "lint"].flatMap((check, i) =>
+      Array.from({ length: 8 - i }, (_, j) => ({ check, by: "land", branch: "cart/total", commit: at(j), time: minutes(70 + j * 200), failed: 1 })));
+  }),
   busy: () => busy(),
   fourWorkers: () => busy((d, { queue }) => { queue.worker.pool = pool(crew(4)); }),
   manyWorkers: () => busy((d, { queue }) => { queue.worker.pool = pool(crew(16)); }),
@@ -306,12 +313,13 @@ export const events = {
 export function manifest(data, more) {
   const proof = (test = "commit") => [...checks.slice(0, 2).map(name => ({ name, by: "commit" })), { name: "test", by: test }];
   const change = (c, i) => ({ ...c, made: i ? [c.author] : [c.author, "an agent"], files: ["checkout/basket.go", "checkout/basket_test.go"].slice(i % 2), added: 40 - 9 * i, cut: 6 * i, proof: i === 2 ? [...proof(), { name: "opens", by: "none" }] : proof(i ? "land" : "commit") });
-  const { ready, after } = data.stages.find(s => s.name === "production").environment;
+  const { ready, after, running } = data.stages.find(s => s.name === "production").environment;
   const start = Math.max(0, data.commits.findIndex(c => c.sha === ready));
   const changes = data.commits.slice(start, 5).map(change), to = data.commits[start];
-  return { version: 1, stage: "production", after, from: data.commits[5].sha, to, changes, files: 7, added: 106, cut: 36, verification: "verified",
+  const current = running === to.sha ? { changes: [], look: [] } : {};
+  return { version: 1, stage: "production", after, from: running, to, changes, files: 7, added: 106, cut: 36, verification: "verified",
     proof: [...proof("land"), { name: "soak", by: "run" }, { name: "opens", by: "run" }], look: ["deploy/Dockerfile changed, which says how this is deployed", "1 change has a check that nothing says passed"],
-    choices: [{ ...to, verification: "verified" }, { ...data.commits[start + 1], verification: "verified" }], ...more };
+    choices: [{ ...to, verification: "verified" }, { ...data.commits[start + 1], verification: "verified" }], ...current, ...more };
 }
 
 // released is what went to production: a hotfix and its way back, a failed try, and routine ones.

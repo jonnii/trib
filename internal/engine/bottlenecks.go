@@ -24,7 +24,8 @@ type Bottlenecks struct {
 	// More says that there are older runs which were left out.
 	More bool `json:"more,omitempty"`
 
-	Landing *LandingShare `json:"landing,omitempty"` // missing if nothing landed
+	Assembly *Assembly     `json:"assembly,omitempty"`
+	Landing  *LandingShare `json:"landing,omitempty"` // missing if nothing landed
 	// Checking is about the runs that had to run checks, and passed. Reused is how many landed
 	// work without running any, on evidence from before it was handed over.
 	Checking *CheckingRuns `json:"checking,omitempty"`
@@ -132,6 +133,8 @@ type checkJob struct {
 
 // landingRun is what the events say about a Run.
 type landingRun struct {
+	id       string
+	waits    []float64 // one per landed change, even when all checks were reused
 	from, to time.Time
 	checked  time.Time // when the last check ended
 	state    string    // see Bottlenecks.Ended, or empty if it goes on
@@ -168,7 +171,7 @@ func (t *Trib) Bottlenecks(ctx context.Context, branch string, options Bottlenec
 	if err != nil {
 		return nil, err
 	}
-	events, err := t.Events(branch)
+	events, err := t.repo.assemblyEvents(branch)
 	if err != nil {
 		return nil, err
 	}
@@ -194,6 +197,11 @@ func bottlenecksOf(events []Event, stages []Stage, elsewhere []Timing, flaky []F
 	if len(runs) == 0 {
 		return b, nil
 	}
+	assembly, err := measureAssembly(events, runs)
+	if err != nil {
+		return nil, err
+	}
+	b.Assembly = assembly
 	b.From = runs[0].from
 	var replays []replay
 	for _, r := range runs {
@@ -233,7 +241,7 @@ func landingRuns(events []Event, options BottleneckOptions) (runs []*landingRun,
 		}
 		r := byID[e.Run]
 		if r == nil {
-			r = &landingRun{from: e.Time}
+			r = &landingRun{id: e.Run, from: e.Time}
 			byID[e.Run], runs = r, append(runs, r)
 		}
 		switch e.Kind {
@@ -248,6 +256,7 @@ func landingRuns(events []Event, options BottleneckOptions) (runs []*landingRun,
 			r.skipped = append(r.skipped, e.Check)
 		case WorkLanded:
 			r.state, r.to = runLanded, e.Time
+			r.waits = append(r.waits, e.Seconds)
 		case RunEnded:
 			r.state, r.to = e.State, e.Time
 		}

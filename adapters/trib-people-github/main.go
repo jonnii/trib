@@ -25,23 +25,27 @@ const (
 	idVariable     = adapter.PrivatePrefix + "GITHUB_SIGN_IN_ID"
 	secretVariable = adapter.PrivatePrefix + "GITHUB_SIGN_IN_SECRET"
 	keyVariable    = adapter.PrivatePrefix + "GITHUB_SIGN_IN_KEY"
-
-	theAPI = "https://api.github.com"
 )
 
 func main() {
-	a := app{web: "https://github.com", api: theAPI, id: os.Getenv(idVariable), secret: os.Getenv(secretVariable),
+	// The app's secrets go there, so that is a setting and not whatever the remote says.
+	host, err := github.Host()
+	a := app{Site: host, wrong: err, id: os.Getenv(idVariable), secret: os.Getenv(secretVariable),
 		// Some places can only keep a variable of one line.
 		key: strings.ReplaceAll(os.Getenv(keyVariable), `\n`, "\n")}
 	adapter.People{SignIn: a.signIn, SignedIn: a.signedIn, Person: a.person}.Main()
 }
 
 type app struct {
-	web, api        string // GitHub's page and its API
+	github.Site
+	wrong           error  // with the site
 	id, secret, key string // the id is the client id
 }
 
 func (a app) ready() error {
+	if a.wrong != nil {
+		return a.wrong
+	}
 	for _, v := range []struct{ name, value string }{{idVariable, a.id}, {secretVariable, a.secret}, {keyVariable, a.key}} {
 		if v.value == "" {
 			return fmt.Errorf("signing in with GitHub needs %s", v.name)
@@ -56,7 +60,7 @@ func (a app) ready() error {
 func (a app) signIn(_ context.Context, q adapter.SignInRequest) (adapter.SignInAnswer, error) {
 	query := url.Values{"client_id": {a.id}, "redirect_uri": {q.Back}, "state": {q.State},
 		"code_challenge": {q.Challenge}, "code_challenge_method": {"S256"}}
-	return adapter.SignInAnswer{Tool: "GitHub", URL: a.web + "/login/oauth/authorize?" + query.Encode()}, a.ready()
+	return adapter.SignInAnswer{Tool: "GitHub", URL: a.Web + "/login/oauth/authorize?" + query.Encode()}, a.ready()
 }
 
 func (a app) signedIn(ctx context.Context, q adapter.SignedInRequest) (who adapter.SignedInAnswer, err error) {
@@ -76,7 +80,7 @@ func (a app) signedIn(ctx context.Context, q adapter.SignedInRequest) (who adapt
 		ID    int64
 		Login string
 	}
-	if err := (github.Repo{API: a.api, Token: token}).Get(ctx, "/user", &user); err != nil {
+	if err := (github.Repo{API: a.API, Token: token}).Get(ctx, "/user", &user); err != nil {
 		return who, err
 	}
 	if user.ID == 0 {
@@ -87,7 +91,7 @@ func (a app) signedIn(ctx context.Context, q adapter.SignedInRequest) (who adapt
 
 // token changes a code for a token. GitHub also answers 200 if it doesn't take the code.
 func (a app) token(ctx context.Context, form url.Values) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.web+"/login/oauth/access_token", strings.NewReader(form.Encode()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.Web+"/login/oauth/access_token", strings.NewReader(form.Encode()))
 	if err != nil {
 		return "", err
 	}
@@ -117,11 +121,11 @@ func (a app) person(ctx context.Context, q adapter.PersonRequest) (answer adapte
 	if err != nil {
 		return answer, err
 	}
-	path, ok := strings.CutPrefix(repo.API, theAPI)
+	path, ok := strings.CutPrefix(repo.API, a.API+"/")
 	if !ok {
-		return answer, errors.New("signing in only works for repositories on github.com")
+		return answer, fmt.Errorf("people sign in at %s, but the repository isn't there, so set %s to its host", a.Web, github.HostVariable)
 	}
-	return a.may(ctx, path, q.ID, q.Name)
+	return a.may(ctx, "/"+path, q.ID, q.Name)
 }
 
 // may says what an account can do in the repository at a path of the API.
@@ -130,7 +134,7 @@ func (a app) may(ctx context.Context, path, id, name string) (answer adapter.Per
 	if err != nil {
 		return answer, err
 	}
-	as := github.Repo{API: a.api, Token: signed}
+	as := github.Repo{API: a.API, Token: signed}
 	var place struct{ ID int64 }
 	if err := as.Get(ctx, path+"/installation", &place); errors.Is(err, github.ErrNotFound) {
 		return answer, errors.New("the app for signing in isn't installed on this repository, so install it on GitHub")

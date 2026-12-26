@@ -20,6 +20,7 @@ func gated(t *testing.T) (a, b *fixture, open func()) {
 	worker(t, a, address, "fast=1,other=1", 1)
 	worker(t, a, address, "fast=1,other=1", 1)
 	b.ahead = true
+	b.aheadMin = 1
 	return a, b, func() {
 		if err := os.WriteFile(gate, nil, 0o644); err != nil {
 			t.Fatal(err)
@@ -40,6 +41,7 @@ func (f *fixture) waitsAhead(branch string) func() bool {
 
 func TestTheNextBatchIsTriedAheadOfItsTurn(t *testing.T) {
 	a, b, open := gated(t)
+	b.together = 4 // extra slots must not start a competing batch
 	stop := b.watch()
 	defer stop()
 	eventually(t, "main is verified", func() bool { return b.verified("fast") })
@@ -111,4 +113,50 @@ func TestAJobInAHurryGoesFirst(t *testing.T) {
 	eventually(t, "it waits aside", func() bool { return aside() == 11 })
 	close(turn)
 	eventually(t, "it is as urgent as others", func() bool { return aside() == 10 })
+}
+
+func TestAheadThreshold(t *testing.T) {
+	g := &groups{lander: &lander{Trib: &Trib{}}}
+	if got := g.threshold(); got != 6 {
+		t.Fatal(got)
+	}
+	for _, size := range []int{1, 10, 8, 9} {
+		g.rememberSize(size)
+	}
+	if got := g.threshold(); got != 9 {
+		t.Fatal(got)
+	}
+	for range 20 {
+		g.rememberSize(2)
+	}
+	if len(g.landedSizes) != 20 || g.threshold() != 6 {
+		t.Fatal(g.landedSizes)
+	}
+	g.aheadMin = 1
+	if got := g.threshold(); got != 2 {
+		t.Fatal(got)
+	}
+}
+
+func TestAheadWaitsForEnoughWorkButLandingDoesNot(t *testing.T) {
+	a, b, open := gated(t)
+	b.aheadMin = 2
+	b.together = 4
+	stop := b.watch()
+	defer stop()
+	eventually(t, "main is verified", func() bool { return b.verified("fast") })
+	a.work("one", "add-one", "")
+	a.handOver()
+	patiently(t, "one starts alone", func() bool {
+		q := a.queued().Requests
+		return len(q) == 1 && q[0].State == "checking" && q[0].Among == 0
+	})
+	a.work("two", "add-two", "")
+	a.handOver()
+	patiently(t, "second is queued", func() bool { q := a.queued().Requests; return len(q) == 2 && q[1].Ahead == 0 })
+	a.work("three", "add-three", "")
+	a.handOver()
+	patiently(t, "two and three run on top of one", func() bool { return a.waitsAhead("two")() && a.waitsAhead("three")() })
+	open()
+	patiently(t, "all land", func() bool { landed := a.landed(); return landed == "one two three" || landed == "one three two" })
 }

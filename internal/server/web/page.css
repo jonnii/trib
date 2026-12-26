@@ -107,9 +107,12 @@ a { color: var(--link); }
 .offer .from .label { min-height: 0; padding: 0; cursor: default; font-size: var(--text); }
 .offer .title { font-size: var(--text); font-weight: 500; }
 .offer .go { min-width: 9.5rem; justify-content: center; white-space: nowrap; }
-@media (max-width: 480px) { .offer .go { min-width: 0; } .offer h2 .detail { display: none; } }
+@media (max-width: 480px) { .offer .go { min-width: 0; } }
 #offers { container-type: inline-size; }
-@container (max-width: 29rem) { .offer h2 .detail { display: none; } }
+@container (max-width: 29rem) {
+  .offer h2 .detail { display: none; }
+  .offer .current .detail { display: block; }
+}
 
 h2 { font-size: var(--head); line-height: 1.35; }
 .number { color: var(--quiet); font-weight: 400; }
@@ -371,6 +374,8 @@ summary::-webkit-details-marker { display: none; }
 
 /* What a promotion would change. */
 #choice { width: 100%; min-height: var(--press-height); margin: var(--beside) 0; padding: 0 .75rem; border: 1px solid var(--edge); border-radius: var(--round); background: var(--ground); color: inherit; font: inherit; }
+.version-info { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--around); }
+.version-info details[open] { flex-basis: 100%; }
 .answers dt { font-size: var(--small); color: var(--quiet); margin-top: var(--beside); }
 .answers dd { margin: 0; font-size: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
 .look li { padding: .1875rem 0 .1875rem .75rem; border-left: 3px solid var(--done); margin-top: var(--near); font-size: var(--text); overflow-wrap: anywhere; }

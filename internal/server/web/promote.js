@@ -62,7 +62,10 @@ export function offers(data, stages = data.stages.filter(s => s.environment?.dep
     const waits = held(data, s), news = going(data, s), checked = from.length ? e.hotfix?.requests?.filter(r => r.state === "checking") ?? [] : [];
     // It goes on top of what runs there, so that had better not change now.
     const caution = checked.length ? `The hotfix “${checked[0].title}” is being checked on top of what ${s.name} runs now. If you promote something else first, it has to start over.` : "";
-    return { stage: s.name, runs: e.running, moving: Boolean(busy), from, news, caution, bad: last(e)?.state === "failed" || last(e)?.state === "refused",
+    // The latest version can still be waiting for work to land through it.
+    const current = Boolean(e.running) && e.running === data.commits[0]?.sha && ["passed", "waiting"].includes(s.state)
+      && !e.strays?.length && !e.ready && !fixes.length && !news && !busy;
+    return { stage: s.name, runs: e.running, current, moving: Boolean(busy), from, news, caution, bad: last(e)?.state === "failed" || last(e)?.state === "refused",
       rest: busy ? "" : lacks ? `${from.length ? `Nothing from ${main} yet` : "Nothing to promote yet"}: ${lacks.why} ${lacks.wait}`.trim() : waits ? `${from.length ? "Newer: " : "Nothing to promote yet: "}${waits}.` : from.length ? "" : e.same ? "Nothing newer needs to go there." : "Nothing newer to promote." };
   });
 }
@@ -175,7 +178,7 @@ function decide(data, m) {
   if (!e) return null;
   if (m.from !== (e.running ?? "")) return el("div", "decide", el("p", "why", `${m.stage} runs something else since you opened this.`), press("Look again", "again"));
   if (underWay(data, stage) || looking.sent && !going(data, stage)) return going(data, stage) ? null : el("p", "detail", "Asked trib watch to do it.");
-  if (m.from === m.to.sha && last(e)?.state !== "failed") return el("p", "detail", `${m.stage} already runs this.`);
+  if (m.from === m.to.sha && last(e)?.state !== "failed") return null;
   if (!e.deploys) return el("p", "detail", `Deploy ${to} your usual way, and trib checks it there.`);
   if (document.documentElement.dataset.looks !== undefined) return el("p", "detail", "You can look at this. Only people who can push to the repository can promote it.");
   if (!data.promotes) return el("div", "decide", el("p", "detail", "To do it, run this from a clone. This page can’t, because no trib watch asks it what to promote."),
@@ -196,7 +199,8 @@ function answersOf(f, several) {
 
 // view draws it all.
 export function view(data) {
-  const m = looking.manifest, title = el("h2", "", `Promote ${m ? m.verification === "hotfix" ? "a hotfix " : `${short(m.to.sha)} ` : ""}to ${looking.stage}`);
+  const m = looking.manifest, current = m && m.from === m.to.sha && now(data)?.running === m.from;
+  const title = el("h2", "", current ? `Versions for ${m.stage}` : `Promote ${m?.verification === "hotfix" ? "a hotfix " : ""}to ${looking.stage}`);
   const error = looking.error ? el("p", "why", looking.error) : null;
   if (!m) return [title, error ?? el("p", "none", "Loading")];
   // A preview can name a commit outside the most recent choices.
@@ -204,7 +208,8 @@ export function view(data) {
   const options = candidates.some(c => c.sha === m.to.sha) ? candidates : [{ ...m.to, verification: m.verification }, ...candidates];
   const stage = data.stages.find(s => s.name === m.stage), option = c => {
     const status = c.verification ? ` · ${c.verification} ·` : "";
-    const o = el("option", "", `${short(c.sha)}${status} ${c.title}`);
+    const live = c.sha === stage?.environment?.running;
+    const o = el("option", "", `${live ? "Current · " : ""}${short(c.sha)}${status} ${c.title}`);
     o.value = c.sha;
     if (c.sha === m.to.sha) o.setAttribute("selected", "");
     return o;
@@ -230,13 +235,17 @@ export function view(data) {
     follow.href = p.url;
   }
   const previous = stage?.environment?.promotions?.find(p => p.state === "done" && p.ended);
+  const deployed = previous && `${current && previous.commit === m.from ? "Deployed" : `Last deployed ${short(previous.commit)}`} ${age(since(previous.ended))} ago`;
+  const proof = m.proof.length ? el("p", "detail", `This commit: ${proven(m.proof)}.`) : null;
+  const passed = current && m.proof.length && m.proof.every(p => ["commit", "land", "run"].includes(p.by));
   return [title,
-    el("p", "release", el("span", "sha", m.from ? short(m.from) : "Unknown"),
-      m.from === m.to.sha ? " · Current selection" : ` → ${short(m.to.sha)}${m.back ? " · Rollback" : ""}`),
-    previous ? el("p", "detail", `Last deployed ${short(previous.commit)} · ${age(since(previous.ended))} ago · `, releasesButton(m.stage, "All releases")) : null,
+    m.from === m.to.sha ? null : el("p", "release", el("span", "sha", m.from ? short(m.from) : "Unknown"),
+      ` → ${short(m.to.sha)}${m.back ? " · Rollback" : ""}`),
     choice,
+    el("div", "version-info", deployed ? el("span", "detail", deployed) : null,
+      passed ? more(`proof ${m.stage} ${m.to.sha}`, `${plural(m.proof.length, "check")} passed`, proof) : null, releasesButton(m.stage, "All releases")),
     m.changes.length ? el("p", "detail", `${plural(m.changes.length, "change")} · `, stats(m), relies) : null,
-    el("p", "detail", `This commit: ${proven(m.proof)}.`),
+    passed ? null : proof,
     ...(told.length ? [el("h3", "part", "About this hotfix"), ...told.map(f => answersOf(f, told.length > 1))] : []),
     ...(look.length ? [el("h3", "part", "Worth a look"), el("ul", "look", ...look.map(l => el("li", "", l)))] : []),
     busy ? el("p", "why", busy, " ", follow) : null, error, decide(data, m),

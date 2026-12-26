@@ -3,6 +3,7 @@ package engine
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -26,12 +27,12 @@ func TestLikelyFiles(t *testing.T) {
 }
 
 func TestSizeOfGroups(t *testing.T) {
-	g := &groups{}
-	if g.size() != maxTogether {
+	g := &groups{lander: &lander{}}
+	if g.size() != DefaultBatch {
 		t.Errorf("%d at first", g.size())
 	}
-	for _, test := range []struct{ good, bad, want int }{{99, 1, 32}, {95, 5, 8}, {90, 10, 4}, {0, 10, 1}} {
-		g := &groups{}
+	for _, test := range []struct{ good, bad, want int }{{99, 1, 40}, {95, 5, 8}, {90, 10, 4}, {0, 10, 1}} {
+		g := &groups{lander: &lander{}}
 		if g.count(test.good, test.bad); g.size() != test.want {
 			t.Errorf("%+v: %d", test, g.size())
 		}
@@ -78,6 +79,7 @@ func grouping(t *testing.T, settings string, files ...string) (a, b *fixture, g 
 
 func TestRelatedWorkSharesAGroup(t *testing.T) {
 	_, b, g, waiting := grouping(t, parts, "web/a", "x", "web/b", "api/a", "x", "y", "api/b")
+	g.parallel = true
 	head := b.git("rev-parse", "origin/main")
 	related, err := g.related(head, waiting)
 	if err != nil {
@@ -172,6 +174,8 @@ func TestWorkThatOnlyFailsTogetherLandsOneAfterAnother(t *testing.T) {
 	}
 	files[1], files[38] = "clash-a", "clash-b"
 	a, b, _, _ := grouping(t, plain, files...)
+	b.batchSize = 32
+	b.parallel = true // exercise the independent groups fallback
 	b.together = 4
 	stop := b.watch()
 	defer stop()
@@ -269,5 +273,72 @@ func TestAFailureCountsAfterOtherWorkLanded(t *testing.T) {
 	}
 	if g.broken != "" || len(g.split) != 2 {
 		t.Errorf("tries %v next, and %q is broken", g.split, g.broken)
+	}
+}
+
+func TestOrdinaryWorkUsesOneOrderedBatch(t *testing.T) {
+	_, b, g, waiting := grouping(t, parts, "web/a", "api/b", "web/c", "api/d")
+	head := b.git("rev-parse", "origin/main")
+	g.batch.limit = 3
+	work, err := g.choose(head, waiting)
+	if err != nil || !slices.Equal(batchIDs(work), batchIDs(waiting[:3])) || len(g.running) != 0 {
+		t.Fatalf("got %s with %d groups, %v", describe(work), len(g.running), err)
+	}
+}
+
+func TestSplitsOnlyInvestigateTheFailedCheck(t *testing.T) {
+	_, b, g, waiting := grouping(t, parts, "web/first", "web/second", "api/third")
+	g.ctx, g.stage, g.done = t.Context(), "fast", make(bell, 1)
+	g.ahead = true
+	defer g.drop()
+	head := b.git("rev-parse", "origin/main")
+	g.divide("failed", waiting, waiting[:2], []string{"web"})
+	work, err := g.choose(head, waiting)
+	if err != nil || !slices.Equal(batchIDs(work), batchIDs(waiting[2:])) || len(g.running) != 2 {
+		t.Fatalf("landing %v, running %d: %v", batchIDs(work), len(g.running), err)
+	}
+	for _, r := range g.running {
+		if r.ahead != nil || r.run.From != "failed" || !slices.Equal(names(r.checks), []string{"web"}) {
+			t.Fatalf("run %+v checks %v", r.run, names(r.checks))
+		}
+	}
+}
+
+// Passing a split doesn't prove that other checks pass on the new combination.
+func TestSplitCannotSkipTheFullLandingGate(t *testing.T) {
+	const config = `checks:
+  first: test ! -e broken
+  second: test -e broken || test ! -e hidden
+stages: [{name: fast, checks: [first, second]}]
+`
+	a, b, _, _ := grouping(t, config, "broken", "hidden", "good")
+	b.together = 4
+	stop := b.watch()
+	defer stop()
+	patiently(t, "only good lands", func() bool {
+		return strings.Contains(a.remote("ls-tree", "-r", "--name-only", "main"), "good") && len(strings.Fields(a.returned())) == 2
+	})
+	on := a.remote("ls-tree", "-r", "--name-only", "main")
+	if strings.Contains(on, "broken") || strings.Contains(on, "hidden") {
+		t.Fatal(on)
+	}
+}
+
+func TestParallelSplitShrinksTheNextOrdinaryBatch(t *testing.T) {
+	_, b, g, waiting := grouping(t, plain, "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8")
+	head := b.git("rev-parse", "origin/main")
+	g.divide("original", waiting, waiting, []string{"all"})
+	g.divide("nested", waiting[:2], waiting[:2], []string{"all"})
+	g.split = nil // the parts have all been dealt with
+	g.rejected = true
+	g.batch.accept(waiting[4:]) // a cleared part, before the investigation ended
+	work, err := g.assemble(head, nil, waiting)
+	if err != nil || len(work) != 4 {
+		t.Fatalf("took %d, want 4: %v", len(work), err)
+	}
+	g.batch.accept(work)
+	work, err = g.assemble(head, nil, waiting)
+	if err != nil || len(work) != 8 {
+		t.Fatalf("took %d, want 8: %v", len(work), err)
 	}
 }

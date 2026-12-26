@@ -634,11 +634,16 @@ it. That is only possible if checks declare their files, and only happens if the
 being checked will still need no other check on top of what went ahead. So nothing lands
 on a pass that no longer holds, and nobody has to start over.
 
-Work that is queued at the same time lands together, up to 32 branches on one run of
-the checks. Each still gets a merge of its own. If the checks fail, trib tries half of
+Work that is queued at the same time lands together, up to 64 branches on one run of
+the checks. Each still gets a merge of its own. Set the ceiling with
+`trib watch -land -batch 32`, or use `-batch 0` for no ceiling. The watcher can
+still try smaller batches after failures. If the checks fail, trib tries half of
 them, and so on until it has found the one to hand back. If the check that failed declares
 its files, only work that changes some of those can be to blame, or work that changes
 trib.yaml. The rest lands first, and doesn't wait for the search.
+With multiple groups, the search can try those parts at the same time using
+just the checks that failed. Before landing, the assembled work still has
+to pass every required check on its own inputs.
 
 Trying halves takes long if each half that is fine has to pass every check. So if a check
 failed that usually takes at most 30 seconds, and a quarter of what the slowest one takes,
@@ -916,8 +921,14 @@ of recent successful runs when at least three timings are available.
 
 ### Testing several groups at once
 
-By default trib tries one batch at a time. `trib watch -land -groups 8` tries up to eight
-at once, the one that is landing included:
+By default trib fills one batch in queue order. `trib watch -land -groups 8`
+can try up to eight groups at once to find the cause of a failure. While the queue
+is healthy, the workers share the checks of one batch. With `-ahead` they can
+also start the next batch on top of that one.
+
+Add `-parallel` to get the earlier behavior of `-groups 8`, where trib starts
+independent groups even when nothing has failed. In that mode the eight groups
+include the one that is landing. Here's how it chooses them.
 
 - Work that changes the same files, or files that the same check declares, goes into one
   group. Work that has nothing to do with each other is kept apart, unless all of it fits.
@@ -943,7 +954,12 @@ being checked, and tests it on top of that one, as if it had landed already. If 
 land, the next batch has a head start, or lands at once. If it doesn't, what was tried on
 top of it is given up, and that work starts again.
 
-So this only uses workers that landing leaves idle, and gives them back when something
+In queue order, the next batch must have at least six compatible requests
+(change this with `-ahead-min`) and at least the median size of the last 20
+ordinary batches landed by this watcher, rounded up. The first batch never
+waits for more work. With `-parallel`, the earlier eager policy still applies.
+
+This only uses workers that landing leaves idle, and gives them back when something
 urgent comes. While more than a quarter of the last eight batches failed, trib doesn't do
 it. Nothing lands on a guess: the evidence only counts if main has exactly the files that
 the batch was tested on. It goes with `-groups` too, where one more group is tried on top of
@@ -1512,6 +1528,11 @@ Below that is what is behind the dial: every landing of the last three days and 
 every run of each check and what evidence saved, which runs landed nothing, and when a stage was
 broken.
 
+Behind the check duration, each check says whether it got slower or faster. That compares its last ten
+runs in landing with up to 40 before them. As times go up and down anyway, it only counts if the usual
+time changed by a fifth or more and the new runs are clearly on that side. If most other checks
+changed the same way at the same time, it says that the cause is probably the workers.
+
 If you didn't look at the page for half an hour, it says below the dials what happened while you were
 away: how much landed and from how many agents, and what went wrong and was fixed.
 "See all" lists it, by agent session. It goes once you have closed that list or hidden it, or after ten
@@ -1696,6 +1717,18 @@ what would make those runs shorter, each by itself, and by how much at least
 - A second table has what each check costs in all, also after landing, how often it failed or was
   reused, how long it takes before a commit and in the clean run, and whether that changed lately.
 
+The batch summary counts every change landed in these runs, including one
+handed over before the window. The breakdown of waiting time needs the full
+history of a change, so it can cover fewer changes. Worker seconds count
+completed checks in the selected runs, including failures. A cancelled
+check with no recorded duration contributes nothing.
+
+A prediction counts as used if its base came true and its answer passed,
+failed or led to a split. The overlap is an upper bound on verification
+time saved. It ends when the prediction becomes the primary batch or the
+last check finishes, whichever comes first. Only runs whose speculative
+state survives in queue history can be counted.
+
 It only looks at the last 100 landing runs, or as many as `-n` says, so it stays quick on a
 busy branch. The events go back for some thousands of steps, which on a very busy branch can be
 less than that. The first line says which time it is about. After a change to the
@@ -1754,8 +1787,27 @@ access to it:
    `TRIB_ADAPTER_GITHUB_SIGN_IN_KEY`. In the image, also set `TRIB_PEOPLE` to `github`, which
    adds `-people github`. Otherwise `trib-people-github` has to be on the `PATH`.
 
-It works for repositories on github.com, and not yet for the pages of `trib host`. For another
-tool, [write an adapter](ADAPTERS.md#people).
+For a repository that isn't on github.com, [name your GitHub](#github-enterprise) too. Signing in
+doesn't work yet for the pages of `trib host`. For another tool, [write an adapter](ADAPTERS.md#people).
+
+### GitHub Enterprise
+
+trib also works with GitHub Enterprise Server and with GitHub Enterprise Cloud on ghe.com. It has
+been tested with made-up answers, and not with a real one yet.
+
+- **Pull requests and stacks** need no setting. The adapters go by the address of the repository's
+  remote. If that has another name for the server, set `GH_REPO` to `HOST/OWNER/REPO`. The token has
+  to be from your GitHub.
+- **Signing in, and connecting an account to `trib host`,** need `TRIB_ADAPTER_GITHUB_HOST` with only
+  the host, such as `github.example.com` or `octocorp.ghe.com`. An account that is connected already
+  stays where it is. In the addresses for creating an app, put your host in place of `github.com`.
+- **The image** only knows the SSH key of github.com's server. For a clone over SSH from another one, set
+  `TRIB_KNOWN_HOSTS` to its line for `known_hosts`, which your administrator can give you. If
+  its certificate is from an authority of your own, build an image from this one that trusts it.
+
+An internal repository counts as private, so everyone who can read it can look at the page. trib has
+to reach your GitHub over https at the usual port. If your GitHub can't reach trib, it finds out what
+is new by asking.
 
 ### Listening instead of asking
 
@@ -2078,7 +2130,8 @@ and workflows, because landing does that, and read pull requests and comments. I
 
 Without that, a host reaches public repositories, and with `TRIB_DEPLOY_KEY` whatever that key opens.
 GitHub takes a deploy key for one repository only. Outside the image, start it with
-`trib host -connect github`, with `trib-connect-github` on the `PATH`.
+`trib host -connect github`, with `trib-connect-github` on the `PATH`. For a GitHub of your own, see
+[GitHub Enterprise](#github-enterprise).
 
 ## Running checks on other machines
 
@@ -2521,7 +2574,15 @@ starting one batch ahead. These are experiments. The flags only affect the model
 go run ./load/queue -interval 4 -batch 32 -limit 3
 go run ./load/queue -interval 4 -batch 64 -floor 6
 go run ./load/queue -interval 0 -changes 68 -batch 0
+trib bottlenecks -json > /tmp/trib-timings.json
+go run ./load/queue -timings /tmp/trib-timings.json -interval 4
 ```
+
+The model defaults to a ceiling of 64 and a floor of six. With `-timings`
+it uses successful median times for this repository's fast checks,
+rounded to whole seconds with a minimum of one. It needs a sample for each.
+It accepts both the combined static analysis job and the older separate
+vet and lint checks.
 
 The interval is the average number of seconds between requests. Zero sends them all
 at once. A batch size of zero lets all waiting work land together. Each row uses

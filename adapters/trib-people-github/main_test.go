@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/jonnii/trib/adapter"
+	"github.com/jonnii/trib/adapters/internal/github"
 )
 
 func testKey(t *testing.T) string {
@@ -26,17 +28,17 @@ func testKey(t *testing.T) string {
 }
 
 func TestSignIn(t *testing.T) {
-	a := app{web: "https://github.com", id: "Iv1", secret: "s", key: testKey(t)}
+	a := app{Site: github.At("github.example.com"), id: "Iv1", secret: "s", key: testKey(t)}
 	q := adapter.SignInRequest{Back: "https://trib.example.com/signed-in", State: "a b", Challenge: "c"}
 	said, err := a.signIn(context.Background(), q)
 	if err != nil {
 		t.Fatal(err)
 	}
 	u, err := url.Parse(said.URL)
-	if v := u.Query(); err != nil || u.Host != "github.com" || v.Get("client_id") != "Iv1" || v.Get("redirect_uri") != q.Back || v.Get("state") != "a b" || v.Get("code_challenge") != "c" || v.Get("code_challenge_method") != "S256" || strings.Contains(said.URL, "secret") {
+	if v := u.Query(); err != nil || u.Host != "github.example.com" || v.Get("client_id") != "Iv1" || v.Get("redirect_uri") != q.Back || v.Get("state") != "a b" || v.Get("code_challenge") != "c" || v.Get("code_challenge_method") != "S256" || strings.Contains(said.URL, "secret") {
 		t.Errorf("got %s", said.URL)
 	}
-	for _, bad := range []app{{}, {id: "Iv1", secret: "s"}, {id: "Iv1", secret: "s", key: "no key"}, {secret: "s", key: a.key}} {
+	for _, bad := range []app{{}, {wrong: errors.New("no host"), id: "Iv1", secret: "s", key: a.key}, {id: "Iv1", secret: "s"}, {id: "Iv1", secret: "s", key: "no key"}, {secret: "s", key: a.key}} {
 		if _, err := bad.signIn(context.Background(), q); err == nil {
 			t.Errorf("starts without all settings: %+v", bad)
 		}
@@ -73,7 +75,7 @@ func TestWhoAndWhatTheyCanDo(t *testing.T) {
 	}
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
-	a, ctx := app{web: srv.URL, api: srv.URL, id: "Iv1", secret: "s", key: testKey(t)}, context.Background()
+	a, ctx := app{Web: srv.URL, API: srv.URL, id: "Iv1", secret: "s", key: testKey(t)}, context.Background()
 
 	if who, err := a.signedIn(ctx, adapter.SignedInRequest{Query: map[string]string{"code": "right"}, Verifier: "v"}); err != nil || who.ID != "7" || who.Name != "ann" {
 		t.Error(who, err)
@@ -102,5 +104,24 @@ func TestWhoAndWhatTheyCanDo(t *testing.T) {
 	}
 	if _, err := a.may(ctx, "/repos/o/other", "7", "ann"); err == nil || !strings.Contains(err.Error(), "isn't installed") {
 		t.Errorf("without the app: %v", err)
+	}
+}
+
+func TestTheRepositoryIsWherePeopleSignIn(t *testing.T) {
+	asked := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = r.URL.Path
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	a := app{Site: github.At("github.example.com"), id: "Iv1", secret: "s", key: testKey(t)}
+	t.Setenv("GH_REPO", "github.com/o/r")
+	if _, err := a.person(context.Background(), adapter.PersonRequest{ID: "7", Name: "ann"}); err == nil || !strings.Contains(err.Error(), github.HostVariable) {
+		t.Errorf("another GitHub: %v", err)
+	}
+	// An account with that number can be somebody else there, so nothing may be asked.
+	a.API = srv.URL
+	if _, err := a.person(context.Background(), adapter.PersonRequest{ID: "7", Name: "ann"}); err == nil || asked != "" {
+		t.Errorf("asked for %q, %v", asked, err)
 	}
 }

@@ -41,4 +41,10 @@
 .measure { display: flex; justify-content: space-between; align-items: baseline; gap: var(--between); font-size: var(--text); }
 .measure > :first-child { overflow-wrap: anywhere; }
 .measure > :last-child { flex: none; }
+.trend { margin-left: var(--beside); color: var(--quiet); font-size: var(--small); white-space: nowrap; }
+.trend::before { margin-right: .25em; }
+.trend.slower { color: var(--late); font-weight: 600; }
+.trend.faster { color: var(--ink); font-weight: 600; }
+.trend.slower::before { content: "↗" / ""; }
+.trend.faster::before { content: "↘" / ""; }
 .measures > li { padding: var(--beside) 0; }

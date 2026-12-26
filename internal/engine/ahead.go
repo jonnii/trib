@@ -37,6 +37,31 @@ func (g *groups) promising() bool {
 	return 4*failed <= len(g.recent)
 }
 
+// DefaultAheadMin is the minimum useful successor on a new watcher.
+const DefaultAheadMin = 6
+
+func (g *groups) rememberSize(n int) {
+	const window = 20
+	g.landedSizes = append(g.landedSizes, n)
+	g.landedSizes = g.landedSizes[max(0, len(g.landedSizes)-window):]
+}
+
+// threshold rounds an even sample's median up. Split groups and the
+// size of a speculative attempt never enter this history.
+func (g *groups) threshold() int {
+	floor := g.aheadMin
+	if floor == 0 {
+		floor = DefaultAheadMin
+	}
+	sizes := slices.Clone(g.landedSizes)
+	n := len(sizes)
+	if n == 0 {
+		return floor
+	}
+	slices.Sort(sizes)
+	return max(floor, (sizes[(n-1)/2]+sizes[n/2]+1)/2)
+}
+
 // settle finds out what became of the work that groups build on. Those whose turn has
 // come are like any other group from now on.
 func (g *groups) settle(head string, waiting []Request) error {
@@ -86,6 +111,13 @@ func (g *groups) goAhead(head string, work []Request, related [][]Request) error
 		slices.ContainsFunc(g.running, func(r *group) bool { return r.ahead != nil || r.why != nil }) {
 		return nil
 	}
+	need := 1
+	if !g.parallel {
+		need = g.threshold()
+		if len(related) < need || g.batch.most() < need || g.recovering || len(g.report.Probing) > 0 {
+			return nil
+		}
+	}
 	var below merging
 	switch {
 	case len(work) > 0:
@@ -95,15 +127,25 @@ func (g *groups) goAhead(head string, work []Request, related [][]Request) error
 				return err
 			}
 		}
-	case len(g.running) == 1 && g.most == 1 && g.running[0].head == head:
+	case len(g.running) == 1 && (!g.parallel || g.most == 1) && g.running[0].head == head:
 		r := g.running[0]
+		if !g.parallel {
+			select {
+			case <-r.done:
+				return nil
+			default:
+			}
+			if pool, ok := g.backend.(*Pool); ok && (len(r.checks) == 0 || !pool.spareFor(StageName(r.checks[0].kind))) {
+				return nil
+			}
+		}
 		below = merging{tip: r.tip, work: r.work, trees: r.trees}
 	}
 	if len(below.work) == 0 {
 		return nil
 	}
 	m, _, err := g.fill(merging{lander: g.lander, head: below.tip, on: below.work}, related)
-	if err != nil || len(m.work) == 0 {
+	if err != nil || len(m.work) < need {
 		return err
 	}
 	on := &aheadOf{base: below.tree(), turn: make(chan struct{})}
@@ -111,5 +153,5 @@ func (g *groups) goAhead(head string, work []Request, related [][]Request) error
 		on.tips = append(on.tips, q.SHA)
 	}
 	run := g.newRun(g.source(m.work), head)
-	return g.beginOn(on, m, nil, run)
+	return g.beginOn(on, m, nil, run, nil)
 }
