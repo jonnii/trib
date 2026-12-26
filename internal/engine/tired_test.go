@@ -116,3 +116,22 @@ func TestRetryWhenAllRemainingWorkDependsOnTheRequestSetAside(t *testing.T) {
 		}
 	}
 }
+
+func TestRetryDoesNotChooseTheChildBeforeItsParent(t *testing.T) {
+	parent, child := Request{SHA: "parent"}, Request{SHA: "child"}
+	l := &lander{Trib: &Trib{out: io.Discard}, every: time.Minute, below: map[string][]Request{child.SHA: {parent}}}
+	waiting := []Request{parent, child}
+	l.batch.suspects = []string{parent.SHA, child.SHA}
+	l.noteUnanswered(parent.id(), &unanswered{Base: "head", Times: triesAlone, Last: time.Now()})
+	if left, err := l.available("head", waiting); err != nil || len(left) > 0 {
+		t.Fatal(left, err)
+	}
+	l.noteUnanswered(parent.id(), &unanswered{Base: "head", Times: triesAlone, Last: time.Now().Add(-time.Hour)})
+	left, err := l.available("head", waiting)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next := l.choose("head", left); len(next) == 0 || next[0].SHA != parent.SHA {
+		t.Fatalf("next batch = %v", next)
+	}
+}

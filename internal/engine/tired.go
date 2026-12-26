@@ -144,3 +144,16 @@ func (l *lander) setAside(head string, waiting []Request) (left []Request, err e
 	l.report.Aside = verdicts
 	return left, nil
 }
+
+// available keeps the failure search among work that can actually run.
+// A child left in the search while its parent is set aside would be
+// tried alone even when that parent became eligible again.
+func (l *lander) available(head string, waiting []Request) ([]Request, error) {
+	left, err := l.setAside(head, waiting)
+	if err != nil {
+		return nil, err
+	}
+	left = l.standing(left)
+	l.batch.retain(left)
+	return left, nil
+}
