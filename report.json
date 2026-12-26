@@ -1,1 +1,1 @@
-[{"n":15037,"time":"2026-12-26T01:27:03.226Z","kind":"noted","changes":{"promote/done/production":[{"at":["past",0,"why"],"to":"worker is building"}]}}]
+[{"n":15038,"time":"2026-12-26T01:27:08.147Z","kind":"work-started","branch":"perf/short-history","commit":"c76e9f574e539c377716ab887fae1533e5c61f67","title":"Avoid full history reads for single-commit stage advances","by":"jonnii"}]
