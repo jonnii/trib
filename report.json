@@ -1,1 +1,1 @@
-[{"n":15468,"time":"2026-12-26T01:52:24.652Z","kind":"work-started","branch":"test/engine-coverage","commit":"1bd159fe9fb5ef3cdd2ea500f101a6b32c8e8f15","title":"Reduce engine polling and consolidate duplicate fixtures, adapter and worker tests","by":"jonnii"}]
+[{"n":15469,"time":"2026-12-26T01:52:37.059Z","kind":"check-passed","branch":"perf/page-waits","commit":"7e26897da47ac1bade606ce14425ead66511ccc1","title":"Speed up page checks by waiting for rendering and interactions","stage":"fast","check":"test-3","seconds":133.602138325,"among":2,"run":"586a43837997"}]
