@@ -1,0 +1,10 @@
+{"checks": [
+  {"stage": "fast", "check": "test-2", "usual": 139.7856575735, "commit": 27.43},
+  {"stage": "fast", "check": "test-4", "usual": 128.123413814, "commit": 31.12},
+  {"stage": "fast", "check": "test", "usual": 138.7423917285, "commit": 38.03},
+  {"stage": "fast", "check": "test-3", "usual": 119.59984457350001, "commit": 29.92},
+  {"stage": "fast", "check": "test-packages", "usual": 54.948232504, "commit": 17.869999999999997},
+  {"stage": "fast", "check": "page", "usual": 74.317136189, "commit": 48.09},
+  {"stage": "fast", "check": "static-analysis", "usual": 68.993949591, "commit": 20.045},
+  {"stage": "fast", "check": "format", "usual": 0.787908509, "commit": 0.193}
+]}
