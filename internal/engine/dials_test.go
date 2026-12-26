@@ -277,13 +277,13 @@ func TestStagesBeforePeople(t *testing.T) {
 	}
 }
 
-func TestMeasureDials(t *testing.T) {
+func TestStatusDials(t *testing.T) {
 	a, b := timedMachines(t)
-	s, err := a.Snapshot(t.Context(), "main")
+	s, err := a.Status(t.Context(), "main")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.MeasureDials("main", s) != nil || s.Dials != nil {
+	if s.Dials != nil {
 		t.Fatalf("%+v", s.Dials)
 	}
 	a.onTop("work", "origin/main", "one")
@@ -293,8 +293,15 @@ func TestMeasureDials(t *testing.T) {
 	if s, err = a.Snapshot(t.Context(), "main"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.MeasureDials("main", s); err != nil || len(s.Dials) != 4 || s.Dials[0].Off || s.Dials[1].Value == nil {
-		t.Fatalf("%+v %v", s.Dials, err)
+	if s.Dials != nil {
+		t.Fatalf("Snapshot included dials: %+v", s.Dials)
+	}
+	s, err = a.Status(t.Context(), "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Dials) != 4 || s.Dials[0].Off || s.Dials[1].Value == nil {
+		t.Fatalf("%+v", s.Dials)
 	}
 	// What is usual is in the commits, by the check, and only of the ones that are needed.
 	head := string(s.Commits[0].SHA)

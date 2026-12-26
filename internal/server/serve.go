@@ -187,10 +187,7 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 	refresh := func(oldest time.Duration) {
 		if time.Since(last) >= oldest {
 			// Not the request's context, because others may be waiting for this too.
-			s, err := t.Snapshot(ctx, branch)
-			if err == nil {
-				err = t.MeasureDials(branch, s)
-			}
+			s, err := t.Status(ctx, branch)
 			if err != nil {
 				reply.Problem = err.Error()
 			} else {
