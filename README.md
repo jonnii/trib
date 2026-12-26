@@ -2772,7 +2772,7 @@ and record evidence.
 | `script/profile-engine` | Time all four engine shards together and show the longest and last tests (Python 3.11+) |
 | `mise run test:packages` | Run Go tests outside the engine package |
 | `mise run test:scripts` | Run the Python tests for repository scripts |
-| `mise run soak` | Run a minute of simulations with the current hour's seed |
+| `mise run soak` | Run two simulations at a time for 75 seconds starting with the current hour's seed |
 
 Run `script/lint` to check Go changes since the branch split from
 `origin/main`. Pass a different base to check just one part of a stack,
