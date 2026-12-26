@@ -12,6 +12,7 @@ import * as behind from "../behind.js";
 import { dialsOf } from "../dials.js";
 import { dials as drawDials, explain } from "../parts/dials.js";
 import { headline as drawHeadline } from "../parts/headline.js";
+import { icon, icons } from "../parts/icon.js";
 import { dot as sign, line } from "../parts/line.js";
 import { stats } from "../parts/stats.js";
 import { listMatches, listStretch, matcher, overview } from "../lists.js";
@@ -175,8 +176,8 @@ const components = [
       ["Link", () => button("fold", "Other versions")],
       ["Link that can’t be used", () => button("fold", "Following pay/wallet · No recent activity", { disabled: true })]] },
     { name: "Fields", code: "#find #me #by #choice", examples: [
-      ["Search", () => own("#find")],
-      ["Search, filled in", () => own("#find", n => { n.setAttribute("value", "basket"); })],
+      ["Search", () => own("#browse")],
+      ["Search, filled in", () => own("#browse", n => { n.querySelector("input").setAttribute("value", "basket"); })],
       ["Whose work stands out", () => own("#me", n => n.append(new Option("Highlight my work"), new Option("Highlight ann")))],
       ["Order of a list", () => own("#by")]] },
     { name: "Line", about: "One thing in a list. It takes one row where there is room, and two if somebody should read what it says.", code: "parts/line.js", examples: [
@@ -186,6 +187,12 @@ const components = [
       ["Too long for its row", lined({ sign: sign("draft"), title: "Let people pay with their phone at checkout, in every country where we sell something", by: "kim · started · pay/wallet", time: "10:46 AM" })]] },
     { name: "Folded text", about: "What is hidden until people ask for it.", code: "lists.js more", examples: [
       ["Closed", () => own("#key")], ["Open", () => own("#key", n => { n.open = true; })]] },
+    { name: "Icons", about: "For places, for kinds of things that happen, for how a check went and for what a button does. Work itself is always a dot. The words beside an icon say the same.", code: "parts/icon.js", examples: [["", () => {
+      const all = el("ul", "", ...icons.map(name => el("li", "", icon(name), el("span", "detail", name))));
+      Object.assign(all.style, { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(8rem, 1fr))", gap: "var(--between)" });
+      for (const li of all.children) Object.assign(li.style, { display: "flex", alignItems: "center", gap: "var(--beside)" });
+      return all;
+    }]] },
     { name: "Checks", about: "Beside each other, because most of them only passed.", code: "parts.js checksOf", examples: [["All states", () => checksOf([
       { name: "vet", state: "passed", seconds: 12 }, { name: "format", state: "passed", evidence: "0002".repeat(10) }, { name: "test", state: "running", started: ago(74) }, { name: "soak", state: "waiting" }, { name: "lint", state: "failed", seconds: 41 }])]] },
   ]],
@@ -266,7 +273,7 @@ const components = [
     { name: "History", about: "What happened on the branch, a line for each commit.", code: "parts.js row, river.js", examples: [
       ["Healthy", past(quiet)], ["A commit is picked", past(quiet, `commit ${quiet().commits[1].sha}`)], ["A stage is picked", past(quiet, "stage production")], ["Being checked", past(states.waiting)], ["Broken", past(states.broken)], ["The cause is known", past(states.found)],
       ["Repaired", past(states.repaired)], ["In quarantine", past(states.quarantine)], ["Production runs a hotfix", past(states.hotfix)]] },
-    { name: "Events", about: "What happened, newest first. A red dot is something that failed. Its words are like all others, because it is over.", code: "events.js draw", examples: [
+    { name: "Events", about: "What happened, newest first. An icon says what sort of thing it is, and is red if that failed. Its words are like all others, because it is over.", code: "events.js draw", examples: [
       ["Single ones, one picked", list(happened.single, { spot: { n: happened.single[2].n, found: true } })], ["Something with steps", list(happened.steps)], ["Its steps", list(happened.steps, { open: "details" })],
       ["Landing runs", list(happened.runs)], ["A run that failed, opened", list(happened.runs, { open: `[data-key="event run 1"]` })], ["There are older ones", list(happened.single.slice(0, 2), { more: true })],
       ["None yet", list([])], ["A search without matches", list([], { find: "x" })], ["More can’t be loaded", list(happened.single.slice(0, 2), { more: true, breaks: true })]] },

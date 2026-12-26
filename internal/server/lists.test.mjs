@@ -10,7 +10,7 @@ class Node {
   get firstElementChild() { return this.children.find(c => c instanceof Node); }
   get textContent() { return this.children.map(c => c.textContent ?? c).join(""); }
 }
-globalThis.document = { createElement: tag => new Node(tag) };
+globalThis.document = { createElement: tag => new Node(tag), createElementNS: (_, tag) => new Node(tag) };
 globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {} });
 const { groupsOf, listStretch, matcher } = await import("./web/lists.js");
 

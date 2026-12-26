@@ -1,20 +1,17 @@
 // Draws the parts of the page that are lines of text, labels and buttons. Each takes what it
 // is about and returns nodes, so that components/ can show them on their own.
 import { isWeb, more, releasesButton, runLink } from "./lists.js";
+import { icon, mark } from "./parts/icon.js";
 import { chevron, dot, line } from "./parts/line.js";
 import { view } from "./view.js";
 import { age, clock, el, length, personOf, plural, short, since } from "./words.js";
-
-const marks = { passed: "✓", failed: "✕", running: "●", waiting: "○" };
 
 function check(c) {
   let note = c.state;
   if (c.evidence) note = `skipped, evidence in ${short(c.evidence)}`;
   else if (c.state === "running") note = `running for ${length(since(c.started))}`;
   else if (c.seconds) note = `${c.state} in ${length(c.seconds)}`;
-  const mark = el("span", "mark", marks[c.state] ?? "?");
-  mark.setAttribute("aria-hidden", "true");
-  return el("li", c.state, mark, printedBy(c.name, c.tape), el("span", "detail", note));
+  return el("li", c.state, mark(c.state), printedBy(c.name, c.tape), el("span", "detail", note));
 }
 
 // printedBy names a check. If trib watch has what it prints, picking the name shows that.
@@ -243,7 +240,7 @@ function leads(n, node) {
 
 // next draws what should be looked at first, with all that there is to say.
 const next = n => el("li", "next", el("div", "", el("h3", "", n.title), el("p", "detail", n.note), n.why ? el("p", "why", n.why) : null),
-  leads(n, el(away(n) ? "a" : "button", "go", n.pull ? `Review #${n.pull.number}` : "See why")));
+  leads(n, el(away(n) ? "a" : "button", "go", n.pull ? `Review #${n.pull.number}` : "See why", away(n) ? icon("leaves") : null)));
 
 const ask = n => el("li", "", leads(n, line(away(n) ? "a" : "button", { sign: dot(n.pull ? "review" : "trouble"), title: n.title, by: n.note, end: chevron(), loud: true })));
 

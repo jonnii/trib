@@ -1,7 +1,8 @@
 // Lists what happened, newest first. trib says it in the same words as trib events does.
 import { below } from "./address.js";
 import { view } from "./view.js";
-import { dot, line } from "./parts/line.js";
+import { mark } from "./parts/icon.js";
+import { dot, kind, line } from "./parts/line.js";
 import { around, aside, failedRun, headlineOf, noteOf, outcomeOf, runOf } from "./runs.js";
 import { clock as when, el, length, list, short } from "./words.js";
 
@@ -94,6 +95,17 @@ const good = new Set(["work-landed", "stage-passed", "environment-changed", "lin
 const isBad = e => bad.has(e.kind) && !["postponed", "interrupted", "passed"].includes(e.state) || e.kind === "promotion-changed" && ["failed", "refused"].includes(e.state);
 const isGood = e => good.has(e.kind) || e.kind === "promotion-changed" && e.state === "done";
 const colorOf = e => isBad(e) ? "event bad" : isGood(e) ? `event good${e.kind === "stage-passed" ? " routine" : ""}` : "event";
+
+// What sort of thing happened. One that isn't here has a plain dot.
+const signs = {
+  "work-started": "branch", "work-pushed": "pushed", "work-handed-over": "queued", "work-dropped": "removed", "work-gone": "removed", "work-checking": "started", "work-held": "held",
+  "work-released": "started", "work-returned": "returned", "work-prioritized": "first", "work-landed": "merged", "run-ended": "failed", "pull-opened": "pull", "pull-reviewed": "pull", "pull-closed": "pull",
+  "commit-pushed": "commit", "commit-reverted": "returned", "commits-quarantined": "aside", "commits-put-back": "merged", "quarantine-ended": "passed", "branches-deleted": "removed",
+  "line-stopped": "alert", "line-started": "started", "landing-stuck": "alert", "landing-unstuck": "started", "stage-stuck": "alert", "stage-unstuck": "started", "evidence-disproved": "alert",
+  "stage-checking": "started", "stage-passed": "passed", "stage-failed": "failed", "check-started": "started", "check-passed": "passed", "check-failed": "failed", "check-skipped": "passed",
+  "search-started": "search", "search-answered": "search", "environment-changed": "environments", "promotion-changed": "promoted", "hotfix-landed": "hotfix", "settings-skipped": "settings", "settings-known": "settings",
+};
+const iconOf = e => e.kind === "run-ended" && !isBad(e) ? "passed" : signs[e.kind];
 const isCheck = e => e.kind.startsWith("check-");
 
 function clock(e) {
@@ -106,9 +118,9 @@ function clock(e) {
 
 // said draws what happened like a line of work: what it is about, who made it, what became of
 // it, and how much there is to see. If that isn't about work, the text says all.
-function said(tag, { text, title, branch, by }, color, time, count) {
+function said(tag, { text, title, branch, by }, sign, color, time, count) {
   const became = title && aside(text, title, branch);
-  return line(tag, { sign: dot(""), title: became ? title : text, by: [became ? by : "", became, became ? branch : "", count].filter(Boolean).join(" · "), time, loud: Boolean(became) && color.includes("bad") }, became ? "" : "plain");
+  return line(tag, { sign: sign ? kind(sign) : dot(""), title: became ? title : text, by: [became ? by : "", became, became ? branch : "", count].filter(Boolean).join(" · "), time, loud: Boolean(became) && color.includes("bad") }, became ? "" : "plain");
 }
 
 const gone = (e, spot) => spot?.n === e.n && !spot.found ? el("p", "detail", "That isn’t in the river any more.") : null;
@@ -116,7 +128,7 @@ const gone = (e, spot) => spot?.n === e.n && !spot.found ? el("p", "detail", "Th
 // single draws an event that stands alone. Those that are about something in the river can
 // be picked, to see where that is.
 function single(e, spot) {
-  const place = said(e.branch || e.commit ? "button" : "div", e, colorOf(e), clock(e));
+  const place = said(e.branch || e.commit ? "button" : "div", e, iconOf(e), colorOf(e), clock(e));
   if (place.matches("button")) {
     place.type = "button";
     place.dataset.event = e.n;
@@ -181,31 +193,25 @@ function link(text, show, key) {
   return b;
 }
 
-const marks = { passed: "✓", failed: "✕", running: "●", waiting: "○" };
-
 // runEntry draws a landing run: what became of it, and when people open it, all that it did.
 function runEntry(it) {
-  const run = runOf(it.of.slice(4), it.steps, events), kind = failedRun(run) ? "bad" : ["landed", "passed"].includes(run.state) ? "good" : "";
+  const run = runOf(it.of.slice(4), it.steps, events), color = failedRun(run) ? "bad" : ["landed", "passed"].includes(run.state) ? "good" : "";
   const several = run.work.length > 1, part = (name, ...what) => el("section", "", el("h4", "detail", name), ...what);
   const named = id => {
     const other = events.filter(e => e.of?.includes(`run ${id}`)); // it may not be here
     return link(other.length ? headlineOf(runOf(id, other, events)) : "An earlier run", `run ${id}`, `to ${run.id} ${id}`);
   };
-  const mark = c => {
-    const m = el("span", "mark", marks[c.state]);
-    m.setAttribute("aria-hidden", "true");
-    return el("li", c.state, m, c.name, el("span", "detail", noteOf(c)));
-  };
+  const checked = c => el("li", c.state, mark(c.state), c.name, el("span", "detail", noteOf(c)));
   const work = w => el("li", "", el("p", "", w.title), el("p", "detail",
     [outcomeOf(w, run), w.by].filter(Boolean).join(" · "), w.how === "landed" ? [" · ", link(short(w.commit), `commit ${w.commit}`, `at ${run.id} ${w.commit}`)] : null),
     // One piece says its reason here, and what is about all of them is said once.
     w.why ? el("p", "why", w.why) : null);
   const all = el("details", "steps", el("summary", "", `All ${it.steps.length} steps`), steps(it));
   all.dataset.key = `steps ${run.id}`;
-  const d = el("details", "run", said("summary", { text: headlineOf(run), title: several ? "" : run.work[0]?.title, by: run.work[0]?.by }, kind, clock(it.steps[0]), run.seconds != null ? length(run.seconds) : ""),
+  const d = el("details", "run", said("summary", { text: headlineOf(run), title: several ? "" : run.work[0]?.title, by: run.work[0]?.by }, { landed: "merged", passed: "passed" }[run.state] ?? (color ? "failed" : "started"), color, clock(it.steps[0]), run.seconds != null ? length(run.seconds) : ""),
     el("div", "what",
       run.work.length ? part(several ? `${run.work.length} pieces of work` : "Work", el("ul", "", ...run.work.map(work))) : null,
-      run.checks.length ? part("Checks", el("ul", "checks", ...run.checks.map(mark))) : null,
+      run.checks.length ? part("Checks", el("ul", "checks", ...run.checks.map(checked))) : null,
       run.why && !run.work.some(w => w.why === run.why) ? el("p", "why", run.why) : null,
       run.into.length ? part(failedRun(run) ? "Tried after this one failed" : "What came next", el("ul", "", ...run.into.map(id => el("li", "", named(id))))) : null,
       run.from ? part("Split from", el("p", "", named(run.from))) : null,
@@ -214,14 +220,14 @@ function runEntry(it) {
   d.dataset.key = `event ${it.of}`;
   d.dataset.event = (run.work.find(w => w.how === "landed") && it.steps.find(e => e.kind === "work-landed") || it.steps.find(e => e.branch) || it.steps[0]).n;
   const names = several ? el("p", "detail names", run.work.map(w => w.title).join(" · ")) : null;
-  return el("li", `event ${kind}`.trim(), d, names);
+  return el("li", `event ${color}`.trim(), d, names);
 }
 
 // entry draws something with its steps, which are there when people open it.
 function entry(it, spot) {
   if (it.of?.startsWith("run ")) return runEntry(it);
   if (it.steps.length === 1) return single(it.steps[0], spot);
-  const now = standing(it), d = el("details", "", said("summary", now, colorOf(now), clock(it.steps[0]), `${it.steps.length} steps`), steps(it));
+  const now = standing(it), d = el("details", "", said("summary", now, iconOf(now), colorOf(now), clock(it.steps[0]), `${it.steps.length} steps`), steps(it));
   d.dataset.key = `event ${it.of}`;
   d.dataset.event = now.n;
   return el("li", colorOf(now), d, ...notesOf(it.steps, now), gone(now, spot));

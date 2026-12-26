@@ -38,5 +38,5 @@
   .dial > .full { display: block; }
   .dial > .normal { display: block; grid-area: normal; color: var(--quiet); font-size: var(--small); white-space: normal; }
   .dial > .value { font-size: var(--head); }
-  .dial > .chevron { display: block; grid-area: chevron; justify-self: end; color: var(--quiet); font-size: var(--head); line-height: 1; }
+  .dial > .chevron { display: block; grid-area: chevron; align-self: center; justify-self: end; color: var(--quiet); }
 }
