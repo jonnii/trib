@@ -6,6 +6,11 @@ golangci-lint = "2.16.0"
 description = "Build the CLI and adapters in .bin"
 run = "go build -o .bin/ ./apps/trib ./adapters/..."
 
+[tasks.tui]
+description = "Follow the live TRIB dashboard in the terminal (use -- -demo for sample data)"
+raw = true
+run = "go run ./apps/trib tui"
+
 [tasks.compile]
 description = "Compile every Go package without writing binaries"
 run = "go build ./..."
