@@ -87,37 +87,43 @@ test("a long stack folds up what of it is elsewhere", () => {
   assert.deepEqual(folded(section(long, "checking")), ["9 more of this stack are held"]);
 });
 
-test("each batch has its own dots, elapsed time and checks even when the queue interleaves runs", () => {
-  const data = states.batches(), pieces = piecesOf(data), bands = stretches(data, pieces);
-  const [ahead, parallel, landing] = bands.slice(-3);
-  assert.deepEqual([ahead.name, parallel.name, landing.name], ["Checking ahead", "Checking in parallel", "Landing"]);
+test("one predicted batch has its own progress alongside the landing", () => {
+  const data = states.batches(), bands = stretches(data, piecesOf(data));
+  const [ahead, recovery, landing] = bands.slice(-3);
+  assert.deepEqual([ahead.name, recovery.name, landing.name], ["Checking ahead", "Finding the cause", "Landing"]);
   assert.deepEqual(ahead.pieces.map(p => p.run), ["mail"]);
-  assert.deepEqual(parallel.blocks.map(block => block.map(p => p.run)), [["stock", "stock"], ["search"]]);
+  assert.equal(recovery.pieces.length, 0);
   assert.deepEqual(landing.pieces.map(p => p.run), ["land"]);
   assert.equal(landing.elapsed, "12m");
   assert.equal(landing.note, "2/3 passed");
   assert.match(ahead.batches[0].text, /^0\/3 passed/);
-  assert.match(parallel.batches[0].text, /^1\/3 passed · 4m/);
-  const listed = listStretch(data, parallel, pieces, "");
-  assert.deepEqual(find(listed, "part").map(n => n.textContent.split(" · ")[0]), ["Batch 1 1/3 passed", "Batch 2 2/3 passed"]);
   assert.match(section(data, "ahead")[1].textContent, /on top of 1 change/);
   assert.equal(bands.find(b => b.key === "line").note, "next to be checked");
 });
 
-test("a batch keeps its own progress when its base lands, without borrowing failures", () => {
-  const data = states.batches(), mail = data.queue.requests.find(p => p.run === "mail");
+test("a failed batch is split into parts with no invented check total", () => {
+  const data = states.recovery(), pieces = piecesOf(data);
+  const [ahead, recovery] = stretches(data, pieces).slice(-3);
+  assert.equal(ahead.pieces.length, 0);
+  assert.deepEqual(recovery.blocks.map(block => block.map(p => p.run)), [["stock", "stock"], ["search"]]);
+  assert.equal(recovery.pieces[0].ring, null);
+  assert.match(recovery.batches[0].text, /^1 running · 4m/);
+  const listed = listStretch(data, recovery, pieces, "");
+  assert.match(listed[1].textContent, /Each landing still needs all required checks/);
+  assert.deepEqual(find(listed, "part").map(n => n.textContent.split(" · ")[0]), ["Part 1 1 running", "Part 2 1 passed"]);
+});
+
+test("recovery and landing never borrow failures from each other", () => {
+  const data = states.recovery();
   data.queue.worker.checks = [{ name: "lint", state: "failed" }];
   data.batchChecks.stock = [{ name: "test", state: "failed" }];
   delete data.batchChecks.search;
-  delete mail.ahead;
-  const bands = stretches(data, piecesOf(data)), [ahead, parallel, landing] = bands.slice(-3);
-  assert.equal(ahead.pieces.length, 0);
+  const [recovery, landing] = stretches(data, piecesOf(data)).slice(-2);
   assert.equal(landing.pieces[0].trouble, "lint failed");
-  assert.equal(parallel.batches[0].bad, true);
-  assert.deepEqual(parallel.pieces.map(p => p.trouble), ["", "", "", ""]);
-  assert.equal(parallel.pieces.find(p => p.run === "search").ring, null);
-  assert.deepEqual(parallel.pieces.find(p => p.run === "mail").ring, { passed: 0, of: 3 });
-  data.queue.requests = [mail];
+  assert.equal(recovery.batches[0].bad, true);
+  assert.deepEqual(recovery.pieces.map(p => p.trouble), ["", "", ""]);
+  assert.match(recovery.batches[1].text, /^Waiting/);
+  data.queue.requests.shift();
   assert.equal(stretches(data, piecesOf(data)).at(-1).bad, false);
 });
 
@@ -133,9 +139,9 @@ test("worker backlog and overdue checks suppress the single-run ETA independentl
 
 test("batch labels stay centered beside their dots when one run wraps", async () => {
   const { layout } = await import("./web/flow.js");
-  const data = states.batches(), bands = stretches(data, piecesOf(data));
-  const parallel = bands.find(b => b.key === "parallel");
-  const plan = layout(190, [{ ...parallel, heading: 40 }]);
+  const data = states.recovery(), bands = stretches(data, piecesOf(data));
+  const recovery = bands.find(b => b.key === "recovery");
+  const plan = layout(190, [{ ...recovery, heading: 40 }]);
   const [a, b, c] = plan.dots;
   assert.ok(a.y < b.y && b.y < c.y);
   assert.deepEqual(plan.bands[0].centers, [(a.y + b.y) / 2, c.y]);

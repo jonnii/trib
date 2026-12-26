@@ -65,10 +65,14 @@ export function piecesOf(data) {
     const group = beside(p);
     const now = p.state !== "checking" ? [] : group ? data.batchChecks?.[p.run] ?? [] : q.worker?.checks ?? [];
     p.running = now;
-    // A group's events only name checks that have reported. Don't show a
-    // full ring just because the first check passed.
-    p.ring = now.length ? { passed: now.filter(c => c.state === "passed").length, of: group ? Math.max(checks, now.length) : now.length }
-      : p.state !== "checking" && p.passed?.length && checks ? { passed: Math.min(p.passed.length, checks), of: checks } : null;
+    // A successor must pass the full gate. During a split only selected
+    // checks run, and events don't tell us how many are still pending.
+    p.ring = null;
+    if (now.length && (!group || p.ahead)) {
+      p.ring = { passed: now.filter(c => c.state === "passed").length, of: group ? Math.max(checks, now.length) : now.length };
+    } else if (p.state !== "checking" && p.passed?.length && checks) {
+      p.ring = { passed: Math.min(p.passed.length, checks), of: checks };
+    }
     // If several are checked together, it isn't known which of them failed.
     const alone = group ? p.among === 1 : landingCount === 1;
     const failed = ["aside", "back"].includes(p.state) ? p.checks ?? [] : alone ? broken(now) : [];
@@ -202,7 +206,7 @@ export function runsOf(data, pieces) {
   const gate = data.stages.find(s => !s.environment);
   const blocked = q?.stopped || q?.error || gate?.state === "failed" && !(q?.quarantine && !q.quarantine.ended);
   const left = checking.length && !broke.length ? Math.max(0, took - elapsed) : 0;
-  const runs = [], size = q?.together || 32;
+  const runs = [], size = q?.together || 64;
   for (let i = 0; i < ready.length; i += size) {
     const wait = left + took * (runs.length + 1);
     runs.push({ pieces: ready.slice(i, i + size), wait, note: blocked ? "once work can land again" : took ? `lands in ${about(wait)}` : "" });
@@ -253,7 +257,9 @@ function batchBand(key, name, pieces) {
   const blocks = [...groups.values()].map(ledBy);
   const batches = blocks.map(([p]) => {
     const failed = broken(p.running), bad = failed.length > 0;
-    const progress = bad ? plural(failed.length, "failure") : p.ring ? `${p.ring.passed}/${p.ring.of} passed` : "No report";
+    const running = p.running.filter(c => c.state === "running").length, passed = p.running.filter(c => c.state === "passed").length;
+    const progress = bad ? plural(failed.length, "failure") : p.ring ? `${p.ring.passed}/${p.ring.of} passed`
+      : running ? `${running} running` : passed ? `${passed} passed` : "Waiting";
     return { bad, text: `${progress} · ${elapsed(p)}` };
   });
   return { key, name, pieces: blocks.flat(), blocks, batches };
@@ -279,7 +285,7 @@ export function stretches(data, pieces) {
       note: stuck ? "nothing can land" : held.length ? `${held.length} held` : runs[0]?.note || "next to be checked" },
     { key: "aside", name: "Set aside", pieces: aside, blocks: [ledBy(aside)], side: true, bad: true, note: aside.length && aside.every(p => p.tries) ? "others go first" : "finding the cause" },
     batchBand("ahead", "Checking ahead", active.filter(p => p.ahead > 0)),
-    batchBand("parallel", "Checking in parallel", active.filter(p => beside(p) && !p.ahead)),
+    batchBand("recovery", "Finding the cause", active.filter(p => beside(p) && !p.ahead)),
     { key: "checking", name: "Landing", elapsed: checking.length ? elapsed(checking[0]) : "", pieces: checking, blocks: [ledBy(checking)], bad: broke.length > 0,
       note: stuck ? "stopped" : broke.length ? `${list(broke)} failed` : left != null ? `lands in ${about(left)}` : checking[0]?.ring ? `${checking[0].ring.passed}/${checking[0].ring.of} passed` : checking.length ? "lands if it passes" : "" },
   ];
