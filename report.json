@@ -1,1 +1,1 @@
-[{"n":15775,"time":"2026-12-26T02:05:42.059Z","kind":"noted","changes":{"live/soak":[{"at":["updated"],"to":"2026-12-26T02:05:42.057448854Z"}]}}]
+[{"n":15776,"time":"2026-12-26T02:06:34.731Z","kind":"check-passed","branch":"feat/shadow-evidence","commit":"4dd91c2c1cd7bccae4521cc33ddb681986481f55","title":"Measure predicted evidence keys against actual landing inputs without running checks","stage":"fast","check":"test-4","seconds":173.730747253,"among":1,"run":"8c4a9d87df93"}]
