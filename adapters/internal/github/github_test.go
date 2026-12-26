@@ -42,6 +42,8 @@ func TestFindingTheRepository(t *testing.T) {
 		"git@github.com:o/r.git":               "https://api.github.com/repos/o/r",
 		"ssh://git@ssh.github.com:443/o/r.git": "https://api.github.com/repos/o/r",
 		"https://github.example.com/o/r.git":   "https://github.example.com/api/v3/repos/o/r",
+		"octo@octo.ghe.com:o/r.git":            "https://api.octo.ghe.com/repos/o/r",
+		"git@GitHub.example.com:o/r.git":       "https://github.example.com/api/v3/repos/o/r",
 		"/srv/git/r.git":                       "",
 		"https://gitlab.example.com/a/b/c.git": "",
 	} {

@@ -1752,8 +1752,27 @@ access to it:
    `TRIB_ADAPTER_GITHUB_SIGN_IN_KEY`. In the image, also set `TRIB_PEOPLE` to `github`, which
    adds `-people github`. Otherwise `trib-people-github` has to be on the `PATH`.
 
-It works for repositories on github.com, and not yet for the pages of `trib host`. For another
-tool, [write an adapter](ADAPTERS.md#people).
+For a repository that isn't on github.com, [name your GitHub](#github-enterprise) too. Signing in
+doesn't work yet for the pages of `trib host`. For another tool, [write an adapter](ADAPTERS.md#people).
+
+### GitHub Enterprise
+
+trib also works with GitHub Enterprise Server and with GitHub Enterprise Cloud on ghe.com. It has
+been tested with made-up answers, and not with a real one yet.
+
+- **Pull requests and stacks** need no setting. The adapters go by the address of the repository's
+  remote. If that has another name for the server, set `GH_REPO` to `HOST/OWNER/REPO`. The token has
+  to be from your GitHub.
+- **Signing in, and connecting an account to `trib host`,** need `TRIB_ADAPTER_GITHUB_HOST` with only
+  the host, such as `github.example.com` or `octocorp.ghe.com`. An account that is connected already
+  stays where it is. In the addresses for creating an app, put your host in place of `github.com`.
+- **The image** only knows the SSH key of github.com's server. For a clone over SSH from another one, set
+  `TRIB_KNOWN_HOSTS` to its line for `known_hosts`, which your administrator can give you. If
+  its certificate is from an authority of your own, build an image from this one that trusts it.
+
+An internal repository counts as private, so everyone who can read it can look at the page. trib has
+to reach your GitHub over https at the usual port. If your GitHub can't reach trib, it finds out what
+is new by asking.
 
 ### Listening instead of asking
 
@@ -2076,7 +2095,8 @@ and workflows, because landing does that, and read pull requests and comments. I
 
 Without that, a host reaches public repositories, and with `TRIB_DEPLOY_KEY` whatever that key opens.
 GitHub takes a deploy key for one repository only. Outside the image, start it with
-`trib host -connect github`, with `trib-connect-github` on the `PATH`.
+`trib host -connect github`, with `trib-connect-github` on the `PATH`. For a GitHub of your own, see
+[GitHub Enterprise](#github-enterprise).
 
 ## Running checks on other machines
 

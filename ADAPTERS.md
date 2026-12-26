@@ -236,6 +236,7 @@ looking by itself.
 **With GitHub:**
 
 - Install it with `go install github.com/jonnii/trib/adapters/trib-forge-github@latest`.
+- It goes by the address of the remote, so it also asks a [GitHub Enterprise](README.md#github-enterprise).
 - To hear from GitHub at once, [add a webhook](https://jonnii.github.io/trib/monitoring/#watching-from-a-server).
 - It needs `TRIB_ADAPTER_GITHUB_TOKEN`: a fine-grained token for the repository, with
   read-only access to pull requests. It never writes.
