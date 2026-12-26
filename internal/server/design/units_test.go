@@ -39,16 +39,21 @@ func TestPageUnits(t *testing.T) {
 		mux.ServeHTTP(w, r)
 	}))
 	t.Cleanup(srv.Close)
+	stuck := false // the others would wait just as long, for the same reason
 	for _, file := range files {
 		name := filepath.Base(file)
 		t.Run(name, func(t *testing.T) {
 			faults, err := browser.faults(srv.URL+"/units/units.html?file="+name, 800, 600)
 			if err != nil {
+				stuck = true
 				t.Fatal(err)
 			}
 			for _, f := range faults {
 				t.Error(f)
 			}
 		})
+		if stuck {
+			t.Fatal("left out the rest, because this one can’t be opened")
+		}
 	}
 }

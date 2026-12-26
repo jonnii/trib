@@ -3,11 +3,13 @@ package design
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 	"testing"
 	"time"
 )
@@ -18,12 +20,17 @@ type browser struct {
 	in   *os.File
 	out  *bufio.Reader
 	last int
+	// trouble is what went wrong in the tab with the page that is open now.
+	trouble []string
 	// limit ends a browser that hangs.
 	limit *time.Timer
 }
 
 // patience is how long one page may take.
 const patience = time.Minute
+
+// grace is how long it may still take once a script in it failed.
+const grace = 3 * time.Second
 
 func open(t *testing.T, path string) *browser {
 	t.Helper()
@@ -84,6 +91,7 @@ func (b *browser) call(tab, method string, params map[string]any, result any) er
 			return fmt.Errorf("%s: the browser is gone: %w", method, err)
 		}
 		var reply struct {
+			event
 			ID     int             `json:"id"`
 			Result json.RawMessage `json:"result"`
 			Error  *struct {
@@ -94,7 +102,10 @@ func (b *browser) call(tab, method string, params map[string]any, result any) er
 			return err
 		}
 		switch {
-		case reply.ID != b.last: // something that happened, which nobody waits for
+		case reply.ID != b.last: // something that happened
+			if what := reply.trouble(); what != "" {
+				b.trouble = append(b.trouble, what)
+			}
 			continue
 		case reply.Error != nil:
 			return fmt.Errorf("%s: %s", method, reply.Error.Message)
@@ -105,9 +116,42 @@ func (b *browser) call(tab, method string, params map[string]any, result any) er
 	}
 }
 
+// event is something that happened in a tab, without anybody asking for it.
+type event struct {
+	Method string `json:"method"`
+	Params struct {
+		Exception struct {
+			Text      string `json:"text"`
+			URL       string `json:"url"`
+			Line      int    `json:"lineNumber"`
+			Exception struct {
+				Description string `json:"description"`
+			} `json:"exception"`
+		} `json:"exceptionDetails"`
+		Entry struct {
+			Source string `json:"source"`
+			Level  string `json:"level"`
+			Text   string `json:"text"`
+			URL    string `json:"url"`
+		} `json:"entry"`
+	} `json:"params"`
+}
+
+// trouble says what is wrong if a script failed or isn't there, and nothing for other events.
+func (e event) trouble() string {
+	switch x, l := e.Params.Exception, e.Params.Entry; {
+	case e.Method == "Runtime.exceptionThrown":
+		return fmt.Sprintf("%s:%d: %s", x.URL, x.Line+1, cmp.Or(x.Exception.Description, x.Text))
+	case e.Method == "Log.entryAdded" && l.Source == "network" && l.Level == "error" && strings.HasSuffix(l.URL, ".js"):
+		return l.URL + ": " + l.Text
+	}
+	return ""
+}
+
 // faults opens a page in a new tab of this size and returns what it says about itself.
 func (b *browser) faults(url string, width, height int) ([]string, error) {
 	b.limit.Reset(patience)
+	b.trouble = nil
 	var target struct {
 		ID string `json:"targetId"`
 	}
@@ -124,12 +168,18 @@ func (b *browser) faults(url string, width, height int) ([]string, error) {
 	if err := b.call(tab.ID, "Emulation.setDeviceMetricsOverride", map[string]any{"width": width, "height": height, "deviceScaleFactor": 1, "mobile": false}, nil); err != nil {
 		return nil, err
 	}
+	for _, news := range []string{"Runtime.enable", "Log.enable"} {
+		if err := b.call(tab.ID, news, nil, nil); err != nil {
+			return nil, err
+		}
+	}
 	if err := b.call(tab.ID, "Page.navigate", map[string]any{"url": url}, nil); err != nil {
 		return nil, err
 	}
 	// Asked again and again, because a question that waits in the tab is lost when the page
 	// takes the place of the blank one.
-	for end := time.Now().Add(patience / 2); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+	end, waiting := time.Now().Add(patience/2), false
+	for ; time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
 		var said struct {
 			Result struct {
 				Value *[]string `json:"value"`
@@ -142,6 +192,11 @@ func (b *browser) faults(url string, width, height int) ([]string, error) {
 		if said.Result.Value != nil {
 			return *said.Result.Value, nil
 		}
+		// A page whose script can't load never says anything. One that is only broken in part
+		// still lists what it found, so it gets a moment for that.
+		if soon := time.Now().Add(grace); len(b.trouble) > 0 && soon.Before(end) && !waiting {
+			end, waiting = soon, true
+		}
 	}
-	return nil, errors.New("the page didn’t get to measuring itself")
+	return nil, errors.New(strings.Join(append([]string{"the page didn’t get to measuring itself"}, b.trouble...), "\n"))
 }
