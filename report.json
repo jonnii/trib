@@ -1,1 +1,1 @@
-[{"n":16641,"time":"2026-12-26T11:45:51.586Z","kind":"noted","changes":{"live/soak":[{"at":["updated"],"to":"2026-12-26T11:45:51.58647646Z"}]}}]
+[{"n":16642,"time":"2026-12-26T11:46:13.981Z","kind":"check-passed","branch":"claude/project-thread-c1zfq6","commit":"d941eeedda50d9a321eac477139ff8716f5307ab","title":"Line up promotions with their commit","stage":"fast","check":"test-packages","seconds":95.494569976,"among":1,"run":"4dae0d9555bb"}]
