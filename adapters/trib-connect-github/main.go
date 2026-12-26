@@ -27,8 +27,8 @@ import (
 )
 
 func main() {
-	a := app{api: "https://api.github.com"}
-	adapter.Connector{Connect: connect, Connected: a.connected, Repositories: a.repositories, Access: a.access, Which: which}.Main()
+	a := app{github.Host, github.At}
+	adapter.Connector{Connect: a.connect, Connected: a.connected, Repositories: a.repositories, Access: a.access, Which: which}.Main()
 }
 
 // kept is what this needs to remember about the app.
@@ -36,6 +36,9 @@ type kept struct {
 	ID     int64  `json:"id"`
 	Key    string `json:"key"` // its private key, as PEM
 	Secret string `json:"secret"`
+	// Host is where the app is. It is empty for github.com, and stays the same for an app if the
+	// setting changes, so that its key never goes to another server.
+	Host string `json:"host,omitempty"`
 }
 
 // permissions are what trib does on GitHub: it moves tags, lands work, and looks at pull
@@ -45,13 +48,17 @@ var permissions = map[string]string{"contents": "write", "workflows": "write", "
 
 var ownerName = regexp.MustCompile(`^[A-Za-z0-9](-?[A-Za-z0-9])*$`)
 
-func connect(_ context.Context, q adapter.ConnectRequest) (a adapter.ConnectAnswer, err error) {
+func (a app) connect(_ context.Context, q adapter.ConnectRequest) (answer adapter.ConnectAnswer, err error) {
+	site, err := a.site()
+	if err != nil {
+		return answer, err
+	}
 	home, err := url.Parse(q.Home)
 	if err != nil {
-		return a, err
+		return answer, err
 	}
 	manifest := map[string]any{
-		// Names of apps are unique on all of GitHub, and people can still change this one.
+		// Names of apps are unique on all of a GitHub, and people can still change this one.
 		"name":                "trib " + strings.ToLower(rand.Text()[:6]),
 		"url":                 q.Home,
 		"redirect_url":        q.Back,
@@ -66,14 +73,14 @@ func connect(_ context.Context, q adapter.ConnectRequest) (a adapter.ConnectAnsw
 	}
 	data, err := json.Marshal(manifest)
 	if err != nil {
-		return a, err
+		return answer, err
 	}
-	at := "https://github.com/settings/apps/new"
+	at := site.Web + "/settings/apps/new"
 	if q.Owner != "" {
 		if !ownerName.MatchString(q.Owner) {
-			return a, fmt.Errorf("%q isn't the name of an organization", q.Owner)
+			return answer, fmt.Errorf("%q isn't the name of an organization", q.Owner)
 		}
-		at = "https://github.com/organizations/" + q.Owner + "/settings/apps/new"
+		at = site.Web + "/organizations/" + q.Owner + "/settings/apps/new"
 	}
 	return adapter.ConnectAnswer{Tool: "GitHub", Action: at + "?state=" + url.QueryEscape(q.State), Fields: map[string]string{"manifest": string(data)}}, nil
 }
@@ -84,14 +91,22 @@ func local(host string) bool {
 }
 
 // app asks GitHub's API.
-type app struct{ api string }
+type app struct {
+	site func() (github.Site, error) // where new apps are made
+	at   func(host string) github.Site
+}
 
-func (a app) at(token string) github.Repo { return github.Repo{API: a.api, Token: token} }
+// host is where an app is that trib already has.
+func (k kept) host() string { return cmp.Or(k.Host, github.Com) }
 
 func (a app) connected(ctx context.Context, q adapter.ConnectedRequest) (answer adapter.ConnectedAnswer, err error) {
 	code := q.Query["code"]
 	if code == "" {
 		return answer, errors.New("GitHub sent no code, so try again")
+	}
+	site, err := a.site()
+	if err != nil {
+		return answer, err
 	}
 	var made struct {
 		ID      int64
@@ -101,10 +116,13 @@ func (a app) connected(ctx context.Context, q adapter.ConnectedRequest) (answer 
 		HTMLURL string `json:"html_url"`
 		Owner   struct{ Login string }
 	}
-	if err := a.at("").Send(ctx, http.MethodPost, "/app-manifests/"+url.PathEscape(code)+"/conversions", nil, &made); err != nil {
+	if err := (github.Repo{API: site.API}).Send(ctx, http.MethodPost, "/app-manifests/"+url.PathEscape(code)+"/conversions", nil, &made); err != nil {
 		return answer, fmt.Errorf("GitHub didn't make the app: %w", err)
 	}
-	k := kept{made.ID, made.PEM, made.Secret}
+	k := kept{ID: made.ID, Key: made.PEM, Secret: made.Secret}
+	if site.Host != github.Com {
+		k.Host = site.Host
+	}
 	if _, err := k.signed(time.Now()); err != nil {
 		return answer, err
 	}
@@ -122,7 +140,7 @@ func (a app) open(data json.RawMessage) (k kept, as github.Repo, err error) {
 		return k, as, errors.New("what trib kept about the app can't be read")
 	}
 	token, err := k.signed(time.Now())
-	return k, a.at(token), err
+	return k, github.Repo{API: a.at(k.host()).API, Token: token}, err
 }
 
 type installation struct {
@@ -153,7 +171,7 @@ func (a app) repositories(ctx context.Context, q adapter.RepositoriesRequest) (a
 		if err := as.Send(ctx, http.MethodPost, fmt.Sprintf("/app/installations/%d/access_tokens", p.ID), map[string]any{"permissions": map[string]string{"metadata": "read"}}, &to); err != nil {
 			return answer, err
 		}
-		repos, err := a.at(to.Token).InstallationRepositories(ctx)
+		repos, err := (github.Repo{API: as.API, Token: to.Token}).InstallationRepositories(ctx)
 		if err != nil {
 			return answer, err
 		}
@@ -174,8 +192,8 @@ func (a app) access(ctx context.Context, q adapter.AccessRequest) (answer adapte
 		return answer, err
 	}
 	u, err := url.Parse(q.URL)
-	if err != nil || u.Scheme != "https" || u.Hostname() != "github.com" {
-		return answer, fmt.Errorf("%s isn't on github.com", q.URL)
+	if err != nil || u.Scheme != "https" || !strings.EqualFold(u.Host, k.host()) {
+		return answer, fmt.Errorf("%s isn't on %s", q.URL, k.host())
 	}
 	owner, name, ok := strings.Cut(strings.TrimSuffix(strings.Trim(u.Path, "/"), ".git"), "/")
 	if !ok || strings.Contains(name, "/") {

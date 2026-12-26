@@ -13,6 +13,8 @@ esac
 key() {
 	mkdir -p -m 700 ~/.ssh
 	(umask 077 && printf '%s\n' "$TRIB_DEPLOY_KEY" >~/.ssh/id_ed25519)
+	# The image only knows the key of github.com's server.
+	[ -z "${TRIB_KNOWN_HOSTS:-}" ] || printf '%s\n' "$TRIB_KNOWN_HOSTS" >~/.ssh/known_hosts
 }
 if [ "$1" = host ]; then
 	shift
@@ -20,6 +22,7 @@ if [ "$1" = host ]; then
 	exec env -i PATH="$PATH" HOME="$HOME" TRIB_PASSWORD="$TRIB_PASSWORD" TRIB_PROJECTS="${TRIB_PROJECTS:-}" \
 		TRIB_VERSION="${TRIB_VERSION:-${RAILWAY_GIT_COMMIT_SHA:-}}" \
 		TRIB_ADAPTER_GITHUB_TOKEN="${TRIB_ADAPTER_GITHUB_TOKEN:-}" \
+		TRIB_ADAPTER_GITHUB_HOST="${TRIB_ADAPTER_GITHUB_HOST:-}" \
 		trib host -connect github -dir "${TRIB_HOST_DIR:-/data}" -addr "0.0.0.0:${PORT:-8080}" "$@"
 fi
 # A restarted container still has its old clone.
@@ -56,6 +59,7 @@ work)
 	exec env -i TRIB_LOG_FORMAT="${TRIB_LOG_FORMAT:-json}" PATH="$PATH" HOME="$HOME" TRIB_WORK_PASSWORD="${TRIB_WORK_PASSWORD:-}" "$@" ;;
 serve) exec env -i TRIB_METRICS_TOKEN="${TRIB_METRICS_TOKEN:-}" PATH="$PATH" HOME="$HOME" TRIB_PASSWORD="$TRIB_PASSWORD" \
 	TRIB_ADAPTER_GITHUB_WEBHOOK_SECRET="${TRIB_ADAPTER_GITHUB_WEBHOOK_SECRET:-}" \
+	TRIB_ADAPTER_GITHUB_HOST="${TRIB_ADAPTER_GITHUB_HOST:-}" \
 	TRIB_ADAPTER_GITHUB_SIGN_IN_ID="${TRIB_ADAPTER_GITHUB_SIGN_IN_ID:-}" \
 	TRIB_ADAPTER_GITHUB_SIGN_IN_SECRET="${TRIB_ADAPTER_GITHUB_SIGN_IN_SECRET:-}" \
 	TRIB_ADAPTER_GITHUB_SIGN_IN_KEY="${TRIB_ADAPTER_GITHUB_SIGN_IN_KEY:-}" \

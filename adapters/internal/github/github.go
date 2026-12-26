@@ -113,11 +113,7 @@ func apiURL(repo string) (string, error) {
 	if len(parts) != 3 || slices.Contains(parts, "") {
 		return "", fmt.Errorf("%q isn't a repository, as [HOST/]OWNER/REPO", repo)
 	}
-	base := "https://" + parts[0] + "/api/v3"
-	if parts[0] == "github.com" || parts[0] == "ssh.github.com" {
-		base = "https://api.github.com"
-	}
-	return base + "/repos/" + url.PathEscape(parts[1]) + "/" + url.PathEscape(parts[2]), nil
+	return At(parts[0]).API + "/repos/" + url.PathEscape(parts[1]) + "/" + url.PathEscape(parts[2]), nil
 }
 
 // Of returns the pull requests from a branch of the repository itself. A fork can have a
@@ -190,9 +186,9 @@ func OpenAs(ctx context.Context, remote string) (Repo, error) {
 	r, err := Open(ctx, remote)
 	if err == nil && r.Token == "" {
 		u, _ := url.Parse(r.API)
-		host := u.Hostname()
-		if host == "api.github.com" {
-			host = "github.com"
+		host := strings.TrimPrefix(u.Hostname(), "api.")
+		if strings.HasPrefix(u.Path, "/api/v3/") { // a server of its own can have any name
+			host = u.Hostname()
 		}
 		out, _ := exec.CommandContext(ctx, "gh", "auth", "token", "--hostname", host).Output()
 		if r.Token = strings.TrimSpace(string(out)); r.Token == "" {

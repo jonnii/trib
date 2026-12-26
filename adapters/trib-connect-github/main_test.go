@@ -21,19 +21,24 @@ import (
 	"time"
 
 	"github.com/jonnii/trib/adapter"
+	"github.com/jonnii/trib/adapters/internal/github"
 )
 
 func TestConnect(t *testing.T) {
 	for _, tt := range []struct {
 		home, owner, action string
 		hook                bool
+		host                string
 	}{
-		{"https://trib.example.com", "", "https://github.com/settings/apps/new?state=s+1", true},
-		{"https://trib.example.com", "a-team", "https://github.com/organizations/a-team/settings/apps/new?state=s+1", true},
-		{"http://127.0.0.1:7337", "", "https://github.com/settings/apps/new?state=s+1", false},
-		{"https://homelab:7337", "", "https://github.com/settings/apps/new?state=s+1", false},
+		{"https://trib.example.com", "", "https://github.example.com/settings/apps/new?state=s+1", true, "github.example.com"},
+		{"https://trib.example.com", "a-team", "https://octo.ghe.com/organizations/a-team/settings/apps/new?state=s+1", true, "octo.ghe.com"},
+		{"https://trib.example.com", "", "https://github.com/settings/apps/new?state=s+1", true, ""},
+		{"https://trib.example.com", "a-team", "https://github.com/organizations/a-team/settings/apps/new?state=s+1", true, ""},
+		{"http://127.0.0.1:7337", "", "https://github.com/settings/apps/new?state=s+1", false, ""},
+		{"https://homelab:7337", "", "https://github.com/settings/apps/new?state=s+1", false, ""},
 	} {
-		a, err := connect(context.Background(), adapter.ConnectRequest{Home: tt.home, Owner: tt.owner, Back: tt.home + "/connected", Hook: tt.home + "/hooks/x", State: "s 1"})
+		t.Setenv(github.HostVariable, tt.host)
+		a, err := (app{github.Host, github.At}).connect(context.Background(), adapter.ConnectRequest{Home: tt.home, Owner: tt.owner, Back: tt.home + "/connected", Hook: tt.home + "/hooks/x", State: "s 1"})
 		if err != nil || a.Action != tt.action {
 			t.Errorf("%s: %s, %v", tt.home, a.Action, err)
 		}
@@ -50,12 +55,20 @@ func TestConnect(t *testing.T) {
 			t.Errorf("%s: %s", tt.home, a.Fields["manifest"])
 		}
 	}
-	if _, err := connect(context.Background(), adapter.ConnectRequest{Owner: "a/../b"}); err == nil {
+	if _, err := (app{github.Host, github.At}).connect(context.Background(), adapter.ConnectRequest{Owner: "a/../b"}); err == nil {
 		t.Error("an organization can have any name")
 	}
 }
 
 func TestTheAppsLogin(t *testing.T) {
+	for _, host := range []string{"github.com", "github.example.com"} {
+		t.Run(host, func(t *testing.T) { testTheAppsLogin(t, host) })
+	}
+}
+
+func testTheAppsLogin(t *testing.T, host string) {
+	// on puts something that GitHub says on this host.
+	on := func(s string) string { return strings.ReplaceAll(s, "github.com", host) }
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
@@ -81,7 +94,7 @@ func TestTheAppsLogin(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /app-manifests/abc/conversions", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusCreated)
-		json.NewEncoder(w).Encode(map[string]any{"id": 7, "name": "trib x", "pem": text, "webhook_secret": "a secret", "html_url": "https://github.com/apps/trib-x", "owner": map[string]string{"login": "ann"}})
+		json.NewEncoder(w).Encode(map[string]any{"id": 7, "name": "trib x", "pem": text, "webhook_secret": "a secret", "html_url": on("https://github.com/apps/trib-x"), "owner": map[string]string{"login": "ann"}})
 	})
 	app7 := func(h http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -108,25 +121,34 @@ func TestTheAppsLogin(t *testing.T) {
 			http.Error(w, "{}", http.StatusUnauthorized)
 			return
 		}
-		fmt.Fprint(w, `{"repositories": [{"full_name": "ann/project", "clone_url": "https://github.com/ann/project.git"}, {"full_name": "ann/old", "clone_url": "https://github.com/ann/old.git", "archived": true}]}`)
+		fmt.Fprint(w, on(`{"repositories": [{"full_name": "ann/project", "clone_url": "https://github.com/ann/project.git"}, {"full_name": "ann/old", "clone_url": "https://github.com/ann/old.git", "archived": true}]}`))
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
-	a, ctx := app{srv.URL}, context.Background()
+	ctx := context.Background()
+	at := func(name string) github.Site {
+		if name != host {
+			t.Errorf("the app's key goes to %s", name)
+		}
+		return github.Site{Host: name, Web: "https://" + name, API: srv.URL}
+	}
+	a := app{func() (github.Site, error) { return at(host), nil }, at}
 
 	made, err := a.connected(ctx, adapter.ConnectedRequest{Query: map[string]string{"code": "abc"}})
-	if err != nil || made.Name != "ann" || made.Manage != "https://github.com/apps/trib-x/installations/new" {
+	if err != nil || made.Name != "ann" || made.Manage != on("https://github.com/apps/trib-x/installations/new") {
 		t.Fatal(made, err)
 	}
+	// The setting is only for new apps.
+	a.site = func() (github.Site, error) { return github.At("other.example.com"), nil }
 	some, err := a.repositories(ctx, adapter.RepositoriesRequest{Kept: made.Kept})
 	if err != nil || len(some.Repositories) != 1 || some.Repositories[0].Name != "ann/project" {
 		t.Error(some, err)
 	}
-	login, err := a.access(ctx, adapter.AccessRequest{Kept: made.Kept, URL: "https://github.com/ann/project.git"})
+	login, err := a.access(ctx, adapter.AccessRequest{Kept: made.Kept, URL: on("https://github.com/ann/project.git")})
 	if err != nil || login.Password != "ghs_x" || login.Env["TRIB_ADAPTER_GITHUB_WEBHOOK_SECRET"] != "a secret" || !strings.Contains(asked, `"repositories":["project"]`) {
 		t.Error(login, err, asked)
 	}
-	for _, url := range []string{"https://github.com/ann/other.git", "https://example.com/ann/project.git", "git@github.com:ann/project.git"} {
+	for _, url := range []string{on("https://github.com/ann/other.git"), "https://example.com/ann/project.git", on("git@github.com:ann/project.git"), on("https://github.com:8443/ann/project.git")} {
 		if _, err := a.access(ctx, adapter.AccessRequest{Kept: made.Kept, URL: url}); err == nil {
 			t.Errorf("it gets into %s", url)
 		}
