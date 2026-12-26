@@ -258,13 +258,22 @@ func (t *Trib) publishRequest(ctx context.Context, target string, m marker, trai
 	ref := protocol.RequestPrefix(target) + m.name
 	branch := protocol.RequestBranchPrefix(target) + m.name
 	var failures []error
-	for _, place := range []struct {
+	type place struct {
 		local  string
 		remote git.Ref
-	}{
-		{ref, git.Ref(ref)},
-		{protocol.Branches + branch, git.Branch(branch)},
-	} {
+		notice string // what the notice becomes, which is nothing if it goes
+	}
+	places := []place{{ref, git.Ref(ref), ""}, {protocol.Branches + branch, git.Branch(branch), ""}}
+	if a := m.notice; a != nil && strings.HasPrefix(a.ref, "refs/heads/") {
+		// Where only branches can be pushed, they often can't be deleted either. A drop
+		// hides the notice too.
+		dropped, err := t.repo.emptyCommit(ctx, m.head, fmt.Sprintf("%s\n\n%s: %s\n", title, dropTrailer, m.branch))
+		if err != nil {
+			return err
+		}
+		places = append(places, place{protocol.Branches + branch, git.Branch(branch), dropped})
+	}
+	for _, place := range places {
 		old, err := t.repo.ref(place.local)
 		if err != nil {
 			return err
@@ -279,7 +288,7 @@ func (t *Trib) publishRequest(ctx context.Context, target string, m marker, trai
 		}
 		tx = append(tx, git.RefUpdate{Ref: place.remote, Old: old, New: id})
 		if a := m.notice; a != nil {
-			tx = append(tx, git.RefUpdate{Ref: git.Ref(a.ref), Old: a.id})
+			tx = append(tx, git.RefUpdate{Ref: git.Ref(a.ref), Old: a.id, New: place.notice})
 		}
 		err = t.repo.commands().Push(ctx, remoteName, tx)
 		if err == nil || ctx.Err() != nil || strings.Contains(err.Error(), "stale info") {
