@@ -57,28 +57,45 @@ func (p *pageAsks) request(ctx context.Context, method, path string) (*http.Requ
 	return req, err
 }
 
-func (p *pageAsks) stageAsks(ctx context.Context) ([]StageAsk, error) {
-	req, err := p.request(ctx, http.MethodGet, AskedPath)
-	if err != nil {
+func (p *pageAsks) stageAsks(ctx context.Context) (asks []StageAsk, err error) {
+	_, err = p.get(ctx, AskedPath, &asks)
+	return asks, err
+}
+
+// muteAsks returns nothing if the page is older than that.
+func (p *pageAsks) muteAsks(ctx context.Context) (asks []MuteAsk, err error) {
+	if code, err := p.get(ctx, AskedMutesPath, &asks); err != nil && code != http.StatusNotFound {
 		return nil, err
-	}
-	res, err := pageClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("asking the page: %w", err)
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("asking the page: it answered %s", res.Status)
-	}
-	var asks []StageAsk
-	if err := json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&asks); err != nil {
-		return nil, fmt.Errorf("asking the page: %w", err)
 	}
 	return asks, nil
 }
 
-// AskedPath is where the page has what people decided there.
-const AskedPath = "/asked.json"
+// get reads what the page has at a path. It also returns the status code, if there was one.
+func (p *pageAsks) get(ctx context.Context, path string, into any) (code int, err error) {
+	req, err := p.request(ctx, http.MethodGet, path)
+	if err != nil {
+		return 0, err
+	}
+	res, err := pageClient.Do(req)
+	if err != nil {
+		return 0, fmt.Errorf("asking the page: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return res.StatusCode, fmt.Errorf("asking the page: it answered %s", res.Status)
+	}
+	if err := json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(into); err != nil {
+		return res.StatusCode, fmt.Errorf("asking the page: %w", err)
+	}
+	return res.StatusCode, nil
+}
+
+// AskedPath is where the page has what people decided there, and AskedMutesPath the same about
+// tests.
+const (
+	AskedPath      = "/asked.json"
+	AskedMutesPath = "/asked-mutes.json"
+)
 
 // PasswordVariable is the environment variable holding the page's password. It isn't
 // a flag, because every user of a machine can see its processes' flags.

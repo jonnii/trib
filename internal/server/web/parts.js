@@ -206,14 +206,21 @@ export function times(data) {
 }
 
 // put replaces what is in a place, if that changed. It opens what the view says is open,
-// and keeps the keyboard where it was.
+// and keeps the keyboard where it was, and what somebody typed.
 export function put(place, nodes) {
   const fresh = place.cloneNode(false);
   fresh.append(...nodes.filter(Boolean));
   for (const d of fresh.querySelectorAll("details")) d.open = view.open.has(d.dataset.key);
   if (fresh.isEqualNode(place)) return;
   const key = place.contains(document.activeElement) ? document.activeElement.closest("[data-key]")?.dataset.key : null;
+  const typed = [...place.querySelectorAll("input[data-key]")].map(n => [n.dataset.key, n.value, n.selectionStart, n.selectionEnd]);
   place.replaceChildren(...fresh.childNodes);
+  for (const n of place.querySelectorAll("input[data-key]")) {
+    const [, value, from, to] = typed.find(([was]) => was === n.dataset.key) ?? [];
+    if (value === undefined) continue;
+    n.value = value;
+    n.setSelectionRange(from, to);
+  }
   if (key == null) return;
   const again = [...place.querySelectorAll("[data-key]")].find(n => n.dataset.key === key);
   (again?.matches("details") ? again.firstElementChild : again)?.focus({ preventScroll: true });

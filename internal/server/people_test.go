@@ -233,6 +233,12 @@ func TestLosingAccess(t *testing.T) {
 	f.public, f.can = false, adapter.CanRead
 	want("may only read, which trib finds out when they promote", 200, 403)
 	want("may only read", 200, 403)
+	if w := b.do("POST", "/mute"); w.Code != 403 {
+		t.Errorf("muting without the right to push gives %d", w.Code)
+	}
+	if w := b.do("GET", "/asked-mutes.json"); w.Code != 401 {
+		t.Errorf("asking what trib watch asks gives %d", w.Code)
+	}
 
 	f.down = true
 	want("the tool is down", 200, 503)

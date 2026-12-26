@@ -16,7 +16,7 @@ document.body.replaceChildren(...page.body.childNodes);
 document.documentElement.style.colorScheme = asked.get("theme") ?? "";
 
 const data = (states[asked.get("state")] ?? states.busy)();
-const answers = { "status.json": data, "events.json": { events: [...events.single, ...events.steps, ...events.runs].toSorted((a, b) => b.n - a.n), more: true }, "manifest.json": manifest(data), "releases.json": released(data), "diff.txt": diff, "history.json": landedBefore(), "tests.json": tested(), "away.json": missed() };
+const answers = { "status.json": data, "events.json": { events: [...events.single, ...events.steps, ...events.runs].toSorted((a, b) => b.n - a.n), more: true }, "manifest.json": manifest(data), "releases.json": released(data), "diff.txt": diff, "history.json": landedBefore(), "tests.json": tested(), "away.json": missed(), mute: "taken" };
 // With away, somebody looks who wasn't here for three hours.
 localStorage.setItem(`seen ${new URL("../", location).pathname}`, JSON.stringify(asked.has("away") ? { last: Date.now() - 3 * 3600e3 } : null));
 globalThis.fetch = async path => {

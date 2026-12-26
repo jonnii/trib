@@ -327,12 +327,12 @@ func visitorOf(r *http.Request) visitor {
 
 // forTribWatch says whether only trib watch, which has the password, may do something. Asking
 // for what people decided makes the page think that somebody will do it. All that people can
-// change here is what runs in an environment.
+// change here is what runs in an environment, and which tests are muted.
 func forTribWatch(r *http.Request) bool {
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
-		return r.URL.Path == engine.AskedPath || r.URL.Path == engine.WatchPath
+		return r.URL.Path == engine.AskedPath || r.URL.Path == engine.AskedMutesPath || r.URL.Path == engine.WatchPath
 	}
-	return r.URL.Path != "/promote"
+	return r.URL.Path != "/promote" && r.URL.Path != mutePath
 }
 
 // let passes a request on to next if whoever sent it may do that.
@@ -349,7 +349,7 @@ func (p *people) let(w http.ResponseWriter, r *http.Request, password string, ne
 		case can == mayNothing:
 			refused = noAccess(s.Who)
 		case promoting && can < mayPromote:
-			http.Error(w, s.Who.Name+" can look at this, but only people who can push to the repository can promote", http.StatusForbidden)
+			http.Error(w, s.Who.Name+" can look at this, but only people who can push to the repository can change anything", http.StatusForbidden)
 			return
 		default:
 			ctx, stop := context.WithDeadline(context.WithValue(r.Context(), visitorKey{}, visitor{s.Who.Name, can, true}), s.Ends)

@@ -11,6 +11,10 @@ func TestPromoteOnThePage(t *testing.T) {
 	engine.CheckPromoteOnThePage(t, server.Handler)
 }
 
+func TestMuteOnThePage(t *testing.T) {
+	engine.CheckMutesThroughThePage(t, server.Handler)
+}
+
 func TestNewsThroughThePage(t *testing.T) {
 	engine.CheckNewsThroughThePage(t, server.Handler)
 }

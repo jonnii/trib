@@ -87,8 +87,8 @@ func TestPageNeedsThePassword(t *testing.T) {
 	for given, want := range map[string]int{"": 401, "wrong": 401, password + "x": 401, password: 200} {
 		for _, asks := range []string{
 			"GET /", "GET /promote/production", "GET /page.js", "GET /status.json", "GET /events.json", "GET /manifest.json", "GET /releases.json", "GET /diff.txt", "GET /metrics",
-			"GET /live", "GET " + engine.ChangesPath, "GET " + engine.WatchPath, "GET " + engine.AskedPath, "GET " + engine.OutputPath,
-			"POST " + engine.OutputPath, "POST " + engine.NewsPath, "POST /promote", "GET /hooks/forge", "GET /nothing",
+			"GET /live", "GET " + engine.ChangesPath, "GET " + engine.WatchPath, "GET " + engine.AskedPath, "GET " + engine.AskedMutesPath, "GET " + engine.OutputPath,
+			"POST " + engine.OutputPath, "POST " + engine.NewsPath, "POST /promote", "POST /mute", "GET /hooks/forge", "GET /nothing",
 		} {
 			method, path, _ := strings.Cut(asks, " ")
 			if want == 200 && path != "/" && path != "/promote/production" && path != "/page.js" && path != "/status.json" {

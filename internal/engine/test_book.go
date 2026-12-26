@@ -598,6 +598,12 @@ func (t TestRecord) news(c CheckTests) TestNews {
 	return n
 }
 
+// Mutes returns the tests whose failures don't count on a branch now, as of the last sync.
+func (t *Reader) Mutes(branch string) []Mute {
+	t.mutes.of(branch)
+	return t.mutes.now(t.repo)
+}
+
 // Tests says what is known about the tests of a branch, as of the last sync.
 func (t *Reader) Tests(branch string) (TestSummary, error) {
 	var book TestBook
