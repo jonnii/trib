@@ -187,10 +187,12 @@ func (c scene) busy() *Cause {
 	if places == 0 || free > 0 {
 		return nil
 	}
+	splitting := false
 	runs := map[string]bool{}
 	for _, q := range c.Queue.Requests {
 		if q.State == QueueStateChecking && q.Run != "" {
 			runs[q.Run] = true
+			splitting = splitting || (q.Among > 0 && q.Ahead == 0)
 		}
 	}
 	waiting, all, workers := w.Pool.Waiting[stage], 0, plural(len(w.Pool.Workers), "worker")
@@ -201,7 +203,9 @@ func (c scene) busy() *Cause {
 	often := "If this happens often, add a worker."
 	if len(runs) > 1 {
 		what = fmt.Sprintf("%d runs are being checked side by side, but %s only for %s at once. So %s.", len(runs), hasRoom(len(w.Pool.Workers)), plural(places, "check"), checksWait(all))
-		often = "If this happens often, add a worker, or have trib watch try fewer groups at once with -groups."
+		if splitting {
+			often = "If this happens often during failure isolation, lower -split-concurrency or add a worker."
+		}
 	}
 	do := often
 	if left := c.left(w.Pool, stage, waiting, places); left > 0 {
@@ -210,8 +214,7 @@ func (c scene) busy() *Cause {
 	return &Cause{Kind: CauseBusy, What: what, Do: do, Show: "checking"}
 }
 
-// turn is about work that passed in a run of its own. Only one run lands at a time, so it
-// waits for that and is then checked once more, together with what else passed.
+// turn reports a verified successor that is waiting for its parent.
 func (c scene) turn() *Cause {
 	if c.Queue == nil || len(c.Stages) == 0 {
 		return nil
@@ -222,7 +225,7 @@ func (c scene) turn() *Cause {
 		case q.State != QueueStateChecking || q.Run == "":
 		case q.Among == 0: // it isn't beside what lands, but in that
 			landing = q
-		case !slices.ContainsFunc(c.Stages[0].Checks, func(s CheckStatus) bool { return !c.through[q.Run][s.Name] }):
+		case q.Ahead > 0 && !slices.ContainsFunc(c.Stages[0].Checks, func(s CheckStatus) bool { return !c.through[q.Run][s.Name] }):
 			done++
 		}
 	}
@@ -233,10 +236,7 @@ func (c scene) turn() *Cause {
 	if done > 1 {
 		have = fmt.Sprintf("%d pieces of work have passed their checks and wait", done)
 	}
-	do := "Nothing to do now: what passed goes next, all together."
-	if c.busy() == nil { // or that says it
-		do += " If this happens often, have trib watch try fewer groups at once with -groups, so that the run that lands gets the workers."
-	}
+	do := "The next batch can use these results if the current batch lands as expected."
 	return &Cause{Kind: CauseTurn, What: fmt.Sprintf("%s for the run that is landing now, which has taken %s so far. Only one lands at a time.", have, inWords(c.Taken.Sub(landing.Since))),
 		Do: do, Show: "checking"}
 }

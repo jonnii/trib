@@ -137,10 +137,8 @@ var commands = []command{
       -land                              also land the work handed over by trib
                                          land, together if they pass together
       -batch 64                          cap requests per landing (0 for no cap)
-      -groups 8                          search for a failure in up to eight groups
-                                         at once; needs -land
-      -parallel                          also try independent groups before a failure
-                                         as in earlier versions; needs -groups > 1
+      -split-concurrency 8               investigate a failed batch in up to eight
+                                         parts at once (default 1, requires -land)
       -ahead-min 6                       minimum requests for the next batch
       -ahead                             try the next batch while one is still being
                                          checked, as if that had landed, on workers

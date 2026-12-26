@@ -11,34 +11,6 @@ import (
 	"github.com/jonnii/trib/internal/protocol"
 )
 
-func TestLikelyFiles(t *testing.T) {
-	for _, test := range []struct {
-		pattern, file string
-		want          bool
-	}{
-		{"web", "web/a/b.js", true}, {"web", "webs/a", false}, {"web/", "web/a", true},
-		{"**/*.go", "a.go", true}, {"**/*.go", "x/y/a.go", true}, {"*.go", "x/a.go", false},
-		{"api/**", "api/x/y", true}, {"go.mod", "go.mod", true}, {"go.mod", "goXmod", false}, {"a?c", "abc", true},
-	} {
-		if got := likely(test.pattern).MatchString(test.file); got != test.want {
-			t.Errorf("%q and %q: %v", test.pattern, test.file, got)
-		}
-	}
-}
-
-func TestSizeOfGroups(t *testing.T) {
-	g := &groups{lander: &lander{}}
-	if g.size() != DefaultBatch {
-		t.Errorf("%d at first", g.size())
-	}
-	for _, test := range []struct{ good, bad, want int }{{99, 1, 40}, {95, 5, 8}, {90, 10, 4}, {0, 10, 1}} {
-		g := &groups{lander: &lander{}}
-		if g.count(test.good, test.bad); g.size() != test.want {
-			t.Errorf("%+v: %d", test, g.size())
-		}
-	}
-}
-
 // grouping hands over a file on a branch each, and returns who puts them into groups.
 func grouping(t *testing.T, settings string, files ...string) (a, b *fixture, g *groups, waiting []Request) {
 	a, b = twoMachines(t)
@@ -77,44 +49,13 @@ func grouping(t *testing.T, settings string, files ...string) (a, b *fixture, g 
 	return a, b, g, waiting
 }
 
-func TestRelatedWorkSharesAGroup(t *testing.T) {
-	_, b, g, waiting := grouping(t, parts, "web/a", "x", "web/b", "api/a", "x", "y", "api/b")
-	g.parallel = true
-	head := b.git("rev-parse", "origin/main")
-	related, err := g.related(head, waiting)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got []string
-	for _, some := range related {
-		var names []string
-		for _, q := range some {
-			names = append(names, strings.TrimPrefix(q.Branch, "work-"))
-		}
-		got = append(got, strings.Join(names, ""))
-	}
-	if s := strings.Join(got, " "); s != "02 14 36 5" {
-		t.Fatalf("related: %s", s)
-	}
-	g.count(82, 10) // three at a time
-	if g.size() != 3 {
-		t.Fatal(g.size())
-	}
-	// The second x conflicts with the first, so the next one that fits takes its place.
-	// Both web and one x would fit, but not what is related to that.
-	m, left, err := g.fill(merging{lander: g.lander, head: head}, related)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(m.work) != 3 || m.work[0].Branch != "work-0" || m.work[1].Branch != "work-2" || m.work[2].Branch != "work-5" || len(left) != 2 {
-		t.Errorf("filled with %s, left %d", describe(m.work), len(left))
-	}
-	m, left, err = g.fill(merging{lander: g.lander, head: head}, left)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(m.work) != 3 || m.work[0].Branch != "work-1" || m.work[1].Branch != "work-3" || len(left) != 0 {
-		t.Errorf("then %s, left %d", describe(m.work), len(left))
+func TestFillSkipsConflictsInQueueOrder(t *testing.T) {
+	_, b, g, waiting := grouping(t, parts, "web/a", "x", "x", "api/a", "web/b")
+	g.batch.limit = 3
+	m, left, err := g.fill(merging{lander: g.lander, head: b.git("rev-parse", "origin/main")}, waiting)
+	if err != nil || !slices.Equal(batchIDs(m.work), batchIDs([]Request{waiting[0], waiting[1], waiting[3]})) ||
+		!slices.Equal(batchIDs(left), batchIDs([]Request{waiting[2], waiting[4]})) {
+		t.Fatalf("filled %v, left %v: %v", batchIDs(m.work), batchIDs(left), err)
 	}
 }
 
@@ -175,7 +116,6 @@ func TestWorkThatOnlyFailsTogetherLandsOneAfterAnother(t *testing.T) {
 	files[1], files[38] = "clash-a", "clash-b"
 	a, b, _, _ := grouping(t, plain, files...)
 	b.batchSize = 32
-	b.parallel = true // exercise the independent groups fallback
 	b.together = 4
 	stop := b.watch()
 	defer stop()

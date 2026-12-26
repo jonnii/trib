@@ -866,7 +866,6 @@ func (w *world) watch() {
 			}()
 		}
 		t.together, t.ahead = w.groups, w.ahead
-		t.parallel = w.groups > 1 && pick(w.seed, "independent groups")%2 == 0
 		// Small ceilings exercise splitting, promotion and cancellation even on short queues.
 		t.batchSize = []int{0, 2, 4, -1}[pick(w.seed, "batch ceiling")%4]
 		t.aheadMin = []int{1, 2, DefaultAheadMin}[pick(w.seed, "ahead floor")%3]

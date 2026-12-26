@@ -961,33 +961,21 @@ report, status shows `quiet`. A network outage can also interrupt reports.
 During landing, `trib land` and `trib status` show elapsed check times and the median
 of recent successful runs when at least three timings are available.
 
-### Testing several groups at once
+### Finding the cause of a failed batch
 
-By default trib fills one batch in queue order. `trib watch -land -groups 8`
-can try up to eight groups at once to find the cause of a failure. While the queue
-is healthy, the workers share the checks of one batch. With `-ahead` they can
-also start the next batch on top of that one.
+TRIB fills one batch in queue order and runs its checks concurrently. It skips
+requests that conflict or need a missing parent. The risk hook can ask for a
+request to be tested alone.
 
-Add `-parallel` to get the earlier behavior of `-groups 8`, where trib starts
-independent groups even when nothing has failed. In that mode the eight groups
-include the one that is landing. Here's how it chooses them.
+With `trib watch -land -split-concurrency 4`, TRIB can investigate a failure
+with up to four runs at once, including any landing. The default is one.
+Existing watcher commands can still use `-groups` for this limit. Remove
+`-parallel` from older commands. Independent batches no longer race to land.
 
-- Work that changes the same files, or files that the same check declares, goes into one
-  group. Work that has nothing to do with each other is kept apart, unless all of it fits.
-- A group is filled oldest first with what merges cleanly. What doesn't waits for the next
-  round. The size of a change doesn't matter.
-- Nothing lands because a group passed. All the work that did is put together, and the
-  checks run on that before it lands. Those that saw the same files before don't run again.
-- A group that fails is split among the work that can be to blame, and the parts are
-  tried at once too. Groups get smaller while much of the work fails.
-- Work that fails by itself twice is handed back only if the same checks pass without it.
-  While the branch itself is broken, trib goes one step at a time, as it does without this.
-
-This needs machines: every group runs its own checks, so without more workers (or a
-higher `-jobs`) they only wait for each other. `trib status`, the page and the watcher's log
-say so if `-groups` is more than the workers that there can be. The batch that is landing goes first. In
-a test with 400 branches in line, 5% of them broken, and one check of 5 seconds, 11 landed
-in a minute with one batch at a time and 108 with eight groups, on four checks at once.
+TRIB narrows the search to changes that could have caused the failure and
+tries the failed checks on smaller parts. Cleared work can land while the
+search continues. Every landing still has to meet all the requirements on
+the combined tree. Matching evidence counts as usual.
 
 ### Testing the next batch before its turn
 
@@ -999,13 +987,12 @@ top of it is given up, and that work starts again.
 In queue order, the next batch must have at least six compatible requests
 (change this with `-ahead-min`) and at least the median size of the last 20
 ordinary batches landed by this watcher, rounded up. The first batch never
-waits for more work. With `-parallel`, the earlier eager policy still applies.
+waits for more work.
 
 This only uses workers that landing leaves idle, and gives them back when something
 urgent comes. While more than a quarter of the last eight batches failed, trib doesn't do
 it. Nothing lands on a guess: the evidence only counts if main has exactly the files that
-the batch was tested on. It goes with `-groups` too, where one more group is tried on top of
-the batch that is landing.
+the batch was tested on. TRIB pauses speculation while investigating a failure.
 
 ### Trying a check ahead of time
 
@@ -2464,8 +2451,7 @@ It prints what it makes of them:
 - `level` can be any short text, and `reason` is optional. `trib status` and the page show
   them, and nothing else depends on them.
 - With `alone`, the work is tested by itself, so that it can't sink a batch of safer work if
-  it fails. It still lands by the same rules, and at the same place in line. With `-groups`
-  it can land along with others that passed, after the checks ran on all of that.
+  it fails. It still lands by the same rules, and at the same place in line.
 - Work waits up to 10 seconds for its answer, and is then tested as usual. If the program
   fails, isn't installed, takes over 2 minutes or leaves a commit out, that is what happens
   too. After a failure trib says so in the log and asks again 5 minutes later.
