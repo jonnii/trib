@@ -25,6 +25,9 @@ const (
 	catchUpEvery = 30 * time.Second
 	// pokedEvery limits how often news makes the page ask the remote.
 	pokedEvery = 500 * time.Millisecond
+	// quietEvery is the same while nobody looks. The page still keeps up with trib watch, so
+	// that whoever opens it doesn't wait.
+	quietEvery = 5 * time.Second
 	// beatEvery is how often a stream says that it is still there.
 	beatEvery = 15 * time.Second
 	// maxStreams is how many people, or tabs, get news as it comes. More have to ask for it.
@@ -46,6 +49,7 @@ const (
 // live passes news on: to the people who look at the page, and to trib watch.
 type live struct {
 	poked chan struct{}
+	came  chan struct{} // somebody looks, after a while in which nobody did
 
 	mu       sync.Mutex
 	status   []byte        // what the page draws
@@ -53,12 +57,13 @@ type live struct {
 	changed  chan struct{} // closed when there is something newer
 	viewers  int
 	waiters  int                // commands that only want to know when something happened
+	tribs    int                // trib watch, once or twice
 	stop     context.CancelFunc // ends the look for news, which only goes on while somebody is there
 	watchers map[chan engine.PageNews]bool
 }
 
 func newLive() *live {
-	return &live{poked: make(chan struct{}, 1), changed: make(chan struct{}), watchers: map[chan engine.PageNews]bool{}}
+	return &live{poked: make(chan struct{}, 1), came: make(chan struct{}, 1), changed: make(chan struct{}), watchers: map[chan engine.PageNews]bool{}}
 }
 
 // poke says that there is news.
@@ -88,12 +93,23 @@ func (l *live) watched() bool {
 	return len(l.watchers) > 0
 }
 
+// pause is how long to leave between two looks when there is news.
+func (l *live) pause() time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.viewers+l.waiters == 0 {
+		return quietEvery
+	}
+	return pokedEvery
+}
+
 // taken is what differs each time, whether or not there is news.
 var taken = regexp.MustCompile(`"taken":"[^"]*",?`)
 
 // follow looks for news until ctx is cancelled.
 func (l *live) follow(ctx context.Context, look func(time.Duration) ([]byte, error), happened func() []engine.Event) {
-	for oldest := refreshEvery; ctx.Err() == nil; {
+	// Whoever comes first gets what is known, and then what is new.
+	for oldest, first := answerWithin, true; ctx.Err() == nil; {
 		if status, err := look(oldest); err == nil {
 			drawn := taken.ReplaceAll(status, nil)
 			if events := happened(); len(events) > 0 {
@@ -107,6 +123,10 @@ func (l *live) follow(ctx context.Context, look func(time.Duration) ([]byte, err
 			}
 			l.mu.Unlock()
 		}
+		if first {
+			oldest, first = refreshEvery, false
+			continue
+		}
 		looked := time.Now()
 		wait := refreshEvery
 		if l.watched() {
@@ -116,10 +136,13 @@ func (l *live) follow(ctx context.Context, look func(time.Duration) ([]byte, err
 		case <-ctx.Done():
 		case <-time.After(wait):
 			oldest = refreshEvery
+		case <-l.came:
+			oldest = refreshEvery
 		case <-l.poked:
 			select {
 			case <-ctx.Done():
-			case <-time.After(pokedEvery - time.Since(looked)):
+			case <-time.After(l.pause() - time.Since(looked)):
+			case <-l.came:
 			}
 			oldest = 0
 		}
@@ -133,10 +156,15 @@ func (l *live) join(ctx context.Context, number *int, most int, look func(time.D
 	if *number == most {
 		return false
 	}
-	if *number++; l.viewers+l.waiters == 1 {
+	if *number++; l.viewers+l.waiters+l.tribs == 1 {
 		l.status, l.drawn = nil, nil // from when somebody last looked
 		ctx, l.stop = context.WithCancel(ctx)
 		go l.follow(ctx, look, happened)
+	} else if l.viewers+l.waiters == 1 && number != &l.tribs {
+		select {
+		case l.came <- struct{}{}:
+		default:
+		}
 	}
 	return true
 }
@@ -144,7 +172,7 @@ func (l *live) join(ctx context.Context, number *int, most int, look func(time.D
 func (l *live) leave(number *int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if *number--; l.viewers+l.waiters == 0 {
+	if *number--; l.viewers+l.waiters+l.tribs == 0 {
 		l.stop()
 	}
 }
@@ -277,36 +305,38 @@ func (l *live) changes(ctx context.Context, branch string, look func(time.Durati
 }
 
 // watcher tells a trib watch when there is something for it to do.
-func (l *live) watcher(w http.ResponseWriter, r *http.Request) {
-	news := make(chan engine.PageNews, 16)
-	l.mu.Lock()
-	if len(l.watchers) == maxWatchers {
-		l.mu.Unlock()
-		http.Error(w, "enough of them are listening", http.StatusServiceUnavailable)
-		return
-	}
-	l.watchers[news] = true
-	l.mu.Unlock()
-	defer func() {
+func (l *live) watcher(ctx context.Context, look func(time.Duration) ([]byte, error), happened func() []engine.Event) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !l.join(ctx, &l.tribs, maxWatchers, look, happened) {
+			http.Error(w, "enough of them are listening", http.StatusServiceUnavailable)
+			return
+		}
+		defer l.leave(&l.tribs)
+		news := make(chan engine.PageNews, 16)
 		l.mu.Lock()
-		defer l.mu.Unlock()
-		delete(l.watchers, news)
-	}()
-	send := stream(w, "application/jsonl")
-	next := engine.PageNews{Kind: engine.NewsNone}
-	for {
-		data, err := json.Marshal(next)
-		if err != nil || send(string(data)+"\n") != nil {
-			return
+		l.watchers[news] = true
+		l.mu.Unlock()
+		defer func() {
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			delete(l.watchers, news)
+		}()
+		send := stream(w, "application/jsonl")
+		next := engine.PageNews{Kind: engine.NewsNone}
+		for {
+			data, err := json.Marshal(next)
+			if err != nil || send(string(data)+"\n") != nil {
+				return
+			}
+			select {
+			case <-r.Context().Done():
+				return
+			case next = <-news:
+			case <-time.After(beatEvery):
+				next = engine.PageNews{Kind: engine.NewsNone}
+			}
 		}
-		select {
-		case <-r.Context().Done():
-			return
-		case next = <-news:
-		case <-time.After(beatEvery):
-			next = engine.PageNews{Kind: engine.NewsNone}
-		}
-	}
+	})
 }
 
 // pageEvent is an event the way the page shows it.

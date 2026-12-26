@@ -2011,6 +2011,10 @@ trib saying so. For that, `trib watch` needs to know the page (`-page`, as for
 [promoting](https://jonnii.github.io/trib/stages/#promoting)): it then tells the page whenever it did something. Otherwise, or if
 that doesn't get through, the page looks every few seconds while someone has it open.
 
+While `trib watch` listens to it, the page keeps up even if nobody looks, so it opens without
+waiting for the remote. If it last looked less than a minute ago, it shows that first, and what is new
+right after. Browsers keep the page's scripts and styles until a new version is out.
+
 A tab that was open when `trib serve` was replaced says so if the new version has another page,
 and offers to reload. It never reloads by itself. A reload keeps what you were looking at.
 
