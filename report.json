@@ -1,1 +1,1 @@
-[{"n":16396,"time":"2026-12-26T10:34:02.033Z","kind":"noted","changes":{"live/soak":[{"at":["updated"],"to":"2026-12-26T10:34:02.033316751Z"}]}}]
+[{"n":16397,"time":"2026-12-26T10:34:25.205Z","kind":"check-passed","branch":"refactor/repository-reader","commit":"3451d12dc031655384e9d7599372a6f4724bdc5e","title":"Separate repository inspection from check execution in the engine","stage":"fast","check":"static-analysis","seconds":132.532431801,"among":3,"run":"697256a78a25"}]
