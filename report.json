@@ -1,1 +1,1 @@
-[{"n":17636,"time":"2026-12-26T18:00:25.468Z","kind":"run-ended","branch":"claude/project-thread-ggf4ba","commit":"4bdc247d16904915fc80b2ec5744530fc521e3e1","title":"Repeat a check that fails before blaming a commit for it","by":"Claude","among":1,"state":"passed","run":"4779a423e4c5","base":"39941e02067c31a6354742e5ed6caebf7df2d72d"}]
+[{"n":17637,"time":"2026-12-26T18:00:26.58Z","kind":"noted","changes":{"queue/main":[{"at":["checking"],"gone":true},{"at":["run"],"gone":true}]}}]
