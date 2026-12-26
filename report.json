@@ -1,1 +1,1 @@
-[{"n":15858,"time":"2026-12-26T02:10:47.849Z","kind":"noted","changes":{"promote/done/production":[{"at":["past",0,"url"],"to":"https://railway.com/project/9b092b24-d164-4f40-a7aa-8019002586f5/service/b0c0b885-d876-4b30-acc2-85156be7e15f?environmentId=f027e501-d86c-4116-9f01-687be0ab0a6d\u0026id=7e531ef8-1e65-4a6b-afea-23c44908cbb9"},{"at":["past",0,"why"],"to":"watcher is queued"}]}}]
+[{"n":15859,"time":"2026-12-26T02:10:59.112Z","kind":"noted","changes":{"promote/done/production":[{"at":["past",0,"why"],"to":"watcher is building"}]}}]
