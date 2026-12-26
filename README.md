@@ -990,33 +990,21 @@ report, status shows `quiet`. A network outage can also interrupt reports.
 During landing, `trib land` and `trib status` show elapsed check times and the median
 of recent successful runs when at least three timings are available.
 
-### Testing several groups at once
+### Finding the cause of a failed batch
 
-By default trib fills one batch in queue order. `trib watch -land -groups 8`
-can try up to eight groups at once to find the cause of a failure. While the queue
-is healthy, the workers share the checks of one batch. With `-ahead` they can
-also start the next batch on top of that one.
+TRIB fills one batch in queue order and runs its checks concurrently. It skips
+requests that conflict or need a missing parent. The risk hook can ask for a
+request to be tested alone.
 
-Add `-parallel` to get the earlier behavior of `-groups 8`, where trib starts
-independent groups even when nothing has failed. In that mode the eight groups
-include the one that is landing. Here's how it chooses them.
+With `trib watch -land -split-concurrency 4`, TRIB can investigate a failure
+with up to four runs at once, including any landing. The default is one.
+Existing watcher commands can still use `-groups` for this limit. Remove
+`-parallel` from older commands. Independent batches no longer race to land.
 
-- Work that changes the same files, or files that the same check declares, goes into one
-  group. Work that has nothing to do with each other is kept apart, unless all of it fits.
-- A group is filled oldest first with what merges cleanly. What doesn't waits for the next
-  round. The size of a change doesn't matter.
-- Nothing lands because a group passed. All the work that did is put together, and the
-  checks run on that before it lands. Those that saw the same files before don't run again.
-- A group that fails is split among the work that can be to blame, and the parts are
-  tried at once too. Groups get smaller while much of the work fails.
-- Work that fails by itself twice is handed back only if the same checks pass without it.
-  While the branch itself is broken, trib goes one step at a time, as it does without this.
-
-This needs machines: every group runs its own checks, so without more workers (or a
-higher `-jobs`) they only wait for each other. `trib status`, the page and the watcher's log
-say so if `-groups` is more than the workers that there can be. The batch that is landing goes first. In
-a test with 400 branches in line, 5% of them broken, and one check of 5 seconds, 11 landed
-in a minute with one batch at a time and 108 with eight groups, on four checks at once.
+TRIB narrows the search to changes that could have caused the failure and
+tries the failed checks on smaller parts. Cleared work can land while the
+search continues. Every landing still has to meet all the requirements on
+the combined tree. Matching evidence counts as usual.
 
 ### Testing the next batch before its turn
 
@@ -1028,24 +1016,16 @@ top of it is given up, and that work starts again.
 In queue order, the next batch must have at least six compatible requests
 (change this with `-ahead-min`) and at least the median size of the last 20
 ordinary batches landed by this watcher, rounded up. The first batch never
-waits for more work. With `-parallel`, the earlier eager policy still applies.
+waits for more work.
 
 This only uses workers that landing leaves idle, and gives them back when something
 urgent comes. While more than a quarter of the last eight batches failed, trib doesn't do
 it. Nothing lands on a guess: the evidence only counts if main has exactly the files that
-the batch was tested on. It goes with `-groups` too, where one more group is tried on top of
-the batch that is landing.
+the batch was tested on. TRIB pauses speculation while investigating a failure.
 
-### Trying a check ahead of time
-
-With a worker pool, `trib watch -land -workers ADDR -lookahead` can try one
-check for another eligible request while a batch runs. This is opt-in for
-repositories whose checks can safely run ahead of time. It uses the existing
-overtaking pass for checks with declared file inputs. TRIB plans against
-the combined tree, skips changes to the check configuration and takes only an
-idle machine. The preview yields to ordinary jobs. A failure never sends
-work back. A pass saves a run only if the normal landing plan produces the
-same evidence key. Every request still goes through the queue.
+Remove the former `-lookahead` flag from watcher commands. Only `-ahead`
+starts speculative checks. Work already covered by evidence can still pass
+a running batch if it leaves that batch's check inputs unchanged.
 
 ### Replacing a landing worker
 
@@ -2493,8 +2473,7 @@ It prints what it makes of them:
 - `level` can be any short text, and `reason` is optional. `trib status` and the page show
   them, and nothing else depends on them.
 - With `alone`, the work is tested by itself, so that it can't sink a batch of safer work if
-  it fails. It still lands by the same rules, and at the same place in line. With `-groups`
-  it can land along with others that passed, after the checks ran on all of that.
+  it fails. It still lands by the same rules, and at the same place in line.
 - Work waits up to 10 seconds for its answer, and is then tested as usual. If the program
   fails, isn't installed, takes over 2 minutes or leaves a commit out, that is what happens
   too. After a failure trib says so in the log and asks again 5 minutes later.
@@ -2681,6 +2660,51 @@ and base age vary independently of the files changed. Git takes no time and
 checks always pass. Use `./load` or the engine simulator to exercise the actual
 watcher, including what it does when checks fail.
 
+### Comparing evidence strategies
+
+Use `-evidence` to give the same changes to five policies. To repeat the
+comparison with the [sample workload](load/queue/testdata/README.md), run
+
+```sh
+data=load/queue/testdata
+go run ./load/queue -evidence -trace "$data/changes.json" -timings "$data/timings.json" -keep-tip
+go run ./load/queue -evidence -trace "$data/changes.json" -timings "$data/timings.json" -keep-tip -stop-at 4
+go run ./load/queue -evidence -timings "$data/timings.json" -keep-tip -changes 100 -seeds 100 -coverage 70 -shared 95 -interval 5
+```
+
+- `branch` checks each change on its original base.
+- `latest` checks it on what had landed when the agent started checking.
+- `predict` also includes earlier work already handed over, even if still being
+  checked. The agent can't see work handed over in the same second or later.
+- `narrow` gives each of the four engine checks its own inputs. A change to
+  one part runs one check. Shared changes still need all four.
+- `narrow+predict` combines narrower inputs with queue prediction.
+
+Every edit adds unique content. Evidence matches only if the agent checked
+exactly the edits affecting that check in the final batch. Requests land in
+handover order with the given `-batch` and `-slots`, one batch at a time.
+Agents run affected checks in parallel before handover. `-timings` uses the
+commit median for agents and the usual duration for landing, falling back to
+the latter for missing commit times. Without timings both use the built-in
+durations. `-keep-tip` pays for a second pass in parallel where an agent checks
+different inputs from the original tip. `-stop-at 4` sticks to the tip for a
+check with four or more known pending edits affecting it.
+
+For generated work, `-interval` controls when changes are ready for checking.
+`-coverage` is the percentage with agent checks (default 100), and `-shared`
+is the percentage of engine changes touching all four parts (default 50).
+A fixed `-trace` supplies these choices instead.
+
+**Reuse** is the share of affected landing check time saved by evidence.
+The dashboard also counts checks whose files never changed. **Clear** counts
+batches needing no checks. **Miss/tries** counts unused predictions out of
+checks on different inputs from the branch. **Waste** is their share of
+agent seconds per change, already included in the total. **Wait p95** starts
+at handover and **end p95** starts when the edit was ready to check.
+The model assumes enough agent capacity, no merge conflicts, no failures,
+no withdrawals and no cost to prepare a merge. Compare policies on the same
+workload before testing a change with real workers.
+
 ## Simulating many clients
 
 `go run ./load` measures how fast the queue is. The simulator asks something else: does
@@ -2756,7 +2780,7 @@ and record evidence.
 | `script/profile-engine` | Time all four engine shards together and show the longest and last tests (Python 3.11+) |
 | `mise run test:packages` | Run Go tests outside the engine package |
 | `mise run test:scripts` | Run the Python tests for repository scripts |
-| `mise run soak` | Run a minute of simulations with the current hour's seed |
+| `mise run soak` | Run two simulations at a time for 75 seconds starting with the current hour's seed |
 
 Run `script/lint` to check Go changes since the branch split from
 `origin/main`. Pass a different base to check just one part of a stack,

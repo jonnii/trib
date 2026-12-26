@@ -273,7 +273,7 @@ func (r Repo) gitDirs() (git.Directories, bool) {
 }
 
 // refs returns the current view or reads a fresh snapshot.
-func (r Repo) refs() (git.RefSnapshot, bool) {
+func (r Repo) refs(under ...string) (git.RefSnapshot, bool) {
 	if r.view != nil {
 		return *r.view, true
 	}
@@ -281,7 +281,7 @@ func (r Repo) refs() (git.RefSnapshot, bool) {
 	if !ok {
 		return nil, false
 	}
-	return dirs.ReadRefs()
+	return dirs.ReadRefs(under...)
 }
 
 // resolve prefers the caller's snapshot. For live reads, most revisions

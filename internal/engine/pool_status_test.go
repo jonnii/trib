@@ -32,7 +32,7 @@ func TestTooManyBatchesForTheWorkers(t *testing.T) {
 	}
 	p.register(Offer{Name: "one", Most: 1, Take: map[string]int{Other: 1}}, make(chan attemptID, 1))
 	out.Reset()
-	if s := p.status(); s.Crowded != 4 || s.Room != 1 || !strings.Contains(s.String(), "up to 4 batches of work at once, with at most 1 worker,") {
+	if s := p.status(); s.Crowded != 4 || s.Room != 1 || !strings.Contains(s.String(), "up to 4 concurrent runs with at most 1 worker.") {
 		t.Errorf("%+v\n%s", s, s)
 	}
 	p.most = 4 // more can come
@@ -42,7 +42,7 @@ func TestTooManyBatchesForTheWorkers(t *testing.T) {
 	}
 	p.most = 2
 	p.tries(4)
-	if s := p.status(); s.Room != 2 || !strings.Contains(out.String(), "-groups 2 fits") {
+	if s := p.status(); s.Room != 2 || !strings.Contains(out.String(), "-split-concurrency 2") {
 		t.Errorf("%+v, %s", s, out.String())
 	}
 }

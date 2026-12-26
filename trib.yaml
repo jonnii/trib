@@ -46,13 +46,12 @@ checks:
   page:
     mise: test:page
     files: [go.mod, go.sum, mise.toml, internal/host/web, internal/httpx, internal/server/design, "internal/server/*.test.mjs", internal/server/web]
-  # Simulations, other ones each hour. The budget is real time, and what still runs when it is
-  # over is given up, once one is through. It gives way to checks of new work, and gets
-  # through less while there are some. So it does one at a time, and has a limit of its own for
-  # simulations that are stuck rather than slow. A hotfix gets a short one at full speed.
+  # Run two simulations at a time with new seeds each hour, giving way to landing checks.
+  # Stop at the budget once at least one simulation has finished. A hotfix runs one at
+  # a time at full priority.
   soak:
     mise: soak
-    with: {budget: 2m, nice: 10}
+    with: {budget: 75s, nice: 10, parallel: 2}
   # The page is up, can read the repository, and keeps strangers out.
   staging-page: |
     url=https://staging-page-staging.up.railway.app
@@ -81,7 +80,7 @@ stages:
     notice: [deploy]
     # A hotfix waits only for these, and whoever makes it has to answer the questions.
     hotfix:
-      checks: [fast, { soak: { budget: 1m, nice: 0 } }]
+      checks: [fast, { soak: { budget: 1m, nice: 0, parallel: 1 } }]
       attest:
         - What is broken in production?
         - How did you check that this fixes it?

@@ -581,3 +581,30 @@ func TestBatchMends(t *testing.T) {
 		t.Fatalf("one pending tip: %v, %v", got, err)
 	}
 }
+
+func TestUndoneSearchesOnceUnlessFixWasRemoved(t *testing.T) {
+	f := newFixture(t)
+	fix := f.git("rev-parse", "HEAD")
+	add := func(parent, message string) string {
+		return f.git("commit-tree", fix+"^{tree}", "-p", parent, "-m", message)
+	}
+	check := func(ref string, want bool) {
+		t.Helper()
+		if got, err := f.repo.undone(fix, ref); err != nil || got != want {
+			t.Fatalf("undone at %s = %t, %v, want %t", ref, got, err, want)
+		}
+	}
+	later := add(fix, "ordinary change")
+	before := gitRuns(f.repo.Dir)
+	check(later, false)
+	if calls := gitRuns(f.repo.Dir) - before; calls != 1 {
+		t.Fatalf("ordinary history used %d Git calls", calls)
+	}
+	removed := add(later, quarantineTrailer+": "+fix)
+	check(removed, true)
+	restored := add(removed, backTrailer+": "+fix)
+	check(restored, false)
+	check(add(restored, revertTrailer+": "+fix), true)
+	check(add(restored, "This reverts commit "+fix+"."), true)
+	check(add(add(removed, revertTrailer+": "+fix), backTrailer+": "+fix), true)
+}

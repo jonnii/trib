@@ -80,7 +80,7 @@ func (p *Pool) tries(batches int) {
 }
 
 func crowded(batches, room int) string {
-	return fmt.Sprintf("tries up to %d batches of work at once, with at most %s, so they slow each other down; -groups %d fits, or more workers", batches, plural(room, "worker"), room)
+	return fmt.Sprintf("failure isolation allows up to %d concurrent runs with at most %s. Use -split-concurrency %d or add workers", batches, plural(room, "worker"), room)
 }
 
 func (p *Pool) changes() <-chan struct{} { return p.news }

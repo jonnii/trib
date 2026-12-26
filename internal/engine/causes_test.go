@@ -7,8 +7,7 @@ import (
 	"time"
 )
 
-// crowd is a queue whose two workers are full: four runs beside the one that lands, of which
-// two are through with their checks.
+// crowd fills both workers while a verified successor waits for the landing.
 func crowd(m float64) *Snapshot {
 	job := func(check string, since float64) PoolJob {
 		return PoolJob{Check: CheckName(check), Kind: "fast", Since: minute(since)}
@@ -20,6 +19,9 @@ func crowd(m float64) *Snapshot {
 	for i := range 5 {
 		q := waits(m-13, fmt.Sprint("crowd", i))
 		q.State, q.Run, q.Among, q.Since = QueueStateChecking, fmt.Sprint("crowded", i), i, minute(m-2)
+		if i > 0 {
+			q.Ahead, q.Among, q.Run = 1, 4, "next"
+		}
 		s.Queue.Requests = append(s.Queue.Requests, q)
 	}
 	return s
@@ -31,10 +33,8 @@ func jammed(m float64) *day {
 	for i := range 5 {
 		d.hand(m-13, fmt.Sprint("crowd", i))
 	}
-	for _, run := range []string{"crowded1", "crowded2"} {
-		d.add(m-1, Event{Kind: CheckPassed, Run: run, Check: "test", Seconds: 180})
-		d.add(m-1, Event{Kind: CheckSkipped, Run: run, Check: "vet"})
-	}
+	d.add(m-1, Event{Kind: CheckPassed, Run: "next", Check: "test", Seconds: 180})
+	d.add(m-1, Event{Kind: CheckSkipped, Run: "next", Check: "vet"})
 	return d
 }
 
@@ -57,16 +57,21 @@ func wantCauses(t *testing.T, d Dial, want ...string) {
 }
 
 func TestCausesOfWorkThatWaits(t *testing.T) {
-	busy, turn := "busy: 5 runs are being checked side by side, but the 2 workers have room only for 4 checks at once. So 7 checks wait. If nothing more is handed over, these are through in about 5m.",
-		"turn: 2 pieces of work have passed their checks and wait for the run that is landing now, which has taken 2m so far."
+	busy, turn := "busy: 2 runs are being checked side by side, but the 2 workers have room only for 4 checks at once. So 7 checks wait. If nothing more is handed over, these are through in about 5m.",
+		"turn: 4 pieces of work have passed their checks and wait for the run that is landing now, which has taken 2m so far."
 	for name, c := range map[string]struct {
 		change func(*Snapshot, *PoolStatus)
 		want   []string
 	}{
+		"isolating failures": {func(s *Snapshot, _ *PoolStatus) {
+			for i := range s.Queue.Requests {
+				s.Queue.Requests[i].Ahead = 0
+			}
+		}, []string{"busy: lower -split-concurrency"}},
 		"full workers":       {func(*Snapshot, *PoolStatus) {}, []string{busy, turn}},
 		"full of other work": {func(_ *Snapshot, p *PoolStatus) { p.Workers[1].Running = map[string]int{"fast": 1, "soak": 1} }, []string{busy, turn}},
 		"room left": {func(_ *Snapshot, p *PoolStatus) { p.Workers[1].Running = map[string]int{"fast": 1} },
-			[]string{"turn: If this happens often, have trib watch try fewer groups at once"}},
+			[]string{"turn: The next batch can use these results"}},
 		"no workers": {func(_ *Snapshot, p *PoolStatus) { p.Workers = nil }, []string{"workers: No worker is connected, and 6 checks wait for one.", turn}},
 		"none that takes them": {func(_ *Snapshot, p *PoolStatus) {
 			for i := range p.Workers {

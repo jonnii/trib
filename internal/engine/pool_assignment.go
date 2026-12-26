@@ -2,7 +2,6 @@ package engine
 
 import (
 	"cmp"
-	"context"
 	"crypto/rand"
 	"slices"
 	"time"
@@ -27,7 +26,7 @@ func (p *Pool) on(w *poolWorker, like func(*task) bool) (found []*task) {
 // same machine, so they don't share one, unless the slow one has waited for long enough.
 func (p *Pool) fits(t *task, w *poolWorker) bool {
 	switch {
-	case w.asks == nil || w.closing || !w.room(t.job.Kind), t.job.Speculative && w.busy > 0:
+	case w.asks == nil || w.closing || !w.room(t.job.Kind):
 		return false
 	case p.yields(t):
 		return len(p.on(w, (*task).first)) == 0
@@ -101,11 +100,6 @@ func (p *Pool) put(t *task) {
 			best = w
 		}
 	}
-	if t.job.Speculative && (best == nil || len(p.waiting) > 0 || !t.given.IsZero()) {
-		// Never queue, displace a real job, or restart a preempted preview.
-		t.ended <- outcome{err: context.Canceled}
-		return
-	}
 	if best == nil {
 		p.waiting = append(p.waiting, t)
 		p.tell()
@@ -166,4 +160,19 @@ func (p *Pool) free(t *task) {
 	w.running[t.lane]--
 	t.worker, t.id = nil, ""
 	p.offer(w)
+}
+
+// spareFor avoids building a successor when no idle worker can take it.
+func (p *Pool) spareFor(stage StageName) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.waiting) > 0 {
+		return false
+	}
+	for _, w := range p.workers {
+		if !w.closing && w.asks != nil && w.busy == 0 && w.room(stage) {
+			return true
+		}
+	}
+	return false
 }
