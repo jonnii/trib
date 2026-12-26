@@ -19,7 +19,7 @@ type BranchProgress struct {
 
 // Reconcile refreshes the target and queue once for all selected branches.
 // It never switches branches, submits work or rewrites local history.
-func (t *Trib) Reconcile(ctx context.Context, target string, branches []string) ([]BranchProgress, error) {
+func (t *Reader) Reconcile(ctx context.Context, target string, branches []string) ([]BranchProgress, error) {
 	if len(branches) == 0 {
 		on, err := t.repo.commands().CurrentBranch(ctx)
 		if err != nil {

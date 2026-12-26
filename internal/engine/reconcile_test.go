@@ -12,9 +12,13 @@ func TestReconcileTask(t *testing.T) {
 	a.work("parent", "one", "")
 	a.handOver()
 	a.onTop("child", "parent", "two")
+	reader, err := OpenReader(a.repo.Dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
 	check := func(branches []string, want string) {
 		t.Helper()
-		rows, err := a.Reconcile(t.Context(), "main", branches)
+		rows, err := reader.Reconcile(t.Context(), "main", branches)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -33,7 +37,7 @@ func TestReconcileTask(t *testing.T) {
 		b.mustTick()
 	}
 	check([]string{"parent", "child"}, "parent landed, child landed")
-	if _, err := a.Reconcile(t.Context(), "main", []string{"missing"}); err == nil {
+	if _, err := reader.Reconcile(t.Context(), "main", []string{"missing"}); err == nil {
 		t.Fatal("accepted missing branch")
 	}
 }
