@@ -1,1 +1,1 @@
-[{"n":16144,"time":"2026-12-26T02:28:48.43Z","kind":"noted","writers":{"queue/main":{"id":"e6cebd2da9d4","began":"2026-12-26T02:28:45.608188611Z"}}}]
+[{"n":16145,"time":"2026-12-26T02:28:51.707Z","kind":"branches-deleted","commits":["cafe44515a8bdcb260f43b03f9490450857130b7"],"branches":["perf/sim-refs"]}]
