@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jonnii/trib/adapter"
@@ -121,7 +123,12 @@ func (p *party) risk(cmd *exec.Cmd) error {
 		return err
 	}
 	now := time.Now().UnixNano()
-	time.Sleep(time.Duration(pick(p.seed, "risk takes", now) % uint64(2*riskGrace)))
+	// A simulation can run out of budget with a risk request in flight.
+	select {
+	case <-p.ctx.Done():
+		return p.ctx.Err()
+	case <-time.After(time.Duration(pick(p.seed, "risk takes", now) % uint64(2*riskGrace))):
+	}
 	if p.dead.Load() {
 		return errDead
 	}
@@ -526,4 +533,19 @@ func TestSimulatedHotfixes(t *testing.T) {
 	if t.Failed() {
 		t.Log(strings.Join(w.log, "\n"))
 	}
+}
+
+func TestSimulatedRiskHookStopsWithTheWorld(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		p := &party{world: &world{ctx: ctx, seen: map[string]int{}}}
+		result := make(chan error, 1)
+		go func() { result <- p.risk(&exec.Cmd{Stdin: strings.NewReader("{}"), Stdout: io.Discard}) }()
+		synctest.Wait()
+		cancel()
+		if err := <-result; !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+	})
 }
