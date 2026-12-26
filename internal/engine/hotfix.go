@@ -246,17 +246,21 @@ func (r Repo) arrival(commit, ref string) (string, error) {
 // undone says whether a commit that ref was at has been taken out again.
 func (r Repo) undone(commit, ref string) (bool, error) {
 	span := commit + ".." + ref
+	revert, manual := "--grep=^"+revertTrailer+": "+commit, "--grep=This reverts commit "+commit
+	// Usually nothing took the fix out. Search for all ways it could
+	// have happened in one walk of the first parents.
 	out, err := r.git("log", "--first-parent", "--max-count=1", "--format=%H",
-		"--grep=^"+revertTrailer+": "+commit, "--grep=This reverts commit "+commit, span)
-	if err != nil || out != "" {
-		return out != "", err
-	}
-	out, err = r.git("log", "--first-parent", "--max-count=1", "--format=%H", "--grep=^"+quarantineTrailer+": "+commit, span)
+		revert, manual, "--grep=^"+quarantineTrailer+": "+commit, span)
 	if err != nil || out == "" {
 		return false, err
 	}
 	back, err := r.putBack(commit, span)
-	return back == "", err
+	if err != nil || back == "" {
+		return back == "", err
+	}
+	// Putting a quarantined fix back doesn't cancel a separate revert.
+	out, err = r.git("log", "--first-parent", "--max-count=1", "--format=%H", revert, manual, span)
+	return out != "", err
 }
 
 // missing lists the hotfixes up to a commit that ref doesn't have in any form.
