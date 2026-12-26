@@ -87,3 +87,14 @@ and `smoke` is three behind. Select a stage label to inspect its history.
 
     help_text = subprocess.check_output(["go", "run", "./apps/trib", "help"], cwd=ROOT, text=True)
     add("cli", f"# CLI commands\n\nOutput of `trib help` from this checkout.\n\n```text\n{help_text}\n```")
+
+
+def on_page_markdown(markdown, **_):
+    """Put the dark picture beside each light one. site.css shows the one that fits."""
+    def both(match):
+        light, name = match[0], match[2]
+        if not (ROOT / f"doc/src/{name}-dark.png").exists():
+            return light
+        return light + light.replace(f"{name}.png", f"{name}-dark.png")
+
+    return re.sub(r"\[!\[([^\]]*)\]\((assets/demos/\w+)\.png\)\]\(\2\.png\)", both, markdown)

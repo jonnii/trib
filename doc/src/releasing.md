@@ -20,6 +20,8 @@ up to the tools you already have. This page shows what fits and what doesn't yet
 To go back, promote an older commit that passed. An urgent fix can go
 [on top of what production runs](stages.md#hotfixes).
 
+[![Releases to production by day, with a failed one, a hotfix and one that went back](assets/demos/releases.png)](assets/demos/releases.png)
+
 ## Find your setup
 
 | Your release process | What to use |

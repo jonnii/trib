@@ -52,35 +52,56 @@ def check_navigation(browser, url):
     page.close()
 
 
-def capture_examples(browser, url):
-    """Use the dashboard's own sample reports for reviews, failures and promotion."""
+def save(name, scheme):
+    """Dark pictures sit beside the light ones, and pages.py shows whichever fits the reader."""
+    return assets / f"{name}{'-dark' if scheme == 'dark' else ''}.png"
+
+
+def capture_examples(browser, url, scheme):
+    """Use the dashboard's own sample reports for what a small repository doesn't have."""
     page = browser.new_page(viewport={"width": 1190, "height": 1000}, device_scale_factor=2)
     page.set_default_timeout(5000)
-    example = f"{url}/components/whole.html"
-    page.goto(f"{example}?state=busy&theme=light")
+    pane = page.locator("#pane")
+
+    def show(state, at=""):
+        page.goto(f"{url}/components/whole.html?state={state}&theme={scheme}{at and '&at=' + at}")
+        page.locator("#log .commit").first.wait_for()
+
+    def part(name):
+        """Take what is open beside the river, without the rest of the page."""
+        page.mouse.move(0, 0)
+        page.evaluate("scrollTo(0, 0)")  # or the box is off by how far pressing has scrolled
+        box = pane.bounding_box()
+        page.screenshot(path=save(name, scheme), full_page=True, clip={
+            "x": box["x"] - 16, "y": box["y"] - 16,
+            "width": box["width"] + 32, "height": box["height"] + 32})
+
+    show("busy")
     page.locator("#asks .line").first.wait_for()
     page.locator("#list").get_by_text("Remember recent searches").first.wait_for()
-    page.screenshot(path=assets / "review.png", scale="css")
+    page.screenshot(path=save("review", scheme), scale="css")
+
+    # The first picture that visitors of the site see.
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.screenshot(path=save("dashboard", scheme))
+    page.set_viewport_size({"width": 1190, "height": 1600})  # a part can be no taller than this
 
     page.locator('.band[data-show="back"]').click()
-    pane = page.locator("#pane")
     pane.get_by_text("Read stock from the new API").click()
     pane.get_by_text("Output", exact=True).click()
     pane.get_by_text("got 3, want 4").wait_for()
+    part("failure")
 
-    def screenshot(name):
-        page.mouse.move(0, 0)
-        box = pane.bounding_box()
-        clip = {"x": box["x"] - 16, "y": box["y"] - 16,
-                "width": box["width"] + 32, "height": box["height"] + 32}
-        page.screenshot(path=assets / f"{name}.png", clip=clip, full_page=True)
+    for name, at, text in [("tests", "tests", "Muted"), ("workers", "workers", "Workers"),
+                           ("releases", "releases/production", "Releases to production")]:
+        show("fourWorkers", at)
+        pane.get_by_text(text).first.wait_for()
+        part(name)
 
-    screenshot("failure")
-
-    page.goto(f"{example}?state=healthy&theme=dark")
+    show("healthy")
     page.locator("#offers [data-promote]").first.click()
     pane.get_by_text("View diff", exact=True).wait_for()
-    screenshot("promotion")
+    part("promotion")
     page.close()
 
 
@@ -143,16 +164,17 @@ stages:
         try:
             url = server.stdout.readline().split()[-1]
             with sync_playwright() as playwright:
-                browser = playwright.chromium.launch()
+                browser = playwright.chromium.launch(
+                    executable_path=os.environ.get("CHROMIUM"))  # or the one that playwright installed
                 check_navigation(browser, url)
-                capture_examples(browser, url)
-                for name, path, scheme in [("queue", "queued", "light"), ("stages", "history", "dark")]:
+                for scheme in ["light", "dark"]:
+                    capture_examples(browser, url, scheme)
                     page = browser.new_page(viewport={"width": 1190, "height": 625},
-                                            device_scale_factor=1, color_scheme=scheme)
-                    page.goto(f"{url}/{path}")
-                    page.locator("#log .commit").first.wait_for(timeout=5000)
-                    page.get_by_text("Apply discount codes", exact=True).first.wait_for()
-                    page.screenshot(path=assets / f"{name}.png", full_page=True)
+                                            color_scheme=scheme)
+                    for name, path in [("queue", "queued"), ("stages", "history")]:
+                        page.goto(f"{url}/{path}")
+                        page.get_by_text("Apply discount codes", exact=True).first.wait_for(timeout=5000)
+                        page.screenshot(path=save(name, scheme), full_page=True)
                     page.close()
                 browser.close()
         finally:

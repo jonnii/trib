@@ -41,7 +41,11 @@ uv run --no-project --with playwright==1.63.0 python vhs/dashboard.py
 
 Both scripts build the CLI from this checkout and use temporary repositories.
 The terminal demos use the quickstart configuration. The queue and stage views use
-sample branches and confidence tags with a local bare remote. The review,
-failure and promotion views use the dashboard's own [sample reports](../internal/server/web/components/samples.js)
+sample branches and confidence tags with a local bare remote. The other
+views use the dashboard's own [sample reports](../internal/server/web/components/samples.js)
 at `/components/whole.html` in the same local server.
+Each dashboard view is taken in light and dark, such as `queue.png` and `queue-dark.png`.
+Pages link to the light one, and the site shows the one that fits.
+To use a Chromium you already have, set `CHROMIUM` to its path.
+Run the last command whenever the dashboard changes how it looks. `trib` doesn't check that.
 Review and commit the MP4 and PNG files in `src/assets/demos/` with their sources.
