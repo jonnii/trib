@@ -27,12 +27,12 @@ func TestLikelyFiles(t *testing.T) {
 }
 
 func TestSizeOfGroups(t *testing.T) {
-	g := &groups{}
-	if g.size() != maxTogether {
+	g := &groups{lander: &lander{}}
+	if g.size() != DefaultBatch {
 		t.Errorf("%d at first", g.size())
 	}
-	for _, test := range []struct{ good, bad, want int }{{99, 1, 32}, {95, 5, 8}, {90, 10, 4}, {0, 10, 1}} {
-		g := &groups{}
+	for _, test := range []struct{ good, bad, want int }{{99, 1, 40}, {95, 5, 8}, {90, 10, 4}, {0, 10, 1}} {
+		g := &groups{lander: &lander{}}
 		if g.count(test.good, test.bad); g.size() != test.want {
 			t.Errorf("%+v: %d", test, g.size())
 		}
@@ -174,6 +174,7 @@ func TestWorkThatOnlyFailsTogetherLandsOneAfterAnother(t *testing.T) {
 	}
 	files[1], files[38] = "clash-a", "clash-b"
 	a, b, _, _ := grouping(t, plain, files...)
+	b.batchSize = 32
 	b.parallel = true // exercise the independent groups fallback
 	b.together = 4
 	stop := b.watch()

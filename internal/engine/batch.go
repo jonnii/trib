@@ -1,10 +1,14 @@
 package engine
 
-import "slices"
+import (
+	"math"
+	"slices"
+)
 
 // batchPolicy tracks how much work to try together on one target branch.
 type batchPolicy struct {
-	limit      int           // zero starts at maxTogether
+	ceiling    int           // zero uses DefaultBatch, negative removes the ceiling
+	limit      int           // temporary lower limit after failure
 	size       int           // how much failed together before the search among these began
 	suspects   []string      // tips that failed together, in queue order
 	cleared    []string      // tips that failed with those, but can't be to blame
@@ -22,9 +26,20 @@ func (b *batchPolicy) retain(waiting []Request) {
 // most is how much work to try together when nothing has failed that is still in line.
 func (b batchPolicy) most() int {
 	if b.limit == 0 {
-		return maxTogether
+		return b.maximum()
 	}
-	return b.limit
+	return min(b.limit, b.maximum())
+}
+
+func (b batchPolicy) maximum() int {
+	switch {
+	case b.ceiling < 0:
+		return math.MaxInt
+	case b.ceiling == 0:
+		return DefaultBatch
+	default:
+		return b.ceiling
+	}
 }
 
 // searching says whether some of this work failed among others.
@@ -49,7 +64,7 @@ func (b batchPolicy) choose(head string, waiting []Request, below map[string][]R
 		return only(b.suspects[:max(1, len(b.suspects)/2)])
 	}
 	n := min(len(waiting), b.most())
-	for n < min(len(waiting), maxTogether) && slices.ContainsFunc(below[waiting[n].SHA], func(p Request) bool { return contains(waiting[:n], p.SHA) }) {
+	for n < min(len(waiting), b.maximum()) && slices.ContainsFunc(below[waiting[n].SHA], func(p Request) bool { return contains(waiting[:n], p.SHA) }) {
 		n++
 	}
 	return slices.Clone(waiting[:n])
@@ -67,7 +82,7 @@ func (b *batchPolicy) accept(work []Request) {
 	landed := func(sha string) bool { return contains(work, sha) }
 	b.suspects, b.cleared = slices.DeleteFunc(b.suspects, landed), slices.DeleteFunc(b.cleared, landed)
 	if len(b.suspects)+len(b.cleared) == 0 && b.limit != 0 {
-		b.limit = min(2*b.limit, maxTogether)
+		b.limit += min(b.limit, b.maximum()-b.limit)
 	}
 }
 
@@ -114,7 +129,7 @@ func (b batchPolicy) afterFailedLanding(a *attempt) (batchPolicy, landingAction)
 		if len(a.before) == 0 && !narrowed {
 			// One bad piece says little about the rest, so only halve what failed. If much
 			// of the work is bad, that fails too, and so on.
-			b.limit = max(2, b.size/2)
+			b.limit = min(b.maximum(), max(2, b.size/2))
 		}
 		return b, rejectSingle
 	}

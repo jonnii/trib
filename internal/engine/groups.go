@@ -121,7 +121,7 @@ func (g *groups) choose(head string, waiting []Request) (work []Request, err err
 		work = only(g.alone[:1])
 	default:
 		work = only(g.ready)
-		work = work[:min(len(work), g.most*maxTogether)]
+		work = work[:min(len(work), g.batch.maximum())]
 	}
 
 	busy := slices.Concat(g.batch.cleared, g.batch.suspects, g.ready, g.alone)
@@ -245,9 +245,9 @@ func (g *groups) tell() {
 // should take along.
 func (g *groups) size() int {
 	if g.bad == 0 {
-		return maxTogether
+		return g.batch.maximum()
 	}
-	return min(max(1, int(0.4*(g.good+g.bad)/g.bad)), maxTogether)
+	return min(max(1, int(0.4*(g.good+g.bad)/g.bad)), g.batch.maximum())
 }
 
 // count remembers how much work is good, and forgets it slowly.
@@ -304,7 +304,10 @@ func (g *groups) related(head string, work []Request) (related [][]Request, err 
 	if len(work) == 0 {
 		return nil, nil
 	}
-	work = work[:min(len(work), 2*g.most*maxTogether)]
+	// Bound the scan without overflowing for an unlimited batch.
+	if n := g.batch.maximum(); n <= len(work)/g.most/2 {
+		work = work[:2*g.most*n]
+	}
 	seers := g.seers(head)
 	if err := g.learnFiles(head, work); err != nil {
 		return nil, err

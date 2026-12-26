@@ -136,6 +136,7 @@ var commands = []command{
                                          -stage, it follows every stage
       -land                              also land the work handed over by trib
                                          land, together if they pass together
+      -batch 64                          cap requests per landing (0 for no cap)
       -groups 8                          search for a failure in up to eight groups
                                          at once; needs -land
       -parallel                          also try independent groups before a failure
