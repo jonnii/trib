@@ -271,6 +271,14 @@ export const states = {
     queue.quarantine = { commit: at(0), suspects: [at(1), at(2), at(3)], out: [] };
   }),
   stopped: () => snapshot((d, { at, queue }) => { queue.stopped = { checks: ["test"], commit: at(0), since: minutes(7) }; }),
+  paused: () => {
+    const d = busy();
+    d.queue.pause = { landing: { by: "Ann", why: "moving the database", time: minutes(12) } };
+    d.dials = d.dials?.map(m => m.name === "landing" ? { ...m, value: 0, off: false, causes: undefined } : m);
+    return d;
+  },
+  pausedNew: () => snapshot((d, { queue }) => { queue.pause = { new: { by: "Ann", why: "last changes before the release", time: minutes(12) } }; }),
+  pausedAll: () => snapshot((d, { queue }) => { queue.pause = { landing: { by: "Ann", why: "moving the database", time: minutes(12) }, new: { by: "Bob", time: minutes(3) } }; }),
   unverified: () => snapshot((d, { fast }) => Object.assign(fast, { state: "waiting", tagged: "", target: "", checks: all(checks, "waiting") })),
   stageFailed: () => snapshot((d, { soak, at }) => {
     back(soak, 4, at(4));
