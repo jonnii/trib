@@ -1,1 +1,1 @@
-[{"n":17432,"time":"2026-12-26T13:40:09.294Z","kind":"noted","changes":{"live/staging":[{"at":["early"],"gone":true},{"at":["updated"],"to":"2026-12-26T13:40:09.293179154Z"}]}}]
+[{"n":17433,"time":"2026-12-26T13:40:16.352Z","kind":"stage-passed","commit":"5ac487104e57213e9cc562b68f7ebb30d0e88d9b","stage":"staging"}]
