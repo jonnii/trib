@@ -13,6 +13,22 @@ type History struct {
 	Landings []PastLanding `json:"landings"` // oldest first
 	Failed   []FailedRun   `json:"failed"`   // landing runs, newest first, as far as the events go back
 	Checks   []string      `json:"checks"`   // that work needs to land now
+	Later    []LaterCheck  `json:"later"`    // the checks of the other stages, in their order
+}
+
+// LaterCheck is a check that runs once work has landed. Its times are only in the events, so
+// they go back less far than those of landings.
+type LaterCheck struct {
+	Stage string    `json:"stage"`
+	Name  string    `json:"name"`
+	Runs  []PastRun `json:"runs"` // that passed, oldest first
+}
+
+// PastRun is how long a check took on one commit.
+type PastRun struct {
+	Time    time.Time `json:"time"`
+	Commit  string    `json:"commit"`
+	Seconds float64   `json:"seconds"`
 }
 
 // PastLanding is how one piece of work got onto the branch. Times are in seconds.
@@ -74,12 +90,32 @@ func (t *Reader) History(branch, head string) (*History, error) {
 	if err != nil {
 		return nil, err
 	}
+	h.Later = laterChecks(config.Stages[1:], events, time.Now().Add(-historyTime))
 	for i := len(events) - 1; i >= 0 && len(h.Failed) < failedMost; i-- {
 		if e := events[i]; e.Kind == RunEnded && failedRun(e.State) {
 			h.Failed = append(h.Failed, FailedRun{Run: e.Run, Time: e.Time, Title: e.Title, Among: max(1, e.Among), Checks: e.Checks})
 		}
 	}
 	return h, nil
+}
+
+// laterChecks finds the runs of what these stages check now. Runs that failed can end early, so
+// they say nothing about how long a check takes. Landing runs aren't part of a later stage.
+func laterChecks(stages []Stage, events []Event, since time.Time) []LaterCheck {
+	later, at := []LaterCheck{}, map[[2]string]int{}
+	for _, s := range stages {
+		for _, name := range s.Checks {
+			at[[2]string{s.Name, name}] = len(later)
+			later = append(later, LaterCheck{Stage: s.Name, Name: name, Runs: []PastRun{}})
+		}
+	}
+	for _, e := range events {
+		i, ok := at[[2]string{e.Stage, e.Check}]
+		if ok && e.Kind == CheckPassed && e.Run == "" && e.Seconds > 0 && !e.Time.Before(since) {
+			later[i].Runs = append(later[i].Runs, PastRun{Time: e.Time, Commit: e.Commit, Seconds: e.Seconds})
+		}
+	}
+	return later
 }
 
 func (r Repo) pastLandings(head string) ([]PastLanding, error) {

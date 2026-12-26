@@ -1,11 +1,36 @@
 package engine
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"testing"
 	"time"
 )
+
+func TestLaterChecks(t *testing.T) {
+	now := time.Now()
+	passed := func(stage, check string, ago time.Duration, seconds float64) Event {
+		return Event{Kind: CheckPassed, Stage: stage, Check: check, Time: now.Add(-ago), Commit: "c", Seconds: seconds}
+	}
+	failed, landing := passed("soak", "soak", time.Hour, 5), passed("soak", "soak", time.Hour, 6)
+	failed.Kind, landing.Run = CheckFailed, "run"
+	got := laterChecks([]Stage{{Name: "soak", Checks: []string{"soak"}}, {Name: "staging", Checks: []string{"opens"}}, {Name: "production", Checks: []string{"opens"}}}, []Event{
+		passed("soak", "soak", historyTime+time.Hour, 1), passed("soak", "soak", 3*time.Hour, 80), passed("fast", "soak", 2*time.Hour, 2), passed("soak", "gone", 2*time.Hour, 3),
+		failed, landing, passed("staging", "opens", time.Hour, 4), passed("soak", "soak", time.Minute, 90),
+	}, now.Add(-historyTime))
+	var said []string
+	for _, c := range got {
+		s := c.Stage + " " + c.Name
+		for _, r := range c.Runs {
+			s += fmt.Sprint(" ", r.Seconds)
+		}
+		said = append(said, s)
+	}
+	if want := []string{"soak soak 80 90", "staging opens 4", "production opens"}; !slices.Equal(said, want) {
+		t.Errorf("got %q, want %q", said, want)
+	}
+}
 
 func TestHistory(t *testing.T) {
 	a, b := twoMachines(t)
@@ -22,7 +47,7 @@ func TestHistory(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(h.Landings) != 2 || len(h.Checks) == 0 || h.Failed == nil {
+		if len(h.Landings) != 2 || len(h.Checks) == 0 || h.Failed == nil || h.Later == nil {
 			t.Fatalf("%+v", h)
 		}
 		last := h.Landings[1]
