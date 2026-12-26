@@ -1,1 +1,1 @@
-[{"n":16320,"time":"2026-12-26T10:29:38.464Z","kind":"work-handed-over","branch":"refactor/repository-reader","commit":"3451d12dc031655384e9d7599372a6f4724bdc5e","title":"Separate repository inspection from check execution in the engine","by":"jonnii","id":"fd80f63ebc22ef8ba9b44cd01782ee3c77c9fec2"}]
+[{"n":16321,"time":"2026-12-26T10:29:41.004Z","kind":"work-started","branch":"refactor/cli-repository","commit":"0723c794ec58019425b004f6f6adc84776f36a03","title":"Share CLI repository flags and engine initialization","by":"jonnii"}]
