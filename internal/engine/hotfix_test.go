@@ -527,7 +527,6 @@ func TestHotfixIsKnownFromTheStart(t *testing.T) {
 	if got := stageOf("fix"); got != "production" {
 		t.Errorf("announced, it is a hotfix for %q", got)
 	}
-	a.git("reset", "-q", "--hard", "HEAD~1")
 	a.write("mended", "")
 	if err := a.Commit(context.Background(), CommitOptions{Stage: "fast"}, []string{"-m", "mend it"}); err != nil {
 		t.Fatal(err)

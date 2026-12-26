@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jonnii/trib/adapter"
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 func (f *fixture) start(title string) {
@@ -46,6 +47,7 @@ func TestAnnouncedWorkIsOneEntryUntilItLands(t *testing.T) {
 	a, b := twoMachines(t)
 	a.git("fetch", "-q", "origin")
 	a.git("switch", "-q", "-c", "work", "origin/main")
+	head := a.git("rev-parse", "HEAD")
 	a.write("staged", "")
 	a.start("  Show pull\nrequests ")
 	if got := a.git("status", "--porcelain"); got != "A  staged" {
@@ -55,9 +57,13 @@ func TestAnnouncedWorkIsOneEntryUntilItLands(t *testing.T) {
 	if q := b.queued().Branches[0]; q.State != "active" || q.Started == nil {
 		t.Errorf("branch = %+v", q)
 	}
-	announced := a.git("rev-parse", "HEAD")
+	if a.git("rev-parse", "HEAD") != head || a.atRemote("refs/heads/work") != head {
+		t.Fatal("announcement moved the branch")
+	}
+	const ref = protocol.Announcements + "work"
+	announced := a.atRemote(ref)
 	a.start("Show pull requests")
-	if a.git("rev-parse", "HEAD") != announced {
+	if announced == "" || a.atRemote(ref) != announced {
 		t.Error("announced it twice")
 	}
 	if err := a.land(); err == nil || !strings.Contains(err.Error(), "nothing on this branch to land") {
@@ -68,6 +74,9 @@ func TestAnnouncedWorkIsOneEntryUntilItLands(t *testing.T) {
 	a.add("two")
 	b.wantBranches("work: Show pull requests, 2 commits")
 	a.handOver()
+	if a.atRemote(ref) != "" || a.git("rev-list", "--count", head+"..HEAD") != "2" {
+		t.Fatal("announcement survived handover or entered branch history")
+	}
 	b.wantBranches()
 	if q := b.queued().Requests; len(q) != 1 || q[0].Title != "Show pull requests" {
 		t.Errorf("requests = %+v", q)
@@ -96,11 +105,15 @@ func TestDroppedWorkComesBackWithAPush(t *testing.T) {
 		t.Errorf("dropping what nobody sees:\n%s", out)
 	}
 	a.start("Try something")
+	head := a.git("rev-parse", "HEAD")
 	a.drop()
+	if a.git("rev-parse", "HEAD") != head || a.atRemote("refs/heads/work") != head {
+		t.Fatal("dropping work moved the branch")
+	}
 	b.wantBranches()
-	dropped := a.git("rev-parse", "HEAD")
+	dropped := a.atRemote(protocol.Announcements + "work")
 	a.drop()
-	if a.git("rev-parse", "HEAD") != dropped {
+	if dropped == "" || a.atRemote(protocol.Announcements+"work") != dropped {
 		t.Error("dropped it twice")
 	}
 	a.add("two")
@@ -208,4 +221,36 @@ func TestAPullRequestKeepsOldWorkInSight(t *testing.T) {
 		t.Errorf("branches = %+v", q)
 	}
 
+}
+
+func TestAnnouncementsWhereOnlyBranchesCanBePushed(t *testing.T) {
+	a, b := twoMachines(t)
+	a.refuse("refs/trib/announcements/*|refs/trib/requests/*")
+	a.git("switch", "-qc", "work")
+	head := a.git("rev-parse", "HEAD")
+	a.start("Original")
+	a.start("Renamed")
+	b.wantBranches("work: Renamed, 0 commits")
+	a.drop()
+	b.wantBranches()
+	a.add("file")
+	b.wantBranches("work: Renamed, 1 commit")
+	a.handOver()
+	if a.atRemote("refs/heads/"+protocol.AnnouncementBranches+"work") != "" {
+		t.Fatal("announcement left after handover")
+	}
+	b.mustTick()
+	if got := b.queued().Landed[0]; got.Title != "Renamed" || b.git("rev-list", "--count", head+".."+got.Commit) != "2" {
+		t.Fatalf("want one change and its merge, got %+v", got)
+	}
+}
+
+func TestRejectedAnnouncementLeavesBranchAlone(t *testing.T) {
+	a, _ := twoMachines(t)
+	a.work("work", "file", "")
+	head := a.git("rev-parse", "HEAD")
+	a.refuse("refs/trib/*|refs/heads/" + protocol.AnnouncementBranches + "*")
+	if err := a.Start(t.Context(), "main", "Change"); err == nil || a.atRemote("refs/heads/work") != "" || a.git("rev-parse", "HEAD") != head {
+		t.Fatalf("expected atomic rejection, got %v", err)
+	}
 }

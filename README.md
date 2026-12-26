@@ -719,9 +719,13 @@ that comes to nothing does no harm:
 - `trib drop` clears it right away, and takes it out of the queue if it was handed over. The
   branch and its commits stay, and pushing another commit brings it back.
 
-Starting or dropping work puts an empty commit on the branch and pushes it, with a
-`Trib-Start` or `Trib-Drop` trailer. So it needs no access except to that branch. It also
-pushes the commits below it that you hadn't pushed yet.
+Starting or dropping work pushes any commits you have made and records the announcement
+in a separate Git ref. Neither command adds a commit to your branch or changes what you
+have staged. When you hand over the work, the landing request replaces the announcement.
+
+The watcher lists `announcement-refs` in `trib status` when it understands these refs.
+Upgrade the watcher first so announcements appear on the page. Older announcements
+in branch history still work.
 
 ## Landing work
 
@@ -2933,6 +2937,7 @@ event log and pass history below need a walk through earlier commits.
 | `refs/tags/env/<stage>` | The watcher records the commit it observed running. |
 | `refs/trib/passes/<stage>` | The verifier records earlier passes as commit IDs in commit subjects. |
 | `refs/trib/branches/<branch>` | Each clone mirrors a remote branch here on fetch. These copies stay local. |
+| `refs/trib/announcements/<branch>` | The client records `Trib-Start` or `Trib-Drop` on an empty commit whose parent is the branch tip. Where only branches can be pushed it uses `refs/heads/trib/requests/@announce/<branch>`. |
 | `refs/trib/requests/<target>/<branch>` | The client submits a marker commit whose only parent is the requested tip. |
 | `refs/trib/queue/<target>` | The watcher reports the current attempt and recent decisions. |
 | `refs/trib/workers/<target>` | The watcher advertises its capabilities and activity to clients. |

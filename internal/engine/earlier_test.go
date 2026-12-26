@@ -105,14 +105,15 @@ func TestAnnouncingMoreLeavesWorkInLine(t *testing.T) {
 	if err := a.Start(context.Background(), "main", "What comes next"); err != nil {
 		t.Fatal(err)
 	}
-	a.handOver() // there is nothing new
-	if got, want := inQueue(a.queued()), earlierName("work", one)+" waiting"; got != want {
+	a.handOver() // No new commit, so the queued tip still has the branch name.
+	if got, want := inQueue(a.queued()), "work waiting"; got != want {
 		t.Fatalf("queue = %s, want %s", got, want)
 	}
 	b.mustTick()
 	if on, _ := b.repo.contains(a.remoteMain(), one); !on {
 		t.Errorf("it didn't land:\n%s", b.out)
 	}
+	b.wantBranches("work: What comes next, 0 commits")
 }
 
 func TestChangingOrDroppingWorkStillTakesItBack(t *testing.T) {
