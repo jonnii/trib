@@ -1,1 +1,1 @@
-[{"n":15918,"time":"2026-12-26T02:13:18.77Z","kind":"work-started","branch":"refactor/drop-queue-aliases","commit":"fcfa11efb89f05f403690cdd211e5f89213657cd","title":"Retire -groups and /checking-in-parallel after the production switch","by":"jonnii"}]
+[{"n":15919,"time":"2026-12-26T02:13:50.257Z","kind":"noted","changes":{"live/soak":[{"at":["updated"],"to":"2026-12-26T02:13:50.256206835Z"}]}}]
