@@ -1,1 +1,1 @@
-[{"n":16971,"time":"2026-12-26T12:18:25.323Z","kind":"noted","changes":{"promote/done/production":[{"at":["past",0,"why"],"to":"watcher is deploying"}]}}]
+[{"n":16972,"time":"2026-12-26T12:18:26.47Z","kind":"check-failed","branch":"claude/project-thread-qw5y71","commit":"cb6886f8c4c5b41c4287e9ca700c38b9ca208586","title":"Remember single tests: flaky, slower and never run","stage":"fast","check":"test-4","among":1,"run":"9e93ba93b522"}]
