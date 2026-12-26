@@ -20,6 +20,7 @@ const browserVariable = "TRIB_BROWSER"
 // The page measures itself, see ../web/components/design.js. This opens it in the looks that
 // people see it in and fails with what it found.
 func TestPageDesign(t *testing.T) {
+	t.Parallel()
 	browser := open(t, findBrowser(t))
 	files := http.FileServer(http.Dir("../web"))
 	mux := http.NewServeMux()

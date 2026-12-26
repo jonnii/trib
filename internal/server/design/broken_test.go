@@ -10,8 +10,10 @@ import (
 )
 
 // A page whose script can't load has nothing to say, and waiting for that used to take the
-// longest of all, for each page.
+// longest of all, for each page. Wait out the grace periods in our own browser while
+// TestPageDesign measures the pages that do load.
 func TestPageThatCannotLoadSaysWhy(t *testing.T) {
+	t.Parallel()
 	browser := open(t, findBrowser(t))
 	scripts := map[string]string{
 		"/clash.js":   `import { a } from "./good.js"; const a = 1;`,
