@@ -1,1 +1,1 @@
-[{"n":16151,"time":"2026-12-26T02:44:15.533Z","kind":"branches-deleted","commits":["f1a1038c30a59458dda939fffc2b906720dfd357"],"branches":["feat/sim-evidence"]}]
+[{"n":16152,"time":"2026-12-26T02:49:24.249Z","kind":"branches-deleted","commits":["f54ff27852bfa3f6b89c6a34903dc449de473ec4","457dee6b5d8e16f8c7232e3ee11ce256f75a5a15","e7d24fb26d18796cb892ae91c75491a1d71da68a","ac5bcec3841c25a596b01879f0fe20b2fce263d0"],"branches":["perf/hotfix-walk","perf/soak-budget","perf/soak-fetch","refactor/ordered-only"]}]
