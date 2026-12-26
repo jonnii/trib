@@ -1,1 +1,1 @@
-[{"n":15058,"time":"2026-12-26T01:28:54.509Z","kind":"promotion-changed","commit":"0018846986b29fce1f19ccc95245c224714f35dd","by":"admin on the page","stage":"production","id":"5140a8e8bef3972fbaa8bf2c86cfede9670f3e6e","state":"done"}]
+[{"n":15059,"time":"2026-12-26T01:29:41.613Z","kind":"work-handed-over","branch":"perf/short-history","commit":"29afbf7e2fa97e29fa5c181e4a49b64d95d9e4fe","title":"Use the submission history walk to detect already landed work","by":"jonnii","id":"87c5fc25de253fde97d87185e499e38f73b21d0d"}]
