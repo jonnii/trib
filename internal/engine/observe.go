@@ -422,7 +422,10 @@ func queueEvents(was, now *QueueReport, about func(kind EventKind, request Reque
 		}
 		return *r.Run
 	}
-	if in := run(now); !slices.Equal(checking(was), trying) || in != run(was) {
+	// Moving an ahead run into the primary slot continues the same checks.
+	in := run(now)
+	promoted := in.ID != "" && slices.ContainsFunc(was.Groups, func(t Trial) bool { return t.Run.ID == in.ID })
+	if !promoted && (!slices.Equal(checking(was), trying) || in != run(was)) {
 		for _, request := range trying {
 			e := about(WorkChecking, request)
 			e.Among, e.Run, e.From, e.Base = len(trying), in.ID, in.From, in.Base

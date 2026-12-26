@@ -141,6 +141,7 @@ var commands = []command{
                                          at once; needs -land
       -parallel                          also try independent groups before a failure
                                          as in earlier versions; needs -groups > 1
+      -ahead-min 6                       minimum requests for the next batch
       -ahead                             try the next batch while one is still being
                                          checked, as if that had landed, on workers
                                          that are idle; needs -land and -workers

@@ -16,11 +16,13 @@ func verifyCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 	var ref, stage, checkUser, workers, page, scale, scaleWith string
 	var parallel, ahead, lookahead, landing, reverting, quarantining, local, clean bool
 	var drain, every, cleanEvery time.Duration
+	aheadMin := engine.DefaultAheadMin
 	groups, batch := 1, engine.DefaultBatch
 	jobs := runtime.GOMAXPROCS(0) // which knows of a container's limit
 	if flags.Name() == "watch" {
 		flags.BoolVar(&lookahead, "lookahead", false, "")
 		flags.BoolVar(&parallel, "parallel", false, "")
+		flags.IntVar(&aheadMin, "ahead-min", aheadMin, "")
 		flags.BoolVar(&ahead, "ahead", false, "")
 		flags.IntVar(&batch, "batch", batch, "")
 		flags.IntVar(&groups, "groups", groups, "")
@@ -63,6 +65,9 @@ func verifyCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 	if parallel && groups < 2 {
 		return errors.New("-parallel needs -groups of at least 2")
 	}
+	if aheadMin < 1 {
+		return errors.New("-ahead-min must be at least 1")
+	}
 	if batch < 0 {
 		return errors.New("-batch must be zero or more")
 	}
@@ -87,7 +92,7 @@ func verifyCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 
 	out := serviceOutput(flags.Name())
 	t, err := engine.Open(".", out, engine.Options{
-		BudgetLocal: flags.Name() != "watch", Jobs: jobs, Groups: groups, Batch: batch, Parallel: parallel, Ahead: ahead, CheckUser: checkUser, Local: local, Revert: reverting,
+		BudgetLocal: flags.Name() != "watch", Jobs: jobs, Groups: groups, Batch: batch, Parallel: parallel, Ahead: ahead, AheadMin: aheadMin, CheckUser: checkUser, Local: local, Revert: reverting,
 		Quarantine: quarantining, Clean: clean, CleanEvery: cleanEvery, Drain: drain, Lookahead: lookahead,
 	})
 	if err != nil {

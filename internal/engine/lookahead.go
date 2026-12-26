@@ -98,14 +98,16 @@ func (o *overtaking) collectPreview() {
 
 // Avoid planning when all machines are occupied. Admission is checked
 // again under the pool lock when the job actually arrives.
-func (p *Pool) spare() bool {
+func (p *Pool) spare() bool { return p.spareFor("") }
+
+func (p *Pool) spareFor(stage StageName) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if len(p.waiting) > 0 {
 		return false
 	}
 	for _, w := range p.workers {
-		if !w.closing && w.asks != nil && w.busy == 0 {
+		if !w.closing && w.asks != nil && w.busy == 0 && (stage == "" || w.room(stage)) {
 			return true
 		}
 	}
