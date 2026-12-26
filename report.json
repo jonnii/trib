@@ -1,1 +1,1 @@
-[{"n":15464,"time":"2026-12-26T01:51:43.198Z","kind":"noted","changes":{"live/soak":[{"at":["updated"],"to":"2026-12-26T01:51:43.19701891Z"}]}}]
+[{"n":15465,"time":"2026-12-26T01:51:45.694Z","kind":"check-passed","branch":"perf/page-waits","commit":"7e26897da47ac1bade606ce14425ead66511ccc1","title":"Speed up page checks by waiting for rendering and interactions","stage":"fast","check":"test-4","seconds":83.826791473,"among":2,"run":"586a43837997"}]
