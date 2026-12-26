@@ -1,1 +1,1 @@
-[{"n":17319,"time":"2026-12-26T13:24:38.602Z","kind":"promotion-changed","commit":"05e8acd6e048eb336515fb906e42b2943b58eebb","by":"admin on the page","stage":"production","id":"f80401ba0dbca0b0dbfaed6da94fcfbd160adbb5","state":"done"}]
+[{"n":17320,"time":"2026-12-26T13:24:47.853Z","kind":"work-started","branch":"claude/project-thread-oguwmd","commit":"2b679ab5a1445702a4381737603a80c7cc0fe7f5","title":"Test the real package before staging, and let hooks be steps","by":"Claude"}]
