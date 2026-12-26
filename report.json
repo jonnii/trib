@@ -1,1 +1,1 @@
-[{"n":15537,"time":"2026-12-26T01:55:57.353Z","kind":"stage-passed","commit":"edc21978498d3c23bcff64533d06d7ba0ddbddea","stage":"staging"}]
+[{"n":15538,"time":"2026-12-26T01:55:59.15Z","kind":"work-handed-over","branch":"test/host-and-queue-fixtures","commit":"0784caba9ba34e42c51beacda790a620f07f6616","title":"Check the hosted worker's landing mode directly and share queue timing data","by":"jonnii","id":"32c5c1de363320c55520f1598c172353f1a250f1"}]
