@@ -901,6 +901,38 @@ It works with any version that runs `trib watch`, so you can look before you upd
 
 trib looks every 5 minutes and deletes at most 50 at a time, so the first time can take a while.
 
+### Keeping work from going around trib
+
+It is easy to run `git push` on main out of habit, or `git commit` where `trib commit` would
+have saved landing a run of the checks. Two of git's own hooks can catch that. They are off
+until somebody turns them on in a clone:
+
+```
+$ trib guard on
+on   pre-push     refuses a push to main, and says to use trib land
+on   post-commit  says which checks a commit has no pass for, and stops nothing
+trib guard off turns them off; git push --no-verify gets past the first one
+```
+
+That goes for all worktrees of the clone. `trib guard` alone says whether they are on. If work
+lands on another branch, name it with `trib guard -ref trunk on`.
+
+- The first hook only looks at pushes to that branch of `origin`. `git push --no-verify` gets past
+  it. trib's own pushes do that too, so landing isn't affected.
+- The second one names only the checks that see files which the commit changed. It stays quiet
+  about commits of `trib commit` and in a rebase.
+- Where trib isn't installed, the hooks do nothing. If a project comes with its own way to run
+  trib, name that, as in `trib guard -run script/trib on`.
+- With git 2.54 and newer, the hooks are in the clone's git configuration, and run beside those of
+  Husky, Lefthook, pre-commit or your own. An older git has only one file for each hook. trib writes
+  those if there are none. Otherwise it changes nothing, and prints the line to add to each.
+  Only one command in a `pre-push` hook can read what is being pushed, so a hook that already
+  reads it has to pass it on.
+
+They prevent mistakes, and stop nobody who wants to get around them. For that, protect the
+branch where the repository is hosted. These aren't the [hooks](#hooks) in `trib.yaml`, which run
+your programs when something happens to work.
+
 ### Hearing of conflicts early
 
 `trib commit` and `trib land` warn when your work conflicts with the main branch, with work
