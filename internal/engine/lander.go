@@ -710,10 +710,9 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 			a.failed, a.output = f.checks, tail(f.output)
 			a.why = explain(l.branch, head, f.checks, a.before) + unfinished(f)
 			if len(a.work) > 1 && len(a.before) == 0 {
-				if a.suspects, err = l.suspects(head, a, batch.trees); err != nil {
-					return nil, err
-				}
-				found, err := l.search(ctx, tip, len(a.work), a.places(), f.checks, p.checks)
+				inputs := batchInputs{head: head, work: a.work, trees: batch.trees, below: l.below}
+				var found *finding
+				a.suspects, found, err = l.isolate(ctx, inputs, tip, f.checks, p.checks)
 				if err != nil {
 					return nil, err
 				}

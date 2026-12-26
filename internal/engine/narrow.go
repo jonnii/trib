@@ -28,15 +28,27 @@ type finding struct {
 	passes bool
 }
 
-// search looks for that with the quickest check that failed, running only that on part of
-// the batch each time. among has the places of the work that can be to blame, and tip is the
-// last of the batch's merges, which are on top of each other. It returns nil if that isn't
-// worth it, or doesn't work out.
-func (t *Trib) search(ctx context.Context, tip string, size int, among []int, failed, checks []plannedCheck) (*finding, error) {
-	c := quickest(failed)
-	if len(among) < 2 || !pinpoints(c, checks) {
-		return nil, nil
+// isolate first rules out work that didn't change the failed checks' inputs.
+// If a quick check can narrow the list further, try it on earlier merges.
+func (t *Trib) isolate(ctx context.Context, batch batchInputs, tip string, failed, checks []plannedCheck) ([]Request, *finding, error) {
+	suspects, err := t.suspects(batch, failed)
+	if err != nil {
+		return nil, nil, err
 	}
+	c := quickest(failed)
+	if !pinpoints(c, checks) {
+		return suspects, nil, nil
+	}
+	among := suspectPositions(batch.work, suspects)
+	if len(among) < 2 {
+		return suspects, nil, nil
+	}
+	found, err := t.search(ctx, tip, len(batch.work), among, c)
+	return suspects, found, err
+}
+
+// search bisects the candidate positions in the merge chain ending at tip.
+func (t *Trib) search(ctx context.Context, tip string, size int, among []int, c plannedCheck) (*finding, error) {
 	out, err := t.repo.git("rev-list", "--first-parent", "--reverse", "-n", fmt.Sprint(size), tip)
 	if err != nil {
 		return nil, err
@@ -103,10 +115,10 @@ func (l *lander) accuse(a *attempt, f *finding) {
 	}
 }
 
-// places says where in the batch the work is that can be to blame.
-func (a *attempt) places() (at []int) {
-	for i, q := range a.work {
-		if len(a.suspects) == 0 || contains(a.suspects, q.SHA) {
+// suspectPositions says where in the batch the work is that can be to blame.
+func suspectPositions(work, suspects []Request) (at []int) {
+	for i, q := range work {
+		if len(suspects) == 0 || contains(suspects, q.SHA) {
 			at = append(at, i)
 		}
 	}

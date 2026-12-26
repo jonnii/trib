@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -71,6 +72,16 @@ func inTheEnd(t *testing.T, what string, ok func() bool) {
 		}
 	}
 	t.Errorf("timed out waiting until %s", what)
+}
+
+func TestSuspectPositionsKeepMergeOrder(t *testing.T) {
+	work := []Request{{SHA: "a"}, {SHA: "b"}, {SHA: "c"}, {SHA: "d"}}
+	if got := suspectPositions(work, []Request{work[1], work[3]}); !slices.Equal(got, []int{1, 3}) {
+		t.Fatalf("positions among the original merges: %v", got)
+	}
+	if got := suspectPositions(work, nil); !slices.Equal(got, []int{0, 1, 2, 3}) {
+		t.Fatalf("no input differences should leave every merge in play: %v", got)
+	}
 }
 
 func TestAQuickCheckFindsWhatToHandBack(t *testing.T) {
