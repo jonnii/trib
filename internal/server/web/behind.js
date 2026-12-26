@@ -2,13 +2,13 @@
 // history.json, which is only asked for while somebody looks.
 import { below } from "./address.js";
 import { dialsOf, took } from "./dials.js";
-import { dayStart, hours, kinds, landings, runs, saved, ticks } from "./history.js";
+import { dayStart, hours, kinds, landings, runs, saved, ticks, unproven } from "./history.js";
 import { flakes, outages, timings } from "./parts.js";
 import { rangeOf } from "./parts/dials.js";
 import { causes } from "./parts/causes.js";
 import { dot, line } from "./parts/line.js";
 import { columns, key, measure, scatter, small, strip } from "./parts/chart.js";
-import { clock, el, list, plural } from "./words.js";
+import { clock, day as dayTime, el, list, madeBy, plural } from "./words.js";
 
 let known = null, head = "", asking = "", problem = "";
 
@@ -113,6 +113,24 @@ function whatEvidenceSaved(past) {
     key([["kept", "not run again"], ["ran", "had to run"]]));
 }
 
+// leading makes a line lead to a commit, if the page goes back that far.
+const leading = (commits, sha, what) => {
+  const leads = commits.some(c => c.sha === sha), node = line(leads ? "button" : "div", what);
+  if (leads) Object.assign(node, { type: "button" }).dataset.show = node.dataset.key = `commit ${sha}`;
+  return node;
+};
+
+function withoutEvidence(past, commits, now) {
+  const c = unproven(past.landings), name = "Work without evidence", latest = 5;
+  if (!c) return [];
+  const most = 1.15 * Math.max(...c.days.map(d => d.of)), count = d => `${d.without} of ${d.of}`;
+  const [last, ...before] = c.days.toReversed(), said = d => `${count(d)} ${{ Today: "today", Yesterday: "yesterday" }[dayName(d.day, now)] ?? `on ${new Date(d.day).toLocaleDateString([], { weekday: "long" })}`}`;
+  const text = `${said(last)} came without evidence${before.length ? `. Before that it was ${list(before.map(said))}` : ""}. The checks it needed ran while landing. Work committed with trib commit has evidence. Changes that no check needs don’t count.`;
+  return [part(name, text,
+    columns({ says: text, levels: [], all: c.days.map(d => ({ at: dayName(d.day, now), text: count(d), title: `${count(d)} came without evidence`, parts: [{ kind: "without", size: d.without / most }, { kind: "", size: (d.of - d.without) / most }] })) }),
+    key([["without", "without evidence"], ["", "with evidence"]])), c.work.length ? part("The latest without evidence", "", el("ul", "", ...c.work.slice(0, latest).map(l => el("li", "", leading(commits, l.commit, { sign: dot("landed"), title: l.title, by: madeBy(l), time: dayTime(l.time), loud: true }))))) : null];
+}
+
 function whatFailed(past) {
   if (!past.failed.length) return part("Runs that landed nothing", "None, as far as the events go back.");
   return part("Runs that landed nothing", "", el("ul", "", ...past.failed.map(f => {
@@ -135,7 +153,7 @@ export function view(data, dial, now = Date.now()) {
   if (!d) return [el("p", "none", "trib doesn’t measure this here.")];
   const top = part(d.name, `Now: ${d.value}. ${rangeOf(d)}`), about = part("What this measures", d.about);
   const waits = past ? null : el("p", "none", problem || "Loading");
-  const all = { landing: () => [past && eachHour(past, now), ...outages(data.stages.slice(0, 1))], wait: () => past ? [everyLanding(past, now), whereItGoes(past)] : [], checks: () => past ? [everyRun(past), whatEvidenceSaved(past)] : [],
+  const all = { landing: () => [past && eachHour(past, now), ...outages(data.stages.slice(0, 1))], wait: () => past ? [everyLanding(past, now), whereItGoes(past)] : [], checks: () => past ? [everyRun(past), whatEvidenceSaved(past), ...withoutEvidence(past, data.commits, now)] : [],
     first: () => [past && whatFailed(past), ...data.stages.map(flakes)], ready: () => [...outages(later), ...timings(later.slice(0, later.findLastIndex(s => s.environment)), 5)] };
   return [top, guidance(d), dial === "ready" ? null : waits, ...all[dial](), about].filter(Boolean);
 }

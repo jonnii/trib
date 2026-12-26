@@ -50,7 +50,7 @@ export function landedBefore() {
   const landings = [], ran = { format: 1.2, vet: 12, test: 104 };
   for (let i = 0; i < 70; i++) {
     const ago = 2 + (i % 35) * 9 + (i > 34 ? 1500 : 0), slow = i % 35 > 24 ? 700 : 0, wave = (i * 7) % 11, checks = 70 + wave * 9, again = i % 9 === 4 ? 140 : 0, line = 40 + wave * 14 + slow * (wave / 6);
-    landings.push({ commit: String(i).padStart(40, "0"), title: titles[i % titles.length], time: minutes(ago), seconds: checks + again + line, run: `run${i}`, phases: { approval: 0, queue: line, again, checks },
+    landings.push({ commit: String(i).padStart(40, "0"), title: titles[i % titles.length], author: ["ann", "sam", "kim"][i % 3], time: minutes(ago), evidence: i % 10 === 9 ? undefined : i % (i > 34 ? 3 : 9) === 1 ? "none" : "some", seconds: checks + again + line, run: `run${i}`, phases: { approval: 0, queue: line, again, checks },
       ran: i % 4 === 3 ? undefined : Object.fromEntries(Object.entries(ran).slice(i % 5 === 2 ? 2 : 0).map(([name, s]) => [name, s * (.8 + wave / 20) * (i === 12 ? 2.6 : 1) * (name === "test" && i < 14 ? 1.6 : 1)])) });
   }
   return { landings: landings.reverse(), checks, failed: [

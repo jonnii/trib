@@ -4,7 +4,7 @@ import { below, root } from "./address.js";
 import { took } from "./dials.js";
 import { more } from "./lists.js";
 import { dot, line } from "./parts/line.js";
-import { clock, day, el, list, personOf, plural, short } from "./words.js";
+import { clock, day, el, list, madeBy, personOf, plural, short } from "./words.js";
 
 const minute = 60e3, awayFor = 30 * minute, showFor = 10 * minute, glance = 10e3;
 
@@ -133,9 +133,6 @@ function troubles(a, outages) {
     ...a.fixed.map(f => ({ at: f.back, title: f.title, by: [f.by, `${f.conflict ? "conflicted with other work" : "handed back"}${often(f.times)}, landed ${clock(f.landed)}`].filter(Boolean).join(" · ") })),
   ].sort((x, y) => new Date(y.at) - new Date(x.at)).map(t => el("li", "", line("div", { sign: dot("landed"), title: t.title, by: t.by, time: day(t.at), loud: true })));
 }
-
-// An agent that commits under its own name needn't be said twice.
-const madeBy = l => l.agents?.[0] && !l.agents[0].name.startsWith(personOf(l).toLowerCase()) ? `${personOf(l)} with ${l.agents[0].name}` : personOf(l);
 
 // change leads to a commit, as far back as the page has them.
 function change(l, commits, own) {

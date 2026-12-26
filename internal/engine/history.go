@@ -29,6 +29,9 @@ type PastLanding struct {
 	// Ran has the checks that this commit has evidence of. The rest was known already, or
 	// is in another commit of the same run.
 	Ran map[string]float64 `json:"ran,omitempty"`
+	// Evidence is "some" if the work came with evidence of a check, and "none" if not. It is
+	// empty if no check needs what the work changed.
+	Evidence string `json:"evidence,omitempty"`
 }
 
 // PastPhases is LandingPhases for the page, where Again isn't a part of Queue.
@@ -62,6 +65,9 @@ func (t *Reader) History(branch, head string) (*History, error) {
 	}
 	h := &History{Failed: []FailedRun{}, Checks: config.Stages[0].Checks}
 	if h.Landings, err = t.repo.pastLandings(head); err != nil {
+		return nil, err
+	}
+	if err := t.repo.markProven(head, h.Landings, config.Needed()); err != nil {
 		return nil, err
 	}
 	events, err := t.Events(branch)
