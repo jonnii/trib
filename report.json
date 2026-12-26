@@ -1,1 +1,1 @@
-[{"n":15589,"time":"2026-12-26T01:57:14.897Z","kind":"check-passed","branch":"claude/project-thread-l48bg0","commit":"0774a0e955f3106670236f4e1a05cd1d45464d23","title":"Record where a check passed","stage":"fast","check":"test-packages","seconds":57.705925973,"among":3,"run":"4cb2ae84def2"}]
+[{"n":15590,"time":"2026-12-26T01:57:18.631Z","kind":"stage-passed","commit":"c031aec05891b0db743a9231c392a2055601db58","stage":"soak"}]
