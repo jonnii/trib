@@ -188,7 +188,7 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 		// Wait only for submission, never for a result. Launch order alone
 		// cannot ensure that the first job in it reaches an idle worker first.
 		var queued chan struct{}
-		if queue != nil && c.typical > 0 {
+		if queue != nil && c.typical > 0 && len(c.Needs) == 0 {
 			queued = make(chan struct{})
 		}
 		wg.Go(func() {
@@ -221,7 +221,7 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 				}
 			}
 			var output bytes.Buffer
-			job, err := t.job(c, commit)
+			job, err := t.job(ctx, c, commit)
 			if job.Commit != "" && job.Commit != commit {
 				logger = logger.With("job_commit", job.Commit)
 			}

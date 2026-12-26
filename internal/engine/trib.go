@@ -65,6 +65,7 @@ type Trib struct {
 	tapes  *tapes        // what checks print, if there is a page to show it
 	// environments has what steps said that they run.
 	environments *environments
+	makers       *makers
 	runState
 }
 
@@ -100,8 +101,8 @@ func newTrib(repo Repo, backend Backend, out io.Writer) *Trib {
 		logger = slog.New(lineHandler{w})
 	}
 	return &Trib{
-		environments: &environments{by: map[string]*environmentAnswer{}},
-		grace:        failGrace, patience: waitsForSecond, overtakeEvery: 3 * time.Second,
+		environments: &environments{by: map[string]*environmentAnswer{}}, makers: newMakers(),
+		grace: failGrace, patience: waitsForSecond, overtakeEvery: 3 * time.Second,
 		limits: watchLimits, Reader: newReader(repo, false), version: Version(), backend: backend, out: w, logger: logger,
 	}
 }
@@ -327,6 +328,7 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 	t.logger.Info("Watcher started", "event", "watcher.started", "branch", branch, "interval_ms", every.Milliseconds(), "land", land,
 		linef("watching %s every %s", branch, every))
 	t.decide() // before anything copies the backend
+	t.makers.backend = apart(t.backend)
 	remote, err := t.repo.hasRemote()
 	remote = remote && err == nil && !t.local
 	if land {

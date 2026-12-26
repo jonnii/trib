@@ -453,7 +453,7 @@ func (t *Trib) tryAll(ctx context.Context, commit, stageName string, want func(p
 	for i, c := range checks {
 		wg.Go(func() {
 			var job Job
-			if job, errs[i] = t.job(c, commit); errs[i] == nil {
+			if job, errs[i] = t.job(ctx, c, commit); errs[i] == nil {
 				results[i], errs[i] = t.runForgiving(ctx, t.backend, c, job, &outputs[i])
 			}
 		})

@@ -347,7 +347,7 @@ func (w *world) fixChecks() (checks []string) {
 	if w.declared {
 		checks = []string{"a", "b"}
 	}
-	if w.later {
+	if w.later && !w.steps() { // it needs a package, and those are only made for what landed
 		checks = append(checks, "deep")
 	}
 	return checks

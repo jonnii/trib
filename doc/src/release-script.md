@@ -122,6 +122,35 @@ The steps after it get each one as a variable with the name of the step in front
   those share one. Don't build the commit into such a package, since `environment` has to answer with
   the one that you promoted. [A step](#say-what-runs-there) can go by the package instead.
 
+## Test the package itself
+
+A check can need a step too. It then gets the values, and tests what you are about to release instead
+of the files that it was made from. Give it a stage of its own, before the first one that deploys:
+
+```yaml
+checks:
+  package-works:
+    run: ops/test-package "$SHOP/store/shop-$package_version.tgz" "$package_digest"
+    files: [ops/test-package]
+    needs: [package]
+    with: {SHOP: "https://deploy.example.com"}
+
+stages:
+  - name: fast
+    checks: [test]
+  - name: package
+    checks: [package-works]
+```
+
+- TRIB makes the package as soon as a commit passed `fast`, and the later stages get that same one.
+- The check runs again for each new package, and for a commit that has the same one it doesn't.
+- It gets no secrets. Without the step's own, it can only test what it can read.
+- If the step fails, that says nothing about the commit, so the stage waits. TRIB tries the step again
+  after 5 minutes, and later up to every hour. It also may if it was cut off, so a step that a check
+  needs has to be safe to run again.
+- It can't be in the first stage, whose checks run for work that hasn't landed. A hotfix gets its
+  package when you promote it, so it goes out without this check.
+
 ## Several steps
 
 `deploy` can be a list. TRIB runs one after the other and stops at the first that fails. Names that
@@ -217,6 +246,7 @@ on the server, because that can push and has every token.
 | `release: it failed: …` | It ended with those lines. The end of its output is in the log of `trib watch` |
 | `release waits, because no worker takes release and has OCTOPUS_KEY` | Start a worker that has it, or look for a typo in the name |
 | `nobody can tell how it ended` or `trib watch was replaced while release ran` | It was cut off, and could have done its work. See what your deployment tool says before you promote again |
+| `package-works: it needs package: it failed: …` | The step failed, so the check couldn't run. TRIB tries it again |
 | `it ended well, but left no digest in $TRIB_GIVES` | It didn't write all that `gives` lists |
 | `waits for package, which runs for staging` | Both need the same package, so it is made only once |
 | `waits until release has ended, which still runs for …` | Somebody promoted something else meanwhile. TRIB lets the running step end first, and skips the ones after it |

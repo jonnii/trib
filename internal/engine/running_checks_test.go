@@ -157,7 +157,7 @@ func TestShareOnlyTheSamePreparedJob(t *testing.T) {
 			t.Fatal(err)
 		}
 		check := plannedCheck{name: test.name, Check: config.Checks[test.name]}
-		oldJob, err := f.job(check, before)
+		oldJob, err := f.job(t.Context(), check, before)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -165,7 +165,7 @@ func TestShareOnlyTheSamePreparedJob(t *testing.T) {
 			t.Fatal(err)
 		}
 		runs := gitRuns(f.repo.Dir)
-		newJob, err := f.job(check, after)
+		newJob, err := f.job(t.Context(), check, after)
 		if err != nil {
 			t.Fatal(err)
 		}

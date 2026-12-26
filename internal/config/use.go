@@ -88,6 +88,9 @@ func (c Check) Script() string {
 // Used returns a check as a stage uses it.
 func (c *Config) Used(s Stage, name string) Check {
 	check := c.Checks[name]
+	if len(check.Needs) > 0 {
+		check.Plan = c
+	}
 	if i := slices.IndexFunc(s.Uses, func(u Use) bool { return u.Name == name }); i >= 0 && len(s.Uses[i].With) > 0 {
 		with := Params{}
 		maps.Copy(with, check.With)
@@ -150,6 +153,9 @@ func (c *Config) validHotfix(at int) error {
 			if len(use.With) > 0 {
 				return fmt.Errorf("sets parameters for %q, which is a stage; name the check instead", use.Name)
 			}
+			if slices.ContainsFunc(c.Stages[i].Checks, func(name string) bool { return len(c.Checks[name].Needs) > 0 }) {
+				return fmt.Errorf("uses the stage %q, which has a check that needs a step, and those only run for what landed", use.Name)
+			}
 			if i >= at {
 				return fmt.Errorf("uses the stage %q, which doesn't come before it", use.Name)
 			}
@@ -159,6 +165,9 @@ func (c *Config) validHotfix(at int) error {
 		default:
 			if err := c.Has(use); err != nil {
 				return err
+			}
+			if len(c.Checks[use.Name].Needs) > 0 {
+				return fmt.Errorf("uses %q, which needs a step, and those only run for what landed", use.Name)
 			}
 			for _, s := range c.Stages {
 				if s.Environment != "" && slices.Contains(s.Checks, use.Name) {

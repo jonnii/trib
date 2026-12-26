@@ -217,6 +217,12 @@ func (c *Config) validate() error {
 		if !validName.MatchString(name) {
 			return fmt.Errorf("the hook for %s must be a name of lowercase letters, digits, - or _, not %q", event, name)
 		}
+		if c.IsStep(name) && event == RiskHook {
+			return fmt.Errorf("the hook for %s has to be a program that you install, and not the step %q", event, name)
+		}
+		if len(c.Steps[name].Needs) > 0 {
+			return fmt.Errorf("step %q is a hook for %s, so it can't need other steps", name, event)
+		}
 	}
 	if len(c.Stages) == 0 {
 		return errors.New("no stages defined")
@@ -277,6 +283,11 @@ func (c *Config) validate() error {
 		}
 		if err := c.validUses(s.Uses); err != nil {
 			return fmt.Errorf("stage %q %w", s.Name, err)
+		}
+		for _, name := range s.Checks {
+			if i == 0 && len(c.Checks[name].Needs) > 0 {
+				return fmt.Errorf("stage %q can't use check %q, which needs a step: that only runs for what landed, so use it in a later stage", s.Name, name)
+			}
 		}
 	}
 	for i, s := range c.Stages {
@@ -356,6 +367,10 @@ type Check struct {
 	// Env names the only variables that the command gets, besides the usual ones. An
 	// empty list means none, and without a list it gets all.
 	Env []string
+	// Needs are steps that have to be done before it, such as one that makes a package. The
+	// check gets what they give. Plan is where they are, see Used.
+	Needs []string
+	Plan  *Config `yaml:"-"`
 	// Limit is how long it can run before that counts as a failure. Without it, trib watch
 	// goes by how long the check usually takes.
 	Limit time.Duration
@@ -393,6 +408,8 @@ func (c *Check) UnmarshalYAML(node *yaml.Node) error {
 			if err = value.Decode(&c.Files); err == nil && len(c.Files) == 0 {
 				err = fmt.Errorf("line %d: files is empty; leave it out if the check needs all of them", key.Line)
 			}
+		case "needs":
+			err = value.Decode(&c.Needs)
 		case "env":
 			c.Env = []string{}
 			err = value.Decode(&c.Env)
@@ -454,7 +471,7 @@ func validPatterns(patterns []string) error {
 var validVariable = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 func (c Check) Equal(other Check) bool {
-	return c.Script() == other.Script() && slices.Equal(c.Files, other.Files) &&
+	return c.Script() == other.Script() && slices.Equal(c.Files, other.Files) && slices.Equal(c.Needs, other.Needs) &&
 		(c.Env == nil) == (other.Env == nil) && slices.Equal(c.Env, other.Env)
 }
 
@@ -471,10 +488,14 @@ func (c Check) Asks() string {
 // Command is what evidence is about, besides files: what runs, and which variables it
 // gets if it declares them. Their values aren't in it, just like versions of tools.
 func (c Check) Command() string {
-	if c.Env == nil {
-		return c.Script()
+	command := c.Script()
+	if len(c.Needs) > 0 {
+		command += fmt.Sprintf("\n# needs %q", c.Needs)
 	}
-	return fmt.Sprintf("%s\n# gets only %q", c.Script(), c.Env)
+	if c.Env != nil {
+		command += fmt.Sprintf("\n# gets only %q", c.Env)
+	}
+	return command
 }
 
 // Before returns the stage that commits have to pass before they reach another.

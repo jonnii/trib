@@ -23,7 +23,7 @@ func (t checkRun) failsWithout(ctx context.Context, c plannedCheck, tests *Tests
 	}
 	same = b.key == c.key // the change has nothing that the check sees
 	if !same {
-		job, err := t.job(*b, t.base)
+		job, err := t.job(ctx, *b, t.base)
 		var res Result
 		if err == nil {
 			res, err = t.backend.Run(ctx, job, io.Discard)

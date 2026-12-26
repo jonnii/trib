@@ -16,11 +16,11 @@ func TestBackgroundCheckState(t *testing.T) {
 	parent.limits = limits{times: 7}
 
 	task := parent.watchTask(nil)
-	if task.events != parent.events || task.page != parent.page || task.environments != parent.environments || task.live != nil || task.inputs == parent.inputs {
+	if task.events != parent.events || task.page != parent.page || task.environments != parent.environments || task.makers != parent.makers || task.live != nil || task.inputs == parent.inputs {
 		t.Fatal("watch tasks share communication but own their reporter and cache")
 	}
 	probe := parent.independentChecks(nil)
-	if probe.live != parent.live || probe.limits != parent.limits || len(probe.history.passed) != 0 || probe.inputs == parent.inputs {
+	if probe.live != parent.live || probe.limits != parent.limits || probe.makers != parent.makers || len(probe.history.passed) != 0 || probe.inputs == parent.inputs {
 		t.Fatal("investigations need fresh results under the same limits")
 	}
 	group := parent.parallelChecks(nil)

@@ -406,12 +406,12 @@ func TestOnlyJobsNeedFilteredCommits(t *testing.T) {
 	if err != nil || in.commit != "" || !in.only || in.tree == "" {
 		t.Fatal(in, err)
 	}
-	job, err := f.job(c, head)
+	job, err := f.job(t.Context(), c, head)
 	if err != nil || job.Commit == "" || f.git("rev-parse", job.Commit+"^{tree}") != in.tree {
 		t.Fatal(job, err)
 	}
 	before := gitRuns(f.repo.Dir)
-	again, err := f.job(c, head)
+	again, err := f.job(t.Context(), c, head)
 	if err != nil || again.Commit != job.Commit || gitRuns(f.repo.Dir) != before {
 		t.Fatal("repeated job recreated its checkout commit", err)
 	}

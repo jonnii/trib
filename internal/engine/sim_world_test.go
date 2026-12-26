@@ -658,6 +658,9 @@ func (b simBackend) Run(ctx context.Context, job Job, out io.Writer) (res Result
 		case <-time.After(took):
 		}
 		b.count("check runs")
+		if job.Check == "deep" && b.steps() && !simPackage.MatchString(job.Command) {
+			b.fail("a check doesn't get the package that it needs: %s", job.Command)
+		}
 		res.Run += took
 		why := files.fails(string(job.Check))
 		real, shaky := why != "", false
@@ -732,7 +735,11 @@ func (w *world) config() string {
 	}
 	stages := "  - {name: fast, checks: [" + names + "]}\n"
 	if w.later {
-		checks += "  deep: sim deep\n"
+		if w.steps() {
+			checks += "  deep: {run: sim deep, needs: [package]}\n"
+		} else {
+			checks += "  deep: sim deep\n"
+		}
 		stages += "  - {name: slow, checks: [deep]}\n"
 	}
 	if w.production {

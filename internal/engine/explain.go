@@ -146,11 +146,12 @@ func (t *Trib) brokenStage(s *Snapshot, st StageSnapshot, config *Config) (*Brea
 	}
 	if st.Environment != nil {
 		b.Why = fmt.Sprintf("%s failed in %s", strings.Join(o.Checks, ", "), st.Name)
-		b.Reproduce = commandsOf(config, o.Checks)
+		b.Reproduce = append(t.knownGiven(config, o.Checks, b.Commit), commandsOf(config, o.Checks)...)
 		b.Next = "It checks what " + st.Name + " runs, so it passes once something that works runs there."
 		return b, nil
 	}
-	b.Reproduce = append([]string{"git fetch origin", "git switch -c " + quote("mend-"+short(b.Commit)) + " " + quote(s.Branch)}, commandsOf(config, o.Checks)...)
+	b.Reproduce = append([]string{"git fetch origin", "git switch -c " + quote("mend-"+short(b.Commit)) + " " + quote(s.Branch)},
+		append(t.knownGiven(config, o.Checks, b.Commit), commandsOf(config, o.Checks)...)...)
 	if s.Queue == nil {
 		b.Reproduce = b.Reproduce[1:]
 	}

@@ -68,7 +68,7 @@ func (t *Trib) undo(ctx context.Context, branch, target, culprit string, c plann
 	if err != nil {
 		return nil, "", err
 	}
-	job, err := t.job(c, candidate)
+	job, err := t.job(ctx, c, candidate)
 	if err != nil {
 		return nil, "", err
 	}
