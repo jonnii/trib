@@ -71,25 +71,22 @@ func inspectCommand(ctx context.Context, flags *flag.FlagSet, args []string) err
 	case "serve":
 		defer offerProfiles(t, "serve", os.Stdout)()
 		return server.Serve(ctx, t, os.Stdout, ref, addr, os.Getenv(engine.PasswordVariable), people, hosted)
-	default:
+	case "times":
 		snapshot, err := t.Snapshot(ctx, ref)
 		if err != nil {
 			return err
 		}
-		if flags.Name() == "times" {
-			return writeTimes(os.Stdout, snapshot)
+		return writeTimes(os.Stdout, snapshot)
+	default:
+		snapshot, err := t.Status(ctx, ref)
+		if err != nil {
+			return err
 		}
 		if asJSON {
-			if err := t.MeasureDials(ref, snapshot); err != nil {
-				return err
-			}
 			return writeJSON(os.Stdout, snapshot)
 		}
 		if local := engine.LocalChecks(); local != "" {
 			fmt.Println(local)
-		}
-		if err := t.MeasureDials(ref, snapshot); err != nil {
-			return err
 		}
 		return writeStatus(os.Stdout, snapshot)
 	}

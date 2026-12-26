@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -560,31 +561,37 @@ func (f *flow) dials(s *Snapshot, versions bool, n normal) []Dial {
 	return all
 }
 
-// MeasureDials puts in s whether work goes through as it should. It says nothing about a
-// branch where trib lands nothing. This is apart from Snapshot because it reads all events.
-func (t *Trib) MeasureDials(branch string, s *Snapshot) error {
-	if s.Queue == nil || s.Queue.Worker != nil && s.Queue.Worker.OnlyChecks || len(s.Commits) == 0 {
-		return nil
-	}
-	config, err := t.repo.config(s.Commits[0].SHA)
+// Status adds the dials used by the CLI and dashboard. Readers that don't
+// need them can use Snapshot to avoid reading the event history.
+func (t *Trib) Status(ctx context.Context, branch string) (*Snapshot, error) {
+	s, err := t.Snapshot(ctx, branch)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	if s.Queue == nil || s.Queue.Worker != nil && s.Queue.Worker.OnlyChecks || len(s.Commits) == 0 {
+		return s, nil
+	}
+	head := s.Commits[0].SHA
+	config, err := t.repo.config(head)
+	if err != nil {
+		return nil, err
 	}
 	events, err := t.Events(branch)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	f := flowOf(events, beforePeople(config))
+	stages := beforePeople(config)
+	f := flowOf(events, stages)
 	if len(f.landed) == 0 {
-		return nil
+		return s, nil
 	}
 	f.settle(s.Queue.Requests)
-	usual, err := t.usualChecks(string(s.Commits[0].SHA), config.Stages[0].Checks, s.Taken)
+	usual, err := t.usualChecks(head, config.Stages[0].Checks, s.Taken)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	s.Dials = f.dials(s, len(beforePeople(config)) > 0, normal{checks: usual, land: config.Dials.TimeToLand})
-	return nil
+	s.Dials = f.dials(s, len(stages) > 0, normal{checks: usual, land: config.Dials.TimeToLand})
+	return s, nil
 }
 
 // beforePeople names the stages that a commit goes through once it is on the branch, until
