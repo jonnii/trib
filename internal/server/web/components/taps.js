@@ -4,6 +4,7 @@
 // The steps are in taps/, a file for each view. A step is what it is called, what to press or
 // do, and what should be true afterwards. Those of a view leave the page as they found it, as
 // far as they can, because the ones of the next view follow them.
+import { until } from "./drawn.js";
 import * as away from "./taps/away.js";
 import * as dials from "./taps/dials.js";
 import * as environments from "./taps/environments.js";
@@ -17,8 +18,6 @@ import * as sections from "./taps/sections.js";
 import * as stretches from "./taps/stretches.js";
 import * as workers from "./taps/workers.js";
 import { $ } from "./taps/tools.js";
-
-const settled = () => new Promise(done => setTimeout(done, 100));
 
 // stepsFor returns the steps for how the page looks now.
 function stepsFor() {
@@ -43,8 +42,7 @@ export async function pressed() {
       node.focus();
       at.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     }
-    await settled();
-    if (!happened()) return [`Pressing: ${what} didn’t do what it should`];
+    if (!await until(happened)) return [`Pressing: ${what} didn’t do what it should`];
   }
   return [];
 }
