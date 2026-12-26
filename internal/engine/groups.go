@@ -449,26 +449,19 @@ func (g *groups) beginOn(on *aheadOf, m merging, why *failure, run Run, focus []
 	}
 	// The queue can change while these checks run. Use the original
 	// dependency graph and trees when narrowing a failed run.
-	searcher := &lander{Trib: t, below: map[string][]Request{}}
+	inputs := batchInputs{head: m.head, work: m.work, trees: m.trees, below: map[string][]Request{}}
 	for _, q := range m.work {
-		searcher.below[q.SHA] = slices.Clone(g.below[q.SHA])
+		inputs.below[q.SHA] = slices.Clone(g.below[q.SHA])
 	}
 	go func() {
 		defer g.done.ring()
 		defer close(r.done)
 		defer cancel()
 		_, r.err = runChecks.execute(ctx, commit, r.checks, note)
-		if f, failed := errors.AsType[*failure](r.err); failed && why == nil {
-			a := attempt{work: m.work, failed: f.checks}
-			if len(m.work) > 1 && pinpoints(quickest(f.checks), r.checks) {
-				var err error
-				a.suspects, err = searcher.suspects(m.head, &a, m.trees)
-				if err != nil {
-					r.err = err
-					return
-				}
-			}
-			found, err := t.search(ctx, commit, len(m.work), a.places(), f.checks, r.checks)
+		if f, failed := errors.AsType[*failure](r.err); failed && why == nil && len(inputs.work) > 1 && pinpoints(quickest(f.checks), r.checks) {
+			// Only the search result survives. If we split later, the current
+			// dependencies determine which requests can go first.
+			_, found, err := t.isolate(ctx, inputs, commit, f.checks, r.checks)
 			if err != nil {
 				r.err = err
 			}
@@ -577,7 +570,8 @@ func (g *groups) take(r *group) error {
 			g.accuse(r.attempt, r.found)
 		} else {
 			var err error
-			if r.suspects, err = g.suspects(r.head, r.attempt, r.trees); err != nil {
+			inputs := batchInputs{head: r.head, work: r.work, trees: r.trees, below: g.below}
+			if r.suspects, err = g.suspects(inputs, r.failed); err != nil {
 				return err
 			}
 			if len(r.suspects) == 0 {
