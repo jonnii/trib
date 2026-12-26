@@ -1,1 +1,1 @@
-[{"n":15047,"time":"2026-12-26T01:28:09.89Z","kind":"noted","changes":{"promote/done/production":[{"at":["past",0,"why"],"to":"watcher is building"}]}}]
+[{"n":15048,"time":"2026-12-26T01:28:23.034Z","kind":"work-started","branch":"perf/short-history","commit":"115c89f45165cbd77a45c0c6492fae1dc3a914f8","title":"Use the submission history walk to detect already landed work","by":"jonnii"}]
