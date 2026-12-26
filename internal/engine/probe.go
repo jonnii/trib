@@ -181,7 +181,25 @@ func (l *lander) tryAgain(ctx context.Context, a *attempt, tip string, checks []
 	side := l.parallelChecks(apart(l.backend))
 	side.grace = l.grace
 	p.second.trib = side
+	// With only one check, we already know what to compare. Run it
+	// on the base between the two attempts. Otherwise both can fail
+	// during an outage that ends just before the base is checked.
+	var base *Trib
+	if len(checks) == 1 {
+		base = l.independentChecks(apart(l.backend))
+		p.check = f.checks[0]
+	}
 	return l.beside(ctx, p, func(ctx context.Context) {
+		if base != nil {
+			l.look(ctx, base, p)
+			if p.recovered || p.stop != nil {
+				p.second.f = f
+				return
+			}
+			if p.err != nil {
+				base = nil // still try the work and recheck the base if needed
+			}
+		}
 		var again *failure
 		p.err = l.insist(ctx, p, func() (err error) {
 			_, again, err = side.confirm(ctx, tip, checks, f, nil)
@@ -194,6 +212,9 @@ func (l *lander) tryAgain(ctx context.Context, a *attempt, tip string, checks []
 		if slices.ContainsFunc(again.checks, func(c plannedCheck) bool { return !slices.Contains(first, c.name) }) {
 			// It isn't known whether the branch passes that, so the next try has to tell.
 			p.second.others = true
+			return
+		}
+		if base != nil {
 			return
 		}
 		p.check = quickest(again.checks)
