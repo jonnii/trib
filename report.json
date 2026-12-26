@@ -1,1 +1,1 @@
-[{"n":15832,"time":"2026-12-26T02:08:42.057Z","kind":"noted","changes":{"live/soak":[{"at":["updated"],"to":"2026-12-26T02:08:42.057410891Z"}]}}]
+[{"n":15833,"time":"2026-12-26T02:08:42.672Z","kind":"branches-deleted","commits":["1e03a5a6e165feabde8dad72d8fd60a43f6bfe5e","48f7347a186ef4e8a0a244832396379e7aa0d0cd","7fc9922084bb0d6dc62fc1617d20e859f6a1efac"],"branches":["docs/claude-evidence","fix/queue-retry-guard","perf/queue-log"]}]
