@@ -194,7 +194,7 @@ func (l *eventLog) clear() {
 
 // Events returns what happened to a branch, oldest first, as of the last fetch. Nobody may
 // change that.
-func (t *Trib) Events(branch string) ([]Event, error) {
+func (t *Reader) Events(branch string) ([]Event, error) {
 	t.reading.mu.Lock()
 	defer t.reading.mu.Unlock()
 	if t.reading.log == nil || t.reading.log.ref != protocol.Events+branch {

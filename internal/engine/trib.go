@@ -31,6 +31,7 @@ func (f *failure) Unwrap() error { return ErrChecksFailed }
 
 // Trib ties a repository to a backend and somewhere to print.
 type Trib struct {
+	Reader
 	nextRunID func(branch string) string // simulations supply repeatable IDs
 	limits    limits
 	patience  time.Duration // how long a run can take whose failure is made sure of right away
@@ -39,16 +40,12 @@ type Trib struct {
 	batchSize int  // configured ceiling on requests per landing
 	together  int  // maximum concurrent runs during failure isolation
 	ahead     bool // whether it tries the next one on top of those
-	repo      Repo
 	backend   Backend
 	out       io.Writer
 	logger    *slog.Logger
-	version   string // of trib itself, see Version
-	by        Makers // who runs this, for what it commits and hands over
-	// local keeps to this repository. Otherwise, a repository with an origin
-	// verifies origin's branch, and its tags are the ones that count.
-	local bool
-	drain time.Duration // grace period for an active landing during shutdown
+	version   string        // of trib itself, see Version
+	by        Makers        // who runs this, for what it commits and hands over
+	drain     time.Duration // grace period for an active landing during shutdown
 	// During checks, look for work that can go first and changes to pull requests.
 	overtakeEvery time.Duration
 	// reverts takes commits that break a check out of the branch again. Only
@@ -60,8 +57,6 @@ type Trib struct {
 	// clean runs every check from nothing. Otherwise checks can start from what
 	// earlier runs left, and Watch checks without that once every cleanEvery.
 	clean  bool
-	inputs *inputCache
-	usual  *usualCache
 	live   *reporter
 	events *recorder // nil if nobody else would see them
 	page   *pageLink // where Watch hears of promotions besides the repository
@@ -81,10 +76,6 @@ type runState struct {
 	history  checkHistory
 	searches searches
 	judged   time.Time // when it last looked whether a version that has to land work should have
-	reading  struct {
-		mu  sync.Mutex
-		log *eventLog
-	}
 }
 
 type inputCache struct {
@@ -107,7 +98,7 @@ func newTrib(repo Repo, backend Backend, out io.Writer) *Trib {
 	}
 	return &Trib{
 		grace: failGrace, patience: waitsForSecond, overtakeEvery: 3 * time.Second,
-		limits: watchLimits, repo: repo, version: Version(), inputs: &inputCache{}, usual: &usualCache{}, backend: backend, out: w, logger: logger,
+		limits: watchLimits, Reader: newReader(repo, false), version: Version(), backend: backend, out: w, logger: logger,
 	}
 }
 
@@ -124,21 +115,6 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 	return l.w.Write(p)
 }
 
-// sync fetches the branch and tags if they are shared, and returns the ref to
-// verify.
-func (t *Trib) sync(ctx context.Context, branch string) (ref string, shared bool, err error) {
-	if t.local {
-		return t.repo.localRevision(branch), false, nil
-	}
-	if shared, err = t.repo.hasRemote(); err != nil || !shared {
-		return t.repo.localRevision(branch), false, err
-	}
-	if err := t.repo.fetch(ctx, branch); err != nil {
-		return "", false, fmt.Errorf("%w\n(use -local to stay offline)", err)
-	}
-	return remoteBranchRef(branch), true, nil
-}
-
 // keepUp is sync for something that goes on. It leaves the remote alone as long as others
 // tell when there is something new.
 func (t *Trib) keepUp(ctx context.Context, branch string) (ref string, shared bool, err error) {
@@ -147,14 +123,6 @@ func (t *Trib) keepUp(ctx context.Context, branch string) (ref string, shared bo
 	}
 	t.page.looking()
 	return t.sync(ctx, branch)
-}
-
-// Here is the ref that sync returns, without asking the remote for news.
-func (t *Trib) Here(branch string) string {
-	if shared, err := t.repo.hasRemote(); err == nil && shared && !t.local {
-		return remoteBranchRef(branch)
-	}
-	return t.repo.localRevision(branch)
 }
 
 // plan compares the evidence a stage needs with what history already holds.

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"runtime"
 	"strings"
 
 	"github.com/jonnii/trib/internal/engine"
@@ -31,7 +30,7 @@ func releasesCommand(ctx context.Context, flags *flag.FlagSet, args []string) er
 	if most < 1 {
 		return errors.New("-n has to be at least 1")
 	}
-	t, err := engine.Open(".", os.Stdout, engine.Options{Jobs: runtime.NumCPU(), Local: local})
+	t, err := engine.OpenReader(".", local)
 	if err != nil {
 		return err
 	}

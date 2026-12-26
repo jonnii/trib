@@ -27,11 +27,11 @@ func (in input) key(c plannedCheck) EvidenceKey { return evidenceKey(in.tree, c.
 const inputTTL = time.Hour
 
 // Planning and status only need the tree to compare evidence.
-func (t *Trib) input(c plannedCheck, commit string) (input, error) {
+func (t *Reader) input(c plannedCheck, commit string) (input, error) {
 	return t.checkInput(c, commit, false)
 }
 
-func (t *Trib) checkInput(c plannedCheck, commit string, checkout bool) (input, error) {
+func (t *Reader) checkInput(c plannedCheck, commit string, checkout bool) (input, error) {
 	tree, err := t.repo.tree(commit)
 	if err != nil || len(c.Files) == 0 || c.all {
 		return input{commit: commit, tree: tree}, err

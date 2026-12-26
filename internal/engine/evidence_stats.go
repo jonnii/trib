@@ -68,7 +68,7 @@ type evidenceMerge struct {
 	message string
 }
 
-func (t *Trib) EvidenceStats(ctx context.Context, branch string, opts EvidenceOptions) (*EvidenceStats, error) {
+func (t *Reader) EvidenceStats(ctx context.Context, branch string, opts EvidenceOptions) (*EvidenceStats, error) {
 	if opts.Runs < 1 {
 		return nil, fmt.Errorf("-n has to be at least 1")
 	}
@@ -172,7 +172,7 @@ type tipEvidence struct {
 // Use what was recorded in the tip's ancestry at submission, never the
 // evidence added by the landing itself. These are observations, not passes
 // to trust for a new landing.
-func (t *Trib) measureEvidence(ctx context.Context, s *EvidenceStats, batch []evidenceMerge, without []string) error {
+func (t *Reader) measureEvidence(ctx context.Context, s *EvidenceStats, batch []evidenceMerge, without []string) error {
 	last := batch[0]
 	config, err := t.repo.config(last.Commit)
 	if err != nil {
@@ -243,7 +243,7 @@ func (t *Trib) measureEvidence(ctx context.Context, s *EvidenceStats, batch []ev
 // Compare the inputs the landing would see on each tip. For the file
 // ranking use one proven tip per check, preferring the smallest difference.
 // A what-if may match any proven tip, but credit the worker time only once.
-func (t *Trib) measureCheck(ctx context.Context, s *EvidenceStats, counts *EvidenceCounts, c plannedCheck, commit string, tips []tipEvidence, proof evidence, without []string) error {
+func (t *Reader) measureCheck(ctx context.Context, s *EvidenceStats, counts *EvidenceCounts, c plannedCheck, commit string, tips []tipEvidence, proof evidence, without []string) error {
 	var landed input
 	var err error
 	if proof.key != "" || slices.ContainsFunc(tips, func(tip tipEvidence) bool {

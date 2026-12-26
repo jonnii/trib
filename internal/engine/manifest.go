@@ -596,7 +596,7 @@ func aint(n int) string {
 const mostDiff = 1 << 20
 
 // Diff returns the difference between two commits that the branch or an environment has been at.
-func (t *Trib) Diff(ctx context.Context, ref, from, to string) (string, error) {
+func (t *Reader) Diff(ctx context.Context, ref, from, to string) (string, error) {
 	if !isID(from) || !isID(to) {
 		return "", errors.New("a diff needs two full commit hashes")
 	}
