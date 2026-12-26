@@ -1,1 +1,1 @@
-[{"n":17296,"time":"2026-12-26T13:16:15.564Z","kind":"stage-passed","commit":"05e8acd6e048eb336515fb906e42b2943b58eebb","stage":"staging"}]
+[{"n":17297,"time":"2026-12-26T13:19:44.231Z","kind":"branches-deleted","commits":["d41b86f6edeffdd72830526c50e21b417dc3b00c"],"branches":["claude/project-thread-i304ms"]},{"n":17298,"time":"2026-12-26T13:19:44.318Z","kind":"work-gone","branch":"claude/project-thread-i304ms","commit":"31090f39875fbad3887cd456ab09700283661087","why":"the branch was deleted"}]
