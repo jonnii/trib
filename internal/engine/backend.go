@@ -298,11 +298,16 @@ func (l *Local) runClean(ctx context.Context, job Job, out io.Writer, res *Resul
 	}
 	defer os.RemoveAll(tmp)
 	dir := filepath.Join(tmp, "src-"+filepath.Base(tmp))
-	// The repository's own hooks are for people's checkouts, not this one.
-	add := exec.CommandContext(ctx, "git", "-c", "core.hooksPath=/dev/null",
+	// The repository's own hooks are for people's checkouts, not this one. If git is killed here,
+	// it leaves half a checkout behind, and then nobody can fetch from the repository any more.
+	add := exec.CommandContext(context.WithoutCancel(ctx), "git", "-c", "core.hooksPath=/dev/null",
 		"worktree", "add", "--detach", dir, job.Commit)
 	add.Dir, add.Env = l.repo.Dir, cleanEnv()
 	l.trees.Lock()
+	if err := ctx.Err(); err != nil {
+		l.trees.Unlock()
+		return err
+	}
 	msg, err := add.CombinedOutput()
 	l.trees.Unlock()
 	if err != nil {
