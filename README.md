@@ -641,6 +641,9 @@ still try smaller batches after failures. If the checks fail, trib tries half of
 them, and so on until it has found the one to hand back. If the check that failed declares
 its files, only work that changes some of those can be to blame, or work that changes
 trib.yaml. The rest lands first, and doesn't wait for the search.
+With multiple groups, the search can try those parts at the same time using
+just the checks that failed. Before landing, the assembled work still has
+to pass every required check on its own inputs.
 
 Trying halves takes long if each half that is fine has to pass every check. So if a check
 failed that usually takes at most 30 seconds, and a quarter of what the slowest one takes,

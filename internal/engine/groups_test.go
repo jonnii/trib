@@ -285,3 +285,41 @@ func TestOrdinaryWorkUsesOneOrderedBatch(t *testing.T) {
 		t.Fatalf("got %s with %d groups, %v", describe(work), len(g.running), err)
 	}
 }
+
+func TestSplitsOnlyInvestigateTheFailedCheck(t *testing.T) {
+	_, b, g, waiting := grouping(t, parts, "web/first", "web/second", "api/third")
+	g.ctx, g.stage, g.done = t.Context(), "fast", make(bell, 1)
+	g.ahead = true
+	defer g.drop()
+	head := b.git("rev-parse", "origin/main")
+	g.divide("failed", waiting, waiting[:2], []string{"web"})
+	work, err := g.choose(head, waiting)
+	if err != nil || !slices.Equal(batchIDs(work), batchIDs(waiting[2:])) || len(g.running) != 2 {
+		t.Fatalf("landing %v, running %d: %v", batchIDs(work), len(g.running), err)
+	}
+	for _, r := range g.running {
+		if r.ahead != nil || r.run.From != "failed" || !slices.Equal(names(r.checks), []string{"web"}) {
+			t.Fatalf("run %+v checks %v", r.run, names(r.checks))
+		}
+	}
+}
+
+// Passing a split doesn't prove that other checks pass on the new combination.
+func TestSplitCannotSkipTheFullLandingGate(t *testing.T) {
+	const config = `checks:
+  first: test ! -e broken
+  second: test -e broken || test ! -e hidden
+stages: [{name: fast, checks: [first, second]}]
+`
+	a, b, _, _ := grouping(t, config, "broken", "hidden", "good")
+	b.together = 4
+	stop := b.watch()
+	defer stop()
+	patiently(t, "only good lands", func() bool {
+		return strings.Contains(a.remote("ls-tree", "-r", "--name-only", "main"), "good") && len(strings.Fields(a.returned())) == 2
+	})
+	on := a.remote("ls-tree", "-r", "--name-only", "main")
+	if strings.Contains(on, "broken") || strings.Contains(on, "hidden") {
+		t.Fatal(on)
+	}
+}
