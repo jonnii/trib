@@ -1,1 +1,1 @@
-[{"n":16564,"time":"2026-12-26T10:42:45.063Z","kind":"noted","changes":{"live/soak":[{"at":["state"],"to":"passed"},{"at":["updated"],"to":"2026-12-26T10:42:45.062448225Z"}]}},{"n":16565,"time":"2026-12-26T10:42:45.341Z","kind":"stage-passed","commit":"93cd1225a5689c118b6d4a67cfb7d0d07a86603a","stage":"soak"}]
+[{"n":16566,"time":"2026-12-26T10:42:48.804Z","kind":"noted","changes":{"live/staging":[{"at":["early"],"gone":true},{"at":["updated"],"to":"2026-12-26T10:42:48.804873722Z"}]}}]
