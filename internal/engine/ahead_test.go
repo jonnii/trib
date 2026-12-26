@@ -141,6 +141,7 @@ func TestAheadThreshold(t *testing.T) {
 func TestAheadWaitsForEnoughWorkButLandingDoesNot(t *testing.T) {
 	a, b, open := gated(t)
 	b.aheadMin = 2
+	b.batchSize = 2
 	b.together = 4
 	stop := b.watch()
 	defer stop()
@@ -148,8 +149,9 @@ func TestAheadWaitsForEnoughWorkButLandingDoesNot(t *testing.T) {
 	a.work("one", "add-one", "")
 	a.handOver()
 	patiently(t, "one starts alone", func() bool {
-		q := a.queued().Requests
-		return len(q) == 1 && q[0].State == "checking" && q[0].Among == 0
+		queue := a.queued()
+		q := queue.Requests
+		return queue.Together == 2 && len(q) == 1 && q[0].State == "checking" && q[0].Among == 0
 	})
 	a.work("two", "add-two", "")
 	a.handOver()

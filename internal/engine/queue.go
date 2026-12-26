@@ -147,6 +147,19 @@ type QueueReport struct {
 	MadeWay    []Verdict        `json:"madeWay,omitempty"` // work that was held for those; Why has their title
 }
 
+// batchSize is the ceiling used when estimating how many runs remain.
+// An unlimited watcher can fit the entire queue in a single run. Keep
+// the step positive even when there are no requests.
+func (r *QueueReport) batchSize(waiting int) int {
+	if r.Batch < 0 {
+		return max(1, waiting)
+	}
+	if r.Batch == 0 {
+		return DefaultBatch
+	}
+	return r.Batch
+}
+
 type Verdict struct {
 	BlockedBy string    `json:"blockedBy,omitempty"`
 	Base      string    `json:"base,omitempty"` // observed parent commit included in this request
@@ -275,7 +288,7 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 		}
 	}
 	worker := t.repo.workerStatus(branch, rep.Checking)
-	q := &Queue{Worker: worker, Stopped: rep.Stopped, Requests: requests, Error: rep.Error, Together: DefaultBatch, unlanded: u}
+	q := &Queue{Worker: worker, Stopped: rep.Stopped, Requests: requests, Error: rep.Error, Together: rep.batchSize(len(requests)), unlanded: u}
 	for i := range requests {
 		if details {
 			requests[i].On, requests[i].OnSource = u.on(requests[i].Branch, rep.Stacks)
