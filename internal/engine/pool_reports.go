@@ -82,7 +82,7 @@ func (p *Pool) report(id attemptID, news JobNews) (done bool) {
 		}
 	case news.Result != nil:
 		res := *news.Result
-		res.worker, res.jobID = t.worker.Name, string(id)
+		res.worker, res.jobID, res.on = t.worker.Name, string(id), t.worker.On
 		t.worker.finished(t, res.Passed)
 		p.free(t)
 		t.ended <- outcome{res: res, output: news.Output}

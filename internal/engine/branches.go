@@ -209,15 +209,13 @@ func (t *Trib) extents(head string, config *Config, q *Queue) error {
 		if on != "" {
 			below = u.reach(u.tips[on])
 		}
-		found := map[EvidenceKey]string{}
+		found := passes{}
 		for commit := range u.orderedWork(tip, nil) {
 			c := changes[commit.sha]
 			// A branch inherits evidence from below. Prefer the first recording
 			// in topological order when the same evidence appears more than once.
 			for _, p := range c.proves {
-				if found[p.key] == "" {
-					found[p.key] = commit.sha
-				}
+				found.add(p, commit.sha)
 			}
 			if !below[commit.sha] {
 				e.Folders = append(e.Folders, c.folders...)
@@ -233,10 +231,8 @@ func (t *Trib) extents(head string, config *Config, q *Queue) error {
 			e.Unproven = config.Stages[0].Checks
 			return e, nil
 		}
-		for key, sha := range landed {
-			if found[key] == "" {
-				found[key] = sha
-			}
+		for key, all := range landed {
+			found[key] = append(found[key], all...)
 		}
 		checks, err := t.planChecks(config, config.Stages[0], tip, found)
 		for _, c := range checks {

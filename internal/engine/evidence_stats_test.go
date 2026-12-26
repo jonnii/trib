@@ -56,7 +56,7 @@ func TestEvidenceStatsChangedInputs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return trailer("unit", in.key(c), 3*time.Second)
+		return trailer("unit", in.key(c), 3*time.Second, "")
 	}
 	tip := func(name string, trailers ...string) string {
 		t.Helper()
@@ -114,6 +114,12 @@ func TestEvidenceStatsChangedInputs(t *testing.T) {
 	}
 	if got, err := f.EvidenceStats(t.Context(), last, EvidenceOptions{Runs: 1, From: time.Now().Add(time.Hour)}); err != nil || got.Runs != 0 {
 		t.Fatal(got, err)
+	}
+	f.write("readme", "again")
+	f.write("src/code", "passed on another platform")
+	away := tip("away", proof(f.git("write-tree"))+" on="+string(elsewhere))
+	if got := get(land(last, away, "fourth", 1, proof(f.git("write-tree"))+" on="+string(thisPlatform)), 1).Checks["unit"]; got.Elsewhere != 1 || got.ElsewhereSeconds != 3 || got.Other != 0 {
+		t.Fatal(got)
 	}
 	for _, opts := range []EvidenceOptions{{}, {Runs: 1, Without: []string{"["}}} {
 		if _, err := f.EvidenceStats(t.Context(), last, opts); err == nil {

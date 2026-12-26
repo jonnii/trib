@@ -40,10 +40,13 @@ type EvidenceCounts struct {
 	Missing        int     `json:"missing"`
 	Main           int     `json:"main"`
 	Batch          int     `json:"batch"`
+	Elsewhere      int     `json:"elsewhere"` // it had only passed on another platform
 	Other          int     `json:"other"`
 	Seconds        float64 `json:"seconds"`
 	MissingSeconds float64 `json:"missing_seconds"`
-	WithoutSeconds float64 `json:"without_seconds"`
+	// ElsewhereSeconds is what the check would have saved if it said that any platform will do.
+	ElsewhereSeconds float64 `json:"elsewhere_seconds"`
+	WithoutSeconds   float64 `json:"without_seconds"`
 
 	times       []time.Duration
 	reusedSince int
@@ -157,7 +160,7 @@ pages:
 
 type tipEvidence struct {
 	sha      string
-	keys     map[EvidenceKey]bool
+	passed   passes
 	coverage *TipCoverage
 	skipped  []string
 }
@@ -188,11 +191,11 @@ func (t *Trib) measureEvidence(ctx context.Context, s *EvidenceStats, batch []ev
 		if s.Agents[m.agent] == nil {
 			s.Agents[m.agent] = &TipCoverage{}
 		}
-		tip := tipEvidence{sha: sha, keys: map[EvidenceKey]bool{}, coverage: s.Agents[m.agent], skipped: words(said(past[0].message, skipTrailer))}
+		tip := tipEvidence{sha: sha, passed: passes{}, coverage: s.Agents[m.agent], skipped: words(said(past[0].message, skipTrailer))}
 		tip.coverage.Tips++
 		for _, commit := range past {
 			for _, proof := range commit.proofs {
-				tip.keys[proof.key] = true
+				tip.passed.add(proof, commit.sha)
 			}
 		}
 		tips = append(tips, tip)
@@ -249,7 +252,7 @@ func (t *Trib) measureCheck(ctx context.Context, s *EvidenceStats, counts *Evide
 			counts.reusedSince = counts.Reused
 		}
 	}
-	same, known, skipped := false, false, false
+	same, known, elsewhere, skipped := false, false, false, false
 	var closest []string
 	possible := false
 	for _, tip := range tips {
@@ -262,19 +265,20 @@ func (t *Trib) measureCheck(ctx context.Context, s *EvidenceStats, counts *Evide
 		}
 		key := in.key(c)
 		tip.coverage.Checks++
-		if tip.keys[key] {
+		if len(tip.passed[key]) > 0 {
 			tip.coverage.Proven++
 		}
 		if proof.key == "" {
 			continue
 		}
-		known = known || tip.keys[proof.key]
+		known = known || len(tip.passed[proof.key]) > 0
+		elsewhere = elsewhere || !c.Anywhere && tip.passed.elsewhere(proof)
 		if key == proof.key {
 			same = true
 			skipped = skipped || slices.Contains(tip.skipped, c.name)
 			continue
 		}
-		if !tip.keys[key] || landed.key(c) != proof.key {
+		if len(tip.passed[key]) == 0 || landed.key(c) != proof.key {
 			continue
 		}
 		out, err := t.repo.git("diff-tree", "-r", "--no-renames", "--name-only", "-z", in.tree, landed.tree, "--")
@@ -290,6 +294,9 @@ func (t *Trib) measureCheck(ctx context.Context, s *EvidenceStats, counts *Evide
 	switch {
 	case proof.key == "":
 		counts.Reused++
+	case elsewhere:
+		counts.Elsewhere++
+		counts.ElsewhereSeconds += proof.run.Seconds()
 	case known || skipped || landed.key(c) != proof.key:
 		counts.Other++
 	case same:

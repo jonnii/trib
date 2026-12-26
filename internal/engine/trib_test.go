@@ -938,9 +938,9 @@ func TestReportsThatStopOrGoOutOfDate(t *testing.T) {
 }
 
 func TestParseTrailers(t *testing.T) {
-	message := "title\n\nTrib-Evidence: test passed key=aa run=1s failed=2 new=field\n\nmiddle\n" +
+	message := "title\n\nTrib-Evidence: test passed key=aa run=1s failed=2 on=linux/arm64 new=field\n\nmiddle\n" +
 		"Trib-Evidence: lint failed key=bb\nTrib-Evidence: junk\nTrib-Evidence: vet passed key=cc\n"
-	want := []evidence{{"test", "aa", time.Second, 2}, {"vet", "cc", 0, 0}}
+	want := []evidence{{"test", "aa", time.Second, 2, "linux/arm64"}, {"vet", "cc", 0, 0, ""}}
 	if got := parseTrailers(message); !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}

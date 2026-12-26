@@ -58,6 +58,7 @@ type Result struct {
 	// The pool fills these in locally to match watcher logs to the worker's attempt.
 	worker string
 	jobID  string
+	on     Platform // the machine that it ran on, if that is known
 
 	Passed bool
 	Twice  bool          // it failed, and then failed again from nothing
@@ -91,6 +92,7 @@ type Local struct {
 	// temporary files, because one that another job fills or cleans would be shared state.
 	numbers *slotNumbers
 	first   *demand // counts the jobs here, for those that give way to them
+	decides bool    // whether what passes here is what counts, and so where that has to be
 }
 
 func newLocal(repo Repo, parallel int) *Local {
@@ -152,6 +154,7 @@ func (l *Local) Run(ctx context.Context, job Job, out io.Writer) (res Result, er
 	if l.first != nil {
 		defer l.first.add()()
 	}
+	res.on = thisPlatform
 	start := time.Now()
 	select {
 	case l.slots <- struct{}{}:

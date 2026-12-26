@@ -26,9 +26,14 @@ func evidenceKey(tree, command string) EvidenceKey {
 	return EvidenceKey(fmt.Sprintf("%x", sum[:16]))
 }
 
-// trailer records that a check passed. Failures are never written to commits.
-func trailer(check string, key EvidenceKey, run time.Duration) string {
-	return fmt.Sprintf("%s: %s passed key=%s run=%s", trailerName, check, key, round(run))
+// trailer records that a check passed. Failures are never written to commits. on is where
+// it did, if that is known.
+func trailer(check string, key EvidenceKey, run time.Duration, on Platform) string {
+	line := fmt.Sprintf("%s: %s passed key=%s run=%s", trailerName, check, key, round(run))
+	if on != "" {
+		line += fmt.Sprintf(" on=%s", on)
+	}
+	return line
 }
 
 // afterFailures adds to a trailer how often the check failed first, with the same key.
@@ -45,6 +50,7 @@ type evidence struct {
 	key    EvidenceKey
 	run    time.Duration // zero if the trailer doesn't say
 	failed int           // how often it failed before that
+	on     Platform      // empty if the trailer doesn't say, as from an older trib
 }
 
 // parseTrailers returns the passing evidence in a commit message.
@@ -70,6 +76,8 @@ func parseTrailers(message string) []evidence {
 				e.run, _ = time.ParseDuration(value)
 			case "failed":
 				e.failed, _ = strconv.Atoi(value)
+			case "on":
+				e.on = Platform(value)
 			}
 		}
 		if e.key != "" {
@@ -170,16 +178,16 @@ func (h *historyIndex) lookup(entry string) *pastCommit {
 	return c
 }
 
-// evidence maps each key recorded in the recent history of a commit of the branch, or of what
-// is about to land there, to the commit recording it. It also returns how long those checks
+// evidence has the passes recorded in the recent history of a commit of the branch, or of what
+// is about to land there. It also returns how long those checks
 // took, newest first. Commits that reached the branch without trib don't count.
-func (t *Trib) evidence(ref string) (found map[EvidenceKey]string, timings []Timing, err error) {
+func (t *Trib) evidence(ref string) (found passes, timings []Timing, err error) {
 	return t.evidenceBeyond(ref, "")
 }
 
 // evidenceBeyond is like evidence, for a commit that may be on another branch. What that
 // has on top of the given one counts too, because it hasn't reached that.
-func (t *Trib) evidenceBeyond(ref, branch string) (found map[EvidenceKey]string, timings []Timing, err error) {
+func (t *Trib) evidenceBeyond(ref, branch string) (found passes, timings []Timing, err error) {
 	past, err := t.repo.past(ref)
 	if err != nil {
 		return nil, nil, err
@@ -303,8 +311,8 @@ func landed(past []*pastCommit, counts func(*pastCommit) bool) []*pastCommit {
 }
 
 // collect returns the evidence in some commits, see evidence.
-func collect(past []*pastCommit) (found map[EvidenceKey]string, timings []Timing) {
-	found = map[EvidenceKey]string{}
+func collect(past []*pastCommit) (found passes, timings []Timing) {
+	found = passes{}
 	for _, c := range past {
 		commit, message := c.sha, c.message
 		timing := Timing{Commit: commit, By: "commit"}
@@ -313,10 +321,9 @@ func collect(past []*pastCommit) (found map[EvidenceKey]string, timings []Timing
 			timing.By = "land"
 		}
 		for _, e := range c.proofs {
-			if _, ok := found[e.key]; ok {
+			if !found.add(e, commit) {
 				continue // a squash or cherry-pick repeats the same evidence
 			}
-			found[e.key] = commit
 			if e.run > 0 {
 				timing.Checks = append(timing.Checks, CheckTime{e.check, "passed", e.run.Seconds()})
 			}

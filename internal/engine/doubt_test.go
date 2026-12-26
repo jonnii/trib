@@ -28,7 +28,7 @@ func TestDisprovedEvidenceCountsAgainOnceItPassesFromNothing(t *testing.T) {
 		stop()
 		config, _ := b.repo.config(head)
 		planned := func(on *Trib) plannedCheck {
-			checks, err := on.planChecks(config, config.Stages[0], head, map[EvidenceKey]string{key: head})
+			checks, err := on.planChecks(config, config.Stages[0], head, passes{key: {{commit: head}}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -120,7 +120,7 @@ func TestTheHookHearsOfDisprovedEvidence(t *testing.T) {
 		head := a.git("rev-parse", "main")
 		// It came with evidence, so only the check from nothing notices.
 		a.write("new", "")
-		a.git("commit", "-q", "-m", "new", "--trailer", trailer("good", evidenceKey(a.git("write-tree"), a.command()), time.Second))
+		a.git("commit", "-q", "-m", "new", "--trailer", trailer("good", evidenceKey(a.git("write-tree"), a.command()), time.Second, ""))
 		a.git("push", "-q", "origin", "main")
 		b.schedule.interval = time.Millisecond
 		stop = b.watch()

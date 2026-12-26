@@ -98,7 +98,7 @@ func (c *client) save(files code, title string) {
 	if _, err := c.repo.git("diff", "--cached", "--quiet"); err == nil && !merging {
 		return
 	}
-	if !merging && c.one(3) {
+	if c.on() == simOther || !merging && c.one(3) {
 		t := newTrib(c.repo, simBackend{party: c.party}, c.out)
 		if t.Commit(c.ctx, CommitOptions{}, []string{"-m", title}) == nil {
 			c.count("commits with evidence")
@@ -136,6 +136,9 @@ func (c *client) plan(id string, now code) *work {
 		w.bug = "bug"
 		if c.later && c.one(3) {
 			w.bug = "slowbug"
+		} else if c.on() == simOther && c.one(2) {
+			w.bug = "localbug"
+			c.count("bugs that some machines miss")
 		}
 	}
 	return w

@@ -279,7 +279,7 @@ func (t *Trib) planCommit(target string, config *Config, stage Stage) (*plan, er
 	return p, t.passedThere(p)
 }
 
-func (t *Trib) planChecks(config *Config, stage Stage, commit string, found map[EvidenceKey]string) ([]plannedCheck, error) {
+func (t *Trib) planChecks(config *Config, stage Stage, commit string, found passes) ([]plannedCheck, error) {
 	var checks []plannedCheck
 	rank := slices.IndexFunc(config.Stages, func(s Stage) bool { return s.Name == stage.Name })
 	for _, name := range stage.Checks {
@@ -301,7 +301,7 @@ func (t *Trib) planChecks(config *Config, stage Stage, commit string, found map[
 				c.note = in.note
 			}
 		}
-		if sha := found[c.key]; sha != "" && !t.disproved(stage.Name, c.key) {
+		if sha := t.proof(c, found); sha != "" && !t.disproved(stage.Name, c.key) {
 			c.evidence = sha
 		}
 		checks = append(checks, c)
@@ -313,6 +313,7 @@ func (t *Trib) planChecks(config *Config, stage Stage, commit string, found map[
 // evidence, and moves the stage's tag to it if they all pass.
 func (t *Trib) Run(ctx context.Context, branch, stageName string) error {
 	t.limits = limits{} // somebody is watching, and this machine may be slower
+	t.decide()
 	if remote, err := t.repo.hasRemote(); err == nil && remote && !t.local {
 		defer t.startRecording(ctx, branch)()
 	}
@@ -350,6 +351,7 @@ const maxRetry = 5 * time.Minute
 func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.Duration, land bool) error {
 	t.logger.Info("Watcher started", "event", "watcher.started", "branch", branch, "interval_ms", every.Milliseconds(), "land", land,
 		linef("watching %s every %s", branch, every))
+	t.decide() // before anything copies the backend
 	remote, err := t.repo.hasRemote()
 	remote = remote && err == nil && !t.local
 	if land {

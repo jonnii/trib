@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/jonnii/trib/internal/protocol"
@@ -11,17 +12,21 @@ func TestLooseMarkersMatchGit(t *testing.T) {
 	r := f.repo
 	refs, branches := protocol.RequestPrefix("main"), protocol.Branches+protocol.RequestBranchPrefix("main")
 	args := []string{"for-each-ref", "--sort=-committerdate", markerFormat, refs, branches}
+	// Older versions of Git write +00:00 in place of Z.
+	same := func(a, b string) bool {
+		return strings.ReplaceAll(a, "+00:00\x00", "Z\x00") == strings.ReplaceAll(b, "+00:00\x00", "Z\x00")
+	}
 	check := func(loose bool) {
 		t.Helper()
 		want, err := r.run(args...)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, ok := r.read(args); ok != loose || ok && got != want {
+		if got, ok := r.read(args); ok != loose || ok && !same(got, want) {
 			t.Fatalf("loose = %v, got %q, Git returned %q", ok, got, want)
 		}
 		before := gitRuns(r.Dir)
-		if got, err := r.git(args...); err != nil || got != want {
+		if got, err := r.git(args...); err != nil || !same(got, want) {
 			t.Fatalf("got %q, %v, want %q", got, err, want)
 		}
 		if n := gitRuns(r.Dir) - before; loose && n != 0 {

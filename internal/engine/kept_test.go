@@ -249,7 +249,7 @@ func TestACleanCheckCatchesAPassThatOnlyKeptFilesExplain(t *testing.T) {
 		if err := a.Commit(context.Background(), CommitOptions{}, []string{"-m", "other"}); err == nil {
 			t.Fatal("the other machine still trusted its kept files")
 		}
-		a.git("commit", "-q", "-m", "other", "--trailer", trailer("good", evidenceKey(a.git("write-tree"), a.command()), time.Second))
+		a.git("commit", "-q", "-m", "other", "--trailer", trailer("good", evidenceKey(a.git("write-tree"), a.command()), time.Second, ""))
 		a.git("push", "-q", "origin", "main")
 		eventually(t, "the next commit fails", func() bool { return a.see().State == "failed" })
 
@@ -279,7 +279,7 @@ func TestACleanCheckCatchesAPassThatOnlyKeptFilesExplain(t *testing.T) {
 		if key != evidenceKey(a.git("rev-parse", bad+"^{tree}"), a.command()) {
 			t.Fatal("these aren't the same files")
 		}
-		a.git("commit", "-q", "-m", "the same files", "--trailer", trailer("good", key, time.Second))
+		a.git("commit", "-q", "-m", "the same files", "--trailer", trailer("good", key, time.Second, ""))
 		a.git("push", "-q", "origin", "main")
 		eventually(t, "disproved evidence doesn't come back", func() bool { return a.see().State == "failed" })
 		stop()
