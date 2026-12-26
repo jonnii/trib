@@ -29,6 +29,7 @@ var (
 	simFor    = flag.Duration("sim.for", 0, "run simulations for this long, instead of a few")
 	simBudget = flag.Duration("sim.budget", 0, "like -sim.for, but also give up on what still runs by then, once one is through")
 	simFrom   = flag.Uint64("sim.from", 1, "the first seed for -sim.for")
+	simWith   = flag.String("sim.with", "", "with -sim.for, only run seeds that have this option, such as mutes or production")
 )
 
 // Real time stands still in a simulation, so these say from outside when to give up on it.
@@ -91,7 +92,15 @@ func simulation(seed uint64) simOptions {
 	o.odd = seed > 3 && draw("odd", 3) == 0
 	o.mixed = seed > 3 && draw("mixed", 3) == 0
 	o.untold = seed > 3 && draw("untold", 2) == 0
+	if seed > 3 && draw("mutes", 3) == 0 {
+		o.mutes, o.flaky = 1+draw("how many mutes", 4), max(o.flaky, 15)
+	}
 	return o
+}
+
+// has says whether one of the options is on.
+func (o simOptions) has(option string) bool {
+	return option == "" || !reflect.ValueOf(o).FieldByName(option).IsZero()
 }
 
 // simulate runs one, and returns what happened and what went wrong.
@@ -166,6 +175,10 @@ func simulate(t *testing.T, o simOptions) (w *world) {
 		if o.pauses > 0 {
 			w.busy.Add(1)
 			wg.Go(w.client("pauser").pauser)
+		}
+		if o.mutes > 0 {
+			w.busy.Add(1)
+			wg.Go(w.client("muter").muter)
 		}
 		why := w.settle(clients)
 		wrong := len(w.wrong)
@@ -592,6 +605,9 @@ func TestSimulation(t *testing.T) {
 		}
 		return
 	}
+	if *simWith != "" && !reflect.ValueOf(simOptions{}).FieldByName(*simWith).IsValid() {
+		t.Fatalf("there is no option %q", *simWith)
+	}
 	if *simBudget > 0 {
 		*simFor = *simBudget
 		time.AfterFunc(*simBudget, func() { simOver.Store(true) })
@@ -606,7 +622,8 @@ func TestSimulation(t *testing.T) {
 		mu.Lock()
 		defer mu.Unlock()
 		if *simFor > 0 {
-			*simFrom++
+			for *simFrom++; !simulation(*simFrom - 1).has(*simWith); *simFrom++ {
+			}
 			return *simFrom - 1, time.Since(started) < *simFor
 		}
 		if len(seeds) == 0 {
@@ -674,6 +691,9 @@ func (w *world) toldAll(line []string, settled bool) {
 			w.fail("event %d has number %d", i+1, e.N)
 		}
 		w.count("event " + string(e.Kind))
+		if len(e.Muted) > 0 {
+			w.count("muted failures let through")
+		}
 		if e.State == asideState {
 			w.count("set aside without an answer")
 		}

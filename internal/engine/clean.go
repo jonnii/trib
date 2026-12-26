@@ -54,13 +54,13 @@ func (t *Trib) checkClean(ctx context.Context, p *plan) {
 		// One at a time, to leave room for whatever arrives in the meantime.
 		for _, c := range p.checks {
 			job := c.jobFor(p.target)
-			job.Aside = true
+			job.Aside, job.Muted = true, t.mutedOf(c)
 			var output bytes.Buffer
-			res, err := backend.Run(ctx, job, &output)
+			res, err := t.runForgiving(ctx, backend, c, job, &output)
 			var before failures
 			if err == nil && !res.Passed {
 				var again Result // or it may just be flaky
-				if again, err = backend.Run(ctx, job, io.Discard); again.Passed {
+				if again, err = t.runForgiving(ctx, backend, c, job, io.Discard); again.Passed {
 					fmt.Fprintf(t.out, "  %s: flaky, %s failed and then passed\n", c.name, short(p.target))
 					before = failures{1, tail(failureOf(res.Tests, output.String())), testNames(res.Tests.failed()), res.Tests.failed(), res.Run}
 					t.saw(c, p.target, res, failures{})
@@ -130,7 +130,7 @@ func (t *Trib) explain(ctx context.Context, c plannedCheck, passed, target strin
 			return false, "", err
 		}
 		job.Aside = true
-		res, err := t.backend.Run(ctx, job, io.Discard)
+		res, err := t.runForgiving(ctx, t.backend, c, job, io.Discard)
 		if err != nil {
 			return false, "", err
 		}

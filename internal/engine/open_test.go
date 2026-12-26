@@ -11,7 +11,7 @@ func TestBackgroundCheckState(t *testing.T) {
 	parent.live, parent.events, parent.page = &reporter{}, &recorder{}, &pageLink{}
 	parent.stale = map[string]bool{"build": true}
 	parent.clean = true
-	parent.history.recordPass("build", time.Second, "")
+	parent.history.recordPass("build", pastPass{took: time.Second, on: ""})
 	parent.history.recordFailure(plannedCheck{key: "test"}, "failed")
 	parent.limits = limits{times: 7}
 

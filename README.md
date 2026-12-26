@@ -272,6 +272,33 @@ never run
 - This is in the repository, at `refs/trib/tests/<branch>`. It can lag by up to 20 minutes, or by a
   minute after a test failed.
 
+### Muting a test that fails at random
+
+Until somebody mends it, such a test keeps handing back good work. You can have its failures not
+count for a week:
+
+```
+$ trib tests mute TestCheckout -why "waits for a real clock, mended in cart/clock"
+muting TestCheckout in test until Sat 2 Jan 14:20; it still runs, and trib tests shows how it does
+$ trib tests unmute TestCheckout
+```
+
+- Only a test that `trib watch` saw fail and then pass on the same files can be muted, for 7 days
+  at a time. Anyone who can push may do it, agents too. Muting it again starts a new week. trib
+  never mutes one by itself.
+- It counts at once, also for work in line, and in `trib commit` once the clone has fetched it.
+  The parts of a muted test, such as `TestCheckout/empty`, are muted with it.
+- A check that failed passes only if every test that failed is muted, and no other test that trib
+  knows is missing from the report. So a panic that takes the other tests down still counts.
+- The evidence says which tests that was, as `muted=`, and counts only while they are muted. Once
+  the week is over, files that passed that way are checked again.
+- trib can't see what a command does beside its tests. If it also cleans up or runs a linter,
+  and that fails in the same run as a muted test, it isn't noticed. Give those a check of their own.
+- `trib tests` says what is muted, by whom, why, and how many failures were let through.
+  `trib events` has each of those. The mutes are on a branch, `trib/requests/@mute/main`, as a
+  pause is, and [hotfixes](#hotfixes) go by them too.
+- An older `trib watch` doesn't know mutes, so `trib tests mute` refuses until it is updated.
+
 ### Checks with parameters
 
 A check can take parameters, so that one check serves as a quick look in one place and a
@@ -2139,9 +2166,9 @@ rate(trib_landing_phase_seconds_sum[1d]) / rate(trib_landing_phase_seconds_count
 
 For checks that [report their tests](#naming-the-tests-that-failed), compare
 `trib_test_flaky_runs_14d` with `trib_test_runs_14d` to see how often they fail at random.
-`trib_test_flaky_seconds_14d` is the time that this took, and `trib_tests` the number of tests. A
-figure for each test isn't there, because their names would be too many for Prometheus.
-`trib tests -json` has those.
+`trib_test_flaky_seconds_14d` is the time that this took, `trib_tests` the number of tests, and
+`trib_tests_muted` how many of them are muted. A figure for each test isn't there, because their
+names would be too many for Prometheus. `trib tests -json` has those.
 
 Compare `trib_queue_requests` and `trib_queue_oldest_request_age_seconds` by
 state to see where work is waiting. Age starts at handover. Returned work is

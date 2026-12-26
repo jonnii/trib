@@ -244,6 +244,11 @@ var commands = []command{
                                          never run, for checks that say in trib.yaml where
                                          their test reports are
       -json                              show it for programs
+      mute NAME -why "reason"            have the failures of a test that fails at random
+                                         not count for 7 days; it still runs
+      unmute NAME                        have them count again
+      -by "Ann"                          who asked for mute or unmute
+      -check name                        mute or unmute it only in this check
 `, testsCommand},
 	{"bottlenecks", `  trib bottlenecks [-ref main]           show where the time goes that work takes to land,
                                          and what would make it land sooner, by going

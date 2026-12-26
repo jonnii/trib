@@ -58,7 +58,7 @@ func TestAPassFromAnotherPlatform(t *testing.T) {
 			}
 			// It counts as a pass for those who only commit or look.
 			viewer := newTrib(b.repo, newLocal(b.repo, 1), b.out)
-			found := passes{key: {{"commit", tc.on}}}
+			found := passes{key: {{commit: "commit", on: tc.on}}}
 			if got := viewer.proof(plannedCheck{key: key}, found); got != "commit" {
 				t.Error("who doesn't decide leaves it out")
 			}

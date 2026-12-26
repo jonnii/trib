@@ -49,6 +49,7 @@ type simOptions struct {
 	untold               bool  // checks notice an outage most of the time, and say that they can't tell
 	workers              Scale // fixed if Min == Max, local checks if Max == 0
 	pauses               int   // how often somebody pauses the queue for a while
+	mutes                int   // how often somebody mutes the test that fails at random
 	production           bool  // there is one, and somebody who promotes
 	staged               bool  // it has a staging in front of it, which gets all of main
 	fixes                int   // how many hotfixes there are
@@ -655,17 +656,18 @@ func (b simBackend) Run(ctx context.Context, job Job, out io.Writer) (res Result
 		b.count("check runs")
 		res.Run += took
 		why := files.fails(string(job.Check))
+		real, shaky := why != "", false
 		if why == "" && b.down() {
 			if b.untold && pick(b.seed, "untold", key, n)%4 > 0 {
 				b.count("checks that couldn't tell")
 				return res, &Untold{Checks: []string{string(job.Check)}, Said: "the service it needs is down"}
 			}
 			b.count("failures in an outage")
-			why = "the service it needs is down"
+			real, why = true, "the service it needs is down"
 		}
 		if why == "" && b.chance(b.flaky, "flaky", key, n) {
 			b.count("flaky failures")
-			why = "failed for no reason"
+			why, shaky = "failed for no reason", true
 			if job.Limit > took && n%2 == 0 {
 				// It hangs until somebody stops it.
 				b.count("checks that hung")
@@ -680,16 +682,36 @@ func (b simBackend) Run(ctx context.Context, job Job, out io.Writer) (res Result
 				return res, nil
 			}
 		}
+		if job.Tests != "" {
+			res.Tests = b.tests(real, shaky, key, n)
+		}
 		if res.Passed = why == ""; res.Passed {
 			res.Twice = false
 			return res, nil
 		}
 		fmt.Fprintln(out, why)
-		if !job.Keep || job.Once || try > 0 {
+		if !job.Keep || job.Once || try > 0 || job.tolerates(res) {
 			res.Twice = try > 0
 			return res, nil
 		}
+		res.Before = res.Tests
 	}
+}
+
+// tests is the report of a run. What really breaks sometimes takes the run down while the test
+// that fails at random does, and then the report has only that one.
+func (b simBackend) tests(real, shaky bool, about ...any) *Tests {
+	state := func(failed bool) TestState {
+		if failed {
+			return TestFailed
+		}
+		return TestPassed
+	}
+	if real && b.chance(50, append([]any{"cut off"}, about...)...) {
+		b.count("reports that were cut off")
+		return &Tests{Results: []TestResult{{Name: "shaky", State: TestFailed}}}
+	}
+	return &Tests{Results: []TestResult{{Name: "works", State: state(real)}, {Name: "shaky", State: state(shaky)}}}
 }
 
 func (w *world) config() string {
@@ -699,6 +721,10 @@ func (w *world) config() string {
 		for _, part := range []string{"a", "b"} {
 			checks += fmt.Sprintf("  %s: {run: sim %s, files: [src/common, src/%s]}\n", part, part, part)
 		}
+	}
+	if w.mutes > 0 {
+		checks = strings.Replace(checks, "all: sim all", "all: {run: sim all}", 1)
+		checks = strings.ReplaceAll(checks, "{run: ", "{tests: junit.xml, run: ")
 	}
 	stages := "  - {name: fast, checks: [" + names + "]}\n"
 	if w.later {

@@ -29,7 +29,7 @@ func (r Repo) remembered() (checkHistory, error) {
 	}
 	var history checkHistory
 	for _, e := range parseTrailers(string(data)) {
-		history.recordPass(e.key, e.run, e.on)
+		history.recordPass(e.key, pastPass{e.run, e.on, e.muted})
 	}
 	for line := range strings.Lines(string(data)) {
 		if key, ok := strings.CutPrefix(strings.TrimSpace(line), failedNote); ok {

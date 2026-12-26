@@ -454,7 +454,7 @@ func (t *Trib) tryAll(ctx context.Context, commit, stageName string, want func(p
 		wg.Go(func() {
 			var job Job
 			if job, errs[i] = t.job(c, commit); errs[i] == nil {
-				results[i], errs[i] = t.backend.Run(ctx, job, &outputs[i])
+				results[i], errs[i] = t.runForgiving(ctx, t.backend, c, job, &outputs[i])
 			}
 		})
 	}
@@ -465,7 +465,7 @@ func (t *Trib) tryAll(ctx context.Context, commit, stageName string, want func(p
 			failed = append(failed, c)
 			output += fmt.Sprintf("%s:\n%s\n", c.name, outputs[i].Bytes())
 		}
-		trailers = append(trailers, trailer(c.name, c.key, results[i].Run, results[i].on))
+		trailers = append(trailers, afterMuted(trailer(c.name, c.key, results[i].Run, results[i].on), results[i].Muted))
 	}
 	return failed, output, trailers, errors.Join(errs...)
 }

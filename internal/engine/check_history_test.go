@@ -11,7 +11,7 @@ func TestCheckHistoryRetry(t *testing.T) {
 	h.recordFailure(check, "first")
 	h.recordFailure(check, "second")
 	h.recordFailure(plannedCheck{key: "external", outside: true}, "environment")
-	h.recordPass(check.key, 0, "")
+	h.recordPass(check.key, pastPass{took: 0, on: ""})
 	if _, ok := h.passed[check.key]; !ok {
 		t.Fatal("lost zero-duration pass")
 	}

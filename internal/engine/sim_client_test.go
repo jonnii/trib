@@ -529,6 +529,34 @@ func (c *client) pauser() {
 	}
 }
 
+// muter mutes the test that fails at random as soon as it may, and sometimes has it count again.
+func (c *client) muter() {
+	defer c.busy.Add(-1)
+	opts := MuteOptions{Test: "shaky", Why: "it fails for no reason"}
+	muted := 0
+	for tries := 0; muted < c.mutes && tries < 40; tries++ {
+		if !c.sleep(time.Duration(30+c.IntN(90))*time.Second, c.name) {
+			return
+		}
+		if err := c.trib().Mute(c.ctx, "main", opts); err != nil {
+			c.say(c.name, err.Error())
+			continue
+		}
+		muted++
+		c.count("mutes")
+		c.say(c.name, "muted shaky")
+		c.sleep(time.Duration(60+c.IntN(600))*time.Second, c.name)
+		if c.one(2) {
+			if err := c.trib().Unmute(c.ctx, "main", opts); err != nil {
+				c.say(c.name, err.Error())
+				continue
+			}
+			c.count("unmutes")
+			c.say(c.name, "unmuted shaky")
+		}
+	}
+}
+
 // pusher pushes to main now and then, and looks after that.
 func (c *client) pusher() {
 	for n := range c.pushes {

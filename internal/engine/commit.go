@@ -116,6 +116,7 @@ func (engine *Trib) checkStaged(ctx context.Context, s *staged, out io.Writer, o
 	t := newTrib(engine.repo, engine.backend, out)
 	t.limits = limits{} // this machine may be slower than the one that the usual times are from
 	t.clean = engine.clean
+	t.mutes.of(cmp.Or(s.target, "main"))
 	// Backends run commits, so wrap the staged files in one no branch points to.
 	candidate, err := t.repo.git("-c", "commit.gpgSign=false", "commit-tree", s.tree, "-p", s.head, "-m", "trib: staged files")
 	if err != nil {

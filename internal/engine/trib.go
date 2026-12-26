@@ -119,6 +119,7 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 // keepUp is sync for something that goes on. It leaves the remote alone as long as others
 // tell when there is something new.
 func (t *Trib) keepUp(ctx context.Context, branch string) (ref string, shared bool, err error) {
+	t.mutes.of(branch)
 	if t.page.quiet() && t.repo.fetchedWithin(catchUp) {
 		return remoteBranchRef(branch), true, nil
 	}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -14,6 +15,9 @@ import (
 )
 
 func testsCommand(ctx context.Context, flags *flag.FlagSet, args []string) error {
+	if len(args) > 0 && (args[0] == "mute" || args[0] == "unmute") {
+		return muteCommand(ctx, flags, args[0], args[1:])
+	}
 	var asJSON bool
 	repo := repositoryFlags(flags)
 	flags.BoolVar(&asJSON, "json", false, "")
@@ -32,6 +36,30 @@ func testsCommand(ctx context.Context, flags *flag.FlagSet, args []string) error
 		return writeJSON(os.Stdout, s)
 	}
 	return writeTests(os.Stdout, s, repo.ref, time.Now())
+}
+
+// muteCommand is both trib tests mute and trib tests unmute. The name comes first, as it may
+// have anything in it.
+func muteCommand(ctx context.Context, flags *flag.FlagSet, what string, args []string) error {
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		return fmt.Errorf("say which test first, as in trib tests %s TestName; trib tests lists them", what)
+	}
+	opts := engine.MuteOptions{Test: args[0]}
+	repo := targetFlags(flags)
+	flags.StringVar(&opts.Check, "check", "", "")
+	flags.StringVar(&opts.By, "by", "", "")
+	flags.StringVar(&opts.Why, "why", "", "")
+	if err := parse(flags, args[1:]); err != nil {
+		return err
+	}
+	t, err := repo.open()
+	if err != nil {
+		return err
+	}
+	if what == "unmute" {
+		return t.Unmute(ctx, repo.ref, opts)
+	}
+	return t.Mute(ctx, repo.ref, opts)
 }
 
 func writeTests(wr io.Writer, s engine.TestSummary, ref string, now time.Time) error {
@@ -57,6 +85,13 @@ func writeTests(wr io.Writer, s engine.TestSummary, ref string, now time.Time) e
 		}
 		w.Flush()
 	}
+	part("muted, so their failures don't count", s.Muted, func(t engine.TestNews) string {
+		said := fmt.Sprintf("until %s, by %s: %s", t.Mute.Until.Local().Format("Mon 2 Jan 15:04"), t.Mute.By, t.Mute.Why)
+		if t.Let > 0 {
+			said += fmt.Sprintf("; %s let through", plural(t.Let, "failure"))
+		}
+		return said
+	})
 	part("fail at random, those that waste the most first", s.Random, func(t engine.TestNews) string {
 		said := fmt.Sprintf("%d of %s, which took %s, last %s ago", t.Flaky, plural(t.Runs, "run"), seconds(t.Wasted), seconds(now.Sub(t.Last.Time).Seconds()))
 		if t.Last.On != "" {

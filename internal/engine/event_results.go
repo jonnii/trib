@@ -14,7 +14,7 @@ func checkEvent(was, now CheckStatus) (e Event, ok bool) {
 	case now.State == CheckStatePassed && (now.Evidence != "" || now.Reused):
 		e.Kind, e.Evidence = CheckSkipped, now.Evidence
 	case now.State == CheckStatePassed:
-		e.Kind, e.Seconds = CheckPassed, now.Seconds
+		e.Kind, e.Seconds, e.Muted = CheckPassed, now.Seconds, now.Muted
 	default:
 		return e, false
 	}
@@ -30,7 +30,7 @@ func (e *Event) CheckStatus() (CheckStatus, bool) {
 		started := e.Time
 		c.State, c.Started = CheckStateRunning, &started
 	case CheckPassed:
-		c.State = CheckStatePassed
+		c.State, c.Muted = CheckStatePassed, e.Muted
 	case CheckSkipped:
 		c.State, c.Evidence, c.Reused = CheckStatePassed, e.Evidence, e.Evidence == ""
 	case CheckFailed:

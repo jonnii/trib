@@ -85,7 +85,7 @@ func (t *Trib) job(c plannedCheck, commit string) (Job, error) {
 	in, err := t.checkInput(c, commit, true)
 	job := c.jobFor(in.commit)
 	job.Beside, job.Aside, job.Hurry = c.beside, c.turn != nil, c.turn
-	job.Limit = t.limits.of(c)
+	job.Limit, job.Muted = t.limits.of(c), t.mutedOf(c)
 	if in.only {
 		job.Files = c.Files
 	}
