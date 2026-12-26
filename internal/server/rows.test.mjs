@@ -16,6 +16,16 @@ test("stages share the line of the commit that they are at, the last one first",
   assert.deepEqual(at(all, "c2").stages.map(s => s.name), ["live"]);
 });
 
+test("a check that fails at random from nothing is no fault of a commit", () => {
+  const random = ["test (TestCart) fails at random: it failed 2 of 3 times from nothing"], time = new Date().toISOString();
+  const all = clean => rows({ branch: "origin/main", commits: history(3), stages: [{ ...stage("fast", 0), clean: { commit: "c0", time, ...clean } }] });
+  const [fast] = at(all({ random }), "c0").stages;
+  assert.equal(fast.bad, false);
+  assert.match(fast.clean, /^c0 was checked from nothing/);
+  assert.ok(fast.notes.includes(`${random[0]}.`));
+  assert.match(at(all({}), "c0").stages[0].clean, /^c0 also passed from nothing/);
+});
+
 test("a stage that is further back than the page goes has a line of its own", () => {
   const all = rows({ branch: "origin/main", commits: history(3), stages: [stage("fast", 0), stage("live", 9, { running: "c9", behind: 9 })] });
   assert.equal(all.at(-1).lane, undefined);

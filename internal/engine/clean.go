@@ -22,8 +22,10 @@ type CleanCheck struct {
 	Time   time.Time `json:"time"`
 	Failed []string  `json:"failed,omitempty"` // until they pass from nothing on a newer commit
 	Broke  []string  `json:"broke,omitempty"`  // what the search for the cause of that found
-	Log    string    `json:"output,omitempty"` // the end of what those printed
-	Passed string    `json:"passed,omitempty"` // the last commit on which none failed
+	// Random says which checks gave different answers for the same files. Those aren't in Failed.
+	Random []string `json:"random,omitempty"`
+	Log    string   `json:"output,omitempty"` // the end of what those printed
+	Passed string   `json:"passed,omitempty"` // the last commit on which none failed
 }
 
 // checkClean starts a clean check of a stage's newest verified commit in the
@@ -61,21 +63,44 @@ func (t *Trib) checkClean(ctx context.Context, p *plan) {
 			if job.Command, err = t.commandWith(ctx, c, p.target); err == nil {
 				res, err = t.runForgiving(ctx, backend, c, job, &output)
 			}
-			var before failures
-			if err == nil && !res.Passed {
-				var again Result // or it may just be flaky
-				if again, err = t.runForgiving(ctx, backend, c, job, io.Discard); again.Passed {
-					fmt.Fprintf(t.out, "  %s: flaky, %s failed and then passed\n", c.name, short(p.target))
-					before = failures{1, tail(failureOf(res.Tests, output.String())), testNames(res.Tests.failed()), res.Tests.failed(), res.Run}
-					t.saw(c, p.target, res, failures{})
+			// Or it may just fail at random. If it was seen to do that on these very files, then
+			// failing twice says nothing new.
+			var n tries
+			var past checkHistory
+			known, random := t.live.seenRandom(c), false
+			if err == nil {
+				n.add(res.Passed, res.Tests)
+			}
+			for err == nil && n.again(res) && (n.runs < 2 || !known) {
+				t.saw(c, p.target, res, past.failed[c.key])
+				was := c
+				was.tests, was.took = res.Tests, res.Run
+				past.recordFailure(was, failureOf(res.Tests, output.String()))
+				output.Reset()
+				if res, err = t.runForgiving(ctx, backend, c, job, &output); err == nil {
+					n.add(res.Passed, res.Tests)
+				}
+			}
+			before := past.failed[c.key]
+			if err == nil && n.failed > 0 && (n.random() || known) {
+				random = true
+				if res.Passed {
 					flake := t.flake(c, p.target, before)
 					flake.By = "clean"
 					t.live.flaked(flake)
-					res = again
 				}
+				tests := before.tests
+				if len(tests) == 0 {
+					tests = testNames(res.Tests.failed())
+				}
+				said := fmt.Sprintf("%s fails at random: it %s from nothing", withNames(c.name, tests, len(tests)), &n)
+				if known && n.failed == n.runs {
+					said += ", but passed on the same files before"
+				}
+				result.Random = append(result.Random, said)
 			}
 			var answer string
-			if err == nil && !res.Passed {
+			if err == nil && !res.Passed && !random {
 				var lacks bool
 				if lacks, answer, err = side.explain(ctx, c, last.Passed, p.target); lacks {
 					lacking[c.name] = c.Asks()
@@ -92,6 +117,8 @@ func (t *Trib) checkClean(ctx context.Context, p *plan) {
 			state := CheckStatePassed
 			if !res.Passed {
 				state = "failed"
+			}
+			if !res.Passed && !random {
 				result.Failed = append(result.Failed, c.name)
 				wrong = append(wrong, Disproof{Check: c.name, Key: c.key, Commit: p.target, Time: time.Now()})
 				if answer != "" {
@@ -103,7 +130,7 @@ func (t *Trib) checkClean(ctx context.Context, p *plan) {
 		}
 		result.Time, timing.Time = time.Now(), time.Now()
 		result.Log = tail(result.Log)
-		if len(result.Failed) == 0 {
+		if len(result.Failed) == 0 && !slices.ContainsFunc(timing.Checks, func(c CheckTime) bool { return c.State != CheckStatePassed }) {
 			result.Passed = p.target
 		}
 		t.live.cleaned(result, timing, lacking, wrong)
@@ -151,7 +178,7 @@ func (t *Trib) explain(ctx context.Context, c plannedCheck, passed, target strin
 		return lacks, "", err
 	}
 	c.all = true
-	answer, _, _, err = t.blameOne(ctx, strings.Fields(out), c, nil)
+	answer, _, _, err = t.blameOne(ctx, strings.Fields(out), c, nil, 2)
 	return lacks, answer, err
 }
 
@@ -163,6 +190,9 @@ func ShortCheckWarning(check string) string {
 func (c CleanCheck) String() string {
 	if len(c.Failed) > 0 {
 		return fmt.Sprintf("%s passed at %s, but not when run from nothing with all files", strings.Join(c.Failed, ", "), short(c.Commit))
+	}
+	if len(c.Random) > 0 {
+		return fmt.Sprintf("%s was checked from nothing. %s", short(c.Commit), strings.Join(c.Random, ". "))
 	}
 	return fmt.Sprintf("%s also passed from nothing", short(c.Commit))
 }

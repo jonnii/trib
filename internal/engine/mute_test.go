@@ -181,7 +181,7 @@ func TestAMutedFailureIsNotTriedAgain(t *testing.T) {
 // through, main would break here.
 func TestSimulatedMutes(t *testing.T) {
 	t.Parallel()
-	w := simulate(t, simOptions{seed: 3, clients: 2, works: 2, mutes: 2, flaky: 40, bugs: 50})
+	w := simulate(t, simOptions{seed: 6, clients: 2, works: 2, mutes: 2, flaky: 40, bugs: 50})
 	for _, wrong := range w.wrong {
 		t.Error(wrong)
 	}
