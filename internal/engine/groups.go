@@ -97,17 +97,22 @@ func (g *groups) drop() {
 	g.running, g.ready, g.split, g.alone, g.from, g.report.Groups = nil, nil, nil, nil, nil, nil
 }
 
+// takeAnswers finds out what became of the groups so far, and starts none but to make sure.
+func (g *groups) takeAnswers(head string, waiting []Request) error {
+	if err := g.settle(head, waiting); err != nil {
+		return err
+	}
+	if err := g.collect(waiting); err != nil {
+		return err
+	}
+	return g.settle(head, waiting) // what one builds on may just have failed
+}
+
 // choose starts what there is room for, and returns what to land now. There may be nothing
 // yet, although there is work in line.
 func (g *groups) choose(head string, waiting []Request) (work []Request, err error) {
-	for _, look := range []func() error{
-		func() error { return g.settle(head, waiting) },
-		func() error { return g.collect(waiting) },
-		func() error { return g.settle(head, waiting) }, // what one builds on may just have failed
-	} {
-		if err := look(); err != nil {
-			return nil, err
-		}
+	if err := g.takeAnswers(head, waiting); err != nil {
+		return nil, err
 	}
 	waiting = slices.DeleteFunc(slices.Clone(waiting), g.report.blocked)
 	gone := func(sha string) bool { return !contains(waiting, sha) }

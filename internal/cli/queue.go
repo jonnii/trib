@@ -22,7 +22,7 @@ func writeQueue(out io.Writer, q *engine.Queue) {
 		}
 	}
 	writeBranches(out, q.Branches, q.Requests)
-	if len(q.Requests)+len(q.Landed) == 0 && q.Error == "" && q.Stopped == nil && q.Quarantine == nil && q.Forge == nil {
+	if len(q.Requests)+len(q.Landed) == 0 && q.Error == "" && q.Stopped == nil && q.Pause == nil && q.Quarantine == nil && q.Forge == nil {
 		return
 	}
 	fmt.Fprint(out, "\nqueue: ")
@@ -38,6 +38,16 @@ func writeQueue(out io.Writer, q *engine.Queue) {
 	fmt.Fprintln(out)
 	if q.Error != "" {
 		fmt.Fprintf(out, "  nothing can land: %s\n", q.Error)
+	}
+	if p := q.Pause; p != nil {
+		for _, part := range []struct {
+			*engine.Paused
+			text string
+		}{{p.Landing, p.LandingText()}, {p.New, p.NewText()}} {
+			if part.Paused != nil {
+				fmt.Fprintf(out, "  PAUSED: %s\n  for %s now, until somebody runs trib resume\n", part.text, engine.DurationText(max(0, time.Since(part.Time))))
+			}
+		}
 	}
 	if s := q.Stopped; s != nil {
 		fmt.Fprintf(out, "  %s\n  stopped for %s; it starts again by itself once that passes, next try at %s\n",

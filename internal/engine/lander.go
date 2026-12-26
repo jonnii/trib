@@ -70,6 +70,9 @@ type lander struct {
 	tidied  time.Time         // when it last looked for landed branches to delete
 	refused map[string]string // branches that the remote doesn't let it delete, and where they are
 
+	lifted   string // the end of a pause that it tried to clean up
+	unlanded string // who paused landing, if that kept the last work that passed from it
+
 	first   map[string]First    // the branches that go before the others
 	clashes map[string][]string // where two pieces of work conflict, by both
 }
@@ -156,7 +159,11 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	if (l.quarantines || l.reverts) && l.report.Stopped == nil && head == l.retry.commit && l.examined != head {
+	paused, err := l.paused(ctx)
+	if err != nil {
+		return false, err
+	}
+	if (l.quarantines || l.reverts) && !paused && l.report.Stopped == nil && head == l.retry.commit && l.examined != head {
 		// Before taking a commit out, make sure that it can be to blame. If trib doesn't
 		// do that, this can wait until there is work that fails.
 		good, err := l.verified(head)
@@ -179,7 +186,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		if started, err := l.restart(ctx, head); started || err != nil {
 			return started, err // verifying the branch comes next
 		}
-	} else {
+	} else if !paused {
 		if l.quarantines {
 			if err := l.tend(ctx, head); err != nil {
 				return false, err
@@ -230,6 +237,9 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		}
 	}
 	l.takeIn()
+	if paused {
+		return false, l.rest(head, waiting)
+	}
 	if l.report.Stopped != nil {
 		return l.tryNew(ctx, head, waiting)
 	}
@@ -528,7 +538,11 @@ func (l *lander) tryLanding(ctx context.Context, a *attempt, work []Request) err
 	a.commits, err = ready.apply(ctx)
 	a.landed = len(a.commits) > 0
 	if !a.landed && err == nil {
-		a.later = l.branch + " or some of the work changed in the meantime"
+		if a.later = l.branch + " or some of the work changed in the meantime"; l.unlanded != "" {
+			a.later, l.unlanded = l.unlanded, ""
+			l.saveChecks(a, batch.verification.checks) // the pause may outlast this process
+			fmt.Fprintf(l.out, "%s has passed and waits, because %s\n", describe(a.work), a.later)
+		}
 	}
 	return err
 }

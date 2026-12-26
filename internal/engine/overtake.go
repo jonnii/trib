@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -150,6 +151,9 @@ func (o *overtaking) stopped() bool {
 func (o *overtaking) look(ctx context.Context) error {
 	if now, err := o.repo.commit(remoteBranchRef(o.branch)); err != nil || now != o.head {
 		return err // someone pushed to the branch, so the batch may have to start over
+	}
+	if paused, err := o.paused(ctx); err != nil || paused {
+		return errors.Join(err, o.publish(ctx))
 	}
 	scan, err := o.repo.scan(o.branch, o.head)
 	if err != nil {

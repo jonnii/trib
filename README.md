@@ -853,6 +853,32 @@ needs its checks and approvals.
 `trib status` says what was put first, by whom, and what made way for it. `trib events` has it
 as well. Leave it to people to ask for this, since it costs everybody else.
 
+### Pausing the queue
+
+A person can stop landing for a while, such as during an incident or a migration, and trib
+does nothing to `main` until somebody resumes it:
+
+```
+$ trib pause -by "Ann" -why "moving the database"
+$ trib resume -by "Ann"
+```
+
+- Work can still be handed over, and stays in line. Whoever waits for it hears who paused
+  landing, and why. Checks that run already finish, so what passes them lands right after
+  `trib resume`. No others start for work in line.
+- trib doesn't revert or quarantine anything on `main` either. It goes on checking what is there
+  already, and promotions go on. People can still push to `main` themselves.
+- Hotfixes still get to the environment that they are for. `main` gets them after the pause.
+- `trib pause -new` does the opposite: `trib land` refuses new work, and what is in line lands.
+  That empties the queue. Add `-landing` to pause both. `trib resume` ends both, or just one with
+  `-landing` or `-new`.
+- What is landing at that very second may still land.
+
+`trib status` and `trib events` say who paused what. The dials don't count the time as waiting.
+A pause also outlives a restart of `trib watch`, because it is a branch,
+`trib/requests/@pause/main`. If trib can't read that, nothing lands. As with putting a change
+first, leave it to people to ask for this.
+
 ### Previewing conflicts
 
 To look at any other time, and at all other work, commit and run `trib conflicts`. It compares
