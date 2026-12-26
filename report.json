@@ -1,1 +1,1 @@
-[{"n":15123,"time":"2026-12-26T01:34:19.688Z","kind":"work-started","branch":"perf/soak-budget","commit":"2e78ff834df824f112bf8f13fda67e54a3a86309","title":"Run two simulations at a time in a 75-second soak","by":"jonnii"}]
+[{"n":15124,"time":"2026-12-26T01:34:21.823Z","kind":"noted","changes":{"promote/done/production":[{"at":["past",0,"why"],"to":"page is building"}]}}]
