@@ -1,1 +1,1 @@
-[{"n":17151,"time":"2026-12-26T12:40:00.458Z","kind":"stage-passed","commit":"c1c7f772cdbd6ba683b702f16cc7819a338f4e87","stage":"staging"}]
+[{"n":17152,"time":"2026-12-26T12:40:55.306Z","kind":"work-handed-over","branch":"claude/project-thread-oguwmd","commit":"3d03346f9f7c77b5d8be32df2af851f1c489191c","title":"Hand a package from one release step to the next","by":"Claude","id":"0185587b66bfae4d041654b7bf945c40efc05510"}]
