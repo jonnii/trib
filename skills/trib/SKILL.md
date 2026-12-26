@@ -132,6 +132,9 @@ If the break isn't yours, or trib is already putting it right, leave it and say 
 
 ## Making checks and landing faster
 
+If a test failed that your change doesn't touch, see whether `trib tests` knows it to fail at
+random, and say so when you report. Mend it apart from your work if you can.
+
 If someone asks why landing is slow, or what to speed up, start with `trib bottlenecks`, not
 with the check that takes longest. It says where the time goes, and what each change would gain
 at least. Try an idea with `-if 'test*=50%'` before you build it. Once it has landed and some

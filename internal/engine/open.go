@@ -60,7 +60,7 @@ func Open(dir string, out io.Writer, opts Options) (*Trib, error) {
 // with its own cache, reporting and verification state.
 func (t *Trib) watchTask(backend Backend) *Trib {
 	task := newTrib(t.repo, backend, t.out)
-	task.events, task.page, task.nextRunID = t.events, t.page, t.nextRunID
+	task.events, task.page, task.nextRunID, task.tests = t.events, t.page, t.nextRunID, t.tests
 	return task
 }
 
@@ -73,10 +73,10 @@ func (t *Trib) independentChecks(backend Backend) *Trib {
 }
 
 // parallelChecks snapshots history before the goroutine starts. Only the
-// input cache and reporter can be updated by both runs.
+// input cache, test book and reporter can be updated by both runs.
 func (t *Trib) parallelChecks(backend Backend) *Trib {
 	side := t.independentChecks(backend)
-	side.clean, side.inputs = t.clean, t.inputs
+	side.clean, side.inputs, side.tests = t.clean, t.inputs, t.tests
 	side.history = t.history.forGroup()
 	return side
 }

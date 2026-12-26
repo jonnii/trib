@@ -57,11 +57,14 @@ func (t *Trib) checkClean(ctx context.Context, p *plan) {
 			job.Aside = true
 			var output bytes.Buffer
 			res, err := backend.Run(ctx, job, &output)
+			var before failures
 			if err == nil && !res.Passed {
 				var again Result // or it may just be flaky
 				if again, err = backend.Run(ctx, job, io.Discard); again.Passed {
 					fmt.Fprintf(t.out, "  %s: flaky, %s failed and then passed\n", c.name, short(p.target))
-					flake := t.flake(c, p.target, failures{1, tail(failureOf(res.Tests, output.String())), testNames(res.Tests.failed())})
+					before = failures{1, tail(failureOf(res.Tests, output.String())), testNames(res.Tests.failed()), res.Tests.failed(), res.Run}
+					t.saw(c, p.target, res, failures{})
+					flake := t.flake(c, p.target, before)
 					flake.By = "clean"
 					t.live.flaked(flake)
 					res = again
@@ -81,6 +84,7 @@ func (t *Trib) checkClean(ctx context.Context, p *plan) {
 				fmt.Fprintf(t.out, "couldn't check %s from nothing: %s: %v\n", short(p.target), c.name, err)
 				return
 			}
+			t.saw(c, p.target, res, before)
 			state := CheckStatePassed
 			if !res.Passed {
 				state = "failed"

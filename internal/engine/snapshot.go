@@ -6,6 +6,8 @@ import (
 	"path"
 	"strings"
 	"time"
+
+	"github.com/jonnii/trib/internal/protocol"
 )
 
 // Snapshot is everything there is to show about a branch and its stages. The
@@ -20,6 +22,8 @@ type Snapshot struct {
 	// Skipped has the settings in trib.yaml that trib watch is too old for and goes
 	// without. Whoever reads this can have a newer version that knows them.
 	Skipped []string `json:"skipped,omitempty"`
+	// TestBook changes whenever there is news about single tests. It is empty if none are known.
+	TestBook string `json:"test_book,omitempty"`
 	// Status fills in Dials to show whether work goes through as it should.
 	Dials []Dial `json:"dials,omitempty"`
 }
@@ -122,6 +126,9 @@ func (t *Trib) snapshot(branch, ref string, shared bool) (*Snapshot, error) {
 		return nil, err
 	}
 	s := &Snapshot{Repo: path.Base(t.repo.Dir), Branch: branch, Taken: time.Now()}
+	if s.TestBook, err = t.repo.ref(protocol.TestsOf(branch)); err != nil {
+		return nil, err
+	}
 	var lines map[string]*HotfixLine
 	if shared {
 		s.Branch = remoteName + "/" + branch

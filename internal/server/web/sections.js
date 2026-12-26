@@ -17,6 +17,7 @@ const sections = [
     const d = measured.find(d => d.off) ?? measured.find(d => d.key === "wait") ?? measured[0];
     return d && `dial ${d.key}`;
   } },
+  { name: "Tests", has: /^tests$/, opens: page => page.data.test_book && "tests" },
   { name: "Workers", has: /^workers?( .+)?$/, opens: page => poolOf(page.data) && "workers" },
 ];
 

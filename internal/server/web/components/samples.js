@@ -26,7 +26,7 @@ export function snapshot(change = () => {}) {
   const soak = stage("soak", 0, ["soak"], [0, 2, 5].map(i => took(i, "run", { soak: 220 - 15 * i })));
   const staging = { ...stage("staging", 0, ["opens"], []), environment: environment(0, { after: "soak" }) };
   const production = { ...stage("production", 5, ["opens"], []), environment: environment(5, { after: "staging", deploys: true, ready: at(0), newer: 5 }) };
-  const data = { repo: "shop", branch: "origin/main", page: "", promotes: true, dials: dials(), commits, stages: [fast, soak, staging, production],
+  const data = { repo: "shop", branch: "origin/main", page: "", promotes: true, test_book: "b1", dials: dials(), commits, stages: [fast, soak, staging, production],
     queue: { worker: { state: "online", checks: [] }, branches: [], requests: [], landed: [], together: 64, forge: { from: "forge" } } };
   change(data, { fast, soak, staging, production, at, queue: data.queue });
   return data;
@@ -413,3 +413,16 @@ export const diff = `diff --git a/checkout/basket.go b/checkout/basket.go
 +		// Each line is rounded, as on the receipt.
  		sum += i.Price
 `;
+
+// tested is what tests.json has. The names are long, as they are in many projects.
+export function tested(more) {
+  const past = (n, usual, failed) => Array.from({ length: n }, (_, i) => ({ time: minutes((n - i) * 45), seconds: failed.includes(i) ? usual * 2.4 : usual * (.9 + (i * 7 % 10) / 40), failed: failed.includes(i) || undefined }));
+  const one = (name, check, more) => ({ check, group: "shop/cart", name, runs: 412, failed: 0, flaky: 0, ...more });
+  return { updated: minutes(4), known: 774, runs: 412, flaky: 6, wasted: 4980, checks: ["page", "test", "vet"].map(name => ({ name, known: 258, runs: 138, flaky: 2, wasted: 1660 })),
+    random: [
+      one("TestWorkAloneIsTriedUntilThereIsAnAnswer", "test", { failed: 4, flaky: 4, wasted: 1920, past: past(60, 5, [11, 30, 44, 57]), last: { time: minutes(95), on: "linux/amd64", branch: "cart/total", title: "Round totals in the cart", said: "tired_test.go:88: timed out waiting for the second try" } }),
+      one("TestAJobSurvivesItsWorker", "test", { failed: 3, flaky: 2, wasted: 1740, past: past(60, 4, [20, 52, 53]), last: { time: minutes(310), on: "linux/amd64", commit: "0002".repeat(10), title: "Send mail from a queue", said: "worker_test.go:141: the job ran twice" } }),
+      one("cart > keeps what somebody put in it > after they signed in on another machine", "page", { failed: 1, flaky: 1, wasted: 1320, past: past(9, 2, [0]), last: { time: minutes(1900), title: "Index products by name" } })],
+    slower: [one("TestSimulatedCheckouts", "test", { lately: 28.4, usually: 17.1 })],
+    skipped: [one("TestPrintsAReceipt", "test", { why: "needs a printer" }), one("TestOldPrices", "test")], ...more };
+}

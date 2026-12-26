@@ -78,7 +78,7 @@ func (h *landingHistogram) update(t *engine.Trib, commits []engine.Commit) error
 
 var escapeLabel = strings.NewReplacer("\\", "\\\\", "\n", "\\n", "\"", "\\\"")
 
-func writeMetrics(w io.Writer, s *engine.Snapshot, h *landingHistogram) {
+func writeMetrics(w io.Writer, s *engine.Snapshot, h *landingHistogram, tests engine.TestSummary) {
 	family := func(name, help, kind string) {
 		fmt.Fprintf(w, "# HELP trib_%s %s\n# TYPE trib_%s %s\n", name, help, name, kind)
 	}
@@ -145,6 +145,22 @@ func writeMetrics(w io.Writer, s *engine.Snapshot, h *landingHistogram) {
 	family("queue_oldest_request_age_seconds", "Longest time since handover by current state, zero if empty.", "gauge")
 	for _, state := range states {
 		fmt.Fprintf(w, "trib_queue_oldest_request_age_seconds{state=\"%s\"} %g\n", state, oldest[state])
+	}
+	if len(tests.Checks) > 0 {
+		for _, m := range []struct {
+			name, help string
+			of         func(engine.CheckTotals) any
+		}{
+			{"tests", "Tests in the reports of a check.", func(c engine.CheckTotals) any { return c.Known }},
+			{"test_runs_14d", "Runs of a check that reported its tests, in the last 14 days.", func(c engine.CheckTotals) any { return c.Runs }},
+			{"test_flaky_runs_14d", "How many of these failed on files that also passed.", func(c engine.CheckTotals) any { return c.Flaky }},
+			{"test_flaky_seconds_14d", "How long those took.", func(c engine.CheckTotals) any { return c.Wasted }},
+		} {
+			family(m.name, m.help, "gauge")
+			for _, c := range tests.Checks {
+				fmt.Fprintf(w, "trib_%s{check=\"%s\"} %v\n", m.name, escapeLabel.Replace(c.Name), m.of(c))
+			}
+		}
 	}
 	if q.Worker == nil {
 		return
