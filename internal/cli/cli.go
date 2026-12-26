@@ -64,7 +64,7 @@ func (c command) usage() string {
 		return c.help + ref + "      -stage name                        follow a single stage\n" + checks + local
 	case "start", "drop", "cleanup":
 		return c.help + ref
-	case "promote", "releases", "serve", "adapter":
+	case "promote", "releases", "serve", "tui", "adapter":
 		return c.help + ref + local
 	case "reconcile", "status", "conflicts", "explain", "times", "bottlenecks", "events", "evidence":
 		return c.help + local
@@ -188,6 +188,9 @@ var commands = []command{
                                          refresh the queue and show local tips and their
                                          pending ancestors. Defaults to the current branch.
 `, reconcileCommand},
+	{"tui", `  trib tui                               follow the queue, checks and workers in a terminal
+      -demo                              explore sample data without opening a repository
+`, tuiCommand},
 	{"status", `  trib status [-ref main] [-json]        show each stage's tag, what's missing,
                                          what is being checked, what is waiting and
                                          what is being worked on
