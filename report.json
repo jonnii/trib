@@ -1,1 +1,1 @@
-[{"n":17601,"time":"2026-12-26T17:54:45.188Z","kind":"run-ended","branch":"claude/project-thread-ggf4ba","commit":"ca7eaa2fdd782ce414a82485c55e6ec3915c43b9","title":"Stop blaming work for flaky tests","by":"Claude","among":1,"state":"passed","run":"68b5dbb5a9d1","base":"84afca61be265a5136885d053e4a779bac030b30"}]
+[{"n":17602,"time":"2026-12-26T17:54:46.365Z","kind":"noted","changes":{"queue/main":[{"at":["checking"],"gone":true},{"at":["run"],"gone":true}]}}]
