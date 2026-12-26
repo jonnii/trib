@@ -1,1 +1,1 @@
-[{"n":15986,"time":"2026-12-26T02:16:48.345Z","kind":"noted","changes":{"promote/done/production":[{"at":["past",0,"why"],"to":"page is deploying"}]}}]
+[{"n":15987,"time":"2026-12-26T02:16:56.929Z","kind":"branches-deleted","commits":["b6bb10b658e72e22e8fa461c41130ccbc04a78f0","f96cc9f8283bd7d20213c524dd1e49e40acccfcd"],"branches":["claude/project-thread-d7b65y","feat/evidence-stats"]}]
