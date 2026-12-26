@@ -113,6 +113,11 @@ const (
 	splitBatch
 )
 
+// shrink limits the next ordinary batch after a confirmed failure.
+func (b *batchPolicy) shrink(size int) {
+	b.limit = min(b.most(), max(2, size/2))
+}
+
 // afterFailedLanding plans the next batch without changing the live policy.
 // The caller can still fail to record a rejection and must then keep the
 // previous policy.
@@ -129,7 +134,7 @@ func (b batchPolicy) afterFailedLanding(a *attempt) (batchPolicy, landingAction)
 		if len(a.before) == 0 && !narrowed {
 			// One bad piece says little about the rest, so only halve what failed. If much
 			// of the work is bad, that fails too, and so on.
-			b.limit = min(b.maximum(), max(2, b.size/2))
+			b.shrink(b.size)
 		}
 		return b, rejectSingle
 	}

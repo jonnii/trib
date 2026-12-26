@@ -323,3 +323,22 @@ stages: [{name: fast, checks: [first, second]}]
 		t.Fatal(on)
 	}
 }
+
+func TestParallelSplitShrinksTheNextOrdinaryBatch(t *testing.T) {
+	_, b, g, waiting := grouping(t, plain, "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8")
+	head := b.git("rev-parse", "origin/main")
+	g.divide("original", waiting, waiting, []string{"all"})
+	g.divide("nested", waiting[:2], waiting[:2], []string{"all"})
+	g.split = nil // the parts have all been dealt with
+	g.rejected = true
+	g.batch.accept(waiting[4:]) // a cleared part, before the investigation ended
+	work, err := g.assemble(head, nil, waiting)
+	if err != nil || len(work) != 4 {
+		t.Fatalf("took %d, want 4: %v", len(work), err)
+	}
+	g.batch.accept(work)
+	work, err = g.assemble(head, nil, waiting)
+	if err != nil || len(work) != 8 {
+		t.Fatalf("took %d, want 8: %v", len(work), err)
+	}
+}

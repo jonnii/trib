@@ -34,6 +34,8 @@ type groups struct {
 	bad         float64             // and was to blame for a failure
 	ahead       bool                // whether to try work on top of what isn't checked yet
 	landedSizes []int               // successful ordinary batches, oldest first
+	splitSize   int                 // size of the original failed batch, before dividing it
+	rejected    bool                // a split proved a request was at fault
 	recovering  bool                // handling an earlier failure
 	recent      []bool              // which of the last batches passed
 }
@@ -91,6 +93,7 @@ func (g *groups) drop() {
 		<-r.done
 		g.end(r, RunPostponed, "something else has to be dealt with first")
 	}
+	g.finishSplit()
 	g.running, g.ready, g.split, g.alone, g.from, g.report.Groups = nil, nil, nil, nil, nil, nil
 }
 
@@ -204,17 +207,16 @@ func (g *groups) choose(head string, waiting []Request) (work []Request, err err
 
 // assemble starts ordinary work only when no split or landing has priority.
 func (g *groups) assemble(head string, work, rest []Request) ([]Request, error) {
-	if len(g.split) > 0 || len(g.alone) > 0 || len(g.batch.suspects)+len(g.batch.cleared) > 0 ||
-		len(g.running) > 1 || len(g.running) > 0 && (len(work) > 0 || g.running[0].run.From != "" || g.running[0].why != nil) {
+	if len(work) > 0 || len(g.split)+len(g.alone)+len(g.batch.suspects)+len(g.batch.cleared) > 0 {
 		return work, nil
 	}
-	if len(work) > 0 || len(g.running) > 0 {
-		if len(work) > 0 || !g.ahead || g.recovering {
-			return work, nil
+	if len(g.running) > 0 {
+		if g.ahead && !g.recovering && len(g.running) == 1 && g.primary(g.running[0]) {
+			return nil, g.goAhead(head, nil, ordered(rest))
 		}
-		return work, g.goAhead(head, work, ordered(rest))
+		return nil, nil
 	}
-	g.recovering = false
+	g.finishSplit()
 	m, left, err := g.fill(merging{lander: g.lander, head: head}, ordered(rest))
 	if err != nil || len(m.work) == 0 {
 		return nil, err
@@ -796,6 +798,9 @@ func (g *groups) take(r *group) error {
 // divide has the work that can be to blame for a failure tried in parts, as many as there
 // is room for. The rest can land.
 func (g *groups) divide(run string, work, suspects []Request, checks []string) {
+	if !g.parallel && g.splitSize == 0 {
+		g.splitSize = len(work)
+	}
 	for _, q := range work {
 		if !contains(suspects, q.SHA) {
 			g.ready = append(g.ready, q.SHA)
@@ -816,6 +821,9 @@ func (g *groups) divide(run string, work, suspects []Request, checks []string) {
 // blame hands back work whose checks failed twice with it, and pass without it.
 func (g *groups) blame(r *group) error {
 	g.count(0, 1)
+	if !g.parallel && g.splitSize > 0 {
+		g.rejected = true
+	}
 	r.failed = r.why.checks
 	g.end(r, RunFailed, explain(g.branch, r.head, r.why.checks, nil))
 	return g.refuse(Verdict{Request: r.work[0].id(), Time: time.Now(), Why: explain(g.branch, r.head, r.why.checks, nil),
@@ -828,4 +836,13 @@ func (g *groups) news() <-chan struct{} {
 		return nil
 	}
 	return g.done
+}
+
+func (g *groups) finishSplit() {
+	// Cleared pieces may have landed while the culprit was still
+	// being confirmed. Only a new ordinary batch can earn back the limit.
+	if g.rejected {
+		g.batch.shrink(g.splitSize)
+	}
+	g.recovering, g.splitSize, g.rejected = false, 0, false
 }
