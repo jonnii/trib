@@ -1,1 +1,1 @@
-[{"n":15091,"time":"2026-12-26T01:31:28.151Z","kind":"noted","changes":{"live/staging":[{"at":["early"],"splice":{"from":1,"cut":1}},{"at":["updated"],"to":"2026-12-26T01:31:28.150668845Z"}]}}]
+[{"n":15092,"time":"2026-12-26T01:31:35.578Z","kind":"work-started","branch":"perf/hotfix-walk","commit":"c24861387c5d1b290c0ea33e5381b41d32d589ff","title":"Check hotfix reverts and quarantines in one Git history walk","by":"jonnii"},{"n":15093,"time":"2026-12-26T01:31:35.578Z","kind":"stage-passed","commit":"7c4a260225726736479dbf09859719bd48bf25f6","stage":"staging"}]
