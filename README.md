@@ -416,9 +416,37 @@ What stops the check is the signal `QUIT` at first. Go and Java programs answer 
 each of their threads was doing, so the output usually shows where it hung. After 5 seconds
 the rest is killed.
 
+## Checks that couldn't tell
+
+A check can fail for a reason that has nothing to do with the work: the database that it needs
+is down, or the disk is full. If a check notices that, have it exit with status 75. That means
+"I couldn't tell", and trib never counts it as a failure:
+
+```yaml
+checks:
+  integration: |
+    pg_isready -q -t 10 || { echo "the test database is down"; exit 75; }
+    go test ./integration/...
+```
+
+- `trib commit` asks again twice, after 2 and 10 seconds. If there is still no answer, it commits
+  nothing, says why, and exits with status 2, not 1.
+- In the queue, another worker gets to try if there is one. After three tries the work is set aside
+  and other work goes first. trib tries it again by itself, after longer and longer pauses of up to
+  5 minutes, and as soon as that check passes for something else.
+- trib hands the work back only if the check couldn't tell three more times, and passed for other
+  work before each of those. Then something about the work keeps it from being checked, and the
+  reason says so.
+- If a check fails for the work and couldn't tell on main, nobody is blamed either.
+- If another check fails, the work is handed back for that one.
+
+The last lines that the check prints are the reason that people see, so say what is missing. Make
+sure that the status gets through: `mise run` passes it on, but `make` always exits with 2. Older
+versions of trib take 75 for a failure like any other, on the watcher and on workers.
+
 ## Work that trib gets no answer about
 
-Sometimes a check can't even run: a machine can't write one of the files, or trib itself runs into
+Sometimes a check can't even run, without saying so itself: a machine can't write one of the files, or trib itself runs into
 an error. If trib has tried a piece of work by itself three times on the same commit and still can't
 say whether it can land, it sets that work aside, and everything else goes first. Once the branch has
 moved on, it gets one more try, and is handed back if there is no answer then either. The page has it
@@ -475,13 +503,14 @@ ignore: ["*.md"]
 ## Evidence
 
 ```
-Trib-Evidence: test passed key=5f0c… run=3.2s
+Trib-Evidence: test passed key=5f0c… run=3.2s on=linux/amd64
 ```
 
 The key is a hash of the check's input files and command, including its
 [parameters](#checks-with-parameters). Rewording, squashing and rebasing can
 preserve that key. If the inputs or command change, TRIB needs a pass for
-the new key. The key doesn't cover the machine or its tool versions.
+the new key. The key doesn't cover the machine or its tool versions, but the line says
+[what kind of machine it was](#where-a-check-passed).
 
 Evidence is trusted, not signed: whoever can push to the repository can claim a pass. For
 everyone else, trib only believes it in work that it landed itself, with `trib land`. Commits that
@@ -499,6 +528,33 @@ evidence: anyone
 An older trib counts all evidence, and needs [`optional: [evidence]`](#settings-that-an-older-trib-doesnt-know)
 to accept that line. A repository without a remote, and `-local`, count all of it too.
 [SECURITY.md](SECURITY.md) has who trib trusts with what.
+
+### Where a check passed
+
+`on` is the operating system and processor of the machine that ran the check. What passes on a
+Mac can fail on Linux, so before work lands, and in later stages, trib only counts passes from the
+platform that would run the check there: that of the workers that take it, or of the machine that
+runs `trib watch` or `trib run`. Otherwise the check runs again.
+
+If the answer of a check can't depend on that, say so, and a pass counts wherever it was:
+
+```yaml
+checks:
+  format:
+    run: test -z "$(gofmt -l .)"
+    anywhere: true
+```
+
+- `trib evidence -stats` shows how often a check ran again only for this, and how long that took.
+  Look there before you set `anywhere`, and set it first where it saves the most.
+- If workers of several platforms take a check, a pass from any of those counts.
+- `trib commit` skips a check that passed on any platform. Landing decides for itself.
+- Evidence without `on`, from an older trib, counts as before.
+- It says nothing about what is installed. A check can still pass on one Linux machine and fail on
+  another, because of a missing tool for example. [Checks from nothing](#what-stays-between-runs)
+  find that on the machines that decide, once the work has landed.
+- An older `trib watch` doesn't know `anywhere`, and needs
+  [`optional: [checks.anywhere]`](#settings-that-an-older-trib-doesnt-know) to accept it.
 
 ### Checks that failed first
 
@@ -560,6 +616,7 @@ Checks can run together, so use `trib bottlenecks` to estimate the wait.
   work to commit time. The possible savings assume the same landings and inputs.
 - **Main** means a single tip differed from the landing. **Batch** means the
   result differed from every tip in a batch. Changes on main can contribute to both.
+- **Elsewhere** means it had only passed [on another platform](#where-a-check-passed).
 - **Other** includes a check skipped on the submitted tip, a pass that ran again
   despite recorded evidence, or a key that can't be reproduced.
 
@@ -856,6 +913,32 @@ needs its checks and approvals.
 `trib status` says what was put first, by whom, and what made way for it. `trib events` has it
 as well. Leave it to people to ask for this, since it costs everybody else.
 
+### Pausing the queue
+
+A person can stop landing for a while, such as during an incident or a migration, and trib
+does nothing to `main` until somebody resumes it:
+
+```
+$ trib pause -by "Ann" -why "moving the database"
+$ trib resume -by "Ann"
+```
+
+- Work can still be handed over, and stays in line. Whoever waits for it hears who paused
+  landing, and why. Checks that run already finish, so what passes them lands right after
+  `trib resume`. No others start for work in line.
+- trib doesn't revert or quarantine anything on `main` either. It goes on checking what is there
+  already, and promotions go on. People can still push to `main` themselves.
+- Hotfixes still get to the environment that they are for. `main` gets them after the pause.
+- `trib pause -new` does the opposite: `trib land` refuses new work, and what is in line lands.
+  That empties the queue. Add `-landing` to pause both. `trib resume` ends both, or just one with
+  `-landing` or `-new`.
+- What is landing at that very second may still land.
+
+`trib status` and `trib events` say who paused what. The dials don't count the time as waiting.
+A pause also outlives a restart of `trib watch`, because it is a branch,
+`trib/requests/@pause/main`. If trib can't read that, nothing lands. As with putting a change
+first, leave it to people to ask for this.
+
 ### Previewing conflicts
 
 To look at any other time, and at all other work, commit and run `trib conflicts`. It compares
@@ -997,16 +1080,9 @@ urgent comes. While more than a quarter of the last eight batches failed, trib d
 it. Nothing lands on a guess: the evidence only counts if main has exactly the files that
 the batch was tested on. TRIB pauses speculation while investigating a failure.
 
-### Trying a check ahead of time
-
-With a worker pool, `trib watch -land -workers ADDR -lookahead` can try one
-check for another eligible request while a batch runs. This is opt-in for
-repositories whose checks can safely run ahead of time. It uses the existing
-overtaking pass for checks with declared file inputs. TRIB plans against
-the combined tree, skips changes to the check configuration and takes only an
-idle machine. The preview yields to ordinary jobs. A failure never sends
-work back. A pass saves a run only if the normal landing plan produces the
-same evidence key. Every request still goes through the queue.
+Remove the former `-lookahead` flag from watcher commands. Only `-ahead`
+starts speculative checks. Work already covered by evidence can still pass
+a running batch if it leaves that batch's check inputs unchanged.
 
 ### Replacing a landing worker
 
@@ -2547,7 +2623,8 @@ whoever fixed it. The time starts when trib first sees a check fail.
 ## When the environment breaks
 
 A check can fail because a disk is full or a service is down. Then every commit fails, and
-none of them is to blame. So before trib quarantines a commit, or hands work back for a
+none of them is to blame. A check that notices can [say so](#checks-that-couldnt-tell). Many
+don't, so before trib quarantines a commit, or hands work back for a
 failing check, it runs that check on a commit that passed before. If that fails too, twice,
 the line stops.
 
@@ -2693,7 +2770,7 @@ everything end up right, whatever happens on the way? Each simulation has a hand
 made-up clients that share a repository for half an hour or so, with a real `trib watch`
 and `trib land`. What happens is random: they make conflicting changes, break things,
 stack branches, change work that is queued, push straight to main, or never come back. The
-network fails, checks are flaky, the environment breaks, and the watcher gets killed in the
+network fails, checks are flaky or can't tell, the environment breaks, and the watcher gets killed in the
 middle of a push. In half of the simulations, workers run the checks, and
 those stop, crash, get slow, or can't be reached for a while. Some runs let the watcher
 start more workers when checks wait and stop them again after five idle minutes. The

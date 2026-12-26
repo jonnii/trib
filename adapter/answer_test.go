@@ -39,6 +39,7 @@ func TestRead(t *testing.T) {
 		{&PullsAnswer{}, `{"pulls": []}`, ""},
 		{&PullsAnswer{}, `{"pulls": [], "new": 1}`, ""},
 		{&PullsAnswer{}, `{}`, `no "pulls"`},
+		{&PullsAnswer{}, `{"pull_requests": []}`, `no "pulls"`},
 		{&PullsAnswer{}, `null`, `no "pulls"`},
 		{&PullsAnswer{}, `{"pulls": null}`, `no "pulls"`},
 		{&PullsAnswer{}, `{"error": "the token expired"}`, `no "pulls"`},

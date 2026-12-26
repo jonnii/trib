@@ -150,7 +150,7 @@ func (l *lander) landedBranches(head string, after time.Duration) (all []LandedB
 	for line := range strings.Lines(out) {
 		sha, name, _ := strings.Cut(strings.TrimSpace(line), " ")
 		name = strings.TrimPrefix(name, protocol.Branches)
-		if name != l.branch && !isHotfixBranch(name) && !strings.HasPrefix(name, protocol.RequestBranches) && !strings.HasPrefix(name, protocol.AnnouncementBranches) {
+		if name != l.branch && !isHotfixBranch(name) && !strings.HasPrefix(name, protocol.RequestBranches) {
 			all = append(all, LandedBranch{Branch: name, Commit: sha})
 		}
 	}

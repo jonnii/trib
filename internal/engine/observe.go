@@ -489,6 +489,25 @@ func queueEvents(was, now *QueueReport, about func(kind EventKind, request Reque
 	case was.Stopped != nil && now.Stopped == nil:
 		events = append(events, Event{Kind: LineStarted})
 	}
+	for _, part := range []struct {
+		what     string
+		was, now bool
+		by       func() *Paused
+	}{
+		{pausedLanding, was.Pause.landing(), now.Pause.landing(), func() *Paused { return now.Pause.Landing }},
+		{pausedNew, was.Pause.refuses(), now.Pause.refuses(), func() *Paused { return now.Pause.New }},
+	} {
+		if e := (Event{Kind: QueuePaused, State: part.what}); part.now && !part.was {
+			e.By, e.Why = part.by().By, part.by().Why
+			events = append(events, e)
+		} else if part.was && !part.now {
+			e.Kind = QueueResumed
+			if now.Pause != nil && now.Pause.Lifted != nil {
+				e.By, e.Why = now.Pause.Lifted.By, now.Pause.Lifted.Why
+			}
+			events = append(events, e)
+		}
+	}
 	if q := now.Quarantine; q != nil && !q.open() && was.Quarantine.open() {
 		e := Event{Kind: QuarantineEnded, Commit: q.Commit}
 		for _, o := range q.Out {

@@ -193,6 +193,10 @@ func (t *Trib) answer(ctx context.Context, target, branch, request string, progr
 		say("nothing can land right now: " + q.Error)
 	case mine.State == "held" && mine.Next != "":
 		say("waiting: " + mine.Why + "\n" + mine.Next)
+	case q.Pause.landing() && mine.State == "checking":
+		say(q.Pause.LandingText() + ". Your work is being checked, and stays queued until trib resume")
+	case q.Pause.landing():
+		say(q.Pause.LandingText() + ". Your work stays queued until trib resume")
 	case q.Stopped != nil && mine.State != "checking":
 		say("your work stays queued, but " + q.Stopped.String())
 	case mine.State == "held" && len(mine.Checks) > 0:

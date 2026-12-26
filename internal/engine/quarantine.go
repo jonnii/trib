@@ -181,7 +181,7 @@ func (l *lander) quarantine(ctx context.Context, head string, waiting int) (busy
 		return false, err
 	}
 	for _, c := range checks {
-		message.WriteString(trailer(c.name, c.key, 0) + "\n")
+		message.WriteString(trailer(c.name, c.key, 0, "") + "\n")
 	}
 	tree, err := l.repo.tree(base)
 	if err != nil {
@@ -465,7 +465,7 @@ func (t *Trib) tryAll(ctx context.Context, commit, stageName string, want func(p
 			failed = append(failed, c)
 			output += fmt.Sprintf("%s:\n%s\n", c.name, outputs[i].Bytes())
 		}
-		trailers = append(trailers, trailer(c.name, c.key, results[i].Run))
+		trailers = append(trailers, trailer(c.name, c.key, results[i].Run, results[i].on))
 	}
 	return failed, output, trailers, errors.Join(errs...)
 }

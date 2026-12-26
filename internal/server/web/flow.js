@@ -68,7 +68,7 @@ function tiesOf(dots, batches) {
 
 // Lanes end this far above where the river narrows. Trib checks and lands work of several groups
 // together, so from there on it is in one place, and only its color says whose it is.
-const mouth = 30, crowded = 12, together = ["aside", "ahead", "parallel", "checking"];
+const mouth = 30, crowded = 12, together = ["aside", "ahead", "recovery", "checking"];
 
 // columnsOf gives each lane its part of the river. One that a lot of work shares is wider.
 function columnsOf(lanes, left, room) {

@@ -32,11 +32,12 @@ const levelOf = d => !d.off ? "" : isBroken(d) || twice(d) ? "bad" : "late";
 // dialsOf returns what there is to draw: at is where the needle is and from and to where the
 // normal range is, all from 0 to 1.
 export function dialsOf(data) {
+  const paused = d => d.name === "landing" && !d.value && data.queue?.pause?.landing; // work may wait, but not for trib
   const all = (data.dials ?? []).filter(d => known[d.name]).map(d => {
     const k = known[d.name], v = d.value, most = d.of ?? (d.limit ? 2.5 * d.limit : 0);
     const normal = !d.limit ? "" : d.of ? `${d.limit} of ${d.of} or more` : `up to ${took(d.limit)}`;
     return {
-      key: d.name, name: k.name, short: k.short, about: k.about, value: v == null ? "nothing lately" : k.says(v, d.of), brief: v == null ? "–" : (k.brief ?? k.says)(v, d.of), none: v == null, off: Boolean(d.off), level: levelOf(d), normal, because: !normal ? "" : d.set ? "as trib.yaml says" : k.because ?? "",
+      key: d.name, name: k.name, short: k.short, about: k.about, value: v == null ? "nothing lately" : paused(d) ? "paused" : k.says(v, d.of), brief: v == null ? "–" : paused(d) ? "paused" : (k.brief ?? k.says)(v, d.of), none: v == null, off: Boolean(d.off), level: levelOf(d), normal, because: !normal ? "" : d.set ? "as trib.yaml says" : k.because ?? "",
       at: v == null || !most ? null : Math.min(1, v / most), from: d.of ? d.limit / d.of : 0, to: !d.limit ? 0 : d.of ? 1 : 1 / 2.5,
       known: Boolean(d.off && d.why), causes: d.causes ?? [],
       why: d.off ? [`Normal is ${normal}.`, d.why ? `Likely why: ${d.why}` : ""].filter(Boolean).join(" ") : "",

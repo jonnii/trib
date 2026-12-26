@@ -124,6 +124,18 @@ var commands = []command{
       -why "reason"                      show this with it
       -undo                              let it wait its turn again
 `, prioritizeCommand},
+	{"pause", `  trib pause [-ref main]                 land nothing until trib resume, only if a person
+                                         asked for that; work can still be handed over,
+                                         checks that run finish, and hotfixes go through
+      -new                               take no new work instead, and land what is in
+                                         line; add -landing to pause both
+      -by "Ann"                          who asked for it
+      -why "reason"                      show this to everybody who waits
+`, pauseCommand},
+	{"resume", `  trib resume [-ref main]                end what trib pause began, only if a person asked
+                                         for that; -landing or -new ends just one
+      -by "Ann"                          who asked for it
+`, pauseCommand},
 	{"hotfix", `  trib hotfix [-ref main] stage [branch] make a branch for a hotfix, off what the stage's
                                          environment runs; without a branch, show the
                                          hotfixes there and whether main has them
@@ -143,7 +155,6 @@ var commands = []command{
       -ahead                             try the next batch while one is still being
                                          checked, as if that had landed, on workers
                                          that are idle; needs -land and -workers
-      -lookahead                         try one check of the next merge on an idle worker
       -drain 20s                         finish the active landing for up to 20s on shutdown
       -revert                            also take out commits that break a check;
                                          needs -land

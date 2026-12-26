@@ -344,6 +344,9 @@ type Check struct {
 	// With has the parameters of the command, which are variables for it, by name. Where the
 	// check is used can set others for that.
 	With Params
+	// Anywhere says that a pass counts whatever kind of machine it was on. Without it, that
+	// has to be one like those that decide what lands.
+	Anywhere bool
 }
 
 func (c *Check) UnmarshalYAML(node *yaml.Node) error {
@@ -378,6 +381,8 @@ func (c *Check) UnmarshalYAML(node *yaml.Node) error {
 			}
 		case "with":
 			err = value.Decode(&c.With)
+		case "anywhere":
+			err = value.Decode(&c.Anywhere)
 		default:
 			err = fmt.Errorf("line %d: a check has no field %q", key.Line, key.Value)
 		}

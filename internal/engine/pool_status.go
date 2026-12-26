@@ -131,7 +131,11 @@ func (s *PoolStatus) String() string {
 		b.WriteString("no workers are connected\n")
 	}
 	for _, w := range s.Workers {
-		fmt.Fprintf(&b, "%s takes %s", w.Name, w.Offer)
+		b.WriteString(w.Name)
+		if w.On != "" {
+			fmt.Fprintf(&b, " on %s", w.On)
+		}
+		fmt.Fprintf(&b, " takes %s", w.Offer)
 		if len(w.Running) > 0 {
 			fmt.Fprintf(&b, "; runs %s", counts(w.Running))
 		}

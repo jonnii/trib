@@ -28,7 +28,7 @@ func (f *fixture) stranger() {
 	f.t.Helper()
 	f.git("switch", "-q", "-c", "stranger")
 	f.write("broken", "")
-	made := trailer("good", evidenceKey(f.git("write-tree"), f.command()), time.Second)
+	made := trailer("good", evidenceKey(f.git("write-tree"), f.command()), time.Second, "")
 	f.git("commit", "-q", "--author", "trib <"+tribAddress+">", "-m", "Land stranger", "-m",
 		landedTrailer+": stranger request="+f.git("rev-parse", "HEAD")+" waited=1s together=1\n"+made)
 	f.git("switch", "-q", "main")

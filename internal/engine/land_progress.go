@@ -85,7 +85,7 @@ func (p *landProgress) report(q *Queue, mine *Request, target string, ahead int,
 		case mine.Ahead > 0:
 			line = fmt.Sprintf("checking %s ahead of its turn, on top of %d that aren't on %s yet", mine.Branch, mine.Ahead, target)
 		case beside:
-			line += fmt.Sprintf(", in a group of %d beside others", mine.Among)
+			line += fmt.Sprintf(", isolating a failure in a group of %d", mine.Among)
 		case detail != "":
 			line += ", " + detail
 		}

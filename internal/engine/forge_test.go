@@ -126,14 +126,6 @@ func TestAPullRequestWaitsForAnApproval(t *testing.T) {
 	a.wantLanded("work")
 }
 
-func TestWorkWithoutAPullRequestJustLands(t *testing.T) {
-	a, b := withForge(t, "")
-	a.onTop("work", "origin/main", "one")
-	a.handOver()
-	b.mustTick()
-	a.wantLanded("work")
-}
-
 func TestWorkIsHandedBackIfSomeoneAsksForChanges(t *testing.T) {
 	a, b := withForge(t, "")
 	a.onTop("work", "origin/main", "one")

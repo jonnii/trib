@@ -10,15 +10,9 @@ import (
 	"github.com/jonnii/trib/internal/protocol"
 )
 
-func TestWorkerReportsBuild(t *testing.T) {
-	t.Setenv("TRIB_VERSION", "deployed")
-	if Version() != "deployed" {
-		t.Fatal("did not use deployed version")
-	}
-}
-
 func TestWorkerHeartbeat(t *testing.T) {
-	a, b := twoMachines(t)
+	t.Setenv("TRIB_VERSION", "deployed")
+	a, b := shareFixture(t, newSerialFixture(t))
 	onFakeClock(t, func(t *testing.T) {
 		if a.queued().Worker != nil {
 			t.Fatal("unexpected worker")
@@ -30,6 +24,9 @@ func TestWorkerHeartbeat(t *testing.T) {
 			w := a.queued().Worker
 			return w != nil && w.State == "online" && strings.Contains(w.Summary(), "progressive-stacks, branches-go-on") && strings.Contains(w.Summary(), announcementRefs)
 		})
+		if w := a.queued().Worker; w == nil || w.Version != "deployed" {
+			t.Fatalf("published worker = %+v", w)
+		}
 		now := time.Now()
 		checks := []CheckStatus{{Name: "test", State: "running", Started: &now, TypicalSeconds: 12}}
 		l.worker.progress("first", checks)

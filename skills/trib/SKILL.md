@@ -32,7 +32,7 @@ says what to do next, so follow that where it differs from this. `trib help` has
 |---|---|---|
 | 0 | it is committed, handed over, or landed | go on with what comes next |
 | 1 | a check failed, or the work was handed back | mend what the output says, then go back to 2 |
-| 2 | trib couldn't get an answer | read why; it may not be about your change |
+| 2 | trib couldn't get an answer | read why; it may not be about your change. If a check couldn't tell, do what it says is missing, or run the same command again later |
 | 3 | the checks are still running, or it is still queued | run the same command again |
 
 If trib says "handed back" about earlier work, mend that first, on the branch that it names,
@@ -53,6 +53,11 @@ If a person asks you to prioritize a change, or to get it in before the others, 
 `trib prioritize -by "their name" -why "their reason"` on its branch, or add the branch's name at
 the end to do it from elsewhere. It goes to the front of the queue, and work that conflicts with
 it has to wait. Only do this when a person asked for it, never because your own work is waiting.
+
+If trib says that a person paused landing, hand over your work as usual and go on. It lands
+after the pause. If it says that they paused handing over work, leave the work on its branch
+and tell the person you work for. Run `trib pause` or `trib resume` only if a person asks for that,
+with `-by "their name"` and, for a pause, `-why "their reason"`.
 
 If the work won't land after all, run `trib drop` on its branch, so that it isn't shown as
 being worked on. It deletes nothing.

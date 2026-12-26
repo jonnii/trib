@@ -22,6 +22,7 @@ type ProvenCheck struct {
 	In     string
 	Time   time.Time // when the evidence was written, or zero if nobody knows
 	Failed int       // how often it failed before that, on the same files
+	On     Platform  // where it passed, if the evidence says
 }
 
 // Proven is all that is known about the checks of a commit, stage by stage.
@@ -108,7 +109,7 @@ func (c *ProvenCheck) read(past []*pastCommit) {
 		c.Time = in.when
 		for _, e := range in.proofs {
 			if e.key == c.Key {
-				c.Failed = e.failed
+				c.Failed, c.On = e.failed, e.on
 				return
 			}
 		}

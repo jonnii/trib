@@ -98,6 +98,7 @@ type Queue struct {
 	Landed     []Landing   `json:"landed"`               // newest first
 	Error      string      `json:"error,omitempty"`      // why nothing can land
 	Stopped    *Stop       `json:"stopped,omitempty"`    // why nothing lands for now, if the environment is to blame
+	Pause      *QueuePause `json:"pause,omitempty"`      // what a person has paused, if anything
 	Quarantine *Quarantine `json:"quarantine,omitempty"` // the last one, while there is something to say about it
 	// Stacks is where trib learned what builds on what, if not from the commits.
 	Stacks *StackSource `json:"stacks,omitempty"`
@@ -141,6 +142,7 @@ type QueueReport struct {
 	Pulls      *Pulls           `json:"pulls,omitempty"`
 	Stacks     *Stacks          `json:"stacks,omitempty"`
 	Stopped    *Stop            `json:"stopped,omitempty"`
+	Pause      *QueuePause      `json:"pause,omitempty"`
 	Quarantine *Quarantine      `json:"quarantine,omitempty"`
 	Error      string           `json:"error,omitempty"`
 	First      map[string]First `json:"first,omitempty"`   // the branches that were put first
@@ -294,6 +296,11 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 	}
 	worker := t.repo.workerStatus(branch, rep.Checking)
 	q := &Queue{Worker: worker, Stopped: rep.Stopped, Requests: requests, Error: rep.Error, Together: rep.batchSize(len(requests)), unlanded: u}
+	if q.Pause, err = t.repo.pause(branch); err != nil {
+		return nil, err
+	} else if !q.Pause.any() {
+		q.Pause = nil
+	}
 	for i := range requests {
 		if details {
 			requests[i].On, requests[i].OnSource = u.on(requests[i].Branch, rep.Stacks)

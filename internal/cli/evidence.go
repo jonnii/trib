@@ -112,6 +112,9 @@ func proven(c engine.ProvenCheck, commit string) string {
 	if c.In != commit {
 		said += ", as " + short(c.In) + " says"
 	}
+	if c.On != "" {
+		said += ", on " + string(c.On)
+	}
 	if c.Failed > 0 {
 		said += fmt.Sprintf(", after failing %d times on the same files", c.Failed)
 	}
@@ -154,6 +157,7 @@ type checkNotes struct {
 	Commit  string `json:"recordedIn"`
 	Time    string `json:"time,omitempty"`
 	Failed  int    `json:"failedBefore,omitempty"`
+	On      string `json:"platform,omitempty"`
 }
 
 // writeStatements writes one statement per line. There is none for a check that nothing says
@@ -167,7 +171,7 @@ func writeStatements(out, aside io.Writer, p *engine.Proven) error {
 			missing = append(missing, c.Stage+"/"+c.Check)
 			continue
 		}
-		notes := &checkNotes{Stage: c.Stage, Check: c.Check, Command: c.Command, Key: string(c.Key), By: string(c.By), Commit: c.In, Failed: c.Failed}
+		notes := &checkNotes{Stage: c.Stage, Check: c.Check, Command: c.Command, Key: string(c.Key), By: string(c.By), Commit: c.In, Failed: c.Failed, On: string(c.On)}
 		if !c.Time.IsZero() {
 			notes.Time = c.Time.UTC().Format(time.RFC3339)
 		}

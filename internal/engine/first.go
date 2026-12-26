@@ -453,17 +453,12 @@ func (t *Trib) Prioritize(ctx context.Context, target, branch string, p Priority
 		fmt.Fprintf(t.out, "%s is being checked already, and lands next if that passes; if it doesn't, run this again\n", branch)
 		return nil
 	}
-	oneLine := func(s string) string { return strings.Join(strings.Fields(s), " ") }
-	by := cmp.Or(oneLine(p.By), t.by.Person)
-	if by == "" {
-		name, _ := t.repo.git("config", "user.name")
-		by = cmp.Or(oneLine(name), "somebody")
-	}
+	by := t.asker(p.By)
 	if p.Undo {
 		by = notFirst
 	}
 	trailers := []string{firstTrailer + ": " + by + "\n"}
-	if why := oneLine(p.Why); why != "" {
+	if why := oneLine(p.Why, longestWhy); why != "" {
 		trailers = append(trailers, firstReasonTrailer+": "+why+"\n")
 	}
 	if m.head == head && !m.when.IsZero() {

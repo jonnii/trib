@@ -19,11 +19,14 @@ const (
 	Asked    = Promote + "asked/" // latest promotion request per stage
 	Done     = Promote + "done/"  // promotion results per stage
 
+	Requests        = Root + "requests/"
+	RequestBranches = "trib/requests/" // for clients that can only push branches
+	HotfixBranches  = "trib/hotfix/"
+	// pauses are among those, which every trib knows not to take for work.
+	pauses = RequestBranches + "@pause/"
+
 	Announcements        = Root + "announcements/"
-	AnnouncementBranches = "trib/announcements/" // for clients that can only push branches
-	Requests             = Root + "requests/"
-	RequestBranches      = "trib/requests/" // for clients that can only push branches
-	HotfixBranches       = "trib/hotfix/"
+	AnnouncementBranches = RequestBranches + "@announce/"
 )
 
 // FetchRefspecs mirrors shared refs in place and keeps remote heads separate
@@ -62,6 +65,10 @@ func RequestPrefix(target string) string { return Requests + url.PathEscape(targ
 
 // RequestBranchPrefix is the branch-only counterpart of RequestPrefix.
 func RequestBranchPrefix(target string) string { return RequestBranches + url.PathEscape(target) + "/" }
+
+// PauseBranch says what is paused for a target. It is a branch, as not everybody can push
+// anything else.
+func PauseBranch(target string) string { return pauses + url.PathEscape(target) }
 
 // RequestedBranch maps a push of a request marker back to the work it names.
 func RequestedBranch(pushed string) string {

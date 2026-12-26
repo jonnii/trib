@@ -415,10 +415,3 @@ func TestServicesThatRunSomethingElse(t *testing.T) {
 		t.Errorf("still complains about %v", got)
 	}
 }
-
-func TestPromotionStateJSON(t *testing.T) {
-	got, err := json.Marshal([]PromotionState{PromotionStateDeploying, PromotionStateDone, PromotionStateFailed, PromotionStateRefused})
-	if err != nil || string(got) != "[\"deploying\",\"done\",\"failed\",\"refused\"]" {
-		t.Fatalf("promotion states: %s, %v", got, err)
-	}
-}

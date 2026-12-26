@@ -116,7 +116,7 @@ export function work(p, { step, end, elsewhere, holds, by } = {}) {
   return d;
 }
 
-const placeOf = p => p.ahead ? "checking ahead" : p.among ? "checking in parallel" : places[p.state];
+const placeOf = p => p.ahead ? "checking ahead" : p.among ? "finding the cause" : places[p.state];
 export const places = { draft: "in progress", back: "handed back", review: "to approve", held: "held", ready: "queued", aside: "set aside", checking: "being checked" };
 
 // elsewhere says where the rest of a stack is.
@@ -224,9 +224,9 @@ export function listStretch(data, stretch, pieces, by) {
   if (stretch.batches) {
     const ahead = of[0].ahead;
     const why = ahead ? `Tested on top of ${plural(ahead, "change")} still waiting to land. If the result on the branch differs, these checks start over.`
-      : "Batches run separately. Before landing, their changes are checked together.";
+      : "A batch failed. TRIB is checking smaller parts to find the cause. Each landing still needs all required checks.";
     return [title, el("p", "detail", why), ...stretch.blocks.flatMap((block, i) => [
-      heading(`Batch ${i + 1}`, stretch.batches[i].text), ...lines(`batch ${block[0].run}`, block)])];
+      heading(ahead ? "Next batch" : `Part ${i + 1}`, stretch.batches[i].text), ...lines(`batch ${block[0].run}`, block)])];
   }
   if (stretch.key === "line") {
     const held = of.filter(p => p.state === "held");

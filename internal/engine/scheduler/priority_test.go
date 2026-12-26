@@ -49,13 +49,12 @@ func TestYieldDeadline(t *testing.T) {
 		{Priority{Rank: 2}, Foreground, false},
 		{Priority{Rank: 1, Behind: true}, LaterStage, false},
 		{Priority{Behind: true, Aside: true}, Background, false},
-		{Priority{Aside: true, Speculative: true}, Preview, false},
 	} {
 		p := tc.priority
 		if p.Level() != tc.level || p.First() != tc.first {
 			t.Errorf("priority %+v: got %d, first %v", p, p.Level(), p.First())
 		}
-		if tc.level.Yields(0, time.Second) != (tc.level != Foreground) || tc.level.Yields(time.Second, time.Second) != (tc.level == Preview) {
+		if tc.level.Yields(0, time.Second) != (tc.level != Foreground) || tc.level.Yields(time.Second, time.Second) {
 			t.Errorf("wrong deadline for %d", tc.level)
 		}
 	}

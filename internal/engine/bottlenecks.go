@@ -288,6 +288,7 @@ func landingShare(events []Event, runs []*landingRun, from, to time.Time) *Landi
 		}
 	}
 	held := map[string][]span{}
+	var paused []span // by a person, for all work
 	hold := func(e Event, holds bool) {
 		all := held[e.Branch]
 		open := len(all) > 0 && all[len(all)-1].to.IsZero()
@@ -301,6 +302,14 @@ func landingShare(events []Event, runs []*landingRun, from, to time.Time) *Landi
 	var waits []float64
 	for _, e := range events {
 		switch e.Kind {
+		case QueuePaused:
+			if e.State == pausedLanding {
+				paused = append(paused, span{from: e.Time})
+			}
+		case QueueResumed:
+			if n := len(paused); e.State == pausedLanding && n > 0 {
+				paused[n-1].to = e.Time
+			}
 		case WorkHeld:
 			// Work whose checks failed is only set aside for a moment.
 			hold(e, len(e.Checks) == 0)
@@ -313,7 +322,7 @@ func landingShare(events []Event, runs []*landingRun, from, to time.Time) *Landi
 			if e.Run == "" || handed.Before(from) || e.Time.After(to) {
 				break
 			}
-			parts := split(handed, e.Time, during[e.Branch], held[e.Branch])
+			parts := split(handed, e.Time, during[e.Branch], slices.Concat(held[e.Branch], paused))
 			s.Checks += parts[partChecks]
 			s.Failed += parts[partFailed]
 			s.Stopped += parts[partStopped]

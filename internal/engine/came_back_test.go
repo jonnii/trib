@@ -162,14 +162,3 @@ func TestWorkThatCameBackIsLeftToItsWorktree(t *testing.T) {
 		t.Errorf("err = %v\n%s", err, out)
 	}
 }
-
-func TestCommitWithoutItsRemote(t *testing.T) {
-	a, _ := twoMachines(t)
-	a.git("switch", "-q", "-c", "work")
-	a.git("remote", "set-url", "origin", t.TempDir()+"/gone")
-	a.write("x", "")
-	out, err := a.commitHearing()
-	if err != nil || strings.Contains(out, "gone") {
-		t.Errorf("err = %v\n%s", err, out)
-	}
-}

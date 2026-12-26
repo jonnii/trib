@@ -70,6 +70,9 @@ type lander struct {
 	tidied  time.Time         // when it last looked for landed branches to delete
 	refused map[string]string // branches that the remote doesn't let it delete, and where they are
 
+	lifted   string // the end of a pause that it tried to clean up
+	unlanded string // who paused landing, if that kept the last work that passed from it
+
 	first   map[string]First    // the branches that go before the others
 	clashes map[string][]string // where two pieces of work conflict, by both
 }
@@ -156,7 +159,11 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	if (l.quarantines || l.reverts) && l.report.Stopped == nil && head == l.retry.commit && l.examined != head {
+	paused, err := l.paused(ctx)
+	if err != nil {
+		return false, err
+	}
+	if (l.quarantines || l.reverts) && !paused && l.report.Stopped == nil && head == l.retry.commit && l.examined != head {
 		// Before taking a commit out, make sure that it can be to blame. If trib doesn't
 		// do that, this can wait until there is work that fails.
 		good, err := l.verified(head)
@@ -179,7 +186,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		if started, err := l.restart(ctx, head); started || err != nil {
 			return started, err // verifying the branch comes next
 		}
-	} else {
+	} else if !paused {
 		if l.quarantines {
 			if err := l.tend(ctx, head); err != nil {
 				return false, err
@@ -230,6 +237,9 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		}
 	}
 	l.takeIn()
+	if paused {
+		return false, l.rest(head, waiting)
+	}
 	if l.report.Stopped != nil {
 		return l.tryNew(ctx, head, waiting)
 	}
@@ -397,7 +407,7 @@ func (l *lander) refuseConflicts(head string, waiting, work []Request) error {
 		_, why, err := l.repo.merge(head, q.SHA, l.branch)
 		if err != nil {
 			fmt.Fprintf(l.out, "can't tell whether %s conflicts with %s: %v\n", short(q.SHA), l.branch, err)
-			l.noAnswer(q, head, err.Error()) // the others don't have to wait for that
+			l.noAnswer(q, head, err) // the others don't have to wait for that
 			continue
 		}
 		if why == "" {
@@ -522,7 +532,11 @@ func (l *lander) tryLanding(ctx context.Context, a *attempt, work []Request) err
 	a.commits, err = ready.apply(ctx)
 	a.landed = len(a.commits) > 0
 	if !a.landed && err == nil {
-		a.later = l.branch + " or some of the work changed in the meantime"
+		if a.later = l.branch + " or some of the work changed in the meantime"; l.unlanded != "" {
+			a.later, l.unlanded = l.unlanded, ""
+			l.saveChecks(a, batch.verification.checks) // the pause may outlast this process
+			fmt.Fprintf(l.out, "%s has passed and waits, because %s\n", describe(a.work), a.later)
+		}
 	}
 	return err
 }
@@ -655,6 +669,9 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 		return nil, nil
 	}
 	var f *failure
+	if errors.As(err, &f) && f.untold != nil && a.work[0].reverts != "" {
+		return nil, f.untold // the check that it is for may be among those
+	}
 	// A revert has already got its own check to pass. If others were failing before
 	// it, they have their own culprits.
 	if errors.As(err, &f) && (a.work[0].reverts == "" || !l.knownBroken(head, f.checks)) {
@@ -673,7 +690,7 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 		if decision.confirm {
 			if time.Since(began) > l.patience && l.canWait(a) {
 				a.failed, a.output = f.checks, tail(f.output)
-				a.why = explain(l.branch, head, f.checks, a.before) + unfinished(f.unfinished)
+				a.why = explain(l.branch, head, f.checks, a.before) + unfinished(f)
 				a.probe = l.tryAgain(ctx, a, tip, p.checks, f)
 				return nil, nil
 			}
@@ -691,7 +708,7 @@ func (l *lander) prepareLanding(ctx context.Context, batch *landingPlan) (*prepa
 		}
 		if f != nil {
 			a.failed, a.output = f.checks, tail(f.output)
-			a.why = explain(l.branch, head, f.checks, a.before) + unfinished(f.unfinished)
+			a.why = explain(l.branch, head, f.checks, a.before) + unfinished(f)
 			if len(a.work) > 1 && len(a.before) == 0 {
 				if a.suspects, err = l.suspects(head, a, batch.trees); err != nil {
 					return nil, err
@@ -838,7 +855,7 @@ func (l *lander) passes(head string, c plannedCheck) bool {
 	return err == nil && !slices.ContainsFunc(p.checks, func(b plannedCheck) bool {
 		return b.name == c.name && l.doubts(b)
 	}) && (p.tagged == head || slices.ContainsFunc(p.checks, func(b plannedCheck) bool {
-		return b.name == c.name && (b.evidence != "" || l.history.passed[b.key] > 0)
+		return b.name == c.name && (b.evidence != "" || l.history.passed[b.key].took > 0)
 	}))
 }
 

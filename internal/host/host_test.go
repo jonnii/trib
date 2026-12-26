@@ -169,30 +169,31 @@ func TestProjectsAreCheckedAndLandApart(t *testing.T) {
 		return exec.Command("git", "ls-remote", "--exit-code", url, "refs/tags/confidence/fast").Run() == nil
 	}
 	eventually(t, "both pass", func() bool { return passed(one) && passed(two) })
-	code, said := ask(t, "GET", srv.URL+"/p/one/status.json", password, "")
-	if code != http.StatusOK || !strings.Contains(said, `"hosted":true`) {
-		t.Errorf("the page of one: %d %s", code, said)
-	}
+	eventually(t, "the hosted watcher reports that it only checks", func() bool {
+		code, said := ask(t, "GET", srv.URL+"/p/one/status.json", password, "")
+		return code == http.StatusOK && strings.Contains(said, `"hosted":true`) && strings.Contains(said, `"only_checks":true`)
+	})
 
 	// Landing is off until someone turns it on.
 	git(t, clone, "checkout", "-q", "-b", "more")
 	git(t, clone, "commit", "-q", "--allow-empty", "-m", "more")
 	program, _ := os.Executable()
-	land := func(wait string) string {
+	land := func(wait string) (string, error) {
 		cmd := exec.Command(program, "land", "-wait", wait)
 		cmd.Dir = clone
 		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=a", "GIT_COMMITTER_NAME=a", "GIT_AUTHOR_EMAIL=a@example.invalid", "GIT_COMMITTER_EMAIL=a@example.invalid")
-		out, _ := cmd.CombinedOutput()
-		return string(out)
+		out, err := cmd.CombinedOutput()
+		return string(out), err
 	}
-	if said := land("4s"); strings.Contains(said, "landed on main") {
-		t.Fatal(said)
+	if said, err := land("0"); err != nil || !strings.Contains(said, "queued, but landing is off") {
+		t.Fatalf("handing over: %v\n%s", err, said)
 	}
 	if code, said := ask(t, "PUT", srv.URL+"/projects/one", password, `{"url": "`+one+`", "landing": true}`); code != http.StatusNoContent {
 		t.Fatal(code, said)
 	}
 	eventually(t, "it lands", func() bool {
-		return strings.Contains(land("5s"), "landed on main")
+		said, err := land("5s")
+		return err == nil && strings.Contains(said, "landed on main")
 	})
 
 	// Without a project, its page and clone are gone, and the other one goes on.
