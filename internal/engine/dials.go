@@ -218,10 +218,10 @@ func flowOf(events []Event, before []string) *flow {
 				f.checks = append(f.checks, measured{e.Time, d})
 			}
 		case RunEnded:
-			switch e.State {
-			case "split", "failed":
+			switch {
+			case failedRun(e.State):
 				f.runs = append(f.runs, runResult{at: e.Time, failed: e.Checks, run: e.Run})
-			case "passed": // its work lands in another run, where little is left to check
+			case e.State == RunPassed: // its work lands in another run, where little is left to check
 				if d := longest[e.Run]; d > 0 {
 					f.checks = append(f.checks, measured{e.Time, d})
 				}
