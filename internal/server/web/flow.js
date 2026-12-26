@@ -66,24 +66,25 @@ function tiesOf(dots, batches) {
   });
 }
 
-// Lanes are at least this wide, and end this far above where the river narrows into the branch.
-const narrowest = 26, mouth = 30;
+// Lanes end this far above where the river narrows. Trib checks and lands work of several groups
+// together, so from there on it is in one place, and only its color says whose it is.
+const mouth = 30, crowded = 12, together = ["aside", "ahead", "parallel", "checking"];
 
-// columnsOf gives each lane its part of the river. If there are more than fit, the last ones share one.
+// columnsOf gives each lane its part of the river. One that a lot of work shares is wider.
 function columnsOf(lanes, left, room) {
-  const most = Math.max(1, Math.floor(room / narrowest)), rest = lanes.slice(most - 1);
-  const shown = lanes.length <= most ? lanes : [...lanes.slice(0, most - 1), { rest, key: "", name: `${rest.length} more`, of: rest.flatMap(l => l.of) }];
-  return shown.map((l, i) => ({ ...l, left: left + i * room / shown.length, width: room / shown.length }));
+  const last = lanes.at(-1), each = room / (last.wide && last.of.length > crowded ? 8 : lanes.length);
+  return lanes.map((l, i) => ({ ...l, left: left + i * each, width: l.wide ? room - i * each : each }));
 }
 
 // layout says how high each stretch is and where its dots go, in a river of this width that starts
-// this far down. With lanes, the river is as wide as it can be, and each dot is in its lane.
+// this far down. As far as lanes go, the river is as wide as it can be, and each dot is in its lane.
 export function layout(width, bands, { top = 0, lanes = [] } = {}) {
   const label = width > 400 ? 156 : 134, room = width - label - 8, middle = label + room / 2, dots = [], batches = [];
-  const columns = lanes.length ? columnsOf(lanes, label, room) : [];
+  const columns = lanes.length ? columnsOf(lanes, label, room) : [], split = b => columns.length > 0 && !together.includes(b.key);
+  const colors = new Map(lanes.flatMap(l => l.of.map(p => [p, l.color])));
   let y = top;
-  const placed = bands.map(b => {
-    if (columns.length) return inLanes(b);
+  const placed = bands.map((b, i) => {
+    if (split(b)) return inLanes(b, bands[i + 1]);
     const left = b.side ? middle + 26 : label + 10, per = Math.max(1, Math.floor((b.side ? label + room - left - 2 : room - 20) / step));
     const blocks = b.blocks.map(block => rowsOf(block, per)), lines = blocks.reduce((n, rows) => n + rows.length, 0);
     // Leave room for the heading above a column of batch labels.
@@ -106,13 +107,16 @@ export function layout(width, bands, { top = 0, lanes = [] } = {}) {
     y += height;
     return band;
   });
-  if (columns.length) y += mouth;
-  return { bands: placed, columns, dots, ties: tiesOf(dots, batches), middle, height: y, mouth: columns.length ? mouth : 0 };
+  for (const dot of dots) dot.color = colors.get(dot.piece);
+  const last = placed.findLast(b => b.ends);
+  // If nothing is below the lanes, the river goes on for a bit so that they can end.
+  const tail = last && last === placed.at(-1) ? mouth : 0;
+  return { bands: placed, columns, dots, ties: tiesOf(dots, batches), middle, height: y + tail, tail, ends: last?.ends };
 
   // inLanes places the dots of a stretch. Blocks stay apart from each other, across all lanes.
-  function inLanes(b) {
-    const per = Math.max(1, Math.floor((columns[0].width - 4) / step)), heading = b.heading ?? 0;
-    const blocks = b.blocks.map(block => columns.map(c => rowsOf(block.filter(p => c.of.includes(p)), per))), high = blocks.map(block => Math.max(1, ...block.map(rows => rows.length)));
+  function inLanes(b, next) {
+    const heading = b.heading ?? 0;
+    const blocks = b.blocks.map(block => columns.map(c => rowsOf(block.filter(p => c.of.includes(p)), Math.max(1, Math.floor((c.width - (c.wide ? 14 : 4)) / step))))), high = blocks.map(block => Math.max(1, ...block.map(rows => rows.length)));
     const tall = blocks.length ? high.reduce((n, h) => n + h, 0) * step + (blocks.length - 1) * gap : 0, height = b.folded ? folded : Math.max(b.least ?? 56, heading + tall + 26);
     let at = y + (height + heading - tall) / 2 + step / 2;
     const centers = [];
@@ -125,16 +129,15 @@ export function layout(width, bands, { top = 0, lanes = [] } = {}) {
       }));
       at += high[n] * step + gap;
     });
-    const band = { ...b, side: false, y, height, tall, centers, half: room / 2 };
-    y += height;
+    const band = { ...b, side: false, y, height: height + (next && !split(next) ? mouth : 0), tall, centers, half: room / 2, ends: y + height };
+    y += band.height;
     return band;
   }
 }
 
 // banks draws the water, as wide as the dots on it.
-function banks({ bands, middle: x, height, mouth }) {
-  const inset = b => b.folded ? 4 : 8, edge = [...bands.map(b => [b.y + inset(b), b.y + b.height - inset(b), b.half]), [height, height, trunk]];
-  if (mouth) edge.at(-2)[1] = height - mouth;
+function banks({ bands, middle: x, height, ends }) {
+  const inset = b => b.folded ? 4 : 8, edge = [...bands.map(b => [b.y + inset(b), b.ends && b.ends === ends ? ends : b.y + b.height - inset(b), b.half]), [height, height, trunk]];
   const bend = (from, to, y1, y2) => `C${from} ${(y1 + y2) / 2} ${to} ${(y1 + y2) / 2} ${to} ${y2}`;
   let right = "", left = "";
   edge.forEach(([top, bottom, half], i) => {
@@ -175,11 +178,11 @@ export function drawFlow(svg, plan, lit, track, me) {
   if (bands.length && !plan.compact) {
     water.push(svgNode("path", { d: banks(plan), fill: "var(--shoal)" }));
     if (plan.columns.length) {
-      const left = plan.columns[0].left, right = 2 * middle - left, end = plan.height - plan.mouth;
+      const left = plan.columns[0].left, right = 2 * middle - left;
       for (const b of bands.filter(b => b.bad)) for (const c of plan.columns.filter((_, i) => dots.some(d => d.band === b.key && d.lane === i)))
         water.push(svgNode("rect", { x: c.left + 4, y: b.y + 6, width: c.width - 8, height: b.height - 12, rx: 8, fill: "var(--bad-ground)" }));
-      for (const c of plan.columns.slice(1)) flow(`M${c.left} ${bands[0].y}V${end}`, "var(--ground)", 2);
-      for (const b of bands.slice(1)) flow(`M${left} ${b.y}H${right}`, "var(--ground)", 2, { "stroke-dasharray": "2 4" });
+      for (const c of plan.columns.slice(1)) flow(`M${c.left} ${bands[0].y}V${plan.ends}`, "var(--ground)", 2);
+      for (const b of bands.slice(1).filter(b => b.ends)) flow(`M${left} ${b.y}H${right}`, "var(--ground)", 2, { "stroke-dasharray": "2 4" });
     }
     // It is level above the first labels, not behind them.
     const y = plan.height - 1, end = spot(log[0]) - 12, half = (y + end) / 2;
@@ -232,7 +235,7 @@ export function drawFlow(svg, plan, lit, track, me) {
   const known = drawn.get(svg) ?? new Map(), first = !drawn.has(svg), gone = new Map(known);
   drawn.set(svg, known);
   for (const point of dots) {
-    const { piece, name, look, x, y, pool } = point;
+    const { piece, name, look, x, y, pool, color } = point;
     let mark = known.get(name);
     gone.delete(name);
     if (!mark) {
@@ -244,7 +247,7 @@ export function drawFlow(svg, plan, lit, track, me) {
       }
     }
     point.node = mark;
-    drawMark(mark, look);
+    drawMark(mark, look, color);
     mark.style.transform = `translate(${x}px, ${y}px)`;
     mark.style.setProperty("--pool", `var(${pool})`);
     mark.classList.toggle("dim", piece.name !== track && lit != null && !lit(piece));
@@ -286,14 +289,17 @@ function markNode() {
   return g;
 }
 
-function drawMark(mark, piece) {
-  const [track, core, done, cross] = mark.children, [ink, full] = piece.trouble ? ["--bad", true] : piece.mends ? ["--hotfix", inks[piece.state][1]] : piece.first ? ["--first", inks[piece.state][1]] : inks[piece.state];
+// drawMark draws a dot. The color is that of its lane. What failed, a hotfix and what people put
+// first keep their own, and the ring is blue for all that is on its way.
+function drawMark(mark, piece, color) {
+  const [track, core, done, cross] = mark.children, own = color && !piece.trouble && !piece.mends && !piece.first, [ink, full] = piece.trouble ? ["--bad", true] : piece.mends ? ["--hotfix", inks[piece.state][1]] : piece.first ? ["--first", inks[piece.state][1]]  : own ? [`--lane-${color}`, inks[piece.state][1]] : inks[piece.state];
   const lines = piece.lines ?? 0, size = sizes[lines <= small ? 0 : lines <= middling ? 1 : 2], r = piece.trouble ? Math.max(size, sizes[1]) : size;
   const set = (node, attributes) => {
     for (const [name, value] of Object.entries(attributes)) if (node.getAttribute(name) !== String(value)) node.setAttribute(name, value);
   };
   mark.classList.toggle("both", Boolean(piece.mends && piece.first && !piece.trouble));
   mark.style.color = `var(${ink})`;
+  mark.style.setProperty("--turn", own ? "var(--water)" : "currentColor");
   set(core, { r: full ? r : r - .75, fill: full ? "currentColor" : "var(--ground)", stroke: full ? "none" : "currentColor", "stroke-dasharray": piece.dormant ? "1.5 2" : "none" });
   const around = { r: r + ring, "stroke-width": thick, visibility: piece.ring ? "visible" : "hidden" }, share = piece.ring ? piece.ring.passed / piece.ring.of : 0;
   set(track, around);

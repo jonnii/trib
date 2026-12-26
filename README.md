@@ -899,11 +899,14 @@ handed it over. The merge that lands work repeats them. Like all of a commit, th
 for anyone who can read the repository. Nothing checks that they are true.
 
 On the dashboard, choose **By person**, **By session** or **By folder** above the river. The river
-then has a lane for each of them with work on its way, and the lists are grouped the same way. The
-number above a lane is the one in the list, and the lane with a **+** has work that belongs to
-several. Beside work on its way, the list has what each person or session landed. A session goes by
-the title of its latest work. Pick a lane or open a group to see its work, and to make it stand out
-in the river. If a tool supplied no session ID, its work appears together under the tool’s name with
+then has a lane for each of them with work on its way, down to what is queued, and the lists are
+grouped the same way. trib checks and lands work of several together, so the lanes join there, and
+the color of a dot says whose it is. The number above a lane is the one in the list. The lane with a
+**+** has work that belongs to several. With more than five, four have a lane: those that you
+opened, that failed or that have the most work. The others share one. What failed, hotfixes and
+prioritized work keep their own colors. Beside work on its way, the list has what each person or
+session landed. A session goes by the title of its latest work. Pick a lane or open a group to see
+its work, and to make it stand out in the river. If a tool supplied no session ID, its work appears together under the tool’s name with
 “session unknown”.
 
 ### In the queue

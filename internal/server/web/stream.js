@@ -1,6 +1,7 @@
 // Draws the river as a whole: the dots of all work on its water, the names of the stretches
 // beside them, and the branch below with its stages.
 import { checksText, drawFlow, inOrder, layout, reach } from "./flow.js";
+import { sign } from "./groups.js";
 import { lanesOf } from "./lanes.js";
 import { matcher } from "./lists.js";
 import { foldLabels, logLine, rowsOf } from "./log.js";
@@ -25,10 +26,10 @@ export function upperOf(data, pieces, shown) {
 
 const title = b => el("b", "", b.name, el("span", "number", ` ${b.pieces.length}${b.elapsed ? ` · ${b.elapsed}` : ""}`));
 
-// head says whose lane is below it. Its number is the one in the list.
+// head says whose lane is below it. Its number and color are those in the list.
+const named = c => c.width > 48;
 function head(c) {
-  const name = c.rest ? `${c.rest[0].number ?? ""}…` : c.number ? `${c.number}` : "+";
-  const node = el("button", "lane", el("span", "step", name), c.width > 60 ? el("span", "detail", c.name) : null);
+  const node = el("button", "lane", named(c) ? el("span", "detail", c.name) : null, sign(c.number ?? "+", c.color));
   node.type = "button";
   node.title = c.name;
   node.setAttribute("aria-label", `${c.name}, ${plural(c.of.length, "piece")} of work`);
@@ -72,8 +73,11 @@ export function drawStream({ flow, dots, bands, log: lines, heads }, data, upper
     probe.remove();
   }
   const plan = layout(flow.clientWidth, upper, { top: bands.offsetTop, lanes });
-  if (heads) put(heads, plan.columns.map(head));
-  bands.style.paddingBottom = `${plan.mouth}px`;
+  if (heads) {
+    put(heads, plan.columns.map(head));
+    heads.parentNode.classList.toggle("named", plan.columns.some(named));
+  }
+  bands.style.paddingBottom = `${plan.tail}px`;
   // With no work, notices or worker slots, all three controls fit on one line on a phone.
   plan.compact = matchMedia("(max-width: 899px)").matches && upper.length > 0 && upper.every(b => b.folded);
   bands.classList.toggle("compact", plan.compact);
