@@ -12,8 +12,28 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jonnii/trib/internal/git"
 	"github.com/jonnii/trib/internal/protocol"
 )
+
+func TestSubmitRecognizesMergedTipFromWork(t *testing.T) {
+	f := newFixture(t)
+	f.git("switch", "-qc", "topic")
+	head := f.more("topic")
+	f.git("switch", "-q", "main")
+	f.git("merge", "--no-ff", "-qm", "merge topic", "topic")
+	if work, err := f.repo.work("main", head); err != nil || len(work) != 0 {
+		t.Fatal(work, err)
+	}
+	before := gitRuns(f.repo.Dir)
+	got, err := f.submit(t.Context(), f.repo.submissionState("main"), submission{Head: git.CommitID(head), Base: "main", Branch: "topic"})
+	if err != nil || got != head {
+		t.Fatal(got, err)
+	}
+	if n := gitRuns(f.repo.Dir) - before; n != 0 {
+		t.Fatalf("ran Git %d times with the empty range already known", n)
+	}
+}
 
 // land hands over f's branch and waits for the answer.
 func (f *fixture) land() error {
