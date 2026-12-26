@@ -373,7 +373,9 @@ gets the adapter if you don't use the image.
 ## Promotion hooks
 
 For each name under a stage's [promotion settings](README.md#release-candidates-by-environment),
-the watcher runs `trib-hook-<name>` with one JSON question on standard input.
+the watcher runs `trib-hook-<name>` with one JSON question on standard input. If one of
+the steps in `trib.yaml` has that name, it
+[asks that](https://jonnii.github.io/trib/releasing/#ask-somebody-first) instead.
 It runs in the watcher's repository with the same environment as an adapter,
 including `TRIB_ADAPTER_*` variables. Use the supplied hashes to identify the change.
 The checked-out files may be for another commit.

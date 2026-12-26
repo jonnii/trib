@@ -61,6 +61,7 @@ func Open(dir string, out io.Writer, opts Options) (*Trib, error) {
 func (t *Trib) watchTask(backend Backend) *Trib {
 	task := newTrib(t.repo, backend, t.out)
 	task.events, task.page, task.nextRunID, task.tests, task.mutes = t.events, t.page, t.nextRunID, t.tests, t.mutes
+	task.environments = t.environments
 	return task
 }
 

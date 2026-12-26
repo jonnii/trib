@@ -90,7 +90,7 @@ func (p *promoter) rolloutPlan(config *Config, stage Stage, commit string) (*Con
 
 // rollOut takes a promotion on until it has to wait. Before a step starts, it writes that down
 // where the next trib watch finds it, since a step has an effect and can't just run again.
-func (p *promoter) rollOut(ctx context.Context, config *Config, stage Stage, rep PromotionReport, now Promotion) error {
+func (p *promoter) rollOut(ctx context.Context, config *Config, ref string, stage Stage, rep PromotionReport, now Promotion) error {
 	plan, parts, err := p.rolloutPlan(config, stage, now.Commit)
 	if err != nil {
 		return err
@@ -153,7 +153,13 @@ func (p *promoter) rollOut(ctx context.Context, config *Config, stage Stage, rep
 			r.Began = &at
 		}
 		if r.Done >= len(r.Parts) {
-			p.confirm(ctx, stage, &now)
+			// What a step says can go by what was promoted, so that has to be known first.
+			if err := p.keep(ctx, stage, rep, now); err != nil {
+				return err
+			}
+			if err := p.confirm(ctx, ref, stage, &now); err != nil {
+				return err
+			}
 			break
 		}
 		name := r.Parts[r.Done]
@@ -295,23 +301,28 @@ func (p *promoter) deployPart(ctx context.Context, name string, stage Stage, now
 }
 
 // confirm ends a rollout whose parts are done once the environment says that it runs the commit.
-func (p *promoter) confirm(ctx context.Context, stage Stage, now *Promotion) {
-	runs, err := running(ctx, stage)
+func (p *promoter) confirm(ctx context.Context, ref string, stage Stage, now *Promotion) error {
+	// What it said before everything was done says nothing about this.
+	runs, err := p.lately(ctx, ref, stage, *now.Rollout.Began, now.Commit)
+	if err != nil || runs == nil {
+		return err // it takes a step, and other stages shouldn't wait for that
+	}
 	at := time.Now().UTC()
 	switch {
 	case ctx.Err() != nil:
-		return
-	case err != nil:
-		now.Why = err.Error()
-	case runs != now.Commit:
-		now.Why = fmt.Sprintf("everything ran, but the environment says that it runs %s", short(runs))
+		return nil
+	case runs.err != nil:
+		now.Why = runs.err.Error()
+	case runs.commit != now.Commit:
+		now.Why = fmt.Sprintf("everything ran, but the environment says that it runs %s", short(runs.commit))
 	default:
 		now.end(PromotionStateDone, "", at)
-		return
+		return nil
 	}
 	if at.Sub(*now.Rollout.Began) > deployLimit {
 		now.end(PromotionStateFailed, fmt.Sprintf("it took more than %s: %s", deployLimit, now.Why), at)
 	}
+	return nil
 }
 
 // keep writes down where a promotion is, if that is news.

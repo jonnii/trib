@@ -63,6 +63,8 @@ type Trib struct {
 	page   *pageLink     // where Watch hears of promotions besides the repository
 	news   newsFrom      // where commands that wait hear that something happened
 	tapes  *tapes        // what checks print, if there is a page to show it
+	// environments has what steps said that they run.
+	environments *environments
 	runState
 }
 
@@ -98,7 +100,8 @@ func newTrib(repo Repo, backend Backend, out io.Writer) *Trib {
 		logger = slog.New(lineHandler{w})
 	}
 	return &Trib{
-		grace: failGrace, patience: waitsForSecond, overtakeEvery: 3 * time.Second,
+		environments: &environments{by: map[string]*environmentAnswer{}},
+		grace:        failGrace, patience: waitsForSecond, overtakeEvery: 3 * time.Second,
 		limits: watchLimits, Reader: newReader(repo, false), version: Version(), backend: backend, out: w, logger: logger,
 	}
 }
@@ -346,6 +349,7 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 	if remote && t.page != nil {
 		defer t.startMuting(ctx, branch, every)()
 	}
+	defer t.environments.wg.Wait()
 	defer t.searches.wg.Wait()
 	schedule := newWatchSchedule(every)
 	later := &followers{by: map[string]*follower{}}
@@ -522,7 +526,7 @@ func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) 
 	_, err := t.runChecks(ctx, p.target, p.checks, t.live.check)
 	t.live.timed(p.target)
 	if p.stage.Environment != "" && (err == nil || errors.Is(err, ErrChecksFailed)) {
-		moved := stillRunning(ctx, p.stage, p.running)
+		moved := t.stillRunning(ctx, t.Here(branch), p.stage, p.running)
 		if errors.Is(moved, errMoved) {
 			fmt.Fprintf(t.out, "%s changed during the checks, starting again\n", p.stage.Name)
 			t.history.forgetPasses()

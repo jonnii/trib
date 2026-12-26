@@ -40,6 +40,9 @@ type Job struct {
 	Turn func(running bool)
 	// Waits, if there is one, hears why no worker can take the job.
 	Waits func(why string)
+	// Asks says that a step only answers something, over and over. That is no reason to have
+	// more workers.
+	Asks bool
 	// Hurry, if there is one, is closed when somebody starts to wait for a job that was aside.
 	Hurry <-chan struct{}
 	// Sure has a job that failed run again from nothing, whatever it began with, so that a

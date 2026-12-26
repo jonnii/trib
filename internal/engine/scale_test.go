@@ -43,6 +43,18 @@ func TestHowManyWorkers(t *testing.T) {
 	if got := none.decide(now, load{aside: true}); got != 1 {
 		t.Errorf("wants %d for what nobody waits for", got)
 	}
+
+	// A question about an environment comes back every minute. It keeps one worker, and not more.
+	asked := scaler{Scale: Scale{0, 4}, want: 3}
+	for i := range 20 {
+		now = now.Add(30 * time.Second)
+		if got, want := asked.decide(now, load{workers: 3, asks: i%2 == 0}), 3; i < 10 && got != want || i > 10 && got != 1 {
+			t.Errorf("wants %d after %d rounds of questions", got, i)
+		}
+	}
+	if got := asked.decide(now.Add(scaleIdle*2), load{workers: 1}); got != 0 {
+		t.Errorf("wants %d once nobody asks", got)
+	}
 }
 
 func TestSustainedSpareWorkers(t *testing.T) {

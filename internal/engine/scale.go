@@ -43,6 +43,7 @@ type load struct {
 	pending  bool // a new check or merge question, even before it can cause scale-up
 	waiting  int  // checks that have waited for a while and that another worker would help
 	aside    bool // there is something that nobody waits for
+	asks     bool // there is a step that only answers something, which comes back all the time
 }
 
 // scaler works out how many workers there should be. It knows nothing of how they come and
@@ -54,24 +55,33 @@ type scaler struct {
 	used       time.Time // when there was last something to do
 	canDrain   bool      // the adapter can let checks finish during a resize
 	spareSince time.Time // when the work first fit on half the workers
+	asked      time.Time // when there was last a question for a step
 }
 
 // decide returns how many workers there should be now. More come only once those it wanted
 // before are there, so that a slow start doesn't look like a lack of workers.
 func (s *scaler) decide(now time.Time, l load) int {
+	least := s.Min
 	if s.since.IsZero() {
 		s.since = now // those that there should be at least are on their way
 	}
 	pending := l.waiting > 0 || l.aside || l.pending || l.draining
+	if l.asks {
+		s.asked = now
+	}
+	// Such questions keep one worker, but never more.
+	if !s.asked.IsZero() && now.Sub(s.asked) < scaleIdle {
+		least = max(least, 1)
+	}
 	if s.used.IsZero() || l.busy > 0 || pending {
 		s.used = now
 	}
-	s.want = min(max(s.want, s.Min), s.Max)
+	s.want = min(max(s.want, least), s.Max)
 
 	// Count occupied machines, since two checks may need separate workers
 	// even if each has two slots. Wait for each rollout to settle before
 	// measuring the next step. A completely idle pool goes straight to Min.
-	half := max(s.Min, s.want-s.want/2)
+	half := max(least, s.want-s.want/2)
 	switch {
 	case !s.canDrain || pending || l.workers != s.want || l.busy > half || half >= s.want:
 		s.spareSince = time.Time{}
@@ -88,7 +98,7 @@ func (s *scaler) decide(now time.Time, l load) int {
 	case l.aside && s.want == 0:
 		s.want, s.since = 1, now
 	case now.Sub(s.used) >= scaleIdle:
-		s.want = s.Min
+		s.want = least
 	case l.busy > 0 && !s.spareSince.IsZero() && now.Sub(s.spareSince) >= scaleIdle:
 		s.want = half
 		s.spareSince = time.Time{}
@@ -102,13 +112,20 @@ func (p *Pool) load() (l load) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	l.pending = len(p.questions) > 0
+	asks := map[*poolWorker]int{}
+	for _, t := range p.running {
+		if t.job.Asks && t.worker != nil {
+			asks[t.worker]++
+			l.asks = true
+		}
+	}
 	for _, w := range p.workers {
 		if w.closing && w.busy > 0 {
 			l.draining = true
 		}
 		if p.open(w) {
 			l.workers++
-			if w.busy > 0 {
+			if w.busy > asks[w] {
 				l.busy++
 			}
 			l.each = max(l.each, w.Most)
@@ -117,6 +134,8 @@ func (p *Pool) load() (l load) {
 	for _, t := range p.waiting {
 		switch {
 		case l.workers > 0 && !p.served(t.job):
+		case t.job.Asks:
+			l.asks = true
 		case t.job.Aside:
 			l.aside = true
 		case l.workers == 0 || time.Since(t.queued) >= scaleAfter:

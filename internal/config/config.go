@@ -62,7 +62,8 @@ type Stage struct {
 	Uses   []Use    `yaml:"checks"`
 	Checks []string `yaml:"-"`
 	// Environment is set if the checks are about a commit where it runs, rather
-	// than about its files. It is a URL that answers with the commit running there.
+	// than about its files. It is a URL that answers with the commit running there, or a step
+	// that gives it, or the package that a commit was deployed with.
 	Environment string `yaml:"environment"`
 	// Deploy is what puts a commit in the environment when somebody promotes it, in order:
 	// steps, or names in trib-deploy-<name> for adapters. Without any, trib only says what is
@@ -81,7 +82,7 @@ type Stage struct {
 	Hotfix *HotfixRules `yaml:"hotfix"`
 }
 
-// PromotionHooks ask trib-hook-<name> about an exact change to an environment.
+// PromotionHooks ask steps, or trib-hook-<name>, about an exact change to an environment.
 type PromotionHooks struct {
 	Required []string `yaml:"required"`
 	Advisory []string `yaml:"advisory"`
@@ -237,7 +238,11 @@ func (c *Config) validate() error {
 			return fmt.Errorf("stage %q has no checks", s.Name)
 		}
 		if s.Environment != "" {
-			if u, err := url.Parse(s.Environment); err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
+			if s.AsksStep() {
+				if err := c.validQuestion(s); err != nil {
+					return fmt.Errorf("the environment of stage %q %w", s.Name, err)
+				}
+			} else if u, err := url.Parse(s.Environment); err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
 				return fmt.Errorf("stage %q needs a URL for its environment, not %q", s.Name, s.Environment)
 			}
 			// Work is checked against the first stage before it lands, when it
@@ -260,6 +265,11 @@ func (c *Config) validate() error {
 		if s.Promotion != nil {
 			if err := s.Promotion.validate(s); err != nil {
 				return err
+			}
+			for _, name := range slices.Concat(s.Promotion.Required, s.Promotion.Advisory) {
+				if len(c.Steps[name].Needs) > 0 {
+					return fmt.Errorf("step %q decides about promotions to %s, before any other step runs, so it can't need one", name, s.Name)
+				}
 			}
 		}
 		if err := validPatterns(s.Notice); err != nil {
