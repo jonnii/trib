@@ -46,6 +46,7 @@ func TestPageDesign(t *testing.T) {
 	t.Cleanup(srv.Close)
 	type size struct{ width, height int }
 	wide, phone, full := size{1280, 900}, size{390, 844}, size{1440, 900}
+	stuck := false // the others would wait just as long, for the same reason
 	for _, look := range []struct {
 		name, path string
 		size       size
@@ -109,6 +110,7 @@ func TestPageDesign(t *testing.T) {
 		t.Run(look.name, func(t *testing.T) {
 			faults, err := browser.faults(srv.URL+"/"+look.path, look.size.width, look.size.height)
 			if err != nil {
+				stuck = true
 				t.Fatal(err)
 			}
 			for i, f := range faults {
@@ -119,6 +121,9 @@ func TestPageDesign(t *testing.T) {
 				t.Error(f)
 			}
 		})
+		if stuck {
+			t.Fatal("left out the rest, because this one can’t be opened")
+		}
 	}
 }
 
