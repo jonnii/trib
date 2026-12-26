@@ -24,3 +24,29 @@ func TestCommitSkipsOnlyForOneHotfix(t *testing.T) {
 		t.Fatalf("next commit: %v", err)
 	}
 }
+
+func TestMergeHeadIsLocalToWorktree(t *testing.T) {
+	f := newFixture(t)
+	other := Repo{Dir: t.TempDir()}
+	f.git("worktree", "add", "--detach", other.Dir, "HEAD")
+	head := f.more("change")
+	before := gitRuns(f.repo.Dir)
+	if got := f.repo.mergeHead(); got != "" || gitRuns(f.repo.Dir) != before {
+		t.Fatalf("expected no merge without running Git, got %q", got)
+	}
+	if _, err := other.git("merge", "--no-ff", "--no-commit", head); err != nil {
+		t.Fatal(err)
+	}
+	if got := other.mergeHead(); got != head {
+		t.Fatalf("linked worktree merge head %q, want %q", got, head)
+	}
+	if got := f.repo.mergeHead(); got != "" {
+		t.Fatalf("unexpected merge in original worktree: %q", got)
+	}
+	if _, err := other.git("merge", "--abort"); err != nil {
+		t.Fatal(err)
+	}
+	if got := other.mergeHead(); got != "" {
+		t.Fatalf("merge head after abort: %q", got)
+	}
+}

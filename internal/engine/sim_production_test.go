@@ -328,7 +328,7 @@ func (c *client) commitFix(w *work, files code, hurry bool) {
 		t := c.trib()
 		if t.Commit(c.ctx, CommitOptions{Skip: checks, Why: "no time"}, []string{"-m", title}) == nil {
 			c.count("hotfixes with evidence")
-			w.commit = c.must("rev-parse", "HEAD")
+			w.commit = c.mustCommit("HEAD")
 			return
 		}
 	}
@@ -337,7 +337,7 @@ func (c *client) commitFix(w *work, files code, hurry bool) {
 		args = append(args, "--trailer", skipTrailer+": "+checks, "--trailer", reasonTrailer+": no time")
 	}
 	c.must(args...)
-	w.commit = c.must("rev-parse", "HEAD")
+	w.commit = c.mustCommit("HEAD")
 }
 
 // fixChecks are the checks that a hotfix needs.
@@ -441,7 +441,7 @@ func (c *client) bring(w *work) {
 	}
 	c.mendRest(files)
 	c.save(files, w.title("Mend "+w.id))
-	w.commit = c.must("rev-parse", "HEAD")
+	w.commit = c.mustCommit("HEAD")
 	c.deliver(w)
 }
 

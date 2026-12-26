@@ -6,11 +6,29 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	cfg "github.com/jonnii/trib/internal/config"
+	"github.com/jonnii/trib/internal/git"
 )
+
+// mergeHead returns the other commit of an in-progress merge. The file
+// belongs to this worktree. Let Git verify it whenever it might exist.
+func (r Repo) mergeHead() string {
+	if dirs, ok := r.gitDirs(); ok {
+		if _, err := os.Lstat(filepath.Join(dirs.Worktree, "MERGE_HEAD")); os.IsNotExist(err) {
+			return ""
+		}
+	}
+	head, err := r.run(git.Revision("MERGE_HEAD").VerifyCommit()...)
+	if err != nil {
+		return ""
+	}
+	return head
+}
 
 // CommitOptions selects the stage and any hotfix exceptions for one commit.
 type CommitOptions struct {
@@ -51,7 +69,7 @@ func (t *Trib) staging(opts CommitOptions) (*staged, error) {
 		return nil, err
 	} else if headTree == tree {
 		// A merge is worth committing even if it leaves the files as they were.
-		if _, err := t.repo.commit("MERGE_HEAD"); err != nil {
+		if t.repo.mergeHead() == "" {
 			return nil, errors.New("nothing staged to commit")
 		}
 	}
