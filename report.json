@@ -1,1 +1,1 @@
-[{"n":15522,"time":"2026-12-26T01:54:38.041Z","kind":"work-started","branch":"test/host-and-queue-fixtures","commit":"aed24bbb110785f459f5c0eb7b4bcad58b2435b6","title":"Check the hosted worker's landing mode directly and share queue timing data","by":"jonnii"}]
+[{"n":15523,"time":"2026-12-26T01:54:43.198Z","kind":"noted","changes":{"live/soak":[{"at":["updated"],"to":"2026-12-26T01:54:43.197714421Z"}]}}]
