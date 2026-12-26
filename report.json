@@ -1,1 +1,1 @@
-[{"n":16723,"time":"2026-12-26T11:57:24.253Z","kind":"noted","changes":{"queue/main":[{"at":["checking"],"gone":true},{"at":["run"],"gone":true}]}}]
+[{"n":16724,"time":"2026-12-26T11:57:25.273Z","kind":"settings-skipped","stage":"fast","why":"trib watch doesn't know checks.tests in trib.yaml and goes on without it; it needs a newer trib there","changes":{"live/fast":[{"at":["skipped"],"to":["checks.tests"]},{"at":["updated"],"to":"2026-12-26T11:57:25.272925382Z"}]}}]
