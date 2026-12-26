@@ -233,11 +233,9 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	if l.report.Stopped != nil {
 		return l.tryNew(ctx, head, waiting)
 	}
-	if waiting, err = l.setAside(head, slices.DeleteFunc(waiting, l.risk.pending)); err != nil {
+	if waiting, err = l.available(head, slices.DeleteFunc(waiting, l.risk.pending)); err != nil {
 		return false, err
 	}
-	l.batch.retain(waiting) // the search goes on without what is set aside
-	waiting = l.standing(waiting)
 	held := 0
 	if q := l.report.Quarantine; q.open() && l.back == nil {
 		held = len(q.undecided()) // trib can't tell what to put back on a broken branch
