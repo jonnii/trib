@@ -314,6 +314,11 @@ export const states = {
   }),
   nothingReady: () => snapshot((d, { soak, production, at }) => { back(soak, 5, at(5)); checking(soak, at(0), running("soak", 74)); Object.assign(production.environment, { ready: "", newer: 0 }); }),
   deploying: () => snapshot((d, { production, at }) => { production.environment.promotions.unshift({ commit: at(0), from: at(5), by: "ann on the page", time: ago(42), accepted: ago(40), started: true, state: "deploying" }); }),
+  together: () => snapshot((d, { soak, production, at }) => {
+    checking(back(soak, 1, at(1)), at(0), running("soak", 74));
+    production.environment.promotions.unshift({ commit: at(0), from: at(5), by: "ann on the page", time: ago(42), accepted: ago(40), started: true, state: "deploying" });
+  }),
+  goingBack: () => snapshot((d, { production, at }) => { production.environment.promotions.unshift({ commit: at(8), from: at(5), by: "ann on the page", time: ago(42), accepted: ago(40), started: true, state: "deploying" }); }),
   manyStages: () => busy((d, { fast, soak, staging, production, at }) => {
     const together = (name, checks) => ({ ...staging, name, checks: all(checks) });
     d.stages = [fast, soak, { ...soak, name: "performance", checks: all(["compare"]) }, staging, together("qa", ["integration"]), together("demo", ["opens"]), together("canary", ["errors"]), production];

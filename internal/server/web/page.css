@@ -211,7 +211,7 @@ h2 { font-size: var(--head); line-height: 1.35; }
 .here .label { min-height: 28px; max-width: 8rem; padding: 0; }
 .here.all { flex-direction: column; align-items: flex-end; gap: 0; }
 .here .rest b { color: var(--press); background: none; }
-.tags .next { position: absolute; z-index: 2; top: calc(8px + 28px * var(--down)); left: calc(var(--gutter, 0px) + 6px + 14px * var(--out)); min-height: 28px; max-width: 8rem; padding: 0; transform: translateX(-100%); white-space: nowrap; }
+.tags .next { position: absolute; z-index: 2; top: calc(8px + 28px * var(--down)); left: calc(var(--gutter, 0px) + 6px + 14px * var(--out)); min-height: 28px; max-width: 8rem; margin: 0; padding: 0; transform: translateX(-100%); white-space: nowrap; }
 .tags .label b { overflow: hidden; text-overflow: ellipsis; }
 /* A stage that isn't there yet is only an outline. */
 .label.next { align-items: center; }
