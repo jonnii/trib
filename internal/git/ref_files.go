@@ -19,22 +19,19 @@ func (d Directories) fileRefs() bool {
 	return errors.Is(err, fs.ErrNotExist)
 }
 
-// ReadRefs reads HEAD and loose and packed refs. A false result means
-// the caller must ask Git, including for reftable storage.
-func (d Directories) ReadRefs() (RefSnapshot, bool) {
-	return d.readRefs(nil)
-}
-
 // ListRefs avoids opening loose refs outside the requested namespaces.
 func (d Directories) ListRefs(under ...string) (string, bool) {
-	refs, ok := d.readRefs(under)
+	refs, ok := d.ReadRefs(under...)
 	if !ok {
 		return "", false
 	}
 	return refs.List(under...), true
 }
 
-func (d Directories) readRefs(under []string) (RefSnapshot, bool) {
+// ReadRefs reads HEAD and loose and packed refs. Supplying prefixes lets
+// it skip unrelated loose refs. The snapshot can still include other refs.
+// A false result means the caller must ask Git, including for reftable storage.
+func (d Directories) ReadRefs(under ...string) (RefSnapshot, bool) {
 	own, shared := d.Worktree, d.Common
 	if !d.fileRefs() {
 		return nil, false
@@ -90,7 +87,7 @@ func (d Directories) readRefs(under []string) (RefSnapshot, bool) {
 	// A symbolic ref may point outside the directories we visited.
 	if len(under) > 0 {
 		for _, value := range loose {
-			if strings.HasPrefix(value, "ref: ") {
+			if target, symbolic := strings.CutPrefix(value, "ref: "); symbolic && !overlaps(target, under) {
 				return d.ReadRefs()
 			}
 		}

@@ -236,13 +236,14 @@ func TestSimulationVerificationLeases(t *testing.T) {
 	a.remote("fsck", "--strict")
 }
 
+func simulationMirror(args []string) bool {
+	return slices.Equal(args, fetchArgs("main", protocol.FetchRefspecs())) ||
+		slices.Equal(args, fetchArgs("main", protocol.QueueRefspecs()))
+}
+
 // fetchMirrors handles only the simulation's standard forced mirrors.
-// A plain fetch, a different origin or a missing object still needs Git.
+// A different origin or a missing object still needs Git.
 func (p *party) fetchMirrors(args []string) bool {
-	if !slices.Equal(args, fetchArgs("main", protocol.FetchRefspecs())) &&
-		!slices.Equal(args, fetchArgs("main", protocol.QueueRefspecs())) {
-		return false
-	}
 	remote, ok := p.localOrigin()
 	if !ok {
 		return false
@@ -277,6 +278,27 @@ func (p *party) fetchMirrors(args []string) bool {
 	// The calling fetch already holds the local ref lock.
 	_, err := p.repo.commands().Input(context.Background(), tx.UpdateRefInput(), "update-ref", "--stdin")
 	return err == nil
+}
+
+func TestSimulationQueueFetchSkipsUnrelatedRefs(t *testing.T) {
+	_, b, p := simulationClones(t)
+	remote, ok := p.localOrigin()
+	if !ok {
+		t.Fatal("missing local origin")
+	}
+	// A full scan would reject these loose refs. Neither belongs to a queue poll.
+	for _, repo := range []Repo{b.repo, remote} {
+		if !setRef(repo, protocol.Live+"fast", "invalid") {
+			t.Fatal("could not write unrelated ref")
+		}
+	}
+	args := fetchArgs("main", protocol.QueueRefspecs())
+	if !simulationMirror(args) || !p.fetchMirrors(args) {
+		t.Fatal("queue poll read unrelated refs")
+	}
+	if simulationMirror([]string{"fetch", "origin"}) || p.fetchMirrors(fetchArgs("main", protocol.FetchRefspecs())) {
+		t.Fatal("expected fallback for a plain fetch or invalid live ref")
+	}
 }
 
 func TestSimulationMirrorsMatchGit(t *testing.T) {

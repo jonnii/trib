@@ -240,12 +240,23 @@ func planFetch(r Repo, args []string, mirror bool) (updates map[string]string, r
 	if url == "" {
 		return nil, remote, false
 	}
-	here, ok := r.refs()
+	// The simulator only mirrors explicit, fully qualified refspecs
+	// with --no-tags. Git also updates origin's copy of each branch.
+	var local, source []string
+	if mirror {
+		local = append(local, remoteBranchRef(""))
+		for _, spec := range specs {
+			from, to, _ := strings.Cut(strings.TrimPrefix(spec, "+"), ":")
+			source = append(source, strings.TrimSuffix(from, "*"))
+			local = append(local, strings.TrimSuffix(to, "*"))
+		}
+	}
+	here, ok := r.refs(local...)
 	if !ok {
 		return nil, remote, false
 	}
 	remote = Repo{Dir: url}
-	there, ok := remote.refs()
+	there, ok := remote.refs(source...)
 	if !ok {
 		return nil, remote, false
 	}
