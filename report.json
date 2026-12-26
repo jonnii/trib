@@ -1,1 +1,1 @@
-[{"n":15006,"time":"2026-12-26T01:26:12.706Z","kind":"run-ended","branch":"perf/sim-refs","commit":"cafe44515a8bdcb260f43b03f9490450857130b7","title":"Reuse Git ref writers for simulation client fetches","by":"jonnii","among":1,"state":"passed","run":"6eb642c53970","base":"f28466a59ffad869761f77e8f4d4c3644d2c4216"}]
+[{"n":15007,"time":"2026-12-26T01:26:13.718Z","kind":"noted","changes":{"queue/main":[{"at":["checking"],"gone":true},{"at":["run"],"gone":true}]}}]
