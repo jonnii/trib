@@ -1083,8 +1083,8 @@ request to be tested alone.
 
 With `trib watch -land -split-concurrency 4`, TRIB can investigate a failure
 with up to four runs at once, including any landing. The default is one.
-Existing watcher commands can still use `-groups` for this limit. Remove
-`-parallel` from older commands. Independent batches no longer race to land.
+This limit applies only while finding the cause of a failure. It does not
+limit the number of checks that can run together in one batch.
 
 TRIB narrows the search to changes that could have caused the failure and
 tries the failed checks on smaller parts. Cleared work can land while the
@@ -1108,9 +1108,8 @@ urgent comes. While more than a quarter of the last eight batches failed, trib d
 it. Nothing lands on a guess: the evidence only counts if main has exactly the files that
 the batch was tested on. TRIB pauses speculation while investigating a failure.
 
-Remove the former `-lookahead` flag from watcher commands. Only `-ahead`
-starts speculative checks. Work already covered by evidence can still pass
-a running batch if it leaves that batch's check inputs unchanged.
+Even without `-ahead`, work already covered by evidence can pass a running
+batch if it leaves that batch's check inputs unchanged.
 
 ### Replacing a landing worker
 

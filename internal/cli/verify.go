@@ -17,14 +17,14 @@ func verifyCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 	var ahead, landing, reverting, quarantining, local, clean bool
 	var drain, every, cleanEvery time.Duration
 	aheadMin := engine.DefaultAheadMin
-	groups, batch := 1, engine.DefaultBatch
+	splitConcurrency, batch := 1, engine.DefaultBatch
 	jobs := runtime.GOMAXPROCS(0) // which knows of a container's limit
 	if flags.Name() == "watch" {
 		flags.IntVar(&aheadMin, "ahead-min", aheadMin, "")
 		flags.BoolVar(&ahead, "ahead", false, "")
 		flags.IntVar(&batch, "batch", batch, "")
-		flags.IntVar(&groups, "split-concurrency", groups, "")
-		flags.IntVar(&groups, "groups", groups, "") // compatibility with existing watchers
+		flags.IntVar(&splitConcurrency, "split-concurrency", splitConcurrency, "")
+		flags.IntVar(&splitConcurrency, "groups", splitConcurrency, "") // compatibility with existing watchers
 		flags.DurationVar(&drain, "drain", 0, "")
 		flags.DurationVar(&every, "every", 10*time.Second, "")
 		flags.DurationVar(&cleanEvery, "clean-every", time.Hour, "")
@@ -67,10 +67,10 @@ func verifyCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 	if batch == 0 {
 		batch = -1
 	}
-	if groups < 1 {
+	if splitConcurrency < 1 {
 		return errors.New("-split-concurrency must be at least 1")
 	}
-	if groups > 1 && !landing {
+	if splitConcurrency > 1 && !landing {
 		return errors.New("-split-concurrency needs -land")
 	}
 	if drain < 0 {
@@ -85,7 +85,7 @@ func verifyCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 
 	out := serviceOutput(flags.Name())
 	t, err := engine.Open(".", out, engine.Options{
-		BudgetLocal: flags.Name() != "watch", Jobs: jobs, SplitConcurrency: groups, Batch: batch, Ahead: ahead, AheadMin: aheadMin, CheckUser: checkUser, Local: local, Revert: reverting,
+		BudgetLocal: flags.Name() != "watch", Jobs: jobs, SplitConcurrency: splitConcurrency, Batch: batch, Ahead: ahead, AheadMin: aheadMin, CheckUser: checkUser, Local: local, Revert: reverting,
 		Quarantine: quarantining, Clean: clean, CleanEvery: cleanEvery, Drain: drain,
 	})
 	if err != nil {
