@@ -190,7 +190,7 @@ func (s *searches) explained(commit string) bool {
 // runs the newest commit's version of the command throughout, so that it asks
 // the same question of every commit. The answer is settled unless the check gave
 // different results for the same commit.
-func (t *Trib) blameOne(ctx context.Context, batch []string, c plannedCheck, found map[EvidenceKey]string) (line, culprit string, settled bool, err error) {
+func (t *Trib) blameOne(ctx context.Context, batch []string, c plannedCheck, found passes) (line, culprit string, settled bool, err error) {
 	passes := func(commit string) (bool, error) {
 		job, err := t.job(c, commit)
 		if err != nil {
@@ -211,8 +211,9 @@ func (t *Trib) blameOne(ctx context.Context, batch []string, c plannedCheck, fou
 		if err != nil {
 			return "", "", false, err
 		}
-		key := in.key(c)
-		ok := found[key] != "" && !t.live.distrusts(c.name) && !t.disproved(c.kind, key)
+		then := c
+		then.key = in.key(c)
+		ok := t.proof(then, found) != "" && !t.doubts(then)
 		if !ok {
 			if ok, err = passes(batch[mid]); err != nil {
 				return "", "", false, err

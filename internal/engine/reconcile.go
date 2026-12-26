@@ -89,6 +89,8 @@ func (q *Queue) progress(r Request) BranchProgress {
 	if row.Why == "" {
 		if q.Error != "" {
 			row.Why = q.Error
+		} else if q.Pause.landing() {
+			row.Why = q.Pause.LandingText()
 		} else if q.Stopped != nil {
 			row.Why = q.Stopped.String()
 		}

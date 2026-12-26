@@ -85,7 +85,12 @@ func simulation(seed uint64) simOptions {
 	if seed > 3 && draw("replaced", 2) == 0 {
 		o.handovers = 1 + draw("handovers", 3)
 	}
+	if seed > 3 {
+		o.pauses = max(0, draw("pauses", 4)-1)
+	}
 	o.odd = seed > 3 && draw("odd", 3) == 0
+	o.mixed = seed > 3 && draw("mixed", 3) == 0
+	o.untold = seed > 3 && draw("untold", 2) == 0
 	return o
 }
 
@@ -157,6 +162,10 @@ func simulate(t *testing.T, o simOptions) (w *world) {
 			clients = append(clients, fixer)
 			w.busy.Add(1)
 			wg.Go(fixer.fixer)
+		}
+		if o.pauses > 0 {
+			w.busy.Add(1)
+			wg.Go(w.client("pauser").pauser)
 		}
 		why := w.settle(clients)
 		wrong := len(w.wrong)
@@ -352,6 +361,9 @@ func (w *world) verdict(clients []*client, settled bool) {
 			was, now := p.read(last).fails("all"), p.read(m.commit).fails("all")
 			if m.by == "watcher" && was == "" && now != "" {
 				w.fail("trib broke main with %.8s: %s", m.commit, now)
+			}
+			if m.by == "watcher" && slices.ContainsFunc(w.pausedAt, func(s span) bool { return m.at.After(s.from) && m.at.Before(s.to) }) {
+				w.fail("trib moved main to %.8s while landing was paused", m.commit)
 			}
 			last = m.commit
 		case isTag:

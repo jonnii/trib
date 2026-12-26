@@ -1,6 +1,7 @@
 // Opens the page of trib host with made-up projects and measures it, as whole.js does for the
 // page of one project. It is only here for the test, so trib host doesn't serve it.
 import { faultsOf, report } from "./page/components/design.js";
+import { Answer, drawn } from "./page/components/drawn.js";
 import { states } from "./page/components/samples.js";
 
 const asked = new URLSearchParams(location.search), broken = [];
@@ -20,10 +21,10 @@ const answers = {
     { id: "one", name: "shop", manage: "https://forge.example/apps/one", repositories: [{ name: "shop/returns", url: "https://forge.example/shop/returns.git" }] },
     { id: "two", name: "ann", manage: "https://forge.example/apps/two", repositories: [] }] },
 };
-globalThis.fetch = async path => path in answers ? Response.json(answers[path]) : new Response("not here", { status: 404 });
+globalThis.fetch = async path => path in answers ? new Answer(JSON.stringify(answers[path])) : new Answer("not here", { status: 404 });
 
 await import("./host.js");
-await new Promise(done => setTimeout(done, 500));
+await drawn();
 if (!document.querySelectorAll("#projects > li").length) broken.push("Broken: it lists no projects");
 for (const more of document.querySelectorAll("#projects details")) more.open = true;
 report([...broken, ...faultsOf(document.body)]);

@@ -146,7 +146,7 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 		logger := jobLogger(t.logger, c.jobFor(commit))
 		// A pass is remembered so that retrying a refused push doesn't repeat it.
 		mu.Lock()
-		took, seen := t.history.passed[c.key]
+		last, seen := t.history.passed[c.key]
 		mu.Unlock()
 		// Unless it turned out that this check can pass when it shouldn't.
 		distrusted := t.doubts(c)
@@ -154,13 +154,13 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 			note(i, func(s *CheckStatus) { s.State, s.Reused = CheckStatePassed, true })
 			if c.evidence == "" {
 				mu.Lock()
-				trailers[i] = afterFailures(trailer(c.name, c.key, took), t.history.failed[c.key].count)
+				trailers[i] = t.history.trailer(c)
 				mu.Unlock()
 			}
-			skipped := logger.With("event", "check.skipped", "reason", "history", "previous_run_ms", took.Milliseconds())
+			skipped := logger.With("event", "check.skipped", "reason", "history", "previous_run_ms", last.took.Milliseconds())
 			if t.persist {
 				mu.Lock()
-				skipped.Info("Check skipped", linef("  skip  %-12s already passed here, in %s", c.name, round(took)))
+				skipped.Info("Check skipped", linef("  skip  %-12s already passed here, in %s", c.name, round(last.took)))
 				mu.Unlock()
 			} else {
 				skipped.Info("Check skipped")
@@ -210,10 +210,10 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 				}
 				defer lock.Close()
 				history, err := t.repo.remembered()
-				if took, ok := history.passed[c.key]; err == nil && ok {
+				if last, ok := history.passed[c.key]; err == nil && ok {
 					mu.Lock()
-					trailers[i] = afterFailures(trailer(c.name, c.key, took), history.failed[c.key].count)
-					fmt.Fprintf(t.out, "  skip  %-12s passed in another local check, in %s\n", c.name, round(took))
+					trailers[i] = history.trailer(c)
+					fmt.Fprintf(t.out, "  skip  %-12s passed in another local check, in %s\n", c.name, round(last.took))
 					mu.Unlock()
 					note(i, func(s *CheckStatus) { s.State, s.Reused = CheckStatePassed, true })
 					return
@@ -257,7 +257,18 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 					first := place(c)
 					job.Quick, job.TypicalSeconds = first.Quick, first.TypicalSeconds
 				}
-				if t.shared != nil && !c.outside && !job.Forget && job.Hurry == nil {
+				if t.persist {
+					// Nothing else waits, so a moment more is better than no commit.
+					res, err = persevere(ctx, func() (Result, error) {
+						output.Reset()
+						return t.backend.Run(ctx, job, &output)
+					}, func(u *Untold, wait time.Duration) {
+						mu.Lock()
+						defer mu.Unlock()
+						doubted = false
+						fmt.Fprintf(t.out, "  none  %v\n        trying again in %s\n", u, wait)
+					})
+				} else if t.shared != nil && !c.outside && !job.Forget && job.Hurry == nil {
 					res, err = t.shared.run(ctx, t.backend, queue, job, &output, queued)
 				} else if queued != nil {
 					res, err = queue.runQueued(ctx, job, &output, queued)
@@ -297,7 +308,14 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 				} else {
 					logger.Error("Could not run check", "event", "check.error", "error", err)
 				}
-				errs = append(errs, fmt.Errorf("%s: %w", c.name, err))
+				if u := untold(err); u != nil {
+					errs = append(errs, u) // which has the name
+					if t.persist {
+						fmt.Fprintf(t.out, "  none  %-12s couldn't tell\n%s", c.name, output.Bytes())
+					}
+				} else {
+					errs = append(errs, fmt.Errorf("%s: %w", c.name, err))
+				}
 				note(i, func(s *CheckStatus) { s.State, s.Started = CheckStateWaiting, nil })
 				return
 			}
@@ -357,8 +375,9 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 				}
 				t.stale[c.name] = true
 			}
-			t.history.recordPass(c.key, res.Run)
-			trailers[i] = afterFailures(trailer(c.name, c.key, res.Run), before.count)
+			t.history.recordPass(c.key, res.Run, res.on)
+			t.history.sawWork(c.name, time.Now())
+			trailers[i] = t.history.trailer(c)
 			if t.persist {
 				if err := t.repo.remember(trailers[i]); err != nil {
 					fmt.Fprintf(t.out, "        couldn't note that it passed: %v\n", err)
@@ -370,12 +389,17 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 		}
 	}
 	wg.Wait()
-	if len(errs) > 0 {
+	// What failed stays that way, whatever the checks say that couldn't tell.
+	open := untold(errs...)
+	if len(errs) > 0 && (open == nil || len(failed) == 0) {
+		if open != nil {
+			return nil, open
+		}
 		return nil, errors.Join(errs...)
 	}
 	if len(failed) > 0 {
 		slices.Sort(stopped)
-		return nil, &failure{failed, printed.String(), twice, stopped, before}
+		return nil, &failure{failed, printed.String(), twice, stopped, before, open}
 	}
 	return trailers, nil
 }

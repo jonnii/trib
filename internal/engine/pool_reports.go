@@ -14,7 +14,10 @@ type JobNews struct {
 	Result *Result       `json:"result,omitempty"`
 	Output []byte        `json:"output,omitempty"`
 	Error  string        `json:"error,omitempty"` // it couldn't be run
-	Leaves bool          `json:"leaves,omitempty"`
+	// Untold is there besides Error if the check said itself that it couldn't tell. An older
+	// watcher takes that for a worker that couldn't run it, which comes to about the same.
+	Untold *Untold `json:"untold,omitempty"`
+	Leaves bool    `json:"leaves,omitempty"`
 	// Closing says that the worker takes no more jobs. This one goes on.
 	Closing bool `json:"closing,omitempty"`
 	// Printed is what came out of the command since the last one of these.
@@ -71,11 +74,15 @@ func (p *Pool) report(id attemptID, news JobNews) (done bool) {
 		} else {
 			name := t.worker.Name
 			p.free(t)
-			t.ended <- outcome{err: fmt.Errorf("on worker %s: %s", name, news.Error)}
+			err := fmt.Errorf("on worker %s: %s", name, news.Error)
+			if news.Untold != nil {
+				err = news.Untold
+			}
+			t.ended <- outcome{err: err}
 		}
 	case news.Result != nil:
 		res := *news.Result
-		res.worker, res.jobID = t.worker.Name, string(id)
+		res.worker, res.jobID, res.on = t.worker.Name, string(id), t.worker.On
 		t.worker.finished(t, res.Passed)
 		p.free(t)
 		t.ended <- outcome{res: res, output: news.Output}

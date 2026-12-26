@@ -59,12 +59,12 @@ func TestShadowPredictsQueueWithoutProvidingEvidence(t *testing.T) {
 func TestShadowCountsChangedInputsAndCreditsBatchOnce(t *testing.T) {
 	var c EvidenceCounts
 	c.score([]predictionSample{
-		{prediction{"a", "a", "hit", 4}, 5},
-		{prediction{"b", "b", "hit", 3}, 2},
-		{prediction{"c", "c", "c", 0}, 9},
+		{prediction{"a", "a", "hit", 4}, 5, false},
+		{prediction{"b", "b", "hit", 3}, 2, false},
+		{prediction{"c", "c", "c", 0}, 9, false},
 	}, "hit", true, 10)
 	// A match when landing reused evidence can't save any more worker time.
-	c.score([]predictionSample{{prediction{"d", "d", "hit", 1}, 3}}, "hit", false, 0)
+	c.score([]predictionSample{{prediction{"d", "d", "hit", 1}, 3, false}}, "hit", false, 0)
 	if got := *c.Shadow["queue"]; got != (PredictionCounts{Samples: 4, Changed: 3, Matches: 3, Covered: 1, AgentSeconds: 10, WorkerSeconds: 10}) {
 		t.Fatal(got)
 	}
@@ -85,17 +85,17 @@ func TestShadowResumeAndInvalidPredictions(t *testing.T) {
 		t.Fatal("resumed a different attempt")
 	}
 	checks := at.loadPredictions("id", "main")
-	trailers := appendPredictions([]string{trailer("test", a, time.Second)}, checks)
+	trailers := appendPredictions([]string{trailer("test", a, time.Second, thisPlatform)}, checks)
 	if len(trailers) != 2 || readPredictions(trailers[1])["test"] != p || len(parseTrailers(trailers[1])) != 0 {
 		t.Fatal(trailers)
 	}
-	if len(appendPredictions([]string{trailer("test", b, time.Second)}, checks)) != 1 {
+	if len(appendPredictions([]string{trailer("test", b, time.Second, thisPlatform)}, checks)) != 1 {
 		t.Fatal("wrong tip")
 	}
 	if len(readPredictions(strings.TrimSuffix(trailers[1], "1")+"-1\nTrib-Shadow: broken")) != 0 {
 		t.Fatal("malformed predictions")
 	}
-	p.Queue = EvidenceKey("\n" + trailer("other", a, time.Second))
+	p.Queue = EvidenceKey("\n" + trailer("other", a, time.Second, thisPlatform))
 	checks["test"] = p
 	if len(appendPredictions(trailers[:1], checks)) != 1 {
 		t.Fatal("invalid key")
@@ -141,5 +141,31 @@ func TestShadowDepthUsesEachChecksFiles(t *testing.T) {
 	q.Requests = append(q.Requests, Request{Branch: "conflict", State: QueueStateWaiting, SHA: f.git("rev-parse", "HEAD")})
 	if got := f.predict(t.Context(), s, base, q, head, "mine"); len(got) != 0 {
 		t.Fatalf("partial prediction on conflict: %+v", got)
+	}
+}
+
+func TestShadowRequiresCompatiblePlatformToSaveWork(t *testing.T) {
+	f := newFixture(t)
+	c := plannedCheck{name: "unit", Run: "echo test"}
+	head := f.git("rev-parse", "HEAD")
+	key := evidenceKey(f.git("rev-parse", "HEAD^{tree}"), c.Command())
+	f.write("new", "changed")
+	tree := f.git("write-tree")
+	actual := evidenceKey(tree, c.Command())
+	tip := tipEvidence{
+		sha: head, coverage: &TipCoverage{},
+		predictions: map[string]prediction{"unit": {key, actual, actual, 0}},
+		tipPasses:   []evidence{{check: "unit", key: key, on: elsewhere}},
+	}
+	proof := evidence{check: "unit", key: actual, run: time.Second, on: thisPlatform}
+	for _, anywhere := range []bool{false, true} {
+		c.Anywhere = anywhere
+		var counts EvidenceCounts
+		if err := f.measureCheck(t.Context(), &EvidenceStats{}, &counts, c, tree, []tipEvidence{tip}, proof, nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := counts.Shadow["queue"]; got == nil || got.Matches != 1 || (got.WorkerSeconds == 1) != anywhere {
+			t.Fatalf("anywhere=%v: %+v", anywhere, got)
+		}
 	}
 }

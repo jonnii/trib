@@ -108,17 +108,7 @@ func TestEvidenceMatchesQueueWithoutProofs(t *testing.T) {
 }
 
 func TestEvidenceTimingAndTrace(t *testing.T) {
-	data := []byte(`{"checks":[
- {"stage":"fast","check":"page","usual":19,"commit":2},
- {"stage":"fast","check":"static-analysis","usual":13,"commit":4.5},
- {"stage":"fast","check":"test-2","usual":5},
- {"stage":"fast","check":"test-3","usual":4},
- {"stage":"fast","check":"test-4","usual":3},
- {"stage":"fast","check":"test","usual":6},
- {"stage":"fast","check":"test-packages","usual":2},
- {"stage":"fast","check":"format","usual":0.2}
- ]}`)
-	agent, err := measuredCosts(data, true)
+	agent, err := measuredCosts([]byte(measuredTimings), true)
 	if err != nil || agent != [9]int{6, 5, 4, 3, 5, 2, 2, 0, 1} {
 		t.Fatal(agent, err)
 	}

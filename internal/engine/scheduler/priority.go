@@ -9,7 +9,6 @@ type Priority struct {
 	Aside          bool // nobody is waiting for the result
 	Behind         bool // later stage that gives way to landing and environments
 	Beside         bool // a group of work that is tried next to what is landing
-	Speculative    bool // expendable work on an idle worker
 	Quick          bool // takes next to no time, so whoever has to mend a failure should hear soon
 	TypicalSeconds float64
 }
@@ -52,14 +51,11 @@ const (
 	Foreground Level = iota
 	LaterStage
 	Background
-	Preview
 )
 
 // Level determines preemption, independently of the order among jobs that fit.
 func (p Priority) Level() Level {
 	switch {
-	case p.Speculative:
-		return Preview
 	case p.Aside:
 		return Background
 	case p.Behind:
@@ -69,9 +65,9 @@ func (p Priority) Level() Level {
 	}
 }
 
-func (l Level) StopCost() int { return int(Preview - l) }
+func (l Level) StopCost() int { return int(Background-l) + 1 }
 
 // Yields limits how long ordinary checks can be starved by new work.
 func (l Level) Yields(age, patience time.Duration) bool {
-	return l == Preview || l > Foreground && age < patience
+	return l > Foreground && age < patience
 }

@@ -20,6 +20,7 @@ const browserVariable = "TRIB_BROWSER"
 // The page measures itself, see ../web/components/design.js. This opens it in the looks that
 // people see it in and fails with what it found.
 func TestPageDesign(t *testing.T) {
+	t.Parallel()
 	browser := open(t, findBrowser(t))
 	files := http.FileServer(http.Dir("../web"))
 	mux := http.NewServeMux()
@@ -61,6 +62,8 @@ func TestPageDesign(t *testing.T) {
 		{"healthy, phone", "components/whole.html?check&state=healthy", phone},
 		{"one piece is queued, phone", "components/whole.html?check&state=one", phone},
 		{"busy", "components/whole.html?check&state=busy", wide},
+		{"paused", "components/whole.html?check&state=paused", wide},
+		{"paused, phone", "components/whole.html?check&state=paused", phone},
 		{"busy, dark", "components/whole.html?check&state=busy&theme=dark", wide},
 		{"three columns", "components/whole.html?check&state=busy", full},
 		{"three columns at their narrowest, broken", "components/whole.html?check&state=broken", size{1344, 900}},

@@ -11,7 +11,7 @@ func TestBackgroundCheckState(t *testing.T) {
 	parent.live, parent.events, parent.page = &reporter{}, &recorder{}, &pageLink{}
 	parent.stale = map[string]bool{"build": true}
 	parent.clean = true
-	parent.history.recordPass("build", time.Second)
+	parent.history.recordPass("build", time.Second, "")
 	parent.history.recordFailure(plannedCheck{key: "test"}, "failed")
 	parent.limits = limits{times: 7}
 
@@ -24,12 +24,12 @@ func TestBackgroundCheckState(t *testing.T) {
 		t.Fatal("investigations need fresh results under the same limits")
 	}
 	group := parent.parallelChecks(nil)
-	if group.inputs != parent.inputs || !group.clean || group.history.passed["build"] != time.Second || group.history.failed["test"].count != 1 {
+	if group.inputs != parent.inputs || !group.clean || group.history.passed["build"].took != time.Second || group.history.failed["test"].count != 1 {
 		t.Fatal("parallel checks lost their starting history or input cache")
 	}
 	group.history.forgetPasses()
 	group.history.recordFailure(plannedCheck{key: "test"}, "again")
-	if parent.history.passed["build"] != time.Second || parent.history.failed["test"].count != 1 || len(group.stale) != 0 {
+	if parent.history.passed["build"].took != time.Second || parent.history.failed["test"].count != 1 || len(group.stale) != 0 {
 		t.Fatal("concurrent checks shared mutable state")
 	}
 }

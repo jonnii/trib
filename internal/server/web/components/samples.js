@@ -27,7 +27,7 @@ export function snapshot(change = () => {}) {
   const staging = { ...stage("staging", 0, ["opens"], []), environment: environment(0, { after: "soak" }) };
   const production = { ...stage("production", 5, ["opens"], []), environment: environment(5, { after: "staging", deploys: true, ready: at(0), newer: 5 }) };
   const data = { repo: "shop", branch: "origin/main", page: "", promotes: true, dials: dials(), commits, stages: [fast, soak, staging, production],
-    queue: { worker: { state: "online", checks: [] }, branches: [], requests: [], landed: [], together: 32, forge: { from: "forge" } } };
+    queue: { worker: { state: "online", checks: [] }, branches: [], requests: [], landed: [], together: 64, forge: { from: "forge" } } };
   change(data, { fast, soak, staging, production, at, queue: data.queue });
   return data;
 }
@@ -180,9 +180,9 @@ const fix = (d, stage, fixes, more) => {
 // What trib finds behind a dial, in its own words.
 const crowded = [
   { kind: "busy", what: "5 runs are being checked side by side, but the 2 workers have room only for 4 checks at once. So 13 checks wait.",
-    do: "If nothing more is handed over, these are through in about 6m. If this happens often, add a worker, or have trib watch try fewer groups at once with -groups.", show: "checking" },
+    do: "If nothing more is handed over, these are through in about 6m. If this happens often during failure isolation, lower -split-concurrency or add a worker.", show: "checking" },
   { kind: "turn", what: "2 pieces of work have passed their checks and wait for the run that is landing now, which has taken 1m 46s so far. Only one lands at a time.",
-    do: "Nothing to do now: what passed goes next, all together.", show: "checking" }];
+    do: "The next batch can use these results if the current batch lands as expected.", show: "checking" }];
 const retried = { kind: "retrying", what: "trib keeps trying the same work and stops each time, 28 times so far. It says “context canceled”.",
   do: "Look for that message in the log of trib watch. If it isn’t about the work, starting trib watch again can help.", show: "checking" };
 const triedAgain = { kind: "failing", what: "10 of the last 10 runs failed, so their work was tried again. test failed in 10 of them.",
@@ -221,14 +221,21 @@ export const states = {
   batches: () => snapshot((d, { queue: q }) => {
     q.requests = [
       request("cart/total", "Round totals in the cart", "sam", "checking", { run: "land", since: minutes(12) }),
-      request("stock/api", "Read stock from the new API", "lee", "checking", { run: "stock", among: 2, since: minutes(4) }),
-      request("search/index", "Index products by name", "ann", "checking", { run: "search", among: 1 }),
-      request("stock/count", "Count items in the basket", "lee", "checking", { run: "stock", among: 2, since: minutes(4) }),
       request("mail/queue", "Send receipts from a queue", "kim", "checking", { run: "mail", among: 1, ahead: 1, on: "cart/total", since: ago(16) }),
       request("mail/plain", "Send plain text receipts", "kim", "waiting", { on: "mail/queue" })];
     q.worker.checks = [...all(["format", "vet"]), running("test", 60)];
     q.worker.pool = pool();
-    d.batchChecks = { stock: [...all(["format"]), running("test", 30)], search: [...all(["format", "vet"]), running("test", 20)], mail: [running("format", 6)] };
+    d.batchChecks = { mail: [running("format", 6)] };
+  }),
+  recovery: () => snapshot((d, { queue: q }) => {
+    q.requests = [
+      request("cart/total", "Round totals in the cart", "sam", "checking", { run: "land", since: minutes(2) }),
+      request("stock/api", "Read stock from the new API", "lee", "checking", { run: "stock", among: 2, since: minutes(4) }),
+      request("search/index", "Index products by name", "ann", "checking", { run: "search", among: 1, since: minutes(3) }),
+      request("stock/count", "Count items in the basket", "lee", "checking", { run: "stock", among: 2, since: minutes(4) })];
+    q.worker.checks = [...all(["format", "vet"]), running("test", 60)];
+    q.worker.pool = pool();
+    d.batchChecks = { stock: [running("test", 30)], search: all(["test"]) };
   }),
   slow: () => busy(d => { d.dials = dials({ wait: { value: 1053, off: true, since: minutes(42), why: crowded[0].what, causes: crowded }, checks: { value: 206, limit: 342, causes: [crowded[0]] } }); }),
   outage: () => busy(d => {
@@ -271,6 +278,14 @@ export const states = {
     queue.quarantine = { commit: at(0), suspects: [at(1), at(2), at(3)], out: [] };
   }),
   stopped: () => snapshot((d, { at, queue }) => { queue.stopped = { checks: ["test"], commit: at(0), since: minutes(7) }; }),
+  paused: () => {
+    const d = busy();
+    d.queue.pause = { landing: { by: "Ann", why: "moving the database", time: minutes(12) } };
+    d.dials = d.dials?.map(m => m.name === "landing" ? { ...m, value: 0, off: false, causes: undefined } : m);
+    return d;
+  },
+  pausedNew: () => snapshot((d, { queue }) => { queue.pause = { new: { by: "Ann", why: "last changes before the release", time: minutes(12) } }; }),
+  pausedAll: () => snapshot((d, { queue }) => { queue.pause = { landing: { by: "Ann", why: "moving the database", time: minutes(12) }, new: { by: "Bob", time: minutes(3) } }; }),
   unverified: () => snapshot((d, { fast }) => Object.assign(fast, { state: "waiting", tagged: "", target: "", checks: all(checks, "waiting") })),
   stageFailed: () => snapshot((d, { soak, at }) => {
     back(soak, 4, at(4));

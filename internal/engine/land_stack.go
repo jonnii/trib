@@ -104,6 +104,11 @@ func (t *Trib) LandStack(ctx context.Context, target, title string, action Stack
 	} else if abort {
 		return errors.New("no locally prepared stack to withdraw on " + branch)
 	}
+	if !known && !preview {
+		if err := t.takesNew(target); err != nil { // before that changes any pull request
+			return err
+		}
+	}
 	if !known || preview {
 		s = localStack{Program: program}
 		if s.Plan, err = t.prepareStack(ctx, program, target, branch, nil); err != nil {
@@ -355,6 +360,9 @@ func (t *Trib) handOverCombined(ctx context.Context, ref, target, title string, 
 	}
 	m, returned, err := state.requestStatus(c.Branch, c.Commit)
 	if err != nil || m.id != "" && !returned {
+		return err
+	}
+	if err := t.takesNew(target); err != nil {
 		return err
 	}
 	if title == "" {

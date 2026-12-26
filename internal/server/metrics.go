@@ -128,6 +128,7 @@ func writeMetrics(w io.Writer, s *engine.Snapshot, h *landingHistogram) {
 		return
 	}
 	gauge("queue_stopped", "One if a stop or queue error prevents landing.", flag(q.Stopped != nil || q.Error != ""))
+	gauge("queue_paused", "One while a person has paused landing.", flag(q.Pause.LandingText() != ""))
 	states := engine.QueueStates()
 	counts := map[engine.QueueState]int{}
 	oldest := map[engine.QueueState]float64{}

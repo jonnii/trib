@@ -40,10 +40,13 @@ type EvidenceCounts struct {
 	Missing        int     `json:"missing"`
 	Main           int     `json:"main"`
 	Batch          int     `json:"batch"`
+	Elsewhere      int     `json:"elsewhere"` // it had only passed on another platform
 	Other          int     `json:"other"`
 	Seconds        float64 `json:"seconds"`
 	MissingSeconds float64 `json:"missing_seconds"`
-	WithoutSeconds float64 `json:"without_seconds"`
+	// ElsewhereSeconds is what the check would have saved if it said that any platform will do.
+	ElsewhereSeconds float64 `json:"elsewhere_seconds"`
+	WithoutSeconds   float64 `json:"without_seconds"`
 
 	Shadow map[string]*PredictionCounts `json:"shadow,omitempty"`
 
@@ -159,9 +162,9 @@ pages:
 
 type tipEvidence struct {
 	sha         string
-	keys        map[EvidenceKey]bool
+	passed      passes
 	predictions map[string]prediction
-	passes      []evidence
+	tipPasses   []evidence
 	coverage    *TipCoverage
 	skipped     []string
 }
@@ -192,13 +195,13 @@ func (t *Trib) measureEvidence(ctx context.Context, s *EvidenceStats, batch []ev
 		if s.Agents[m.agent] == nil {
 			s.Agents[m.agent] = &TipCoverage{}
 		}
-		tip := tipEvidence{sha: sha, keys: map[EvidenceKey]bool{}, coverage: s.Agents[m.agent], skipped: words(said(past[0].message, skipTrailer))}
+		tip := tipEvidence{sha: sha, passed: passes{}, coverage: s.Agents[m.agent], skipped: words(said(past[0].message, skipTrailer))}
 		tip.predictions = readPredictions(past[0].message)
-		tip.passes = past[0].proofs
+		tip.tipPasses = past[0].proofs
 		tip.coverage.Tips++
 		for _, commit := range past {
 			for _, proof := range commit.proofs {
-				tip.keys[proof.key] = true
+				tip.passed.add(proof, commit.sha)
 			}
 		}
 		tips = append(tips, tip)
@@ -260,7 +263,7 @@ func (t *Trib) measureCheck(ctx context.Context, s *EvidenceStats, counts *Evide
 			counts.reusedSince = counts.Reused
 		}
 	}
-	same, known, skipped := false, false, false
+	same, known, elsewhere, skipped := false, false, false, false
 	var predictions []predictionSample
 	var closest []string
 	possible := false
@@ -274,13 +277,14 @@ func (t *Trib) measureCheck(ctx context.Context, s *EvidenceStats, counts *Evide
 		}
 		key := in.key(c)
 		tip.coverage.Checks++
-		if tip.keys[key] {
+		if len(tip.passed[key]) > 0 {
 			tip.coverage.Proven++
 		}
 		if p, ok := tip.predictions[c.name]; ok && p.Tip == key {
-			for _, pass := range tip.passes {
+			for _, pass := range tip.tipPasses {
 				if pass.check == c.name && pass.key == key {
-					predictions = append(predictions, predictionSample{p, pass.run.Seconds()})
+					different := !c.Anywhere && pass.on != "" && proof.on != "" && pass.on != proof.on
+					predictions = append(predictions, predictionSample{p, pass.run.Seconds(), different})
 					break
 				}
 			}
@@ -288,13 +292,14 @@ func (t *Trib) measureCheck(ctx context.Context, s *EvidenceStats, counts *Evide
 		if proof.key == "" {
 			continue
 		}
-		known = known || tip.keys[proof.key]
+		known = known || len(tip.passed[proof.key]) > 0
+		elsewhere = elsewhere || !c.Anywhere && tip.passed.elsewhere(proof)
 		if key == proof.key {
 			same = true
 			skipped = skipped || slices.Contains(tip.skipped, c.name)
 			continue
 		}
-		if !tip.keys[key] || landed.key(c) != proof.key {
+		if len(tip.passed[key]) == 0 || landed.key(c) != proof.key {
 			continue
 		}
 		out, err := t.repo.git("diff-tree", "-r", "--no-renames", "--name-only", "-z", in.tree, landed.tree, "--")
@@ -317,6 +322,9 @@ func (t *Trib) measureCheck(ctx context.Context, s *EvidenceStats, counts *Evide
 	switch {
 	case proof.key == "":
 		counts.Reused++
+	case elsewhere:
+		counts.Elsewhere++
+		counts.ElsewhereSeconds += proof.run.Seconds()
 	case known || skipped || landed.key(c) != proof.key:
 		counts.Other++
 	case same:
@@ -365,7 +373,8 @@ type PredictionCounts struct {
 
 type predictionSample struct {
 	prediction
-	seconds float64
+	seconds           float64
+	differentPlatform bool
 }
 
 func (c *EvidenceCounts) score(samples []predictionSample, actual EvidenceKey, reran bool, seconds float64) {
@@ -395,7 +404,7 @@ func (c *EvidenceCounts) score(samples []predictionSample, actual EvidenceKey, r
 				continue
 			}
 			counts.Matches++
-			if reran && !covered {
+			if reran && !p.differentPlatform && !covered {
 				counts.Covered++
 				counts.WorkerSeconds += seconds
 				covered = true

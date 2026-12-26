@@ -42,6 +42,7 @@ type interruptedBatch struct {
 	Tree     string                        `json:"tree"`
 	Requests []RequestID                   `json:"requests"`
 	Passed   map[EvidenceKey]time.Duration `json:"passed"`
+	On       map[EvidenceKey]Platform      `json:"on,omitempty"`
 }
 
 func batchIDs(work []Request) []RequestID {
@@ -56,10 +57,10 @@ func (l *lander) saveChecks(a *attempt, checks []plannedCheck) {
 	if l.hotfix != "" || l.clean {
 		return
 	}
-	saved := &interruptedBatch{At: time.Now(), Tree: a.tree, Requests: batchIDs(a.work), Passed: map[EvidenceKey]time.Duration{}}
+	saved := &interruptedBatch{At: time.Now(), Tree: a.tree, Requests: batchIDs(a.work), Passed: map[EvidenceKey]time.Duration{}, On: map[EvidenceKey]Platform{}}
 	for _, c := range checks {
-		if took, ok := l.history.passed[c.key]; ok && !l.doubts(c) {
-			saved.Passed[c.key] = took
+		if p, ok := l.history.passed[c.key]; ok && !l.doubts(c) {
+			saved.Passed[c.key], saved.On[c.key] = p.took, p.on
 		}
 	}
 	if len(saved.Passed) > 0 {
@@ -82,7 +83,7 @@ func (l *lander) recoverChecks(a *attempt, checks []plannedCheck) {
 	}
 	for _, c := range checks {
 		if took, ok := saved.Passed[c.key]; ok && took >= 0 && !l.doubts(c) {
-			l.history.recordPass(c.key, took)
+			l.history.recordPass(c.key, took, saved.On[c.key])
 			l.recovered[c.key] = true
 		}
 	}

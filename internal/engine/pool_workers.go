@@ -36,6 +36,8 @@ type Offer struct {
 	Name string         `json:"name"`
 	Take map[string]int `json:"take"` // how many jobs at once, by kind
 	Most int            `json:"most"` // and in all
+	// On is what kind of machine it is. Older workers don't say.
+	On Platform `json:"on,omitempty"`
 	// Merge names the merge tools that it has.
 	Merge []string `json:"merge,omitempty"`
 }

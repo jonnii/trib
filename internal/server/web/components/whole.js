@@ -2,6 +2,7 @@
 // is the page itself, only what it asks trib serve for is made up. With at=releases/production it is
 // at that address.
 import { calmFaults, faultsOf, pageFaults, report } from "./design.js";
+import { Answer, drawn } from "./drawn.js";
 import { pressed } from "./taps.js";
 import { diff, events, landedBefore, manifest, missed, released, states } from "./samples.js";
 
@@ -20,15 +21,14 @@ const answers = { "status.json": data, "events.json": { events: [...events.singl
 localStorage.setItem(`seen ${new URL("../", location).pathname}`, JSON.stringify(asked.has("away") ? { last: Date.now() - 3 * 3600e3 } : null));
 globalThis.fetch = async path => {
   const answer = answers[String(path).split("?")[0].split("/").at(-1)];
-  return answer == null ? new Response("not here", { status: 404 }) : new Response(typeof answer === "string" ? answer : JSON.stringify(answer));
+  return answer == null ? new Answer("not here", { status: 404 }) : new Answer(typeof answer === "string" ? answer : JSON.stringify(answer));
 };
 globalThis.EventSource = class extends EventTarget {};
 
 if (asked.has("at")) history.replaceState(null, "", `../${asked.get("at")}${location.search}`);
 await import("../page.js");
 if (asked.has("check")) {
-  // It draws again once the events are there and it knows how wide it is.
-  await new Promise(done => setTimeout(done, 500));
+  await drawn();
   const faults = asked.has("press") ? await pressed() : [...faultsOf(document.body), ...pageFaults(), ...asked.get("state") === "healthy" ? calmFaults(document.body) : []];
   report([...broken, ...faults]);
 }
