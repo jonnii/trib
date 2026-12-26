@@ -62,7 +62,8 @@ with `-by "their name"` and, for a pause, `-why "their reason"`.
 If the work won't land after all, run `trib drop` on its branch, so that it isn't shown as
 being worked on. It deletes nothing.
 
-Don't merge into main or push to it yourself. Don't hand over work that you were told to
+Don't merge into main or push to it yourself. If a git hook refuses such a push, use `trib land`, and
+add `--no-verify` only if a person asks for that. Don't hand over work that you were told to
 leave for a person to look at.
 
 ## Working in a stack

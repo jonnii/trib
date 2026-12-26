@@ -276,6 +276,13 @@ var commands = []command{
                                          or go tool trace for a trace; goroutines are text
       -for 10s                           how long to look, for cpu and trace
 `, profileCommand},
+	{"guard", `  trib guard [on|off]                    say whether this clone's git hooks keep work from
+                                         going around trib, or turn them on or off: one
+                                         refuses a push to main, and one says which checks
+                                         a commit has no pass for
+      -ref main                          the branch that work lands on; flags go first
+      -run script/trib                   what the hooks run, if not the trib on the PATH
+`, guardCommand},
 	{"skill", `  trib skill                             print a skill for coding agents, as SKILL.md
 `, skillCommand},
 }
