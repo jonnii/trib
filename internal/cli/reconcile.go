@@ -13,11 +13,11 @@ func reconcileCommand(ctx context.Context, flags *flag.FlagSet, args []string) e
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	t, err := repo.open()
+	reader, err := repo.reader()
 	if err != nil {
 		return err
 	}
-	rows, err := t.Reconcile(ctx, repo.ref, flags.Args())
+	rows, err := reader.Reconcile(ctx, repo.ref, flags.Args())
 	if err != nil {
 		return err
 	}
