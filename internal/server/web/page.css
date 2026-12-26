@@ -37,6 +37,12 @@
   --on-fill: #fff;
   /* Around the ring of a dot, where checks haven't passed yet. */
   --rim: light-dark(#b3bcc6, #555e67);
+  /* Whose work it is, by the lane it was in. People with any kind of color vision can tell them
+     apart, and none is close to what failed, a hotfix, what goes first or what moves. */
+  --lane-1: light-dark(#cf2f72, #ea69bd);
+  --lane-2: light-dark(#046038, #4fe0f0);
+  --lane-3: light-dark(#7a7a00, #cfe04a);
+  --lane-4: light-dark(#74307f, #3f9d2f);
   --press: light-dark(#0f4c97, #6db1f7);
   --on-press: light-dark(#fff, #10202f);
   /* What people use. A long history of it would be the brightest thing in the dark. */
@@ -143,7 +149,7 @@ h2 { font-size: var(--head); line-height: 1.35; }
 .pip .core { stroke-width: 1.5; }
 .pip.both .core { stroke: var(--first); stroke-width: 2.5; }
 .pip .track { fill: var(--pool); stroke: var(--rim); }
-.pip .ring { fill: none; stroke: currentColor; transform: rotate(-90deg); transition: stroke-dasharray .6s; }
+.pip .ring { fill: none; stroke: var(--turn, currentColor); transform: rotate(-90deg); transition: stroke-dasharray .6s; }
 .pip .cross { stroke: var(--ground); stroke-width: 1.75; stroke-linecap: round; }
 .pip.dim { opacity: .16; }
 .tie { fill: none; stroke: var(--hollow); stroke-width: 2; transition: opacity .2s; }
@@ -164,10 +170,17 @@ h2 { font-size: var(--head); line-height: 1.35; }
 /* What the river is grouped by, and the names of its lanes. */
 #lanes { position: relative; min-height: var(--press-height); margin-bottom: var(--near); }
 #by { max-width: 7.875rem; height: var(--press-height); margin-left: -.25rem; padding: 0; border: 0; border-radius: var(--round); background: var(--ground); color: var(--link); font: inherit; font-size: var(--small); cursor: pointer; }
-.lane { position: absolute; bottom: 0; display: flex; align-items: center; justify-content: center; gap: var(--near); min-height: var(--press-height); padding: 0 var(--near); border: 0; border-radius: var(--round); background: none; color: inherit; font: inherit; cursor: pointer; }
-.lane .step { flex: none; }
-.lane .detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lane { position: absolute; bottom: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: var(--near); min-height: var(--press-height); padding: var(--near) 0; border: 0; border-radius: var(--round); background: none; color: inherit; font: inherit; cursor: pointer; }
+.lane .step { flex: none; padding-left: 0; }
+.lane .detail { max-width: 100%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; line-height: 1.2; hyphens: auto; }
 .lane[aria-pressed=true] { background: var(--picked); }
+/* Room for names of three lines. */
+#lanes.named { min-height: 5.25rem; }
+.step.on, .lane .step.on { justify-self: start; width: 1.25rem; padding: 0; border-radius: var(--round); color: var(--ground); font-weight: 600; text-align: center; }
+.lane-1 { background: var(--lane-1); }
+.lane-2 { background: var(--lane-2); }
+.lane-3 { background: var(--lane-3); }
+.lane-4 { background: var(--lane-4); }
 /* The branch and its stages, like git log with its tags. */
 #bands:not(:empty) + #log { margin-top: var(--far); }
 #log { position: relative; }

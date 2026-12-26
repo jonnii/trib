@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 // The names of the stretches are drawn before the dots are placed.
-globalThis.document ??= { createElement: () => ({ style: { setProperty() {} }, dataset: {}, append() {}, setAttribute() {} }) };
+globalThis.document ??= { createElement: () => ({ style: { setProperty() {} }, classList: { add() {}, toggle() {} }, dataset: {}, append() {}, setAttribute() {} }) };
 globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {} });
 const { groupsFor, lanesOf, openedOf } = await import("./web/groups.js");
 const { view } = await import("./web/view.js");
@@ -50,16 +50,43 @@ const { piecesOf } = await import("./web/work.js");
 const { upperOf } = await import("./web/stream.js");
 const { states } = await import("./web/components/samples.js");
 
-test("each dot is within its lane, on a phone and with more lanes than fit", () => {
-  for (const state of ["busy", "batches", "urgent"]) for (const by of ["author", "session", "folder"]) for (const width of [320, 432]) for (const many of [1, 4]) {
+const below = ["aside", "ahead", "parallel", "checking"];
+
+test("each dot is within its lane down to what is queued, on a phone and with many lanes", () => {
+  for (const state of ["busy", "batches", "urgent", "manySessions"]) for (const by of ["author", "session", "folder"]) for (const width of [320, 432]) for (const many of [1, 4]) {
     const data = states[state](), some = piecesOf(data);
     if (many > 1) some.forEach((p, i) => { p.author = `${i}`; });
     const upper = upperOf(data, some, ""), lanes = lanesOf(groupsFor(data, some, by), by), plan = layout(width, upper, { lanes });
     assert.equal(new Set(plan.dots.map(d => d.name)).size, layout(width, upper).dots.length);
     for (const d of plan.dots) {
       const c = plan.columns.find(c => c.of.includes(d.piece));
-      assert.ok(d.x - 9 >= c.left - 1 && d.x + 9 <= c.left + c.width + 1, `${state} by ${by}, ${width} wide: ${d.name}`);
+      assert.equal(d.color, c.color);
+      if (below.includes(d.band)) assert.ok(d.y > plan.ends, `${d.name} is above the end of the lanes`);
+      else assert.ok(d.y < plan.ends && d.x - 9 >= c.left - 1 && d.x + 9 <= c.left + c.width + 1, `${state} by ${by}, ${width} wide: ${d.name}`);
       assert.equal(plan.dots.filter(o => o.x === d.x && o.y === d.y).length, 1, `${d.name} is under another`);
     }
   }
+});
+
+test("with many groups, four have a lane and a color, and the others share one", () => {
+  const pieces = Array.from({ length: 9 }, (_, i) => piece(`p${i}`, `Ann ${i}`, i)), lanes = () => lanesOf(groupsFor({ commits: [] }, pieces, "author"), "author");
+  pieces.push(piece("more", "Ann 7", 1), piece("broken", "Ann 8", 1, { trouble: "test failed" }));
+  const names = lanes().map(l => l.name);
+  assert.equal(names.length, 5);
+  assert.ok(names.includes("Ann 7") && names.includes("Ann 8"));
+  assert.equal(names[4], "5 other people");
+  assert.deepEqual(lanes().slice(0, 4).map(l => l.color).sort(), [1, 2, 3, 4]);
+  assert.equal(lanes().reduce((n, l) => n + l.of.length, 0), pieces.length);
+});
+
+test("a lane keeps its color when others come and go, and whoever is opened gets one", () => {
+  const who = names => lanesOf(groupsFor({ commits: [] }, names.map(n => piece(n, n, 1)), "author"), "author");
+  const color = (lanes, name) => lanes.find(l => l.name === name)?.color, before = who(["B", "C", "D"]);
+  const after = who(["A", "C", "D"]);
+  assert.equal(color(after, "C"), color(before, "C"));
+  assert.equal(color(after, "D"), color(before, "D"));
+  const all = ["A", "C", "D", "E", "F", "G", "H"], hidden = all.find(n => !color(who(all), n));
+  view.open = new Set([groupsFor({ commits: [] }, [piece("x", hidden, 1)], "author")[0].key]);
+  assert.ok(color(who(all), hidden));
+  view.open = new Set();
 });

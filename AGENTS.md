@@ -125,7 +125,8 @@ use those instead of new numbers.
 
 - **Contrast.** What people look for is large, bold or black, and what is said about it is small
   and gray. Color has a meaning: blue is what is queued or running, or can be pressed. What is
-  done is gray, and what people use is black. Words are red only for what is
+  done is gray, and what people use is black. The river’s lanes have four colors that mean nothing
+  but whose work it is. Words are red only for what is
   broken now. What failed and is over has a red dot and plain words. Text has a contrast of at
   least 4.5:1, and what people can press or type in at least 3:1.
 - **Repetition.** A line is a dot, a title, and below or beside it who and what happened, in

@@ -86,6 +86,8 @@ func TestPageDesign(t *testing.T) {
 		{"by session", "components/whole.html?check&state=busy&by=session", wide},
 		{"by session, dark phone", "components/whole.html?check&state=busy&theme=dark&at=groups&by=session", phone},
 		{"lanes by folder, phone", "components/whole.html?check&state=busy&by=folder", phone},
+		{"100 sessions", "components/whole.html?check&state=manySessions&by=session", wide},
+		{"100 sessions, dark phone", "components/whole.html?check&state=manySessions&by=session&theme=dark", phone},
 		{"lanes by person", "components/whole.html?check&state=batches&by=author", wide},
 		{"pressing", "components/whole.html?check&press&state=busy", wide},
 		{"pressing, phone", "components/whole.html?check&press&state=busy", phone},
