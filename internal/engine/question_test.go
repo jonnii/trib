@@ -92,8 +92,11 @@ func TestAPackageSaysWhatRuns(t *testing.T) {
 	})
 	a.saysItRuns(second)
 	stage := Stage{Name: "production", Deploy: []string{"release"}}
-	if done := *a.promoted().Ended; !b.changedSince(stage, done.Add(-1)) || b.changedSince(stage, done) {
-		t.Error("an environment is worth asking again once something was promoted to it")
+	done := *a.promoted().Ended
+	// The watcher's own copy of the report comes after the push that others see.
+	eventually(t, "the environment is worth asking again", func() bool { return b.changedSince(stage, done.Add(-1)) })
+	if b.changedSince(stage, done) {
+		t.Error("an environment is worth asking again although nothing was promoted to it since")
 	}
 	if got := a.stepped(); got != "package\n" {
 		t.Errorf("the steps did:\n%s", got)

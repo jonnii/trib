@@ -2186,6 +2186,16 @@ no worker can take. Queue and pool series appear only when reported.
 `trib_stage_commits_behind`, `trib_stage_state` and `trib_check_last_duration_seconds`
 show stage progress and the latest run of each check in recent timings.
 
+`trib_answer_seconds` is how long `trib serve` takes to answer, by `answer`: `page` for the
+page itself, and `status`, `events`, `history`, `away`, `releases`, `manifest` (the review of a
+promotion) and `tests` for what it asks for. It has every request that got past the login, also
+those that failed or that somebody gave up on. The way to the browser is mostly not in it, and it
+starts at zero whenever `trib serve` does. This shows the slowest answers:
+
+```promql
+histogram_quantile(0.95, sum by (answer, le) (rate(trib_answer_seconds_bucket[1h])))
+```
+
 ### Tracing landings
 
 `trib-traces-otlp` turns trib's events into [OpenTelemetry](https://opentelemetry.io) traces, so
