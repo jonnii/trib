@@ -195,6 +195,9 @@ func (r Repo) about(args []string) (about string, ok bool) {
 // configuration is, or a report, and which files a commit has. It reports false for
 // anything else, and for objects that are in a pack.
 func (r Repo) read(args []string) (string, bool) {
+	if len(args) == 5 && args[0] == "for-each-ref" && args[1] == "--sort=-committerdate" && args[2] == markerFormat {
+		return r.looseMarkers(args[3:]...)
+	}
 	rev := args[len(args)-1]
 	i := strings.IndexAny(rev, ":^~")
 	if i < 0 {
