@@ -1,1 +1,1 @@
-[{"n":15043,"time":"2026-12-26T01:27:28.202Z","kind":"environment-changed","commit":"7c4a260225726736479dbf09859719bd48bf25f6","stage":"staging"}]
+[{"n":15044,"time":"2026-12-26T01:27:45.51Z","kind":"noted","changes":{"promote/done/production":[{"at":["past",0,"why"],"to":"worker is deploying"}]}}]
