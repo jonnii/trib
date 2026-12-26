@@ -58,10 +58,11 @@ type Trib struct {
 	// earlier runs left, and Watch checks without that once every cleanEvery.
 	clean  bool
 	live   *reporter
-	events *recorder // nil if nobody else would see them
-	page   *pageLink // where Watch hears of promotions besides the repository
-	news   newsFrom  // where commands that wait hear that something happened
-	tapes  *tapes    // what checks print, if there is a page to show it
+	tests  *testRecorder // nil if nobody keeps a book of them
+	events *recorder     // nil if nobody else would see them
+	page   *pageLink     // where Watch hears of promotions besides the repository
+	news   newsFrom      // where commands that wait hear that something happened
+	tapes  *tapes        // what checks print, if there is a page to show it
 	runState
 }
 
@@ -157,6 +158,7 @@ type plannedCheck struct {
 	late     time.Duration   // when it was stopped, if it failed by going on for too long
 	kind     string          // the stage it is for
 	tests    *Tests          // what its test reports say, if it failed
+	took     time.Duration   // how long the run took that failed
 	beside   bool            // whether it runs next to the landing, which goes first
 	turn     <-chan struct{} // if it isn't nil, nobody waits for it until that is closed
 	outside  bool            // whether it is about an environment, which can change by itself
@@ -339,6 +341,7 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 		defer wait()
 	}
 	defer t.startReporting(ctx)()
+	defer t.startTestBook(ctx, branch, remote)()
 	defer t.searches.wg.Wait()
 	schedule := newWatchSchedule(every)
 	later := &followers{by: map[string]*follower{}}

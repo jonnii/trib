@@ -16,6 +16,7 @@ export const everywhere = [
   ["Close History", "#close", () => current() === "River" && $("river").hidden],
   ...opens("Speed", "/dials/wait", "Every landing"),
   ...opens("Workers", "/workers", "Waiting for a worker"),
+  ...opens("Tests", "/tests", "Fail at random"),
   ...opens("Environments", "/environments", "production"),
 ];
 

@@ -47,6 +47,7 @@ func TestPageDesign(t *testing.T) {
 	t.Cleanup(srv.Close)
 	type size struct{ width, height int }
 	wide, phone, full := size{1280, 900}, size{390, 844}, size{1440, 900}
+	const shaky = "test+test+TestWorkAloneIsTriedUntilThereIsAnAnswer"
 	stuck := false // the others would wait just as long, for the same reason
 	for _, look := range []struct {
 		name, path string
@@ -103,6 +104,8 @@ func TestPageDesign(t *testing.T) {
 		{"a few workers, dark phone", "components/whole.html?check&state=fourWorkers&theme=dark&at=landing", phone},
 		{"behind a dial, dark", "components/whole.html?check&state=busy&theme=dark&at=dials/checks", wide},
 		{"releases", "components/whole.html?check&state=busy&at=releases/production", wide},
+		{"tests", "components/whole.html?check&state=busy&at=tests&open=" + shaky, wide},
+		{"tests, dark phone", "components/whole.html?check&state=busy&theme=dark&at=tests&open=" + shaky, phone},
 		{"releases, dark phone", "components/whole.html?check&state=busy&theme=dark&at=releases/production", phone},
 		{"after an absence", "components/whole.html?check&press&state=busy&away", wide},
 		{"after an absence, phone", "components/whole.html?check&press&state=busy&away", phone},

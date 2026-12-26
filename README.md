@@ -246,6 +246,32 @@ handed back: test (TestTotals) failed once merged with main at 5db743e8
   [`optional: [checks.tests]`](#settings-that-an-older-trib-doesnt-know). Workers need the new
   version too.
 
+`trib watch` also remembers each test for 14 days. `trib tests` says which ones need a look, and
+so does Tests on the page:
+
+```
+$ trib tests
+774 tests in 5 checks, last seen 4m10s ago
+in 14 days 7 of 412 runs failed on files that also passed, which took 23m5s
+
+fail at random, those that waste the most first
+  TestCheckout  test  4 of 412 runs, which took 14m20s, last 1h35m0s ago on linux/amd64 for cart/total
+
+got slower
+  TestSearch  test  9.1s lately, 3.2s before
+
+never run
+  TestPrinter  test  skipped: needs a printer
+```
+
+- A test fails at random if it failed and then passed on the same files.
+- A test got slower if its last few passes took at least half as long again as is usual for it, and
+  over a second more. What a busy machine adds to all tests of the check doesn't count.
+- The runs are those that `trib watch` and its workers did, not those of `trib commit`. A pass that
+  landing takes over from a commit isn't one either.
+- This is in the repository, at `refs/trib/tests/<branch>`. It can lag by up to 20 minutes, or by a
+  minute after a test failed.
+
 ### Checks with parameters
 
 A check can take parameters, so that one check serves as a quick look in one place and a
@@ -2110,6 +2136,12 @@ phase percentiles won't give the end-to-end percentile.
 ```promql
 rate(trib_landing_phase_seconds_sum[1d]) / rate(trib_landing_phase_seconds_count[1d])
 ```
+
+For checks that [report their tests](#naming-the-tests-that-failed), compare
+`trib_test_flaky_runs_14d` with `trib_test_runs_14d` to see how often they fail at random.
+`trib_test_flaky_seconds_14d` is the time that this took, and `trib_tests` the number of tests. A
+figure for each test isn't there, because their names would be too many for Prometheus.
+`trib tests -json` has those.
 
 Compare `trib_queue_requests` and `trib_queue_oldest_request_age_seconds` by
 state to see where work is waiting. Age starts at handover. Returned work is

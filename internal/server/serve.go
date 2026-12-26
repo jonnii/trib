@@ -170,7 +170,8 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 			return
 		}
 		var body strings.Builder
-		writeMetrics(&body, reply.Snapshot, &metrics)
+		tests, _ := t.Tests(branch) // without them there is still the rest
+		writeMetrics(&body, reply.Snapshot, &metrics, tests)
 		metrics.mu.Unlock()
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 		io.WriteString(w, body.String())
@@ -255,6 +256,16 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(releases)
+	})
+	mux.HandleFunc("GET /tests.json", func(w http.ResponseWriter, _ *http.Request) {
+		cache.current(ctx, refreshEvery)
+		tests, err := t.Tests(branch)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(tests)
 	})
 	mux.HandleFunc("GET /diff.txt", func(w http.ResponseWriter, r *http.Request) {
 		diff, err := t.Diff(r.Context(), t.Here(branch), r.FormValue("from"), r.FormValue("to"))

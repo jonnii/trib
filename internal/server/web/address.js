@@ -9,7 +9,7 @@ export const below = path => new URL(path, root);
 
 // What `show` in the view is, and its path. trib serve has the paths too, in address.go.
 const places = {
-  main: "history", events: "events", needs: "needs", groups: "groups", away: "away", environments: "environments", workers: "workers", quarantine: "quarantine",
+  main: "history", events: "events", needs: "needs", groups: "groups", away: "away", environments: "environments", workers: "workers", tests: "tests", quarantine: "quarantine",
   drafts: "in-progress", back: "handed-back", review: "to-approve", line: "queued", aside: "set-aside",
   ahead: "checking-ahead", recovery: "finding-the-cause", checking: "landing",
 };

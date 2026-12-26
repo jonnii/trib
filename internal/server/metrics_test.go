@@ -124,7 +124,7 @@ func TestMetricsGauges(t *testing.T) {
 		{Checks: []engine.CheckTime{{Name: "a\"\\\nb", Seconds: 4}}},
 	}}}}
 	var b strings.Builder
-	writeMetrics(&b, s, &landingHistogram{})
+	writeMetrics(&b, s, &landingHistogram{}, engine.TestSummary{})
 	for _, line := range []string{"trib_queue_requests{state=\"waiting\"} 2", "trib_queue_requests{state=\"returned\"} 0", "trib_queue_oldest_request_age_seconds{state=\"waiting\"} 20", "trib_queue_oldest_request_age_seconds{state=\"held\"} 0", "trib_stage_state{stage=\"fast\",state=\"passed\"} 1", "trib_check_last_duration_seconds{stage=\"fast\",check=\"a\\\"\\\\\\nb\"} 2.5", "trib_pool_slots 4", "trib_pool_running_jobs 2", "trib_pool_waiting_jobs 3"} {
 		if !strings.Contains(b.String(), line+"\n") {
 			t.Errorf("missing %q in %s", line, b.String())
@@ -132,5 +132,15 @@ func TestMetricsGauges(t *testing.T) {
 	}
 	if strings.Count(b.String(), "trib_check_last_duration_seconds{") != 1 {
 		t.Error("duplicate check")
+	}
+}
+
+func TestMetricsOfTests(t *testing.T) {
+	var b strings.Builder
+	writeMetrics(&b, &engine.Snapshot{Queue: &engine.Queue{}}, &landingHistogram{}, engine.TestSummary{Checks: []engine.CheckTotals{{Name: "test", Known: 9, Runs: 40, Flaky: 2, Wasted: 61.5}}})
+	for _, line := range []string{`trib_tests{check="test"} 9`, `trib_test_runs_14d{check="test"} 40`, `trib_test_flaky_runs_14d{check="test"} 2`, `trib_test_flaky_seconds_14d{check="test"} 61.5`} {
+		if !strings.Contains(b.String(), line+"\n") {
+			t.Errorf("no %s in\n%s", line, b.String())
+		}
 	}
 }

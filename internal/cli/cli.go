@@ -66,7 +66,7 @@ func (c command) usage() string {
 		return c.help + ref
 	case "promote", "releases", "serve", "tui", "adapter":
 		return c.help + ref + local
-	case "reconcile", "status", "conflicts", "explain", "times", "bottlenecks", "events", "evidence":
+	case "reconcile", "status", "conflicts", "explain", "times", "tests", "bottlenecks", "events", "evidence":
 		return c.help + local
 	}
 	return c.help
@@ -240,6 +240,11 @@ var commands = []command{
 	{"times", `  trib times [-ref main]                 show how long recent checks took, how long work
                                          waited to land and what was broken
 `, inspectCommand},
+	{"tests", `  trib tests [-ref main]                 show which tests fail at random, got slower or
+                                         never run, for checks that say in trib.yaml where
+                                         their test reports are
+      -json                              show it for programs
+`, testsCommand},
 	{"bottlenecks", `  trib bottlenecks [-ref main]           show where the time goes that work takes to land,
                                          and what would make it land sooner, by going
                                          through the last landing runs again

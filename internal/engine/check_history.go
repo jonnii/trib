@@ -80,8 +80,10 @@ func (h *checkHistory) learn(from checkHistory) {
 // earlier tries to commit the same files.
 type failures struct {
 	count  int
-	output string   // the end of what it printed the last time
-	tests  []string // which of its tests failed then, as far as that is known
+	output string        // the end of what it printed the last time
+	tests  []string      // which of its tests failed then, as far as that is known
+	failed []TestResult  // those of all its runs, but not of too many
+	took   time.Duration // all of these runs
 }
 
 // recordFailure counts a failure. An environment can break and recover with the same commit
@@ -93,5 +95,12 @@ func (h *checkHistory) recordFailure(c plannedCheck, output string) {
 	if h.failed == nil {
 		h.failed = map[EvidenceKey]failures{}
 	}
-	h.failed[c.key] = failures{h.failed[c.key].count + 1, tail(output), testNames(c.tests.failed())}
+	f, failed := h.failed[c.key], c.tests.failed()
+	f.count, f.output, f.tests, f.took = f.count+1, tail(output), testNames(failed), f.took+c.took
+	for _, r := range failed {
+		if len(f.failed) < mostNamed && !slices.ContainsFunc(f.failed, r.same) {
+			f.failed = append(slices.Clip(f.failed), r) // copies share the rest
+		}
+	}
+	h.failed[c.key] = f
 }

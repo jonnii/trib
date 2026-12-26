@@ -15,6 +15,7 @@ const (
 	Workers  = Root + "workers/"  // disposable heartbeats
 	Passes   = Root + "passes/"   // history of confidence tags per stage
 	Hotfixes = Root + "hotfixes/" // one report per stage
+	Tests    = Root + "tests/"    // what is known about single tests, per target branch
 	Promote  = Root + "promote/"
 	Asked    = Promote + "asked/" // latest promotion request per stage
 	Done     = Promote + "done/"  // promotion results per stage
@@ -33,7 +34,7 @@ const (
 // from local work. Fetch only known namespaces so pruning spares local refs.
 func FetchRefspecs() []string {
 	return mirrors("", "refs/tags/confidence/", "refs/tags/env/", Passes, Live, Workers,
-		Requests, Announcements, Queue, Events, Promote, Hotfixes)
+		Requests, Announcements, Queue, Events, Promote, Hotfixes, Tests)
 }
 
 // QueueRefspecs includes all branches for ordering, stacks and branch-only requests.
@@ -65,6 +66,9 @@ func RequestPrefix(target string) string { return Requests + url.PathEscape(targ
 
 // RequestBranchPrefix is the branch-only counterpart of RequestPrefix.
 func RequestBranchPrefix(target string) string { return RequestBranches + url.PathEscape(target) + "/" }
+
+// TestsOf escapes slashes, like RequestPrefix.
+func TestsOf(target string) string { return Tests + url.PathEscape(target) }
 
 // PauseBranch says what is paused for a target. It is a branch, as not everybody can push
 // anything else.

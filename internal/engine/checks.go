@@ -325,7 +325,7 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 			}
 			state := CheckStatePassed
 			if !res.Passed {
-				c.tests = res.Tests
+				c.tests, c.took = res.Tests, res.Run
 				state, failed = CheckStateFailed, append(failed, c)
 				twice = twice && res.Twice
 				hurry()
@@ -359,6 +359,7 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 				t.onFailure(c.name, true)
 			}
 			if !res.Passed {
+				t.saw(c, commit, res, failures{})
 				said := failureOf(c.tests, output.String())
 				fmt.Fprintf(&printed, "%s:\n%s\n", c.name, said)
 				t.history.recordFailure(c, said)
@@ -371,13 +372,14 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 			}
 			if res.First != "" {
 				first := c
-				first.tests = res.Before
+				first.tests, first.took = res.Before, res.Run/2 // which is both runs together
 				t.history.recordFailure(first, failureOf(res.Before, res.First))
 			}
 			if distrusted {
 				t.live.trust(c)
 			}
 			before := t.history.failed[c.key]
+			t.saw(c, commit, res, before)
 			if before.count > 0 {
 				t.live.flaked(t.flake(c, commit, before))
 			}
