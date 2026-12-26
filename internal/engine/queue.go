@@ -111,6 +111,7 @@ type Queue struct {
 // QueueReport is what the machine landing work last said about it. Work is known
 // by its request, so handing it over again starts afresh.
 type QueueReport struct {
+	Batch int `json:"batch,omitempty"` // configured ceiling on requests, negative for unlimited
 	// Completed approval gate intervals, keyed by handover and pruned on each scan.
 	GateWait map[RequestID]time.Duration `json:"gateWait,omitempty"`
 	// Retried is how long checks of work in line ran that failed, also by handover.
@@ -274,7 +275,7 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 		}
 	}
 	worker := t.repo.workerStatus(branch, rep.Checking)
-	q := &Queue{Worker: worker, Stopped: rep.Stopped, Requests: requests, Error: rep.Error, Together: maxTogether, unlanded: u}
+	q := &Queue{Worker: worker, Stopped: rep.Stopped, Requests: requests, Error: rep.Error, Together: DefaultBatch, unlanded: u}
 	for i := range requests {
 		if details {
 			requests[i].On, requests[i].OnSource = u.on(requests[i].Branch, rep.Stacks)

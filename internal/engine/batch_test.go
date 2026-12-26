@@ -139,7 +139,7 @@ func TestOneBadPieceOnlyHalvesTheBatch(t *testing.T) {
 	try(&b, line[:18], "1", 18, 9, 4, 2, 1, 1, 9, 7)
 
 	// Each batch has a bad one, so they get smaller.
-	b = batchPolicy{}
+	b = batchPolicy{ceiling: 32}
 	left := try(&b, line, "0", 32, 16, 8, 4, 2, 1)
 	left = try(&b, left, "1", 16, 8, 4, 2, 1)
 	left = try(&b, left, "2", 8, 4, 2, 1)
@@ -181,18 +181,42 @@ func TestBatchesDoNotCutAStack(t *testing.T) {
 	// A long stack doesn't go beyond what may ever land together, and its failure doesn't
 	// raise the limit.
 	var long []Request
-	for i := range 40 {
+	for i := range DefaultBatch + 8 {
 		sha := fmt.Sprint(i)
 		below[sha] = slices.Clone(long)
 		long = append(long, Request{SHA: sha})
 	}
 	b := batchPolicy{limit: 2}
 	work := b.choose("base", long, below)
-	if len(work) != maxTogether {
+	if len(work) != DefaultBatch {
 		t.Errorf("took %d of a long stack", len(work))
 	}
 	b, _ = b.afterFailedLanding(&attempt{work: work, failed: make([]plannedCheck, 1)})
 	if b, _ = b.afterFailedLanding(&attempt{work: work[:1], failed: make([]plannedCheck, 1)}); b.limit != 2 {
 		t.Errorf("limit = %d after a stack failed", b.limit)
+	}
+}
+
+func TestBatchCeilingAndRecovery(t *testing.T) {
+	line := make([]Request, 130)
+	for i := range line {
+		line[i].SHA = fmt.Sprint(i)
+	}
+	for ceiling, want := range map[int]int{0: 64, 1: 1, 7: 7, -1: 130} {
+		b := batchPolicy{ceiling: ceiling}
+		take := func(n int) {
+			t.Helper()
+			if got := len(b.choose("base", line, nil)); got != n {
+				t.Fatalf("ceiling %d took %d, want %d", ceiling, got, n)
+			}
+		}
+		take(want)
+		b, _ = b.afterFailedLanding(&attempt{work: line[:want]})
+		b, _ = b.afterFailedLanding(&attempt{work: line[:1]})
+		take(max(1, want/2))
+		for range 2 {
+			b.accept(line[:1])
+		}
+		take(want)
 	}
 }

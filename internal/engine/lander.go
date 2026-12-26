@@ -15,8 +15,8 @@ import (
 	"github.com/jonnii/trib/internal/protocol"
 )
 
-// maxTogether is the most work that lands on the same checks.
-const maxTogether = 32
+// DefaultBatch is the ordinary ceiling on requests checked together.
+const DefaultBatch = 64
 
 // lander lands work on one branch. It merges everything in line and checks the
 // result once. If that fails, it looks for what to hand back with a quick check that failed,
@@ -123,6 +123,7 @@ func (l *lander) next(ctx context.Context, ref string) (busy bool, err error) {
 		l.report.Probing = nil // an earlier process did that, so the work is tried again
 		l.loaded = true
 	}
+	l.report.Batch = l.batch.ceiling
 	busy, err = l.step(ctx, ref)
 	l.report.Checking, l.report.With, l.report.Run, l.report.Error = nil, nil, nil, ""
 	if ctx.Err() != nil {

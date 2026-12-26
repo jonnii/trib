@@ -30,6 +30,7 @@ func TestCommandValidation(t *testing.T) {
 	for args, want := range map[string]string{
 		"land --resume 1":  "--stack",
 		"watch -lookahead": "-workers",
+		"watch -batch -1":  "-batch",
 		"watch -parallel":  "-groups",
 		"watch -ahead":     "-workers",
 		"watch -drain -1s": "-drain",

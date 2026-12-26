@@ -634,8 +634,10 @@ it. That is only possible if checks declare their files, and only happens if the
 being checked will still need no other check on top of what went ahead. So nothing lands
 on a pass that no longer holds, and nobody has to start over.
 
-Work that is queued at the same time lands together, up to 32 branches on one run of
-the checks. Each still gets a merge of its own. If the checks fail, trib tries half of
+Work that is queued at the same time lands together, up to 64 branches on one run of
+the checks. Each still gets a merge of its own. Set the ceiling with
+`trib watch -land -batch 32`, or use `-batch 0` for no ceiling. The watcher can
+still try smaller batches after failures. If the checks fail, trib tries half of
 them, and so on until it has found the one to hand back. If the check that failed declares
 its files, only work that changes some of those can be to blame, or work that changes
 trib.yaml. The rest lands first, and doesn't wait for the search.
