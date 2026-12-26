@@ -1,1 +1,1 @@
-[{"n":16516,"time":"2026-12-26T10:40:02.035Z","kind":"noted","changes":{"live/soak":[{"at":["updated"],"to":"2026-12-26T10:40:02.034090259Z"}]}}]
+[{"n":16517,"time":"2026-12-26T10:40:32.554Z","kind":"check-passed","branch":"refactor/dashboard-navigation","commit":"f2c65e9bfad8aedbd1073940a2d30ed2f581ead9","title":"Centralize dashboard navigation and browser history updates","stage":"fast","check":"test-4","seconds":147.758011629,"among":2,"run":"0a1dffe37a2c"}]
