@@ -2,11 +2,11 @@
 // history.json, which is only asked for while somebody looks.
 import { below } from "./address.js";
 import { dialsOf, took } from "./dials.js";
-import { dayStart, hours, kinds, landings, runs, saved, ticks } from "./history.js";
-import { flakes, outages, timings } from "./parts.js";
+import { dayStart, hours, kinds, landings, laterName, laterRuns, runs, saved, ticks } from "./history.js";
+import { flakes, outages } from "./parts.js";
 import { rangeOf } from "./parts/dials.js";
 import { causes } from "./parts/causes.js";
-import { dot, line } from "./parts/line.js";
+import { chevron, dot, line } from "./parts/line.js";
 import { columns, key, measure, scatter, small, strip } from "./parts/chart.js";
 import { clock, el, list, plural } from "./words.js";
 
@@ -15,9 +15,10 @@ let known = null, head = "", asking = "", problem = "";
 // dialOf returns which dial a view is about, or "".
 export const dialOf = show => show.startsWith("dial ") ? show.slice(5) : "";
 
-// follow gets the past if somebody looks at a dial, and again once something else landed.
+// follow gets the past if somebody looks at a dial, and again once something else landed or was checked.
 export async function follow(dial, data, changed) {
-  const now = data.commits[0]?.sha ?? "";
+  // The checks after landing end without anything else landing.
+  const now = [data.commits[0]?.sha, ...data.stages.slice(1).map(s => s.timings?.[0]?.time)].join(" ");
   if (!dial || head === now || asking) return;
   asking = now;
   try {
@@ -93,10 +94,21 @@ function trends(all) {
   return said.length ? said.join(" ") : all.some(c => c.trend) ? "None got slower or faster." : "";
 }
 
-function everyRun(past) {
+function beforeLanding(past) {
   const all = runs(past.landings, past.checks);
-  if (!all.length) return part("Every run of each check", "Landing ran no checks in the last three days.");
-  return part("Every run of each check", `${trends(all)} These are the times when landing ran them, oldest first. The number is the usual time of the last ten, and each has its own scale.`.trim(),
+  if (!all.length) return part("Before landing", "Landing ran no checks in the last three days.");
+  return everyRun("Before landing", `Work waits for these. ${trends(all)}${trends(all) && " "}Each dot is a time that landing ran it, oldest first. The number is the usual time of the last ten, and each has its own scale.`, all);
+}
+
+function afterLanding(past) {
+  if (!past.later.length) return null;
+  const all = laterRuns(past.later), not = past.later.filter(c => !c.runs.length).map(laterName);
+  return everyRun("After landing", ["A version goes through these once its work has landed, so landing never waits for them and the dial leaves them out.", trends(all), not.length ? `${list(not)} didn’t run lately.` : ""].filter(Boolean).join(" "), all);
+}
+
+function everyRun(title, text, all) {
+  if (!all.length) return part(title, text);
+  return part(title, text,
     el("ul", "measures", ...all.map(c => {
       const x = i => (i + .5) / c.runs.length, y = s => .9 * s / c.slowest;
       return measure(c.name, took(c.usual), `slowest ${took(c.slowest)}`, small({ says: `${c.name} ran ${plural(c.runs.length, "time")}, the last in ${took(c.last)}`,
@@ -129,14 +141,30 @@ function guidance(d) {
   return d.none || !d.normal ? null : el("p", "none", "Nothing to do: this is as it should be.");
 }
 
+// onTheWay has what a version goes through before people can promote it. How long that takes is
+// with all the other checks.
+function onTheWay(stages) {
+  if (!stages.length) return null;
+  const says = { checking: "checking now", failed: "failed", stuck: "can’t get an answer" };
+  const more = el("button", "fold", "How long each check takes");
+  more.type = "button";
+  more.dataset.show = more.dataset.key = "dial checks";
+  return part("What a new version waits for", "", el("ul", "", ...stages.map(s => {
+    const b = line("button", { sign: dot({ checking: "checking", failed: "trouble", stuck: "trouble" }[s.state] ?? "landed"), title: s.name, by: [says[s.state] ?? "", !s.tagged ? "nothing passed yet" : s.behind ? `the newest that passed is ${plural(s.behind)} behind` : "passed on the newest commit"].filter(Boolean).join(" · "), end: chevron(), loud: true });
+    b.type = "button";
+    b.dataset.show = b.dataset.key = `stage ${s.name}`;
+    return el("li", "", b);
+  })), more);
+}
+
 // view draws all that is behind a dial.
 export function view(data, dial, now = Date.now()) {
   const d = dialsOf(data).find(o => o.key === dial), past = known, later = data.stages.slice(1);
   if (!d) return [el("p", "none", "trib doesn’t measure this here.")];
   const top = part(d.name, `Now: ${d.value}. ${rangeOf(d)}`), about = part("What this measures", d.about);
   const waits = past ? null : el("p", "none", problem || "Loading");
-  const all = { landing: () => [past && eachHour(past, now), ...outages(data.stages.slice(0, 1))], wait: () => past ? [everyLanding(past, now), whereItGoes(past)] : [], checks: () => past ? [everyRun(past), whatEvidenceSaved(past)] : [],
-    first: () => [past && whatFailed(past), ...data.stages.map(flakes)], ready: () => [...outages(later), ...timings(later.slice(0, later.findLastIndex(s => s.environment)), 5)] };
+  const all = { landing: () => [past && eachHour(past, now), ...outages(data.stages.slice(0, 1))], wait: () => past ? [everyLanding(past, now), whereItGoes(past)] : [], checks: () => past ? [beforeLanding(past), afterLanding(past), whatEvidenceSaved(past)] : [],
+    first: () => [past && whatFailed(past), ...data.stages.map(flakes)], ready: () => [onTheWay(later.slice(0, later.findLastIndex(s => s.environment))), ...outages(later)] };
   return [top, guidance(d), dial === "ready" ? null : waits, ...all[dial](), about].filter(Boolean);
 }
 

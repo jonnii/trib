@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-const { hours, landings, median, runs, saved, ticks } = await import("./web/history.js");
+const { hours, landings, laterRuns, median, runs, saved, ticks } = await import("./web/history.js");
 const at = (hour, minute = 0) => new Date(2026, 11, 25, hour, minute).toISOString();
 const landing = (time, seconds, more) => ({ time, seconds, title: "Work", ...more });
 
@@ -69,4 +69,10 @@ test("if most checks get slower, it is the workers", () => {
 test("a few runs don’t make a trend", () => {
   assert.equal(runs(ranBefore({ test: late }).slice(-19), ["test"])[0].trend, null);
   assert.equal(runs(ranBefore({ test: late }), ["test"])[0].trend.shared, null);
+});
+
+test("checks after landing are shown the same way, and say which stage they are of", () => {
+  const some = (n, seconds) => Array.from({ length: n }, (_, i) => ({ time: at(1, i), seconds: seconds(i) }));
+  const all = laterRuns([{ stage: "soak", name: "soak", runs: some(30, i => i < 20 ? 80 : 120) }, { stage: "staging", name: "opens", runs: some(3, () => 2) }, { stage: "production", name: "opens", runs: some(1, () => 1) }, { stage: "qa", name: "qa-page", runs: some(1, () => .5) }, { stage: "last", name: "never", runs: [] }]);
+  assert.deepEqual(all.map(c => [c.name, c.usual, c.trend?.way]), [["soak", 120, "slower"], ["opens in staging", 2, undefined], ["opens in production", 1, undefined], ["qa-page", .5, undefined]]);
 });

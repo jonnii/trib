@@ -77,7 +77,15 @@ function shared(own, { name, some }, all) {
 // that of the last ten, and a run is odd if it took far longer. The trend says whether it gets
 // slower or faster.
 export function runs(all, checks) {
-  const each = checks.map(name => ({ name, some: all.filter(l => l.ran?.[name]).map(l => ({ seconds: l.ran[name], time: l.time })) }));
+  return timesOf(checks.map(name => ({ name, some: all.filter(l => l.ran?.[name]).map(l => ({ seconds: l.ran[name], time: l.time })) })));
+}
+
+// laterRuns does the same for the checks after landing. Stages can share a check, so a name says
+// which stage it is of, unless it has that in it already.
+export const laterRuns = later => timesOf(later.map(c => ({ name: laterName(c), some: c.runs })));
+export const laterName = c => c.name.includes(c.stage) ? c.name : `${c.name} in ${c.stage}`;
+
+function timesOf(each) {
   return each.map(({ name, some: ever }) => {
     const some = ever.slice(-shown), usual = usualOf(some), trend = moved(some);
     if (trend && trend.way !== "steady") trend.shared = shared(trend, { name, some }, each);

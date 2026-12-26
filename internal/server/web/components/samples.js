@@ -53,7 +53,10 @@ export function landedBefore() {
     landings.push({ commit: String(i).padStart(40, "0"), title: titles[i % titles.length], time: minutes(ago), seconds: checks + again + line, run: `run${i}`, phases: { approval: 0, queue: line, again, checks },
       ran: i % 4 === 3 ? undefined : Object.fromEntries(Object.entries(ran).slice(i % 5 === 2 ? 2 : 0).map(([name, s]) => [name, s * (.8 + wave / 20) * (i === 12 ? 2.6 : 1) * (name === "test" && i < 14 ? 1.6 : 1)])) });
   }
-  return { landings: landings.reverse(), checks, failed: [
+  // Soak gets faster, and production hasn’t been checked lately.
+  const passed = (n, seconds) => Array.from({ length: n }, (_, i) => ({ commit: String(i).padStart(40, "0"), time: minutes((n - i) * 24), seconds: seconds(i) }));
+  const later = [{ stage: "soak", name: "soak", runs: passed(40, i => (i < 30 ? 134 : 81) + (i * 7) % 11 + (i === 17 ? 240 : 0)) }, { stage: "staging", name: "opens", runs: passed(28, i => 1.4 + (i * 7) % 11 / 10) }, { stage: "production", name: "opens", runs: [] }];
+  return { landings: landings.reverse(), checks, later, failed: [
     { run: "r3", time: minutes(14), title: "Cache the price list", among: 3, checks: ["test"] }, { run: "r2", time: minutes(70), title: "Say which card was declined", among: 1, checks: ["vet", "test"] }] };
 }
 

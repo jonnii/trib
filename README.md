@@ -1643,6 +1643,8 @@ somebody does something. A phone has short names for the dials:
   own, and one to spare.
 - **Check duration:** the longest check of a run that landed, as the median of the last hour. Normal is
   up to one and a half times the usual, and at least a minute more than that.
+  Behind it are the times of every check, those before landing and those after. The dial only goes by
+  the ones before.
 - **Runs that landed:** of the last 10 runs in the last hour. Normal is 7 or more.
 - **Newest version:** how long work has landed since a commit last passed all that comes before the
   last environment. Normal is up to 30 minutes.
