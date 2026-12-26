@@ -71,8 +71,11 @@ type Result struct {
 	Setup  time.Duration // preparing the files
 	Tests  *Tests        `json:",omitempty"` // what its test reports say, if it has any
 	// Before is what they said when it failed, if it then ran again from nothing.
-	Before *Tests        `json:",omitempty"`
-	Run    time.Duration // the command itself
+	Before *Tests `json:",omitempty"`
+	// Muted has the IDs of tests that failed, if it only passed because those are muted. The
+	// machine that ran the job never says so.
+	Muted []string      `json:"-"`
+	Run   time.Duration // the command itself
 }
 
 // Backend runs jobs somewhere. Run blocks until the job ends, writes the
@@ -202,7 +205,7 @@ func (l *Local) Run(ctx context.Context, job Job, out io.Writer) (res Result, er
 		return res, err
 	}
 	var first bytes.Buffer
-	if err := l.runOnce(ctx, job, &first, &res); err != nil || res.Passed || res.Twice {
+	if err := l.runOnce(ctx, job, &first, &res); err != nil || res.Passed || res.Twice || job.tolerates(res) {
 		first.WriteTo(out)
 		return res, err
 	}
@@ -223,6 +226,12 @@ func (l *Local) Run(ctx context.Context, job Job, out io.Writer) (res Result, er
 	}
 	res.Twice = !res.Passed
 	return res, nil
+}
+
+// tolerates says that only muted tests failed, so that running it again tells nothing new.
+func (j Job) tolerates(res Result) bool {
+	_, only := onlyMuted(string(j.Check), res, j.Muted)
+	return only
 }
 
 // runOnce runs a job where it left off, if it may, and otherwise from nothing.
@@ -255,7 +264,7 @@ func (l *Local) runKept(ctx context.Context, job Job, k *kept, out io.Writer, re
 		}
 		return err
 	}
-	if res.Passed || k.fresh || job.Once || res.Late > 0 {
+	if res.Passed || k.fresh || job.Once || res.Late > 0 || job.tolerates(*res) {
 		reusable = res.Late == 0 // trying again takes long, so whoever waits decides about that
 		_, err := out.Write(output.Bytes())
 		return err

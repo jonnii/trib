@@ -15,18 +15,21 @@ const thisPlatform = Platform(runtime.GOOS + "/" + runtime.GOARCH)
 type pass struct {
 	commit string
 	on     Platform // empty if the evidence doesn't say
+	muted  []string // the tests that failed, but were muted
 }
 
 // passes has those that evidence tells of by its key, newest first. There is one for each
-// platform.
+// platform, unless some only count as long as a test is muted.
 type passes map[EvidenceKey][]pass
 
 // add takes in what a commit says, unless a newer one said the same.
 func (p passes) add(e evidence, commit string) bool {
-	if slices.ContainsFunc(p[e.key], func(old pass) bool { return old.on == e.on }) {
+	if slices.ContainsFunc(p[e.key], func(old pass) bool {
+		return old.on == e.on && (len(old.muted) == 0 || slices.Equal(old.muted, e.muted))
+	}) {
 		return false
 	}
-	p[e.key] = append(p[e.key], pass{commit, e.on})
+	p[e.key] = append(p[e.key], pass{commit, e.on, e.muted})
 	return true
 }
 
@@ -47,6 +50,9 @@ func (p passes) elsewhere(again evidence) bool {
 func (t *Trib) proof(c plannedCheck, found passes) string {
 	places := platformsOf(t.backend, c.kind)
 	for _, p := range found[c.key] {
+		if !t.muted(c.name, p.muted) {
+			continue
+		}
 		if c.Anywhere || p.on == "" || len(places) == 0 || slices.Contains(places, p.on) {
 			return p.commit
 		}

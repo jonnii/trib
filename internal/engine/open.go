@@ -60,7 +60,7 @@ func Open(dir string, out io.Writer, opts Options) (*Trib, error) {
 // with its own cache, reporting and verification state.
 func (t *Trib) watchTask(backend Backend) *Trib {
 	task := newTrib(t.repo, backend, t.out)
-	task.events, task.page, task.nextRunID, task.tests = t.events, t.page, t.nextRunID, t.tests
+	task.events, task.page, task.nextRunID, task.tests, task.mutes = t.events, t.page, t.nextRunID, t.tests, t.mutes
 	return task
 }
 
@@ -68,7 +68,7 @@ func (t *Trib) watchTask(backend Backend) *Trib {
 // The reporter knows which evidence is in doubt.
 func (t *Trib) independentChecks(backend Backend) *Trib {
 	side := newTrib(t.repo, backend, t.out)
-	side.live, side.limits = t.live, t.limits
+	side.live, side.limits, side.mutes = t.live, t.limits, t.mutes
 	return side
 }
 
@@ -84,5 +84,5 @@ func (t *Trib) parallelChecks(backend Backend) *Trib {
 // snapshotReader can inspect a private ref view without running checks or
 // publishing reports.
 func (t *Trib) snapshotReader() *Trib {
-	return &Trib{repo: t.repo, inputs: t.inputs, usual: t.usual, live: t.live, local: t.local}
+	return &Trib{repo: t.repo, inputs: t.inputs, usual: t.usual, mutes: t.mutes, live: t.live, local: t.local}
 }

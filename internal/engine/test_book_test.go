@@ -46,7 +46,7 @@ func TestOnlyWhatPassesOnTheSameFilesIsFlaky(t *testing.T) {
 	b.add(ran(bookStart.Add(2*time.Minute), "2", "-a"))
 	b.add(ran(bookStart.Add(3*time.Minute), "3", "a", "b", "~d"))
 
-	s := b.summary(bookStart.Add(time.Hour))
+	s := b.summary(bookStart.Add(time.Hour), nil)
 	if got := newsNames(s.Random); !slices.Equal(got, []string{"b"}) {
 		t.Fatalf("flaky are %q", got)
 	}
@@ -59,7 +59,7 @@ func TestOnlyWhatPassesOnTheSameFilesIsFlaky(t *testing.T) {
 	if len(s.Skipped) != 1 || s.Skipped[0].Name != "d" || s.Skipped[0].Why != "no browser" {
 		t.Errorf("skipped: %+v", s.Skipped)
 	}
-	if s := b.summary(bookStart.Add(bookTime + time.Hour)); len(s.Random) != 0 || s.Known != 0 || s.Runs != 0 {
+	if s := b.summary(bookStart.Add(bookTime+time.Hour), nil); len(s.Random) != 0 || s.Known != 0 || s.Runs != 0 {
 		t.Errorf("two weeks later: %+v", s)
 	}
 }
@@ -88,7 +88,7 @@ func TestATestIsOnlySlowerIfTheOthersAreNot(t *testing.T) {
 			}
 			b.add(run)
 		}
-		if got := newsNames(b.summary(bookStart.Add(50 * time.Hour)).Slower); !slices.Equal(got, c.want) {
+		if got := newsNames(b.summary(bookStart.Add(50*time.Hour), nil).Slower); !slices.Equal(got, c.want) {
 			t.Errorf("a at %v and the rest at %v: slower are %q, want %q", c.a, c.b, got, c.want)
 		}
 	}
@@ -98,11 +98,11 @@ func TestATestThatIsGoneIsForgotten(t *testing.T) {
 	var b TestBook
 	b.add(ran(bookStart, "1", "a", "b"))
 	b.add(ran(bookStart.Add(time.Hour), "2", "-a")) // a panic can end it early
-	if s := b.summary(bookStart.Add(time.Hour)); s.Known != 2 {
+	if s := b.summary(bookStart.Add(time.Hour), nil); s.Known != 2 {
 		t.Errorf("a run that failed took away a test: %+v", s)
 	}
 	b.add(ran(bookStart.Add(2*time.Hour), "3", "a"))
-	if s := b.summary(bookStart.Add(2 * time.Hour)); s.Known != 1 {
+	if s := b.summary(bookStart.Add(2*time.Hour), nil); s.Known != 1 {
 		t.Errorf("knows %d tests", s.Known)
 	}
 }

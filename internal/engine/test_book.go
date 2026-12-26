@@ -82,6 +82,8 @@ type TestFailure struct {
 	Branch string      `json:"branch,omitempty"` // that work's
 	Title  string      `json:"title,omitempty"`
 	Said   string      `json:"said,omitempty"` // only of the newest one
+	// Let says that the check passed all the same, because the test was muted.
+	Let bool `json:"let,omitempty"`
 	// Flaky says that it then passed on the same files, and Wasted how long the runs took
 	// that failed because of it.
 	Flaky  bool    `json:"flaky,omitempty"`
@@ -108,9 +110,10 @@ type testRun struct {
 	// doubted are tests that had failed on the same files, in runs that took wasted.
 	doubted []TestResult
 	wasted  time.Duration
+	muted   []string // the IDs of those that failed without failing the check
 }
 
-func (run testRun) urgent() bool { return !run.passed || len(run.doubted) > 0 }
+func (run testRun) urgent() bool { return !run.passed || len(run.doubted)+len(run.muted) > 0 }
 
 const dayFormat = "2006-01-02"
 
@@ -214,7 +217,7 @@ func (t *TestRecord) took(r TestResult, run testRun, failed bool) {
 		for i := range t.Failures {
 			t.Failures[i].Said = ""
 		}
-		f := TestFailure{Time: run.at, Key: run.key, On: string(run.on), Commit: run.about.Commit, Branch: run.about.Branch, Title: run.title, Said: r.Said}
+		f := TestFailure{Time: run.at, Key: run.key, On: string(run.on), Commit: run.about.Commit, Branch: run.about.Branch, Title: run.title, Said: r.Said, Let: len(run.muted) > 0}
 		t.Failures = append([]TestFailure{f}, t.Failures...)
 		t.Failures = t.Failures[:min(len(t.Failures), mostFailures)]
 	}
@@ -413,21 +416,21 @@ func (t *Trib) saw(c plannedCheck, commit string, res Result, before failures) {
 	}
 	// What failed before it ran again from nothing was a run too.
 	if res.Before != nil && res.Passed {
-		t.tests.saw(t.testRun(c, commit, res.on, res.Before, false))
+		t.tests.saw(t.testRun(c, commit, res.on, res.Before, false, nil))
 	}
 	if res.Tests == nil {
 		return
 	}
-	run := t.testRun(c, commit, res.on, res.Tests, res.Passed)
+	run := t.testRun(c, commit, res.on, res.Tests, res.Passed, res.Muted)
 	if res.Passed {
 		run.doubted, run.wasted = before.failed, before.took
 	}
 	t.tests.saw(run)
 }
 
-func (t *Trib) testRun(c plannedCheck, commit string, on Platform, tests *Tests, passed bool) testRun {
-	run := testRun{check: c.name, key: c.key, at: time.Now(), on: on, tests: tests, passed: passed}
-	if !passed {
+func (t *Trib) testRun(c plannedCheck, commit string, on Platform, tests *Tests, passed bool, muted []string) testRun {
+	run := testRun{check: c.name, key: c.key, at: time.Now(), on: on, tests: tests, passed: passed, muted: muted}
+	if run.urgent() {
 		run.about = t.flake(c, commit, failures{})
 		run.title = t.repo.titleOf(run.about.Commit)
 	}
@@ -445,7 +448,9 @@ type TestSummary struct {
 	Updated *time.Time `json:"updated,omitempty"` // nil if no check says how its tests went
 	TestTotals
 	Checks []CheckTotals `json:"checks"`
-	// Random has the tests that did that, by what it cost.
+	// Muted has the tests whose failures don't count now, and Random those that failed at random
+	// and aren't muted, by what it cost.
+	Muted   []TestNews `json:"muted"`
 	Random  []TestNews `json:"random"`
 	Slower  []TestNews `json:"slower"`
 	Skipped []TestNews `json:"skipped"` // that never ran
@@ -467,6 +472,7 @@ func (t *TestTotals) add(o TestTotals) {
 type CheckTotals struct {
 	Name string `json:"name"`
 	TestTotals
+	Muted int `json:"muted,omitempty"`
 }
 
 // TestNews is a test that there is something to say about.
@@ -482,7 +488,9 @@ type TestNews struct {
 	Lately  float64      `json:"lately,omitempty"`
 	Usually float64      `json:"usually,omitempty"`
 	Why     string       `json:"why,omitempty"`
-	Last    *TestFailure `json:"last,omitempty"` // the last time that it was flaky
+	Last    *TestFailure `json:"last,omitempty"` // the last time that it was flaky, or muted
+	Mute    *Mute        `json:"mute,omitempty"`
+	Let     int          `json:"let,omitempty"` // how many failures didn't count since it was muted
 	Past    []TestRun    `json:"past,omitempty"`
 }
 
@@ -497,14 +505,19 @@ const (
 )
 
 // summary says what stands out.
-func (b *TestBook) summary(now time.Time) TestSummary {
+func (b *TestBook) summary(now time.Time, muted []Mute) TestSummary {
 	b.forget(now)
-	s := TestSummary{Checks: []CheckTotals{}, Random: []TestNews{}, Slower: []TestNews{}, Skipped: []TestNews{}}
+	s := TestSummary{Checks: []CheckTotals{}, Muted: []TestNews{}, Random: []TestNews{}, Slower: []TestNews{}, Skipped: []TestNews{}}
 	if !b.Updated.IsZero() {
 		s.Updated = &b.Updated
 	}
 	for _, c := range b.Checks {
 		totals := CheckTotals{Name: c.Name}
+		for _, m := range muted {
+			if m.Check == c.Name {
+				totals.Muted++
+			}
+		}
 		for _, d := range c.Days {
 			totals.add(TestTotals{0, d.Runs, d.Flaky, d.Wasted})
 		}
@@ -524,7 +537,15 @@ func (b *TestBook) summary(now time.Time) TestSummary {
 			}
 			totals.Known++
 			n := t.news(c)
-			if n.Flaky > 0 {
+			if i := slices.IndexFunc(muted, func(m Mute) bool { return m.covers(c.Name, t.Group, t.Name) }); i >= 0 && (n.Failed > 0 || muted[i].Name == t.Name) {
+				n.Mute = &muted[i]
+				for _, f := range t.Failures {
+					if f.Let && !f.Time.Before(n.Mute.Time) {
+						n.Let++
+					}
+				}
+				s.Muted = append(s.Muted, n)
+			} else if n.Flaky > 0 {
 				s.Random = append(s.Random, n)
 			}
 			if usual := t.Usually * busy; t.Passes >= slowerAfter && t.Lately > usual*testSlowerBy && t.Lately-usual > testSlowerFor {
@@ -543,6 +564,12 @@ func (b *TestBook) summary(now time.Time) TestSummary {
 	slices.SortFunc(s.Slower, func(a, b TestNews) int {
 		return cmp.Or(cmp.Compare(b.Lately-b.Usually, a.Lately-a.Usually), byName(a, b))
 	})
+	for i, m := range muted {
+		if !slices.ContainsFunc(s.Muted, func(n TestNews) bool { return n.Mute == &muted[i] }) {
+			s.Muted = append(s.Muted, TestNews{Check: m.Check, Group: m.Group, Name: m.Name, Mute: &muted[i]}) // it is gone
+		}
+	}
+	slices.SortFunc(s.Muted, func(a, b TestNews) int { return cmp.Or(a.Mute.Until.Compare(b.Mute.Until), byName(a, b)) })
 	slices.SortFunc(s.Skipped, byName)
 	s.Slower = s.Slower[:min(len(s.Slower), mostSlower)]
 	return s
@@ -556,10 +583,13 @@ func (t TestRecord) news(c CheckTests) TestNews {
 		}
 	}
 	for i, f := range t.Failures {
-		if !f.Flaky {
+		if !f.Flaky && !f.Let {
 			continue
 		}
-		if n.Flaky++; n.Last == nil {
+		if f.Flaky {
+			n.Flaky++
+		}
+		if n.Last == nil {
 			n.Last = &t.Failures[i]
 			n.Last.Said = cmp.Or(f.Said, t.Failures[0].Said)
 		}
@@ -572,7 +602,8 @@ func (t TestRecord) news(c CheckTests) TestNews {
 func (t *Reader) Tests(branch string) (TestSummary, error) {
 	var book TestBook
 	err := t.repo.readReport(protocol.TestsOf(branch), &book)
-	return book.summary(time.Now()), err
+	t.mutes.of(branch)
+	return book.summary(time.Now(), t.mutes.now(t.repo)), err
 }
 
 // FreshTests is Tests after a sync.

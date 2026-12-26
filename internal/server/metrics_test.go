@@ -138,7 +138,7 @@ func TestMetricsGauges(t *testing.T) {
 func TestMetricsOfTests(t *testing.T) {
 	var b strings.Builder
 	writeMetrics(&b, &engine.Snapshot{Queue: &engine.Queue{}}, &landingHistogram{}, engine.TestSummary{Checks: []engine.CheckTotals{{Name: "test", Known: 9, Runs: 40, Flaky: 2, Wasted: 61.5}}})
-	for _, line := range []string{`trib_tests{check="test"} 9`, `trib_test_runs_14d{check="test"} 40`, `trib_test_flaky_runs_14d{check="test"} 2`, `trib_test_flaky_seconds_14d{check="test"} 61.5`} {
+	for _, line := range []string{`trib_tests{check="test"} 9`, `trib_test_runs_14d{check="test"} 40`, `trib_test_flaky_runs_14d{check="test"} 2`, `trib_test_flaky_seconds_14d{check="test"} 61.5`, `trib_tests_muted{check="test"} 0`} {
 		if !strings.Contains(b.String(), line+"\n") {
 			t.Errorf("no %s in\n%s", line, b.String())
 		}

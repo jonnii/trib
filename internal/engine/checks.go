@@ -148,6 +148,7 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 		mu.Lock()
 		last, seen := t.history.passed[c.key]
 		mu.Unlock()
+		seen = seen && t.muted(c.name, last.muted)
 		// Unless it turned out that this check can pass when it shouldn't.
 		distrusted := t.doubts(c)
 		if seen && !distrusted {
@@ -210,7 +211,7 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 				}
 				defer lock.Close()
 				history, err := t.repo.remembered()
-				if last, ok := history.passed[c.key]; err == nil && ok {
+				if last, ok := history.passed[c.key]; err == nil && ok && t.muted(c.name, last.muted) {
 					mu.Lock()
 					trailers[i] = history.trailer(c)
 					fmt.Fprintf(t.out, "  skip  %-12s passed in another local check, in %s\n", c.name, round(last.took))
@@ -278,6 +279,9 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 			} else if queued != nil {
 				close(queued)
 			}
+			if err == nil {
+				t.forgive(c, &res)
+			}
 			verdict := ""
 			if err == nil && !res.Passed && t.base != "" {
 				mu.Lock()
@@ -331,7 +335,7 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 				hurry()
 			}
 			note(i, func(s *CheckStatus) {
-				s.State, s.Seconds, s.Tests = state, res.Run.Seconds(), testNames(c.tests.failed())
+				s.State, s.Seconds, s.Tests, s.Muted = state, res.Run.Seconds(), testNames(c.tests.failed()), mutedList(res.Muted)
 			})
 			if res.Tests != nil && res.Tests.Trouble != "" {
 				fmt.Fprintf(t.out, "        %s: %s\n", c.name, res.Tests.Trouble)
@@ -389,7 +393,7 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 				}
 				t.stale[c.name] = true
 			}
-			t.history.recordPass(c.key, res.Run, res.on)
+			t.history.recordPass(c.key, pastPass{res.Run, res.on, res.Muted})
 			t.history.sawWork(c.name, time.Now())
 			trailers[i] = t.history.trailer(c)
 			if t.persist {

@@ -16,6 +16,7 @@ type Reader struct {
 	local   bool
 	inputs  *inputCache
 	usual   *usualCache
+	mutes   *mutes
 	reading struct {
 		mu  sync.Mutex
 		log *eventLog
@@ -33,12 +34,13 @@ func OpenReader(dir string, local bool) (*Reader, error) {
 }
 
 func newReader(repo Repo, local bool) Reader {
-	return Reader{repo: repo, local: local, inputs: &inputCache{}, usual: &usualCache{}}
+	return Reader{repo: repo, local: local, inputs: &inputCache{}, usual: &usualCache{}, mutes: &mutes{}}
 }
 
 // sync fetches the branch and tags if they are shared, and returns the ref to
 // verify.
 func (t *Reader) sync(ctx context.Context, branch string) (ref string, shared bool, err error) {
+	t.mutes.of(branch)
 	if t.local {
 		return t.repo.localRevision(branch), false, nil
 	}

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -942,10 +943,10 @@ func TestReportsThatStopOrGoOutOfDate(t *testing.T) {
 }
 
 func TestParseTrailers(t *testing.T) {
-	message := "title\n\nTrib-Evidence: test passed key=aa run=1s failed=2 on=linux/arm64 new=field\n\nmiddle\n" +
+	message := "title\n\nTrib-Evidence: test passed key=aa run=1s failed=2 on=linux/arm64 muted=a:b,:c new=field\n\nmiddle\n" +
 		"Trib-Evidence: lint failed key=bb\nTrib-Evidence: junk\nTrib-Evidence: vet passed key=cc\n"
-	want := []evidence{{"test", "aa", time.Second, 2, "linux/arm64"}, {"vet", "cc", 0, 0, ""}}
-	if got := parseTrailers(message); !slices.Equal(got, want) {
+	want := []evidence{{"test", "aa", time.Second, 2, "linux/arm64", []string{"a:b", ":c"}}, {check: "vet", key: "cc"}}
+	if got := parseTrailers(message); !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }

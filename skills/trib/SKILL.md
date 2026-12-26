@@ -134,7 +134,9 @@ If the break isn't yours, or trib is already putting it right, leave it and say 
 ## Making checks and landing faster
 
 If a test failed that your change doesn't touch, see whether `trib tests` knows it to fail at
-random, and say so when you report. Mend it apart from your work if you can.
+random, and say so when you report. Mend it apart from your work if you can. If you can't and it
+keeps holding work back, `trib tests mute NAME -why "the reason"` has its failures not count for
+7 days. Say in your report that you did. Never mute a test that your change may have broken.
 
 If someone asks why landing is slow, or what to speed up, start with `trib bottlenecks`, not
 with the check that takes longest. It says where the time goes, and what each change would gain
