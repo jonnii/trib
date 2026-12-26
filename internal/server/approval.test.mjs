@@ -95,10 +95,16 @@ test("work that failed says so instead of when it lands", () => {
 test("a check that is often flaky asks for a person until a day after the last time", () => {
   const ago = hours => new Date(Date.now() - hours * 3600e3).toISOString();
   const flaky = (check, ...hours) => hours.map(h => ({ check, time: ago(h) }));
-  const names = flaky => unsteady({ stages: [{ name: "fast", flaky }] }).map(n => n.title);
-  assert.deepEqual(names([...flaky("test", 1, 20, 100), ...flaky("vet", 1, 2), ...flaky("lint", 1, 2, 3, 4)]), ["lint is flaky", "test is flaky"]);
-  assert.deepEqual(names(flaky("test", 30, 31, 32)), []);
-  assert.deepEqual(names(flaky("test", 1, 2, 200)), []);
+  const rows = flaky => unsteady({ stages: [{ name: "fast", flaky }] });
+  const checks = [...flaky("test", 1, 20, 100, 200), ...flaky("vet", 1, 2), ...flaky("lint", 1, 2, 3, 4)];
+  const [row, ...rest] = rows(checks);
+  assert.equal(rest.length, 0);
+  assert.equal(row.title, "2 flaky checks");
+  assert.equal(row.note, "Passed on retry this week · lint 4×, test 3×");
+  assert.equal(row.to, "dial first");
+  assert.match(rows([...checks, ...flaky("page", 1, 2, 3), ...flaky("build", 1, 2, 3)])[0].note, /page 3×, \+1 more$/);
+  assert.deepEqual(rows(flaky("test", 30, 31, 32)), []);
+  assert.deepEqual(rows(flaky("test", 1, 2, 200)), []);
   const wanted = needs({ stages: [{ name: "fast", flaky: flaky("test", 1, 2, 3) }], queue: {} }, piecesOf({ stages: [], queue: { branches: [{ name: "a", pull: { state: "review", number: 1 } }] } }));
   assert.deepEqual(wanted.map(n => n.title), [undefined, "test is flaky"]);
 });
