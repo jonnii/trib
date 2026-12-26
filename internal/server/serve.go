@@ -150,16 +150,27 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 		panic(err)
 	}
 	index = bytes.Replace(index, []byte(versionMark), []byte(`data-version="`+version+`"`), 1)
+	kept, err := readFiles(files)
+	if err != nil {
+		panic(err)
+	}
+	index = withFiles(index, kept, version)
 	live := newLive()
 	cache := pageCache{trib: t, branch: branch}
 	var decided desk
 	var tested muteDesk
-	status := func(maxAge time.Duration) ([]byte, error) {
-		reply := cache.current(ctx, maxAge)
+	say := func(reply pageStatus) ([]byte, error) {
 		reply.Page, reply.Hosted = version, hosted
 		reply.Promotes, reply.Asked = decided.open(), decided.waiting(reply.Snapshot)
 		reply.Mutes, reply.Muting = tested.open(), tested.waiting(t, branch)
 		return json.Marshal(reply)
+	}
+	status := func(maxAge time.Duration) ([]byte, error) {
+		reply := cache.current(ctx, maxAge)
+		if live.watched() {
+			cache.prepare(ctx)
+		}
+		return say(reply)
 	}
 	mux := http.NewServeMux()
 	var metrics landingHistogram
@@ -181,7 +192,7 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 	mux.Handle("GET /live", live.handler(ctx, status, cache.events))
 	mux.Handle("GET "+engine.ChangesPath, live.changes(ctx, branch, status, cache.events))
 	mux.HandleFunc("GET /events.json", func(w http.ResponseWriter, r *http.Request) {
-		cache.current(ctx, refreshEvery)
+		cache.soon(ctx)
 		before, _ := strconv.ParseInt(r.FormValue("before"), 10, 64)
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(pageOfEvents(cache.events(), before, wanted{
@@ -204,7 +215,7 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 			http.Error(w, "from and to have to be times", http.StatusBadRequest)
 			return
 		}
-		snapshot := cache.current(ctx, refreshEvery).Snapshot
+		snapshot := cache.soon(ctx).Snapshot
 		away, err := t.Away(branch, snapshot, from, to)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -213,7 +224,7 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(away)
 	})
-	mux.HandleFunc("GET "+engine.WatchPath, live.watcher)
+	mux.Handle("GET "+engine.WatchPath, live.watcher(ctx, status, cache.events))
 	mux.HandleFunc("POST "+engine.NewsPath, func(w http.ResponseWriter, _ *http.Request) {
 		live.poke()
 		w.WriteHeader(http.StatusNoContent)
@@ -222,12 +233,13 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 	mux.HandleFunc("GET "+engine.OutputPath, printed.follow(ctx))
 	mux.Handle("POST "+engine.OutputPath, http.NewCrossOriginProtection().Handler(http.HandlerFunc(printed.take)))
 	mux.Handle("GET /", http.FileServerFS(files))
+	mux.HandleFunc("GET /"+versioned+"{version}/{file...}", serveVersioned(kept, version))
 	addViews(mux, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write(signedInAs(bytes.ReplaceAll(index, []byte(`="./`), []byte(`="`+toRoot(r.URL.EscapedPath()))), visitorOf(r)))
 	})
 	mux.HandleFunc("GET /status.json", func(w http.ResponseWriter, _ *http.Request) {
-		data, err := status(refreshEvery)
+		data, err := say(cache.soon(ctx))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -250,7 +262,7 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 			http.Error(w, "most has to say how many", http.StatusBadRequest)
 			return
 		}
-		cache.current(ctx, refreshEvery)
+		cache.soon(ctx)
 		releases, err := t.Releases(t.Here(branch), r.FormValue("stage"), most)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -260,7 +272,7 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 		json.NewEncoder(w).Encode(releases)
 	})
 	mux.HandleFunc("GET /tests.json", func(w http.ResponseWriter, _ *http.Request) {
-		cache.current(ctx, refreshEvery)
+		cache.soon(ctx)
 		tests, err := t.Tests(branch)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -346,6 +358,7 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 	if who != nil {
 		who.add(open, password)
 	}
+	page := compressed(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, pattern := open.Handler(r); pattern != "" && password != "" {
 			httpx.PageHeaders(w.Header(), "'none'")
@@ -357,7 +370,7 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 			reads := token != "" && r.Method == "GET" && httpx.SameSecret(r.Header.Get("Authorization"), "Bearer "+token)
 			if who != nil && !reads {
 				httpx.PageHeaders(w.Header(), "'none'")
-				who.let(w, r, password, mux)
+				who.let(w, r, password, page)
 				return
 			}
 			if _, given, _ := r.BasicAuth(); !reads && !httpx.SameSecret(given, password) {
@@ -375,7 +388,7 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 			open.ServeHTTP(w, r)
 			return
 		}
-		mux.ServeHTTP(w, r)
+		page.ServeHTTP(w, r)
 	})
 }
 

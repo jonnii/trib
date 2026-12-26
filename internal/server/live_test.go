@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -122,4 +123,50 @@ func TestPageOfEventsHasWhatIsWanted(t *testing.T) {
 			t.Errorf("%s: got %v, want %v", name, got, c.got)
 		}
 	}
+}
+
+// The page keeps up with trib watch while nobody looks, only less often, and whoever comes then
+// doesn't wait.
+func TestPageKeepsUpWhileNobodyLooks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLive()
+		ctx, stop := context.WithCancel(t.Context())
+		defer stop()
+		var looks atomic.Int64
+		look := func(time.Duration) ([]byte, error) { looks.Add(1); return []byte(`{}`), nil }
+		none := func() []engine.Event { return nil }
+		w := streamRecorder{httptest.NewRecorder(), make(chan string, 16)}
+		go l.watcher(ctx, look, none).ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodGet, engine.WatchPath, nil))
+		synctest.Wait()
+		time.Sleep(quietEvery)
+		before := looks.Load()
+		for range 10 { // news every second
+			l.poke()
+			time.Sleep(time.Second)
+		}
+		if n := looks.Load() - before; n < 2 || n > 3 {
+			t.Errorf("looked %d times in 10 seconds of news", n)
+		}
+
+		l.poke()
+		synctest.Wait()
+		before = looks.Load()
+		viewer := streamRecorder{httptest.NewRecorder(), make(chan string, 16)}
+		go l.handler(ctx, look, none).ServeHTTP(viewer, httptest.NewRequestWithContext(ctx, http.MethodGet, "/live", nil))
+		synctest.Wait()
+		<-viewer.parts // how soon to connect again
+		select {
+		case got := <-viewer.parts:
+			if got != "event: status\ndata: {}\n\n" {
+				t.Errorf("got %q", got)
+			}
+		default:
+			t.Error("had to wait for the status")
+		}
+		if looks.Load() == before {
+			t.Error("the news waits although somebody looks")
+		}
+		stop()
+		synctest.Wait()
+	})
 }

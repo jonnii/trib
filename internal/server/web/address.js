@@ -3,8 +3,8 @@
 // work is grouped, whose stands out, and what is open.
 
 // root is where the page is. The path of the address is below it, so nothing can be asked for
-// relative to that.
-export const root = new URL("./", import.meta.url);
+// relative to that. trib serve puts the version in front of the page's files, see files.go.
+export const root = new URL(import.meta.url.replace(/(\/v\/[0-9a-f]+)?\/[^/]*$/, "/"));
 export const below = path => new URL(path, root);
 
 // What `show` in the view is, and its path. trib serve has the paths too, in address.go.

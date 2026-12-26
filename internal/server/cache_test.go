@@ -50,3 +50,36 @@ func TestPageCache(t *testing.T) {
 		t.Fatalf("history after landing: %s, %v", after, err)
 	}
 }
+
+// Nobody waits for the remote as long as the page knows how things were a moment ago.
+func TestPageAnswersBeforeTheRemoteDoes(t *testing.T) {
+	tr, git := pageRepo(t)
+	git("commit", "-m", "initial")
+	cache := pageCache{trib: tr, branch: "main"}
+	ctx := t.Context()
+	first := cache.soon(ctx)
+	if first.Problem != "" || first.Snapshot == nil {
+		t.Fatalf("initial status: %+v", first)
+	}
+	git("commit", "--allow-empty", "-m", "next")
+	cache.last = time.Now().Add(-refreshEvery)
+	cache.reading.Lock() // somebody waits for the remote
+	if got := cache.soon(ctx); got.Snapshot != first.Snapshot {
+		t.Errorf("got %+v", got)
+	}
+	cache.reading.Unlock()
+	if got := cache.soon(ctx); got.Snapshot != first.Snapshot {
+		t.Errorf("got %+v", got)
+	}
+	cache.reading.Lock()   // when the look for news is over
+	cache.reading.Unlock() //nolint:staticcheck // it only waits
+	if got, _ := cache.known(); got.Snapshot == nil || got.Commits[0].Title != "next" {
+		t.Errorf("didn't look for news: %+v", got)
+	}
+
+	git("commit", "--allow-empty", "-m", "much later")
+	cache.last = time.Now().Add(-answerWithin)
+	if got := cache.soon(ctx); got.Commits[0].Title != "much later" {
+		t.Errorf("showed %q, which is from some time ago", got.Commits[0].Title)
+	}
+}
