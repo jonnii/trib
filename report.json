@@ -1,1 +1,1 @@
-[{"n":15219,"time":"2026-12-26T01:38:31.671Z","kind":"work-handed-over","branch":"perf/soak-budget","commit":"457dee6b5d8e16f8c7232e3ee11ce256f75a5a15","title":"Run two simulations at a time in a 75-second soak","by":"jonnii","id":"d32bef873eb61b5e5ba40a7951257f04611d82ac"}]
+[{"n":15220,"time":"2026-12-26T01:38:32.695Z","kind":"noted","changes":{"queue/main":[{"at":["joined"],"to":[{"base":"e7d24fb26d18796cb892ae91c75491a1d71da68a","blockedBy":"perf/soak-fetch","request":"d32bef873eb61b5e5ba40a7951257f04611d82ac","time":"0001-01-01T00:00:00Z"}]}]}}]
