@@ -1,1 +1,1 @@
-[{"n":16449,"time":"2026-12-26T10:36:23.616Z","kind":"check-passed","branch":"refactor/landing-events","commit":"d658453740e05e24f82de2544946dd76e6c2d700","title":"Use shared event interpretation for landing reports and analytics","stage":"fast","check":"test","seconds":92.258574891,"among":1,"run":"0ef5d633c150"}]
+[{"n":16450,"time":"2026-12-26T10:36:37.427Z","kind":"work-started","branch":"refactor/reconcile-reader","commit":"975d4fe977311f1aad11146e0cb7127010fe6877","title":"Use the repository reader for queue reconciliation","by":"jonnii"}]
