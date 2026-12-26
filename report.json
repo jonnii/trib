@@ -1,1 +1,1 @@
-[{"n":16828,"time":"2026-12-26T12:06:06.76Z","kind":"stage-passed","commit":"6e294aa6713c0cb5f02b1f7fe764f1d9fd152e21","stage":"staging"}]
+[{"n":16829,"time":"2026-12-26T12:06:18.99Z","kind":"check-passed","branch":"claude/project-thread-lp595p","commit":"dc61840864cfc8d41fcfb545d53bb3cb81ea28d4","title":"Add git hooks that block pushes to main and note missing evidence","stage":"fast","check":"test","seconds":121.689394338,"among":1,"run":"da72949ed2e2"}]
