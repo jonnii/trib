@@ -33,9 +33,10 @@ func (q Request) id() RequestID {
 
 type marker struct {
 	id, head, title string
-	branch          string // the work it hands over
-	name            string // what the request is called, mostly the same
-	ref             string // where the remote has it
+	notice          *announcement // consumed atomically when handing over this branch
+	branch          string        // the work it hands over
+	name            string        // what the request is called, mostly the same
+	ref             string        // where the remote has it
 	when            time.Time
 	by              Makers
 	stack           *adapter.StackPlan // what it says about a stack, if it lands a whole one
@@ -173,9 +174,13 @@ func (t *Trib) submit(ctx context.Context, state *submissionState, s submission,
 	if err != nil {
 		return head, err
 	}
+	notice, err := t.repo.notice(branch)
+	if err != nil {
+		return head, err
+	}
 	// The walk excludes everything reachable from the base. An empty
 	// range means the tip already landed, even through a merge.
-	if len(work) == 0 {
+	if len(work) == 0 && (notice == nil || notice.head != head || notice.dropped) {
 		return head, nil
 	}
 	i := slices.IndexFunc(work, func(c workCommit) bool { return !c.says() })
@@ -206,6 +211,8 @@ func (t *Trib) submit(ctx context.Context, state *submissionState, s submission,
 	if title == "" {
 		if last, _ := announced(work, branch); m.head == head {
 			title = m.title
+		} else if notice != nil && notice.title != "" {
+			title = notice.title
 		} else if last != nil {
 			title = last.title
 		} else {
@@ -224,7 +231,7 @@ func (t *Trib) submit(ctx context.Context, state *submissionState, s submission,
 	if name != branch {
 		trailers = append(trailers, branchTrailer+": "+branch+"\n")
 	}
-	request := marker{name: name, head: head, title: title, branch: branch}
+	request := marker{name: name, head: head, title: title, branch: branch, notice: notice}
 	if err := t.publishRequest(ctx, target, request, trailers...); err != nil {
 		return "", err
 	}
@@ -239,7 +246,12 @@ func (t *Trib) publishRequest(ctx context.Context, target string, m marker, trai
 	title := strings.Join(strings.Fields(m.title), " ")
 	// A retry in the same second must not inherit the previous verdict.
 	message := fmt.Sprintf("%s\n\nSubmitted: %d\n%s", title, time.Now().UnixNano(), strings.Join(trailers, ""))
-	id, err := t.repo.emptyCommit(ctx, m.head, t.by.message(message))
+	by := t.by
+	if m.notice != nil {
+		by = m.notice.by
+		by.add(t.by)
+	}
+	id, err := t.repo.emptyCommit(ctx, m.head, by.message(message))
 	if err != nil {
 		return err
 	}
@@ -266,6 +278,9 @@ func (t *Trib) publishRequest(ctx context.Context, target string, m marker, trai
 			tx = append(tx, git.RefUpdate{Mode: git.FastForward, Ref: git.Branch(m.branch), New: m.head})
 		}
 		tx = append(tx, git.RefUpdate{Ref: place.remote, Old: old, New: id})
+		if a := m.notice; a != nil {
+			tx = append(tx, git.RefUpdate{Ref: git.Ref(a.ref), Old: a.id})
+		}
 		err = t.repo.commands().Push(ctx, remoteName, tx)
 		if err == nil || ctx.Err() != nil || strings.Contains(err.Error(), "stale info") {
 			return err

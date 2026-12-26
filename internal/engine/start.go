@@ -7,12 +7,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jonnii/trib/internal/git"
 	"github.com/jonnii/trib/internal/protocol"
 )
 
 // Work is announced, and given up, by putting an empty commit with one of these
-// trailers on its branch. Both name the branch so another branch made from it
-// does not take over the announcement.
+// trailers beside its branch. Older clients put it on the branch itself.
+// Both name the branch so stacked work never inherits the announcement.
 const (
 	startTrailer = "Trib-Start"
 	dropTrailer  = "Trib-Drop"
@@ -144,83 +145,132 @@ func (t *Trib) Start(ctx context.Context, target, title string) error {
 				"use another branch for what comes next, on top of this one if it needs this work", branch)
 		}
 	}
-	if last, _ := announced(work, branch); last != nil && last.title == title && work[0].drops == "" {
-		shown, when, err := t.repo.shown(branch)
+	old, err := t.repo.notice(branch)
+	if err != nil {
+		return err
+	}
+	_, began := announced(work, branch)
+	if old != nil && !old.dropped {
+		shown, err := t.repo.ref(protocol.Branches + branch)
 		if err != nil {
 			return err
 		}
-		if shown == head && branchState(when) == "active" {
-			fmt.Fprintf(t.out, "%s is already announced as %q\n", branch, title)
-			return nil
+		if shown != "" {
+			began = old.began
+			if old.title == title && old.head == head && shown == head && branchState(old.when) == "active" {
+				fmt.Fprintf(t.out, "%s is already announced as %q\n", branch, title)
+				return nil
+			}
 		}
 	}
-	if err := t.tell(ctx, branch, head, title, startTrailer); err != nil {
+	next := announcement{head: head, title: title, began: began}
+	if err := t.tell(ctx, branch, next, old, nil); err != nil {
 		return err
 	}
 	fmt.Fprintf(t.out, "announced %q on %s\ncommit and push there as you go; it clears by itself once it lands, and trib drop clears it if it won't\n", title, branch)
 	return nil
 }
 
-// Drop stops showing the work on a branch. It leaves its commits alone, and pushing
-// anything on top brings it back.
+// Drop withdraws every outstanding request on this branch in the same push
+// that hides it. A later commit must not bring a withdrawn request back.
 func (t *Trib) Drop(ctx context.Context, target string) error {
 	branch, head, ref, err := t.ownBranch(ctx, target)
 	if err != nil {
 		return err
 	}
-	shown, _, err := t.repo.shown(branch)
+	shown, err := t.repo.ref(protocol.Branches + branch)
 	if err != nil {
 		return err
 	}
-	if shown != "" {
-		if landed, err := t.repo.contains(ref, shown); err != nil {
-			return err
-		} else if landed {
-			shown = ""
-		}
+	old, err := t.repo.notice(branch)
+	if err != nil {
+		return err
 	}
 	work, err := t.repo.work(ref, head)
 	if err != nil {
 		return err
 	}
-	if shown == "" || len(work) == 0 || shown == head && work[0].drops != "" {
+	visible := old != nil && !old.dropped && old.head == shown
+	if !visible && shown != "" && len(work) > 0 {
+		landed, err := t.repo.contains(ref, shown)
+		if err != nil {
+			return err
+		}
+		dropped := work[0].drops == branch || old != nil && old.dropped && old.head == head
+		visible = !landed && (shown != head || !dropped)
+	}
+	if !visible {
 		fmt.Fprintf(t.out, "nothing to drop, %s isn't shown as work in progress\n", branch)
 		return nil
 	}
-	if err := t.tell(ctx, branch, head, "Drop the work on "+branch, dropTrailer); err != nil {
+	title := "Drop the work on " + branch
+	last, began := announced(work, branch)
+	if old != nil && old.title != "" {
+		title, began = old.title, old.began
+	} else if last != nil {
+		title = last.title
+	}
+	targets := []string{target}
+	if stage := t.repo.hotfixFor(ctx, branch); stage != "" && target != hotfixBranch(stage) {
+		targets = append(targets, hotfixBranch(stage))
+	}
+	var withdraw git.Transaction
+	for _, into := range targets {
+		requests, err := t.repo.markers(into)
+		if err != nil {
+			return err
+		}
+		for _, m := range requests {
+			if m.branch == branch && (m.name == branch || m.name == earlierName(branch, m.head)) {
+				withdraw = append(withdraw, git.RefUpdate{Ref: git.Ref(m.ref), Old: m.id})
+			}
+		}
+	}
+	next := announcement{head: head, title: title, began: began, dropped: true}
+	if err := t.tell(ctx, branch, next, old, withdraw); err != nil {
 		return err
 	}
 	fmt.Fprintf(t.out, "dropped %s; its commits are still there, and pushing another one brings it back\n", branch)
 	return nil
 }
 
-// shown returns the newest commit that the remote has on a branch, and when that was
-// made. It is empty if the remote doesn't have the branch.
-func (r Repo) shown(branch string) (commit string, when time.Time, err error) {
-	out, err := r.git("for-each-ref", "--format=%(objectname) %(committerdate:iso-strict)", protocol.Branches+branch)
-	if err != nil || out == "" {
-		return "", time.Time{}, err
-	}
-	commit, date, _ := strings.Cut(out, " ")
-	when, err = time.Parse(time.RFC3339, date)
-	return commit, when, err
+func (r Repo) notice(branch string) (*announcement, error) {
+	all, err := r.announcements(branch)
+	return all[branch], err
 }
 
-// tell puts an empty commit about a branch on top of it, here and on the remote.
-func (t *Trib) tell(ctx context.Context, branch, head, title, trailer string) error {
-	message := fmt.Sprintf("%s\n\n%s: %s\n", title, trailer, branch)
+// Publish the branch and its notice together, without moving local HEAD.
+// Keep using the same namespace on replacement to avoid duplicate notices.
+func (t *Trib) tell(ctx context.Context, branch string, next announcement, old *announcement, withdraw git.Transaction) error {
+	trailer := startTrailer
+	if next.dropped {
+		trailer = dropTrailer
+	}
+	message := fmt.Sprintf("%s\n\n%s: %s\n", next.title, trailer, branch)
+	if !next.began.IsZero() {
+		message += beganTrailer + ": " + next.began.Format(time.RFC3339) + "\n"
+	}
 	if stage := t.repo.hotfixFor(ctx, branch); stage != "" {
 		message += hotfixForTrailer + ": " + stage + "\n"
 	}
-	commit, err := t.repo.commands().Input(ctx, t.by.message(message),
-		"-c", "commit.gpgSign=false", "commit-tree", head+"^{tree}", "-p", head)
+	id, err := t.repo.emptyCommit(ctx, next.head, t.by.message(message))
 	if err != nil {
 		return err
 	}
-	if _, err := t.repo.commands().Remote(ctx, "push", "--quiet", "--no-verify", remoteName, commit+":refs/heads/"+branch); err != nil {
+	tx := git.Transaction{{Mode: git.FastForward, Ref: git.Branch(branch), New: next.head}}
+	tx = append(tx, withdraw...)
+	push := func(ref, prior string) error {
+		return t.repo.commands().Push(ctx, remoteName, append(tx, git.RefUpdate{Ref: git.Ref(ref), Old: prior, New: id}))
+	}
+	if old != nil {
+		return push(old.ref, old.id)
+	}
+	err = push(protocol.Announcements+branch, "")
+	if err == nil || ctx.Err() != nil || strings.Contains(err.Error(), "stale info") {
 		return err
 	}
-	// It has the same files, so the checkout and staged files still fit.
-	_, err = t.repo.git("update-ref", "-m", "trib", "refs/heads/"+branch, commit, head)
-	return err
+	if fallback := push("refs/heads/"+protocol.AnnouncementBranches+branch, ""); fallback != nil {
+		return errors.Join(err, fallback)
+	}
+	return nil
 }
