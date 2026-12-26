@@ -1,1 +1,1 @@
-[{"n":17323,"time":"2026-12-26T13:28:06.934Z","kind":"run-ended","branch":"claude/project-thread-nnz2o8","commit":"4b689569da884961ccb407e5fd85c4c597d86dd0","title":"Speed up the page and its APIs","by":"Claude","among":1,"state":"passed","run":"90f5a7e0bf71","base":"05e8acd6e048eb336515fb906e42b2943b58eebb"}]
+[{"n":17324,"time":"2026-12-26T13:28:07.896Z","kind":"noted","changes":{"queue/main":[{"at":["checking"],"gone":true},{"at":["run"],"gone":true}]}}]
