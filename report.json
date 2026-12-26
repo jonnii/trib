@@ -1,1 +1,1 @@
-[{"n":16258,"time":"2026-12-26T10:25:13.096Z","kind":"noted","changes":{"live/soak":[{"at":["state"],"to":"passed"},{"at":["updated"],"to":"2026-12-26T10:25:13.095396967Z"}]}}]
+[{"n":16259,"time":"2026-12-26T10:25:19.395Z","kind":"stage-passed","commit":"a282745ff85e5f7b83bea76a4b0ab7cf19db772c","stage":"soak"}]
