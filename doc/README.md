@@ -13,8 +13,9 @@ Build the static site in `_site/` with the same strict validation used for publi
 uv run --locked mkdocs build --strict
 ```
 
-Edit the [homepage](src/index.md), [product tour](src/why.md) and
-[quickstart](src/quickstart.md) in `src/`.
+Edit the [homepage](src/index.md), [product tour](src/why.md),
+[quickstart](src/quickstart.md) and the [release](src/releasing.md)
+[pages](src/release-script.md) in `src/`.
 The build reads [README.md](../README.md) and [ADAPTERS.md](../ADAPTERS.md)
 and runs `go run ./apps/trib help` from the repository root. If you change a
 section boundary or a cross-page link, update `pages.py` too. Keep the navigation

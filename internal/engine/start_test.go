@@ -245,6 +245,22 @@ func TestAnnouncementsWhereOnlyBranchesCanBePushed(t *testing.T) {
 	}
 }
 
+// Cloud sessions can push branches and not delete them.
+func TestHandingOverWhereAnnouncementsCannotBeDeleted(t *testing.T) {
+	a, b := twoMachines(t)
+	a.refuse(`refs/trib/announcements/*|refs/trib/requests/*) exit 1;; esac
+case "$1 $3" in refs/heads/` + protocol.AnnouncementBranches + `*" 0000"*`)
+	a.git("switch", "-qc", "work")
+	a.start("Announced")
+	a.add("file")
+	a.handOver()
+	b.mustTick()
+	if got := b.queued().Landed; len(got) != 1 || got[0].Title != "Announced" {
+		t.Fatalf("landed %+v", got)
+	}
+	b.wantBranches()
+}
+
 func TestRejectedAnnouncementLeavesBranchAlone(t *testing.T) {
 	a, _ := twoMachines(t)
 	a.work("work", "file", "")
