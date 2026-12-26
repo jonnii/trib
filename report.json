@@ -1,1 +1,1 @@
-[{"n":15406,"time":"2026-12-26T01:50:07.411Z","kind":"work-handed-over","branch":"ui/failure-isolation","commit":"c4a47a955387b2eedd9d1be4cd1e366d15b7a15e","title":"Show failure isolation and checking ahead separately on the queue","by":"jonnii","id":"5f8847bced7231a1d7ae34c6f2cec59367302c87"}]
+[{"n":15407,"time":"2026-12-26T01:50:08.377Z","kind":"noted","changes":{"queue/main":[{"at":["joined"],"to":[{"base":"4fab2d53cbda22b97008d83e0b1018478572fc7b","blockedBy":"refactor/one-ahead","request":"5f8847bced7231a1d7ae34c6f2cec59367302c87","time":"0001-01-01T00:00:00Z"}]}]}}]
