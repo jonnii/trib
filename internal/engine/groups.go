@@ -23,7 +23,7 @@ type groups struct {
 	running     []*group
 	ready       []string            // tips that passed in a group, or can't be to blame for one that failed
 	from        map[string]string   // the run that failed and has each tip tried again
-	split       [][]string          // parts of groups that failed, to be tried next
+	split       []splitPart         // parts of groups that failed, to be tried next
 	alone       []string            // tips that failed by themselves while nothing says that the checks work
 	fresh       bool                // what is landing wasn't in a group before
 	broken      string              // the newest commit, if checks fail that aren't known to pass there
@@ -36,6 +36,13 @@ type groups struct {
 	landedSizes []int               // successful ordinary batches, oldest first
 	recovering  bool                // handling an earlier failure
 	recent      []bool              // which of the last batches passed
+}
+
+// A split only investigates the checks that failed. The assembled landing
+// must still satisfy every check, even when all parts passed.
+type splitPart struct {
+	tips   []string
+	checks []string
 }
 
 // group is some work whose checks run, on the branch as it was then.
@@ -103,9 +110,9 @@ func (g *groups) choose(head string, waiting []Request) (work []Request, err err
 	gone := func(sha string) bool { return !contains(waiting, sha) }
 	g.ready, g.alone = slices.DeleteFunc(g.ready, gone), slices.DeleteFunc(g.alone, gone)
 	for i := range g.split {
-		g.split[i] = slices.DeleteFunc(g.split[i], gone)
+		g.split[i].tips = slices.DeleteFunc(g.split[i].tips, gone)
 	}
-	g.split = slices.DeleteFunc(g.split, func(part []string) bool { return len(part) == 0 })
+	g.split = slices.DeleteFunc(g.split, func(part splitPart) bool { return len(part.tips) == 0 })
 	if head == g.broken {
 		g.drop()
 		return g.report.apart(g.batch.choose(head, waiting, g.below)), nil
@@ -136,7 +143,7 @@ func (g *groups) choose(head string, waiting []Request) (work []Request, err err
 		busy = append(busy, q.SHA)
 	}
 	for _, part := range g.split {
-		busy = append(busy, part...)
+		busy = append(busy, part.tips...)
 	}
 	rest := slices.DeleteFunc(slices.Clone(waiting), func(q Request) bool { return slices.Contains(busy, q.SHA) })
 	room := g.most
@@ -152,13 +159,13 @@ func (g *groups) choose(head string, waiting []Request) (work []Request, err err
 		part := g.split[0]
 		g.split = g.split[1:]
 		m := merging{lander: g.lander, head: head}
-		for _, q := range only(part) {
+		for _, q := range only(part.tips) {
 			if err := m.add(q); err != nil {
 				return nil, err
 			}
 		}
 		if len(m.work) > 0 {
-			if err := g.start(m); err != nil {
+			if err := g.beginOn(nil, m, nil, g.newRun(g.source(m.work), head), part.checks); err != nil {
 				return nil, err
 			}
 			room--
@@ -531,11 +538,11 @@ func (g *groups) start(m merging) error {
 // begin does that in a run. If why is set, it is one piece of work that failed for that, and
 // the same checks run without it, to see whether they still work at all.
 func (g *groups) begin(m merging, why *failure, run Run) error {
-	return g.beginOn(nil, m, why, run)
+	return g.beginOn(nil, m, why, run, nil)
 }
 
 // beginOn is that for a group which may be ahead of its turn.
-func (g *groups) beginOn(on *aheadOf, m merging, why *failure, run Run) error {
+func (g *groups) beginOn(on *aheadOf, m merging, why *failure, run Run, focus []string) error {
 	r := &group{tip: m.tip, ahead: on, attempt: &attempt{run: run, head: m.head, work: m.work, tree: m.tree()}, trees: m.trees, why: why, began: time.Now(), done: make(chan struct{})}
 	t := g.parallelChecks(g.backend)
 	r.trib = t
@@ -568,6 +575,13 @@ func (g *groups) beginOn(on *aheadOf, m merging, why *failure, run Run) error {
 		p, err := g.planCommit(commit, config, stage)
 		if err != nil {
 			return err
+		}
+		if len(focus) > 0 && !g.parallel {
+			// If the stage changed, fall back to testing its full requirements.
+			subset := slices.DeleteFunc(slices.Clone(p.checks), func(c plannedCheck) bool { return !slices.Contains(focus, c.name) })
+			if len(subset) == len(focus) {
+				p.checks = subset
+			}
 		}
 		r.checks = p.checks
 		if g.on != r.head && on == nil {
@@ -619,13 +633,28 @@ func (g *groups) beginOn(on *aheadOf, m merging, why *failure, run Run) error {
 			runChecks.grace = failGrace // what is to blame can be found without the slow ones
 		}
 	}
+	// The queue can change while these checks run. Use the original
+	// dependency graph and trees when narrowing a failed run.
+	searcher := &lander{Trib: t, below: map[string][]Request{}}
+	for _, q := range m.work {
+		searcher.below[q.SHA] = slices.Clone(g.below[q.SHA])
+	}
 	go func() {
 		defer g.done.ring()
 		defer close(r.done)
 		defer cancel()
 		_, r.err = runChecks.execute(ctx, commit, r.checks, note)
 		if f, failed := errors.AsType[*failure](r.err); failed && why == nil {
-			found, err := t.search(ctx, commit, len(r.work), r.places(), f.checks, r.checks)
+			a := attempt{work: m.work, failed: f.checks}
+			if len(m.work) > 1 && pinpoints(quickest(f.checks), r.checks) {
+				var err error
+				a.suspects, err = searcher.suspects(m.head, &a, m.trees)
+				if err != nil {
+					r.err = err
+					return
+				}
+			}
+			found, err := t.search(ctx, commit, len(m.work), a.places(), f.checks, r.checks)
 			if err != nil {
 				r.err = err
 			}
@@ -649,7 +678,7 @@ func (g *groups) setAside(r *group) {
 		return
 	}
 	for _, q := range r.work {
-		g.split = append(g.split, []string{q.SHA})
+		g.split = append(g.split, splitPart{tips: []string{q.SHA}})
 	}
 }
 
@@ -703,7 +732,9 @@ func (g *groups) take(r *group) error {
 		g.setAside(r) // it may not be the work at all
 		return nil
 	case r.err == nil:
-		g.record(true)
+		if g.parallel || r.run.From == "" {
+			g.record(true)
+		}
 		for _, q := range r.work {
 			g.ready = append(g.ready, q.SHA)
 		}
@@ -720,7 +751,9 @@ func (g *groups) take(r *group) error {
 	}
 	r.failed, r.output = f.checks, tail(f.output)
 	g.recovering = true
-	g.record(false)
+	if g.parallel || r.run.From == "" {
+		g.record(false)
+	}
 	if len(r.work) > 1 {
 		r.attempt.why = explain(g.branch, r.head, f.checks, nil)
 		// One search at a time goes on in the landing. For another one, what is to blame is
@@ -751,7 +784,7 @@ func (g *groups) take(r *group) error {
 		// Nobody should have to look into a fluke, so see whether that happens again.
 		if slices.ContainsFunc(f.checks, func(c plannedCheck) bool { return r.trib.history.failed[c.key].count < 2 }) {
 			fmt.Fprintf(g.out, "%s failed, making sure\n", short(r.work[0].SHA))
-			g.split = append(g.split, []string{r.work[0].SHA})
+			g.split = append(g.split, splitPart{tips: []string{r.work[0].SHA}, checks: names(f.checks)})
 			g.end(r, RunPostponed, strings.Join(names(f.checks), ", ")+" failed, and is tried again to make sure")
 			return nil
 		}
@@ -776,7 +809,7 @@ func (g *groups) divide(run string, work, suspects []Request, checks []string) {
 		for _, q := range suspects[i*len(suspects)/parts : (i+1)*len(suspects)/parts] {
 			part = append(part, q.SHA)
 		}
-		g.split = append(g.split, part)
+		g.split = append(g.split, splitPart{tips: part, checks: checks})
 	}
 }
 

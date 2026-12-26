@@ -153,5 +153,5 @@ func (g *groups) goAhead(head string, work []Request, related [][]Request) error
 		on.tips = append(on.tips, q.SHA)
 	}
 	run := g.newRun(g.source(m.work), head)
-	return g.beginOn(on, m, nil, run)
+	return g.beginOn(on, m, nil, run, nil)
 }
