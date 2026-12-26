@@ -1,1 +1,1 @@
-[{"n":16578,"time":"2026-12-26T11:38:43.879Z","kind":"noted","changes":{"promote/done/production":[{"at":["past",0,"why"],"to":"page is building"}]}}]
+[{"n":16579,"time":"2026-12-26T11:38:56.4Z","kind":"branches-deleted","commits":["930da2ba521e63bf5ad96e151d0bbfe336cd6c09","d3f05fd84c5b2d0e114d87c3628564122718f116","d658453740e05e24f82de2544946dd76e6c2d700","3451d12dc031655384e9d7599372a6f4724bdc5e"],"branches":["refactor/batch-isolation","refactor/cli-repository","refactor/landing-events","refactor/repository-reader"]}]
