@@ -1,1 +1,1 @@
-[{"n":16180,"time":"2026-12-26T09:47:03.905Z","kind":"promotion-changed","commit":"0564aeb0771b27785cb36ab790787fd49fc5283f","by":"admin on the page","stage":"production","id":"a89a2c8701e9b2475bea2fe531881cf72c098ea4","state":"done"}]
+[{"n":16181,"time":"2026-12-26T09:52:57.718Z","kind":"work-started","branch":"design/terminal-preview","commit":"78e817d3c02048c8c761b5262401e44dfeffd599","title":"Prototype a read-only live terminal dashboard","by":"jonnii"}]
