@@ -24,13 +24,16 @@ const (
 	HotfixBranches  = "trib/hotfix/"
 	// pauses are among those, which every trib knows not to take for work.
 	pauses = RequestBranches + "@pause/"
+
+	Announcements        = Root + "announcements/"
+	AnnouncementBranches = RequestBranches + "@announce/"
 )
 
 // FetchRefspecs mirrors shared refs in place and keeps remote heads separate
 // from local work. Fetch only known namespaces so pruning spares local refs.
 func FetchRefspecs() []string {
 	return mirrors("", "refs/tags/confidence/", "refs/tags/env/", Passes, Live, Workers,
-		Requests, Queue, Events, Promote, Hotfixes)
+		Requests, Announcements, Queue, Events, Promote, Hotfixes)
 }
 
 // QueueRefspecs includes all branches for ordering, stacks and branch-only requests.

@@ -78,6 +78,7 @@ type tip struct {
 	of                   string // the branch it was on, if that went on since
 	time                 time.Time
 	author, email, title string
+	notice               *announcement
 }
 
 // tips lists the branches with something that head doesn't have, oldest first.
@@ -129,7 +130,11 @@ func (u *unlanded) pendingBranches(keep func(branch string) bool) []Branch {
 		if u.asks[tip.sha] != "" || u.commits[tip.sha].drops != "" || slices.ContainsFunc(found, func(b Branch) bool { return b.SHA == tip.sha }) {
 			continue
 		}
-		found = append(found, Branch{SHA: tip.sha, Name: name, Time: tip.time, Author: tip.author, Title: tip.title, State: state})
+		b := Branch{SHA: tip.sha, Name: name, Time: tip.time, Author: tip.author, Title: tip.title, State: state}
+		if a := tip.notice; a != nil && a.title != "" {
+			b.Title, b.Started, b.Makers, b.Hotfix = a.title, &a.began, a.by, a.hotfix
+		}
+		found = append(found, b)
 	}
 	for i := range found {
 		b := &found[i]
@@ -143,7 +148,7 @@ func (u *unlanded) pendingBranches(keep func(branch string) bool) []Branch {
 				b.Hotfix = c.mends
 			}
 		}
-		if last, began := announced(own, b.Name); last != nil {
+		if last, began := announced(own, b.Name); last != nil && b.Started == nil {
 			b.Title, b.Started = last.title, &began
 		}
 	}

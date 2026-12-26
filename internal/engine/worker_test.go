@@ -22,7 +22,7 @@ func TestWorkerHeartbeat(t *testing.T) {
 		defer stop()
 		eventually(t, "idle heartbeat", func() bool {
 			w := a.queued().Worker
-			return w != nil && w.State == "online" && strings.Contains(w.Summary(), "progressive-stacks, branches-go-on")
+			return w != nil && w.State == "online" && strings.Contains(w.Summary(), "progressive-stacks, branches-go-on") && strings.Contains(w.Summary(), announcementRefs)
 		})
 		if w := a.queued().Worker; w == nil || w.Version != "deployed" {
 			t.Fatalf("published worker = %+v", w)
