@@ -38,6 +38,7 @@ type client struct {
 
 func (w *world) client(name string) *client {
 	p := w.join(name)
+	p.refs = new(simRefWriter)
 	return &client{party: p, Rand: rand.New(rand.NewPCG(w.seed, pick(name))), out: &voice{world: w, who: name}}
 }
 

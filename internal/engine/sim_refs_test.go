@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// Simulated watcher clones and their bare origin have fixed config and no hooks.
+// Simulated client and watcher clones and their bare origin have fixed config and no hooks.
 // Keep Git running for its lifetime, with one transaction per original
 // command. Faults still apply before each command in party.run.
 type simRefWriter struct {
@@ -78,6 +78,7 @@ func (w *simRefWriter) close() {
 
 func TestSimulationRefTransactions(t *testing.T) {
 	_, f, p := simulationClones(t)
+	p.refs = new(simRefWriter)
 	defer p.refs.close()
 	head := f.git("rev-parse", "HEAD")
 	write := func(input string) error { return p.refs.update(p, f.repo.Dir, nil, input) }

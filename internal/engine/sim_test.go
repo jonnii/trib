@@ -140,15 +140,20 @@ func simulate(t *testing.T, o simOptions) (w *world) {
 		w.busy.Store(int32(o.clients) + 1)
 		for i := range o.clients {
 			c := w.client(fmt.Sprint("client", i))
+			defer c.refs.close()
 			clients = append(clients, c)
 			wg.Go(c.work)
 		}
 		pusher := w.client("pusher")
+		defer pusher.refs.close()
 		clients = append(clients, pusher)
 		wg.Go(pusher.pusher)
 		if o.production {
-			wg.Go(w.client("operator").operate)
+			operator := w.client("operator")
+			defer operator.refs.close()
+			wg.Go(operator.operate)
 			fixer := w.client("fixer")
+			defer fixer.refs.close()
 			clients = append(clients, fixer)
 			w.busy.Add(1)
 			wg.Go(fixer.fixer)
