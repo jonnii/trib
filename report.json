@@ -1,1 +1,1 @@
-[{"n":15255,"time":"2026-12-26T01:42:41.017Z","kind":"noted","changes":{"queue/main":[{"at":["checking"],"gone":true},{"at":["run"],"gone":true}]}}]
+[{"n":15256,"time":"2026-12-26T01:42:41.032Z","kind":"check-passed","branch":"perf/hotfix-walk","commit":"f54ff27852bfa3f6b89c6a34903dc449de473ec4","title":"Check hotfix reverts and quarantines in one Git history walk","stage":"fast","check":"test-4","seconds":126.885985016,"among":1,"run":"f99719d4d0d5"}]
