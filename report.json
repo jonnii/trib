@@ -1,1 +1,1 @@
-[{"n":16589,"time":"2026-12-26T11:40:31.284Z","kind":"work-started","branch":"claude/project-thread-qw5y71","commit":"4508a8db47abf19d1920c2876a38eff421ba6941","title":"Name failed tests from JUnit reports","by":"Claude"}]
+[{"n":16590,"time":"2026-12-26T11:40:32.348Z","kind":"noted","changes":{"promote/done/production":[{"at":["past",0,"why"],"to":"worker is deploying"}]}}]
