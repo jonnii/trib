@@ -2552,8 +2552,10 @@ go run ./load/queue -timings /tmp/trib-timings.json -interval 4
 ```
 
 The model defaults to a ceiling of 64 and a floor of six. With `-timings`
-it uses successful median times for this repository's nine fast checks,
+it uses successful median times for this repository's fast checks,
 rounded to whole seconds with a minimum of one. It needs a sample for each.
+It accepts both the combined static analysis job and the older separate
+vet and lint checks.
 
 The interval is the average number of seconds between requests. Zero sends them all
 at once. A batch size of zero lets all waiting work land together. Each row uses
