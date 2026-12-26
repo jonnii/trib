@@ -18,12 +18,13 @@ import { drawStream, tipOf, upperOf } from "./stream.js";
 import { explain as explainPlace, workerOf } from "./workers.js";
 import { colorLevels, drawRiver } from "./river.js";
 import { headline, rows, troubled } from "./rows.js";
-import { go, read, save, start, view } from "./view.js";
+import * as navigation from "./view.js";
 import { links } from "./sections.js";
 import * as views from "./views.js";
 import { needs, piecesOf } from "./work.js";
 import { age, el, personOf, short, since } from "./words.js";
 
+const { view } = navigation;
 const $ = id => document.getElementById(id);
 let data, reached = 0, drawn = [], plan, arrived = false;
 let spotted = 0; // the number of the event that someone picked
@@ -47,12 +48,6 @@ function spotOf(log, pieces) {
   };
   const line = lineOf(e.commit) ?? lineOf(events.landing(e)), piece = line ? null : pieces.find(p => p.name === e.branch);
   return { n: e.n, line, piece, found: Boolean(line || piece) };
-}
-
-// follow goes after the work that a link has open, if it has moved on since.
-function follow(upper) {
-  const has = s => s.pieces.some(p => view.open.has(`piece ${p.name}`)), here = upper.find(s => s.key === view.show);
-  if (here && !view.find && !has(here)) view.show = upper.find(has)?.key ?? view.show;
 }
 
 const mobile = matchMedia("(max-width: 899px)");
@@ -119,11 +114,8 @@ function drawWork(bad, measured) {
   const upper = upperOf(data, pieces, view.show);
   // What people look at stays, whatever happens in it.
   // On a phone that would cover the headline.
-  if (!view.show) start(bad && !mobile.matches ? "main" : "events");
-  // An address has only the start of a hash.
-  const picked = view.show.startsWith("commit ") && data.commits.find(c => `commit ${c.sha}`.startsWith(view.show));
-  if (picked) view.show = `commit ${picked.sha}`;
-  follow(upper);
+  if (!view.show) navigation.start(bad && !mobile.matches ? "main" : "events");
+  navigation.follow(upper, data.commits);
   away.follow(view.show, draw);
   view.show = views.settle(view.show, { data, measured, mobile: mobile.matches });
   const by = view.by ? groups.groupsFor(data, pieces, view.by) : [], sorted = Boolean(view.by) && !view.find.trim() && view.show === (mobile.matches ? "groups" : "events");
@@ -231,7 +223,7 @@ function draw() {
   if (arrived) return;
   arrived = true;
   const opened = [...view.open].find(key => key.startsWith("piece "));
-  if (opened) reveal(opened.slice(6));
+  if (opened) reveal(opened.slice(6), false);
   revealRow();
 }
 
@@ -243,11 +235,10 @@ $("rows").addEventListener("click", e => {
     if (!to) return;
     e.stopPropagation();
     spotted = 0;
-    go(to === view.show ? "main" : to);
+    navigation.go(to === view.show ? "main" : to);
     return draw();
   }
-  if (!view.unfold.delete(key)) view.unfold.add(key);
-  save();
+  navigation.fold(key);
   draw();
 });
 new ResizeObserver(() => { if (drawn.length) drawRiver($("water"), $("rows"), drawn); }).observe($("rows"));
@@ -268,13 +259,15 @@ function fill() {
 }
 
 // reveal opens a piece of work in the list, and all that it is in. It says whether it is there.
-function reveal(name) {
+function reveal(name, remember = true) {
+  const keys = [];
   const piece = [...$("list").querySelectorAll("details")].find(d => d.dataset.key === `piece ${name}`);
   for (let d = piece; d && d !== $("list"); d = d.parentElement) {
     if (!d.matches("details")) continue;
     d.open = true;
-    view.open.add(d.dataset.key);
+    keys.push(d.dataset.key);
   }
+  if (piece) navigation.expand(keys, remember);
   piece?.scrollIntoView({ block: "nearest" });
   return piece != null;
 }
@@ -285,17 +278,13 @@ function revealRow() {
 }
 
 // show lists another stretch, and one piece of work in it if that is given.
-function show(key, name, stage) {
+function show(key, name, options) {
   spotted = 0;
-  go(key, stage);
-  if (key.startsWith("run ")) { // the rest of the events makes way for it
-    view.open.add(`event ${key}`).add("events");
-    save();
-  }
+  navigation.go(key, options);
   fill();
   draw();
   $("pane").scrollTop = 0;
-  if (name && reveal(name)) { save(); draw(); }
+  if (name && reveal(name)) draw();
   // Bring details into view if they start well below the top of the river.
   else if (key !== "events" && $("pane").offsetTop > $("flow").offsetTop + $("flow").offsetHeight / 2) $("pane").scrollIntoView({ block: "start" });
 }
@@ -310,8 +299,7 @@ function under(e) {
 // drawPromotion also puts the commit in the address, so that a link stays about that one.
 function drawPromotion() {
   if (view.show === "promote" && shownCommit()) {
-    view.commit = shownCommit();
-    save();
+    navigation.promotion(shownCommit());
   }
   draw();
 }
@@ -373,8 +361,7 @@ $("tracking").addEventListener("click", e => {
 document.addEventListener("click", e => {
   const track = e.target.closest("[data-track]")?.dataset.track;
   if (!track) return;
-  view.track = view.track === track ? "" : track;
-  save();
+  navigation.track(track);
   draw();
 });
 $("work").addEventListener("click", e => {
@@ -383,13 +370,12 @@ $("work").addEventListener("click", e => {
   const wanted = e.target.closest("[data-release]")?.dataset.release;
   if (wanted) return void releases.act(wanted, draw);
   if (e.target.closest("[data-labels]")) {
-    if (!view.open.delete("labels")) view.open.add("labels");
-    save();
+    navigation.toggle("labels");
     return draw();
   }
   if (promote) {
     openPromotion(promote, commit ?? null, drawPromotion);
-    return show("promote", null, promote);
+    return show("promote", null, { stage: promote });
   }
   const to = e.target.closest("[data-show]")?.dataset;
   if (!to) return;
@@ -446,12 +432,7 @@ $("flow").addEventListener("pointerleave", () => { if (!cursor) tip(); });
 $("heads").addEventListener("click", e => {
   const head = e.target.closest("[data-lane]"), key = head?.dataset.lane;
   if (!head) return;
-  const was = key && view.open.has(key);
-  show(mobile.matches ? "groups" : "events");
-  for (const open of [...view.open]) if (open.startsWith(`${view.by} `)) view.open.delete(open);
-  if (key && !was) view.open.add(key);
-  save();
-  draw();
+  show(mobile.matches ? "groups" : "events", null, { lane: key });
   [...$("list").querySelectorAll("details")].find(d => d.dataset.key === key)?.scrollIntoView({ block: "nearest" });
 });
 $("bands").addEventListener("focusout", () => tip());
@@ -495,39 +476,26 @@ document.addEventListener("keydown", e => {
 });
 mobile.addEventListener("change", () => { pin(); draw(); });
 $("find").addEventListener("input", () => {
-  // The back button undoes a search, not each letter of it.
-  const step = !view.find;
-  view.find = $("find").value;
-  save(step);
+  navigation.search($("find").value);
   draw();
 });
 $("me").addEventListener("change", () => {
-  view.me = $("me").value;
-  localStorage.setItem("me", view.me);
-  save(true);
+  navigation.highlight($("me").value);
   draw();
 });
 $("by").addEventListener("change", () => {
-  view.by = $("by").value;
-  // The list beside the river is grouped too, unless people look at something else than work.
-  if (view.by && !view.find && !plan?.bands.some(b => b.key === view.show)) return show("events");
-  save(true);
+  if (navigation.groupBy($("by").value, plan?.bands)) return show("events");
   draw();
 });
 // This event doesn't bubble.
 document.addEventListener("toggle", e => {
   const key = e.target.dataset?.key;
-  if (key == null) return;
-  if (e.target.open === view.open.has(key)) return;
-  if (e.target.open) view.open.add(key);
-  else view.open.delete(key);
-  save();
+  if (key == null || !navigation.toggle(key, e.target.open)) return;
   if (/^(piece|author|session|folder) /.test(key)) draw(); // the events are about that one, and the river shows it
 }, true);
 $("list").addEventListener("change", e => {
   if (e.target.id !== "choice") return;
-  view.commit = e.target.value;
-  save(true);
+  navigation.promotion(e.target.value, true);
   openPromotion(view.stage, view.commit, drawPromotion);
 });
 
@@ -550,13 +518,11 @@ $("sign-out").addEventListener("click", async () => {
 $("close").addEventListener("click", () => show("events"));
 $("asks").addEventListener("click", e => {
   if (!e.target.closest("[data-fold]")) return;
-  if (!view.open.delete("asks")) view.open.add("asks");
-  save();
+  navigation.toggle("asks");
   draw();
 });
 $("raise").addEventListener("click", () => {
-  if (!view.open.delete("events")) view.open.add("events");
-  save();
+  navigation.toggle("events");
   draw();
 });
 $("happened").addEventListener("click", e => {
@@ -613,7 +579,7 @@ async function poll() {
 
 // arrive shows what the address says.
 function arrive() {
-  read();
+  navigation.read();
   fill();
   if (view.show === "promote") openPromotion(view.stage, view.commit || null, drawPromotion);
   draw();
