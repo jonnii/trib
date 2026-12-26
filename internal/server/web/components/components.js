@@ -24,6 +24,7 @@ import { colorLevels, drawRiver } from "../river.js";
 import { headline, rows } from "../rows.js";
 import { groupsFor, lanesOf, listOf } from "../groups.js";
 import { drawStream, tipOf, upperOf } from "../stream.js";
+import { links } from "../sections.js";
 import { view } from "../view.js";
 import { needs, piecesOf } from "../work.js";
 import { el } from "../words.js";
@@ -174,7 +175,6 @@ const components = [
       ["Link", () => button("fold", "Other versions")],
       ["Link that can’t be used", () => button("fold", "Following pay/wallet · No recent activity", { disabled: true })]] },
     { name: "Fields", code: "#find #me #by #choice", examples: [
-      ["Search and environments", () => own("#browse", n => { n.querySelector("#environments").hidden = false; })],
       ["Search", () => own("#find")],
       ["Search, filled in", () => own("#find", n => { n.setAttribute("value", "basket"); })],
       ["Whose work stands out", () => own("#me", n => n.append(new Option("Highlight my work"), new Option("Highlight ann")))],
@@ -201,6 +201,10 @@ const components = [
       n.querySelector("#person").hidden = false;
       n.querySelector("#person span").textContent = "ann";
     })]] },
+    { name: "Sections", about: "Where people can go. Each opens beside the river, or over it on a phone, and only shows if there is something in it.", code: "sections.js", examples: [
+      ["In the river", () => place("nav", "sections", ...links({ data: states.busy(), measured: dialsOf(states.busy()) }, "events"))],
+      ["Behind a dial", () => place("nav", "sections", ...links({ data: states.busy(), measured: dialsOf(states.busy()) }, "dial wait"))],
+      ["Without environments, dials or workers", () => place("nav", "sections", ...links({ data: { stages: [] }, measured: [] }, "main").filter(Boolean))]] },
     { name: "Notices", about: "About the page itself, above everything else.", code: "#outdated #signed-out #problem #tracking", examples: [
       ["The page is out of date", () => own("#outdated")],
       ["The sign-in ended", () => own("#signed-out")],

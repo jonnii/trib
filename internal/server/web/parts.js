@@ -87,7 +87,7 @@ export function offeredShort(o) {
     ...o.from.map(f => line("div", { sign: dot(f.hotfix ? "hotfix" : "landed"), ...shortOf(f, o.stage), end: promotion(o, f), loud: true })),
     o.from.length ? null : promotes(line("button", { sign: dot(o.moving ? "ready" : o.bad ? "trouble" : "closed"), title, by: [`to ${o.stage}`, more].filter(Boolean).join(" · "), end: chevron(), loud: true }), o, o.runs, "other"),
     o.from.length && o.news ? el("p", o.bad ? "why trouble" : "detail", o.news) : null,
-    o.from.length && o.rest ? el("p", "detail", o.rest) : null);
+    o.from.length && o.rest ? el("p", "detail newer", o.rest) : null);
 }
 
 function promoteButton(data, stage) {

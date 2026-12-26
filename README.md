@@ -1300,7 +1300,11 @@ production runs 5db743e8, and it passed there
 - Anyone who can push that can promote, agents too, and the name is the one in their git
   settings.
 
-Choose **Environments** beside the search field to see where each version runs, with the
+The links at the top of the page open a section beside the river, or over it on a phone:
+**History** is what landed, **Environments** what runs where, **Speed** how long work takes and
+**Workers** what checks run on. **River** closes them.
+
+Choose **Environments** to see where each version runs, with the
 last destination at the top. This includes environments deployed outside trib. Open **Checks**
 to see what trib checked there and what has to pass before a commit can go there. For example,
 a soak test between staging and production appears under production’s requirements. A stage
