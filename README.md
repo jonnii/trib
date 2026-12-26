@@ -416,9 +416,37 @@ What stops the check is the signal `QUIT` at first. Go and Java programs answer 
 each of their threads was doing, so the output usually shows where it hung. After 5 seconds
 the rest is killed.
 
+## Checks that couldn't tell
+
+A check can fail for a reason that has nothing to do with the work: the database that it needs
+is down, or the disk is full. If a check notices that, have it exit with status 75. That means
+"I couldn't tell", and trib never counts it as a failure:
+
+```yaml
+checks:
+  integration: |
+    pg_isready -q -t 10 || { echo "the test database is down"; exit 75; }
+    go test ./integration/...
+```
+
+- `trib commit` asks again twice, after 2 and 10 seconds. If there is still no answer, it commits
+  nothing, says why, and exits with status 2, not 1.
+- In the queue, another worker gets to try if there is one. After three tries the work is set aside
+  and other work goes first. trib tries it again by itself, after longer and longer pauses of up to
+  5 minutes, and as soon as that check passes for something else.
+- trib hands the work back only if the check couldn't tell three more times, and passed for other
+  work before each of those. Then something about the work keeps it from being checked, and the
+  reason says so.
+- If a check fails for the work and couldn't tell on main, nobody is blamed either.
+- If another check fails, the work is handed back for that one.
+
+The last lines that the check prints are the reason that people see, so say what is missing. Make
+sure that the status gets through: `mise run` passes it on, but `make` always exits with 2. Older
+versions of trib take 75 for a failure like any other, on the watcher and on workers.
+
 ## Work that trib gets no answer about
 
-Sometimes a check can't even run: a machine can't write one of the files, or trib itself runs into
+Sometimes a check can't even run, without saying so itself: a machine can't write one of the files, or trib itself runs into
 an error. If trib has tried a piece of work by itself three times on the same commit and still can't
 say whether it can land, it sets that work aside, and everything else goes first. Once the branch has
 moved on, it gets one more try, and is handed back if there is no answer then either. The page has it
@@ -2537,7 +2565,8 @@ whoever fixed it. The time starts when trib first sees a check fail.
 ## When the environment breaks
 
 A check can fail because a disk is full or a service is down. Then every commit fails, and
-none of them is to blame. So before trib quarantines a commit, or hands work back for a
+none of them is to blame. A check that notices can [say so](#checks-that-couldnt-tell). Many
+don't, so before trib quarantines a commit, or hands work back for a
 failing check, it runs that check on a commit that passed before. If that fails too, twice,
 the line stops.
 
@@ -2683,7 +2712,7 @@ everything end up right, whatever happens on the way? Each simulation has a hand
 made-up clients that share a repository for half an hour or so, with a real `trib watch`
 and `trib land`. What happens is random: they make conflicting changes, break things,
 stack branches, change work that is queued, push straight to main, or never come back. The
-network fails, checks are flaky, the environment breaks, and the watcher gets killed in the
+network fails, checks are flaky or can't tell, the environment breaks, and the watcher gets killed in the
 middle of a push. In half of the simulations, workers run the checks, and
 those stop, crash, get slow, or can't be reached for a while. Some runs let the watcher
 start more workers when checks wait and stop them again after five idle minutes. The

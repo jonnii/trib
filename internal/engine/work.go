@@ -283,7 +283,7 @@ func (w *workshop) do(leaving, closing context.Context, sent *SentJob) {
 		w.mu.Lock()
 		w.trouble = time.Now()
 		w.mu.Unlock()
-		say(JobNews{Error: err.Error()})
+		say(JobNews{Error: err.Error(), Untold: untold(err)})
 	default:
 		res.Setup += got
 		logCheckResult(logger, string(job.Check), res)

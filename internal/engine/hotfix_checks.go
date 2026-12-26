@@ -84,7 +84,10 @@ func (s *stageHotfixes) runSkipped(ctx context.Context, t *Trib, commit string, 
 		return
 	}
 	var f *failure
-	if err != nil && !errors.As(err, &f) {
+	if errors.As(err, &f) && f.untold != nil {
+		f, err = nil, f.untold // what couldn't tell isn't made up for yet
+	}
+	if err != nil && f == nil && !errors.As(err, &f) {
 		if ctx.Err() == nil {
 			fmt.Fprintf(s.out, "couldn't run what the hotfix %s landed without, trying again: %v\n", short(commit), err)
 		}

@@ -303,11 +303,23 @@ func (l *lander) settle() (*Stop, error) {
 			if f := p.second.f; f != nil {
 				for i := range p.work {
 					v := &p.work[i]
-					v.Why, v.Log, v.Checks = explain(l.branch, p.commit, f.checks, nil)+unfinished(f.unfinished), tail(f.output), names(f.checks)
+					v.Why, v.Log, v.Checks = explain(l.branch, p.commit, f.checks, nil)+unfinished(f), tail(f.output), names(f.checks)
 				}
 			}
 		}
 		if p.err != nil && !withdrawn {
+			if u := untold(p.err); u != nil {
+				// If a check can't tell where it passed before, its failure for the work means
+				// little either. So that counts as another try without an answer.
+				if p.head != "" {
+					l.examined = ""
+				}
+				for _, v := range p.work {
+					l.noAnswer(l.about[v.Request], p.commit, u)
+				}
+				fmt.Fprintf(l.out, "%v on %s, so what failed is tried again\n", u, short(p.commit))
+				continue
+			}
 			// The work did fail. Putting it back in line would have it fail and wait for
 			// this again and again, ahead of everything else.
 			if p.head != "" {
@@ -347,10 +359,13 @@ func (l *lander) dropProbes() {
 	l.probes, l.report.Probing = nil, nil
 }
 
-// unfinished says which checks were stopped because others had failed.
-func unfinished(checks []string) string {
-	if len(checks) == 0 {
-		return ""
+// unfinished says which checks have no answer, though others failed.
+func unfinished(f *failure) (why string) {
+	if len(f.unfinished) > 0 {
+		why = "; trib stopped " + strings.Join(f.unfinished, ", ") + " early because of that"
 	}
-	return "; trib stopped " + strings.Join(checks, ", ") + " early because of that"
+	if f.untold != nil {
+		why += "; " + f.untold.Error()
+	}
+	return why
 }
