@@ -1,1 +1,1 @@
-[{"n":16187,"time":"2026-12-26T10:18:10.469Z","kind":"run-ended","branch":"refactor/status-snapshot","commit":"fd0f8fb2e296f4b4a9ea2d83c26bd252aa89866e","title":"Build CLI and dashboard status in one engine call","by":"jonnii","among":1,"state":"passed","run":"5cbbecae87a0","base":"0564aeb0771b27785cb36ab790787fd49fc5283f"}]
+[{"n":16188,"time":"2026-12-26T10:18:11.616Z","kind":"noted","changes":{"queue/main":[{"at":["checking"],"gone":true},{"at":["run"],"gone":true}]}}]
