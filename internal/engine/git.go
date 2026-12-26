@@ -93,22 +93,17 @@ func (r Repo) count(from, to string) (n int, err error) {
 	if (from == "" || isID(from)) && isID(to) {
 		// Whoever asks this tends to want the evidence too, which takes the same history.
 		if past, err := r.past(to); err == nil {
-			parents := map[string][]string{}
-			for _, c := range past {
-				parents[c.sha] = c.parents
-			}
+			parents := firstParents(past)
 			n := 1
-			for at := to; ; n++ {
+			for at := to; at != "" && n <= len(parents); n++ {
 				next, ok := parents[at]
-				if ok && len(next) == 0 && from == "" {
+				if !ok {
+					break
+				}
+				if next == from {
 					return n, nil
 				}
-				if len(next) == 0 {
-					break // it goes further back, or from isn't on the way
-				}
-				if at = next[0]; at == from {
-					return n, nil
-				}
+				at = next
 			}
 		}
 	}

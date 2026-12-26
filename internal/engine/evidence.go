@@ -197,7 +197,7 @@ func (t *Trib) evidenceBeyond(ref, branch string) (found map[EvidenceKey]string,
 			}
 			on := map[string]bool{}
 			if tip != "" {
-				line, err := t.repo.mainline(tip)
+				line, err := t.repo.evidenceLine(tip, past)
 				if err != nil {
 					return nil, nil, err
 				}
@@ -211,6 +211,40 @@ func (t *Trib) evidenceBeyond(ref, branch string) (found map[EvidenceKey]string,
 	}
 	found, timings = collect(past)
 	return found, timings, nil
+}
+
+// Keep roots (an empty parent) distinct from commits outside this walk.
+func firstParents(past []*pastCommit) map[string]string {
+	parents := make(map[string]string, len(past))
+	for _, c := range past {
+		parent := ""
+		if len(c.parents) > 0 {
+			parent = c.parents[0]
+		}
+		parents[c.sha] = parent
+	}
+	return parents
+}
+
+// Evidence depends on knowing every first parent of the remote branch.
+// A divergent tip or a truncated chain needs Git's full answer.
+func (r Repo) evidenceLine(tip string, past []*pastCommit) ([]string, error) {
+	// At the history limit the root is usually out of view. Avoid
+	// rebuilding an index when Git already knows the full line.
+	if len(past) == mostPast {
+		return r.mainline(tip)
+	}
+	parents := firstParents(past)
+	var line []string
+	for at := tip; at != ""; {
+		next, ok := parents[at]
+		if !ok || len(line) >= len(parents) {
+			return r.mainline(tip)
+		}
+		line = append(line, at)
+		at = next
+	}
+	return line, nil
 }
 
 // trustsAnyone says whether evidence counts whoever brought it to the branch. It does in a
