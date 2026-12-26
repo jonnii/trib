@@ -122,13 +122,13 @@ func signingIn(t *testing.T) (*tool, *people, *browser) {
 
 func TestSigningIn(t *testing.T) {
 	_, p, b := signingIn(t)
-	if w := b.do("GET", "/?show=promote"); w.Code != 401 || w.Header().Get("WWW-Authenticate") != "" || !strings.Contains(w.Body.String(), `href="/sign-in?show=promote"`) || !strings.Contains(w.Body.String(), "Sign in with Forge") {
+	if w := b.do("GET", "/promote/a?me=ann"); w.Code != 401 || w.Header().Get("WWW-Authenticate") != "" || !strings.Contains(w.Body.String(), `href="/sign-in?to=%2fpromote%2fa%3fme%3dann"`) || !strings.Contains(w.Body.String(), "Sign in with Forge") {
 		t.Errorf("a stranger got %d %s", w.Code, w.Body)
 	}
 	if w := b.do("GET", "/status.json"); w.Code != 401 || w.Body.String() != "sign in first\n" {
 		t.Errorf("a stranger got %d %s", w.Code, w.Body)
 	}
-	if w := b.signIn(t, "?show=promote&stage=a", "right"); w.Code != 303 || w.Header().Get("Location") != "/?show=promote&stage=a" {
+	if w := b.signIn(t, "?to=/promote/a%3Fme=ann", "right"); w.Code != 303 || w.Header().Get("Location") != "/promote/a?me=ann" {
 		t.Fatalf("got %d %s %s", w.Code, w.Header(), w.Body)
 	}
 	if w := b.do("GET", "/status.json"); w.Code != 200 || w.Body.String() != "ann verified" {

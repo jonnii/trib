@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -142,7 +143,7 @@ type sealed struct {
 	// These are for someone who is on the way to the tool.
 	State    string `json:"state,omitempty"`
 	Verifier string `json:"verifier,omitempty"`
-	View     string `json:"view,omitempty"` // what they wanted to look at, as the address's query
+	View     string `json:"view,omitempty"` // what they wanted to look at, as an address within the page
 }
 
 func (p *people) sign(data string) string {
@@ -232,7 +233,7 @@ func (p *people) limited(h http.HandlerFunc) http.HandlerFunc {
 
 // start sends someone to the tool.
 func (p *people) start(w http.ResponseWriter, r *http.Request) {
-	s := sealed{Kind: startCookie, Ends: p.now().Add(signInWithin), State: rand.Text(), Verifier: rand.Text() + rand.Text(), View: r.URL.RawQuery}
+	s := sealed{Kind: startCookie, Ends: p.now().Add(signInWithin), State: rand.Text(), Verifier: rand.Text() + rand.Text(), View: viewOf(r.URL.Query().Get("to"))}
 	if len(s.View) > 1000 { // a browser wouldn't keep it
 		s.View = ""
 	}
@@ -278,11 +279,7 @@ func (p *people) back(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		to := "/"
-		if s.View != "" {
-			to += "?" + s.View
-		}
-		http.Redirect(w, r, to, http.StatusSeeOther)
+		http.Redirect(w, r, cmp.Or(s.View, "/"), http.StatusSeeOther)
 	}
 }
 
@@ -301,7 +298,7 @@ var signInPage = template.Must(template.New("").Parse(`<!DOCTYPE html>
   <img src="/favicon.svg" alt="" width="40" height="40">
   <h1>Sign in to trib</h1>
   {{with .Problem}}<p class="why" role="alert">{{.}}</p>{{end}}
-  <a class="go" href="/sign-in{{with .View}}?{{.}}{{end}}">Sign in with {{.Tool}}</a>
+  <a class="go" href="/sign-in{{with .View}}?to={{.}}{{end}}">Sign in with {{.Tool}}</a>
   <a class="detail" href="/with-password">Use the password instead</a>
 </main>
 </html>
@@ -311,10 +308,7 @@ var signInPage = template.Must(template.New("").Parse(`<!DOCTYPE html>
 func (p *people) page(w http.ResponseWriter, status int, view, problem string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	signInPage.Execute(w, struct {
-		Tool, Problem string
-		View          template.URL // it came from the address, and stays within the attribute
-	}{p.tool, problem, template.URL(view)})
+	signInPage.Execute(w, struct{ Tool, Problem, View string }{p.tool, problem, view})
 }
 
 // visitor is whoever sent a request.
@@ -369,8 +363,12 @@ func (p *people) let(w http.ResponseWriter, r *http.Request, password string, ne
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), visitorKey{}, visitor{name: name, can: mayPromote})))
 		return
 	}
-	if r.Method == http.MethodGet && r.URL.Path == "/" {
-		p.page(w, http.StatusUnauthorized, r.URL.RawQuery, refused)
+	if r.Method == http.MethodGet && isView(r.URL.Path) {
+		view := viewOf(r.URL.RequestURI())
+		if view == "/" {
+			view = ""
+		}
+		p.page(w, http.StatusUnauthorized, view, refused)
 		return
 	}
 	http.Error(w, "sign in first", http.StatusUnauthorized)

@@ -1,5 +1,6 @@
 // Shows what is behind a dial: how it was before, and what it comes from. The past comes from
 // history.json, which is only asked for while somebody looks.
+import { below } from "./address.js";
 import { dialsOf, took } from "./dials.js";
 import { dayStart, hours, kinds, landings, runs, saved, ticks } from "./history.js";
 import { flakes, outages, timings } from "./parts.js";
@@ -20,7 +21,7 @@ export async function follow(dial, data, changed) {
   if (!dial || head === now || asking) return;
   asking = now;
   try {
-    const reply = await fetch("history.json", { signal: AbortSignal.timeout(60_000) });
+    const reply = await fetch(below("history.json"), { signal: AbortSignal.timeout(60_000) });
     if (!reply.ok) throw new Error((await reply.text()).trim() || reply.status);
     known = await reply.json();
     problem = "";

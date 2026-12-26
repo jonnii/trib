@@ -48,7 +48,7 @@ for (const image of page.images) image.setAttribute("src", `../${image.getAttrib
 // What the parts ask trib serve for is answered here, so nothing leaves this page.
 const answers = {};
 globalThis.fetch = async path => {
-  const answer = answers[String(path).split("?")[0]];
+  const answer = answers[String(path).split("?")[0].split("/").at(-1)];
   return answer == null ? new Response("can’t read the repository", { status: 500 }) : new Response(typeof answer === "string" ? answer : JSON.stringify(answer));
 };
 

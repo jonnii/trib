@@ -1,5 +1,6 @@
 // Shows what a check prints while it runs. Trib watch only sends that while somebody looks,
 // so there is one connection for the check that people picked, and none otherwise.
+import { below } from "./address.js";
 import { el, length, short, since } from "./words.js";
 
 // More than this isn't kept here, like in trib watch.
@@ -16,7 +17,7 @@ export function follow(id, changed) {
   source?.close();
   [tape, source, kept, end, state, known] = [id, null, "", 0, "", null];
   if (!id) return;
-  const from = source = new EventSource(`output?tape=${encodeURIComponent(id)}`);
+  const from = source = new EventSource(below(`output?tape=${encodeURIComponent(id)}`));
   from.addEventListener("printed", e => {
     if (from !== source) return;
     const news = JSON.parse(e.data);

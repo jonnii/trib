@@ -1,5 +1,6 @@
 // Shows what went to an environment, a line for each promotion, and what each one changed there.
 // It comes from releases.json.
+import { below } from "./address.js";
 import { more } from "./lists.js";
 import { dot, line } from "./parts/line.js";
 import { byFile, change } from "./promote.js";
@@ -31,7 +32,7 @@ export async function follow(stage, data, changed) {
   let got = null;
   problem = "";
   try {
-    const reply = await fetch(`releases.json?${new URLSearchParams({ stage, most })}`, { signal: AbortSignal.timeout(60_000) });
+    const reply = await fetch(below(`releases.json?${new URLSearchParams({ stage, most })}`), { signal: AbortSignal.timeout(60_000) });
     if (!reply.ok) throw new Error((await reply.text()).trim() || reply.status);
     got = await reply.json();
   } catch (err) {
@@ -53,7 +54,7 @@ export async function act(what, changed) {
   diffs.set(r.id, "Loading");
   changed();
   try {
-    const reply = await fetch(`diff.txt?${new URLSearchParams({ from: r.from, to: r.commit })}`);
+    const reply = await fetch(below(`diff.txt?${new URLSearchParams({ from: r.from, to: r.commit })}`));
     const text = await reply.text();
     diffs.set(r.id, reply.ok ? text : `Can’t get the diff: ${text.trim() || reply.status}`);
   } catch (err) {

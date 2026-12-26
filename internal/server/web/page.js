@@ -2,6 +2,7 @@
 // ever goes on the page as text.
 import * as events from "./events.js";
 import { matcher } from "./lists.js";
+import { below, root } from "./address.js";
 import { act, offers, open as openPromotion, shownCommit } from "./promote.js";
 import { strandedFixes } from "./hotfixes.js";
 import { logOf, shows } from "./log.js";
@@ -114,11 +115,13 @@ const stackOf = piece => p => p === piece || piece.group != null && p.group === 
 function drawWork(bad, measured) {
   const at = cursor; // drawing the stretches again takes the focus from them for a moment
   const pieces = piecesOf(data);
-  const upper = upperOf(data, pieces, view.show), checking = upper.find(s => s.key === "checking");
+  const upper = upperOf(data, pieces, view.show);
   // What people look at stays, whatever happens in it.
   // On a phone that would cover the headline.
   if (!view.show) start(bad && !mobile.matches ? "main" : "events");
-  if (view.show === "workers" && checking) view.show = "checking"; // older links
+  // An address has only the start of a hash.
+  const picked = view.show.startsWith("commit ") && data.commits.find(c => `commit ${c.sha}`.startsWith(view.show));
+  if (picked) view.show = `commit ${picked.sha}`;
   follow(upper);
   away.follow(view.show, draw);
   view.show = views.settle(view.show, { data, measured, mobile: mobile.matches });
@@ -187,18 +190,19 @@ let listed = false;
 async function showProjects() {
   if (listed) return;
   listed = true;
+  $("hosted").firstElementChild.href = below("../../");
   $("hosted").hidden = false;
   try {
-    const reply = await fetch("../../projects.json");
+    const reply = await fetch(below("../../projects.json"));
     if (!reply.ok) throw new Error(reply.status);
-    const here = decodeURIComponent(location.pathname.split("/").at(-2));
+    const here = decodeURIComponent(root.pathname.split("/").at(-2));
     $("project").replaceChildren(...(await reply.json()).map(p => new Option(p.name, p.name, false, p.name === here)));
   } catch (err) {
     $("project").hidden = true;
     console.warn("trib: no list of projects:", err);
   }
 }
-$("project").addEventListener("change", e => { location.href = `../${encodeURIComponent(e.target.value)}/`; });
+$("project").addEventListener("change", e => { location.href = below(`../${encodeURIComponent(e.target.value)}/`); });
 
 function draw() {
   $("fresh").textContent = !reached ? "Loading"
@@ -528,7 +532,7 @@ $("person").hidden = !person;
 $("person").firstElementChild.textContent = person;
 $("sign-out").addEventListener("click", async () => {
   try {
-    const reply = await fetch("sign-out", { method: "POST" });
+    const reply = await fetch(below("sign-out"), { method: "POST" });
     if (!reply.ok) throw new Error(reply.status);
     location.reload();
   } catch (err) {
@@ -564,7 +568,7 @@ addEventListener("resize", pin);
 // itself, unless it was told not to.
 let told = 0;
 function listen() {
-  const live = new EventSource("live");
+  const live = new EventSource(below("live"));
   const on = (kind, act) => live.addEventListener(kind, e => {
     told = reached = Date.now();
     act?.(e.data);
@@ -587,7 +591,7 @@ async function poll() {
   }
   if (told) events.fresh(draw);
   try {
-    const reply = await fetch("status.json", { signal: AbortSignal.timeout(150_000) });
+    const reply = await fetch(below("status.json"), { signal: AbortSignal.timeout(150_000) });
     $("signed-out").hidden = !person || reply.status !== 401;
     if (!reply.ok) throw new Error(reply.status);
     data = await reply.json();

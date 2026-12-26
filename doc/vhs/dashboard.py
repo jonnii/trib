@@ -146,10 +146,10 @@ stages:
                 browser = playwright.chromium.launch()
                 check_navigation(browser, url)
                 capture_examples(browser, url)
-                for name, show, scheme in [("queue", "line", "light"), ("stages", "main", "dark")]:
+                for name, path, scheme in [("queue", "queued", "light"), ("stages", "history", "dark")]:
                     page = browser.new_page(viewport={"width": 1190, "height": 625},
                                             device_scale_factor=1, color_scheme=scheme)
-                    page.goto(f"{url}/?show={show}")
+                    page.goto(f"{url}/{path}")
                     page.locator("#log .commit").first.wait_for(timeout=5000)
                     page.get_by_text("Apply discount codes", exact=True).first.wait_for()
                     page.screenshot(path=assets / f"{name}.png", full_page=True)
