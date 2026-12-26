@@ -124,6 +124,7 @@ func (l *lander) next(ctx context.Context, ref string) (busy bool, err error) {
 		l.loaded = true
 	}
 	l.report.Batch = l.batch.ceiling
+	l.report.Checking, l.report.With, l.report.Run = nil, nil, nil
 	busy, err = l.step(ctx, ref)
 	l.report.Checking, l.report.With, l.report.Run, l.report.Error = nil, nil, nil, ""
 	if ctx.Err() != nil {
@@ -139,6 +140,9 @@ func (l *lander) next(ctx context.Context, ref string) (busy bool, err error) {
 		defer cancel()
 	} else if err != nil {
 		l.report.Error = err.Error()
+	}
+	if ctx.Err() == nil && l.groups != nil {
+		l.groups.showPrimary()
 	}
 	published := l.publish(ctx)
 	if err == nil && published == nil && ctx.Err() == nil {
@@ -310,6 +314,9 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		if l.back != nil && contains(a.work, l.back.SHA) {
 			l.endQuarantine(a.commits[slices.IndexFunc(a.work, func(q Request) bool { return q.SHA == l.back.SHA })])
 		}
+		if grouped && l.groups.ahead && !l.parallel && !l.groups.recovering && from == "" {
+			l.groups.rememberSize(len(a.work))
+		}
 		l.batch.accept(a.work)
 		l.forgetPlaces(func(branch string) bool {
 			return slices.ContainsFunc(a.work, func(q Request) bool { return q.work() == branch })
@@ -327,6 +334,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		return true, nil // the branch moved or has to be verified first, or nothing was left to try
 	}
 	if grouped {
+		l.groups.recovering = true
 		l.groups.record(false)
 	}
 	if grouped && l.groups.fresh && !a.narrowed && len(a.work) > 1 && len(a.before) == 0 && len(a.suspects) > 0 {

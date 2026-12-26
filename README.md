@@ -951,7 +951,12 @@ being checked, and tests it on top of that one, as if it had landed already. If 
 land, the next batch has a head start, or lands at once. If it doesn't, what was tried on
 top of it is given up, and that work starts again.
 
-So this only uses workers that landing leaves idle, and gives them back when something
+In queue order, the next batch must have at least six compatible requests
+(change this with `-ahead-min`) and at least the median size of the last 20
+ordinary batches landed by this watcher, rounded up. The first batch never
+waits for more work. With `-parallel`, the earlier eager policy still applies.
+
+This only uses workers that landing leaves idle, and gives them back when something
 urgent comes. While more than a quarter of the last eight batches failed, trib doesn't do
 it. Nothing lands on a guess: the evidence only counts if main has exactly the files that
 the batch was tested on. It goes with `-groups` too, where one more group is tried on top of

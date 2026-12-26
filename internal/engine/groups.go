@@ -19,21 +19,23 @@ type groups struct {
 	ctx  context.Context // ends when trib does, unlike that of a landing
 	done bell            // rings when one of them has an answer
 
-	checks  runningChecks
-	running []*group
-	ready   []string            // tips that passed in a group, or can't be to blame for one that failed
-	from    map[string]string   // the run that failed and has each tip tried again
-	split   [][]string          // parts of groups that failed, to be tried next
-	alone   []string            // tips that failed by themselves while nothing says that the checks work
-	fresh   bool                // what is landing wasn't in a group before
-	broken  string              // the newest commit, if checks fail that aren't known to pass there
-	sound   []plannedCheck      // checks that pass on the commit that the newest groups build on
-	on      string              // which is this one
-	files   map[string][]string // what each tip changes
-	good    float64             // how much work landed lately
-	bad     float64             // and was to blame for a failure
-	ahead   bool                // whether to try work on top of what isn't checked yet
-	recent  []bool              // which of the last batches passed
+	checks      runningChecks
+	running     []*group
+	ready       []string            // tips that passed in a group, or can't be to blame for one that failed
+	from        map[string]string   // the run that failed and has each tip tried again
+	split       [][]string          // parts of groups that failed, to be tried next
+	alone       []string            // tips that failed by themselves while nothing says that the checks work
+	fresh       bool                // what is landing wasn't in a group before
+	broken      string              // the newest commit, if checks fail that aren't known to pass there
+	sound       []plannedCheck      // checks that pass on the commit that the newest groups build on
+	on          string              // which is this one
+	files       map[string][]string // what each tip changes
+	good        float64             // how much work landed lately
+	bad         float64             // and was to blame for a failure
+	ahead       bool                // whether to try work on top of what isn't checked yet
+	landedSizes []int               // successful ordinary batches, oldest first
+	recovering  bool                // handling an earlier failure
+	recent      []bool              // which of the last batches passed
 }
 
 // group is some work whose checks run, on the branch as it was then.
@@ -200,11 +202,12 @@ func (g *groups) assemble(head string, work, rest []Request) ([]Request, error) 
 		return work, nil
 	}
 	if len(work) > 0 || len(g.running) > 0 {
-		if !g.ahead {
+		if len(work) > 0 || !g.ahead || g.recovering {
 			return work, nil
 		}
 		return work, g.goAhead(head, work, ordered(rest))
 	}
+	g.recovering = false
 	m, left, err := g.fill(merging{lander: g.lander, head: head}, ordered(rest))
 	if err != nil || len(m.work) == 0 {
 		return nil, err
@@ -229,10 +232,32 @@ func ordered(work []Request) [][]Request {
 	return out
 }
 
+// primary identifies an ordinary batch, including a successor once
+// the predicted parent has landed.
+func (g *groups) primary(r *group) bool {
+	return !g.parallel && r.ahead == nil && r.why == nil && r.run.From == ""
+}
+
+func (g *groups) showPrimary() {
+	for _, r := range g.running {
+		if g.primary(r) {
+			ids := batchIDs(r.work)
+			g.report.Checking = &Verdict{Request: ids[0], Time: r.began}
+			g.report.With = ids[1:]
+			run := r.run
+			g.report.Run = &run
+			return
+		}
+	}
+}
+
 // tell puts what is being tried in the report.
 func (g *groups) tell() {
 	g.report.Groups = nil
 	for _, r := range g.running {
+		if g.primary(r) {
+			continue
+		}
 		t := Trial{Requests: batchIDs(r.work), Since: r.began, Run: r.run}
 		if r.ahead != nil {
 			t.Ahead = len(r.ahead.tips)
@@ -484,6 +509,9 @@ func (g *groups) cameFrom(run string, work []Request) {
 
 // end writes down what came of a group.
 func (g *groups) end(r *group, state, why string) {
+	if g.primary(r) {
+		g.worker.progress("", nil)
+	}
 	g.failedFor(r.attempt, r.began)
 	e := r.ending()
 	e.State, e.Why = state, why
@@ -556,7 +584,19 @@ func (g *groups) beginOn(on *aheadOf, m merging, why *failure, run Run) error {
 		if on == nil {
 			r.sound = slices.Clone(g.sound)
 		}
-		note = g.noteRun(r.run, r.work, p, func([]CheckStatus) {})
+		note = g.noteRun(r.run, r.work, p, func(checks []CheckStatus) {
+			if g.parallel || run.From != "" {
+				return
+			}
+			if on != nil {
+				select {
+				case <-on.turn:
+				default:
+					return
+				}
+			}
+			g.worker.progress(m.work[0].id(), checks)
+		})
 		if on == nil {
 			fmt.Fprintf(g.out, "trying %s\n", describe(r.work))
 		} else {
@@ -679,6 +719,7 @@ func (g *groups) take(r *group) error {
 		return nil
 	}
 	r.failed, r.output = f.checks, tail(f.output)
+	g.recovering = true
 	g.record(false)
 	if len(r.work) > 1 {
 		r.attempt.why = explain(g.branch, r.head, f.checks, nil)
