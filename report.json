@@ -1,1 +1,1 @@
-[{"n":15337,"time":"2026-12-26T01:45:22.551Z","kind":"work-started","branch":"ui/failure-isolation","commit":"c07e52a97d8506a9a939a7ff010bb89c8faba707","title":"Show failure isolation and checking ahead separately on the queue","by":"jonnii"}]
+[{"n":15338,"time":"2026-12-26T01:45:43.198Z","kind":"noted","changes":{"live/soak":[{"at":["updated"],"to":"2026-12-26T01:45:43.19852106Z"}]}}]
