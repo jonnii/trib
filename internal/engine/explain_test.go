@@ -54,6 +54,22 @@ func TestExplainABrokenBranch(t *testing.T) {
 	}, a, b)
 }
 
+// A fix made by following the reproduction steps should clear the explanation.
+func (a *fixture) mendExplained(b Break) {
+	t := a.t
+	t.Helper()
+	a.reproduces(b)
+	a.git("rm", "-q", "broken")
+	a.write("mended", "")
+	a.git("commit", "-q", "-m", "mend it")
+	if err := a.land(); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.explained(); len(got) != 0 {
+		t.Errorf("still explains %+v", got)
+	}
+}
+
 func TestExplainWhatWasReverted(t *testing.T) {
 	a, b := healing(t, talks)
 	onFakeClock(t, func(t *testing.T) {
@@ -70,16 +86,7 @@ func TestExplainWhatWasReverted(t *testing.T) {
 		if got[0].Commit != culprit || !strings.Contains(got[0].Output, "it is broken") || !strings.Contains(got[0].Why, "it broke good, so trib reverted it") {
 			t.Errorf("explained %+v", got)
 		}
-		a.reproduces(got[0])
-		a.git("rm", "-q", "broken")
-		a.write("mended", "")
-		a.git("commit", "-q", "-m", "mend it")
-		if err := a.land(); err != nil {
-			t.Fatal(err)
-		}
-		if got := a.explained(); len(got) != 0 {
-			t.Errorf("still explains %+v", got)
-		}
+		a.mendExplained(got[0])
 	}, a, b)
 }
 
@@ -115,16 +122,7 @@ func TestExplainWhatStaysInQuarantine(t *testing.T) {
 		if got[0].Kind != "taken-out" || got[0].Commit != culprit || !strings.Contains(got[0].Why, "kept it there: broke good") || !strings.Contains(got[0].Output, "it is broken") {
 			t.Errorf("explained %+v", got)
 		}
-		a.reproduces(got[0])
-		a.git("rm", "-q", "broken")
-		a.write("mended", "")
-		a.git("commit", "-q", "-m", "mend it")
-		if err := a.land(); err != nil {
-			t.Fatal(err)
-		}
-		if got := a.explained(); len(got) != 0 {
-			t.Errorf("still explains %+v", got)
-		}
+		a.mendExplained(got[0])
 	}, a, b)
 }
 
