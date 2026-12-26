@@ -20,6 +20,9 @@ type pageStatus struct {
 	// lists decisions the watcher hasn't reported on yet.
 	Promotes bool              `json:"promotes,omitempty"`
 	Asked    []engine.StageAsk `json:"asked,omitempty"`
+	// Mutes and Muting are the same about tests.
+	Mutes  bool             `json:"mutes,omitempty"`
+	Muting []engine.MuteAsk `json:"muting,omitempty"`
 }
 
 // pageCache shares repository reads across viewers of one branch. Use the

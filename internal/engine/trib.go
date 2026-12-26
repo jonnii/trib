@@ -343,6 +343,9 @@ func (t *Trib) Watch(ctx context.Context, branch, stageName string, every time.D
 	}
 	defer t.startReporting(ctx)()
 	defer t.startTestBook(ctx, branch, remote)()
+	if remote && t.page != nil {
+		defer t.startMuting(ctx, branch, every)()
+	}
 	defer t.searches.wg.Wait()
 	schedule := newWatchSchedule(every)
 	later := &followers{by: map[string]*follower{}}

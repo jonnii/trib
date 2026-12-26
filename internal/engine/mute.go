@@ -240,7 +240,9 @@ func (t *Trib) runForgiving(ctx context.Context, backend Backend, c plannedCheck
 type MuteOptions struct {
 	Test    string // its name, or that of a test that it is a part of
 	Check   string // empty for all that have the test
+	Group   string // the same
 	By, Why string
+	Time    time.Time // when somebody decided it; now if zero
 }
 
 // Mute has the failures of a test not count for a week, or for a week from now if it is muted.
@@ -253,7 +255,7 @@ func (t *Trib) Mute(ctx context.Context, target string, opts MuteOptions) error 
 		if len(found) == 0 {
 			return nil, "", fmt.Errorf("%w: trib watch hasn't seen %s fail and then pass on the same files in the last 14 days; trib tests lists those that did", ErrNotMuted, opts.Test)
 		}
-		now := time.Now().UTC().Truncate(time.Second)
+		now := cmp.Or(opts.Time, time.Now()).UTC().Truncate(time.Second)
 		for _, m := range found {
 			m.By, m.Why, m.Time, m.Until = t.asker(opts.By), opts.Why, now, now.Add(muteTime)
 			all = append(slices.DeleteFunc(all, func(o Mute) bool { return o.Check == m.Check && o.Group == m.Group && o.Name == m.Name }), m)
@@ -266,11 +268,16 @@ func (t *Trib) Mute(ctx context.Context, target string, opts MuteOptions) error 
 	})
 }
 
+// about says whether a test is in the check and the group that somebody named, if they did.
+func (o MuteOptions) about(m Mute) bool {
+	return (o.Check == "" || o.Check == m.Check) && (o.Group == "" || o.Group == m.Group)
+}
+
 // mutable finds what somebody may mute: a test that failed at random or is muted already, or
 // one with parts that did.
 func mutable(all []Mute, book TestBook, opts MuteOptions) (found []Mute) {
 	add := func(m Mute) {
-		if (opts.Check == "" || opts.Check == m.Check) && !slices.Contains(found, m) {
+		if opts.about(m) && !slices.Contains(found, m) {
 			found = append(found, m)
 		}
 	}
@@ -294,7 +301,7 @@ func mutable(all []Mute, book TestBook, opts MuteOptions) (found []Mute) {
 func (t *Trib) Unmute(ctx context.Context, target string, opts MuteOptions) error {
 	return t.changeMutes(ctx, target, func(all []Mute, _ TestBook) ([]Mute, string, error) {
 		left := slices.DeleteFunc(slices.Clone(all), func(m Mute) bool {
-			return m.Name == opts.Test && (opts.Check == "" || opts.Check == m.Check)
+			return m.Name == opts.Test && opts.about(m)
 		})
 		if len(left) == len(all) {
 			return nil, "", fmt.Errorf("%s isn't muted", opts.Test)

@@ -106,6 +106,7 @@ type pageLink struct {
 	*pageAsks
 	news   bell // there is something for the page
 	asked  bell // there is something for whoever promotes
+	mutes  bell // there may be something for whoever mutes tests
 	pushed bell // there is something for whoever lands work
 	seen   bell // the same for whoever writes down what others do
 	tapes  *tapes
@@ -331,6 +332,7 @@ func (l *pageLink) hear(n PageNews) {
 	switch n.Kind {
 	case NewsAsked:
 		l.asked.ring()
+		l.mutes.ring()
 		return
 	case NewsPushed:
 		l.pushes.hear(protocol.RequestedBranch(n.Branch))
@@ -410,7 +412,7 @@ func (l *pageLink) post(ctx context.Context, path string, what any) bool {
 }
 
 func newPageLink(asks *pageAsks) *pageLink {
-	return &pageLink{pageAsks: asks, tapes: &tapes{}, news: make(bell, 1), asked: make(bell, 1), pushed: make(bell, 1), seen: make(bell, 1)}
+	return &pageLink{pageAsks: asks, tapes: &tapes{}, news: make(bell, 1), asked: make(bell, 1), mutes: make(bell, 1), pushed: make(bell, 1), seen: make(bell, 1)}
 }
 
 // recentFetch lets background polls share Watch's last fetch. While the

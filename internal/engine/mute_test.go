@@ -1,7 +1,11 @@
 package engine
 
 import (
+	"context"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -188,5 +192,91 @@ func TestSimulatedMutes(t *testing.T) {
 	}
 	if t.Failed() {
 		t.Log(strings.Join(w.log, "\n"))
+	}
+}
+
+// CheckMutesThroughThePage has somebody mute a test on the page, for a week more, and unmute it.
+func CheckMutesThroughThePage(t *testing.T, handler func(context.Context, *Trib, string, string) http.Handler) {
+	a, b := muteFixture(t)
+	a.git("fetch", "-q", "origin", "+refs/trib/*:refs/trib/*")
+	const password = "a long enough password"
+	page := httptest.NewServer(handler(context.Background(), a.Trib, "main", password))
+	defer page.Close()
+	ask := func(method, path, body string, headers ...string) (int, string) {
+		t.Helper()
+		req, err := http.NewRequest(method, page.URL+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.SetBasicAuth("ann", password)
+		for i := 0; i < len(headers); i += 2 {
+			req.Header.Set(headers[i], headers[i+1])
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		said, _ := io.ReadAll(res.Body)
+		return res.StatusCode, strings.TrimSpace(string(said))
+	}
+	const shaky, mute = `{"check": "good", "group": "s", "name": "shaky", "off": true}`, `{"check": "good", "group": "s", "name": "shaky", "why": "waits for\na clock"}`
+	if code, why := ask("POST", "/mute", mute); code != http.StatusConflict {
+		t.Errorf("took what nobody would hear of: %d %s", code, why)
+	}
+	if err := b.WatchPage(page.URL, password); err != nil {
+		t.Fatal(err)
+	}
+	stop := b.watch()
+	defer stop()
+	eventually(t, "the page can mute", func() bool {
+		_, status := ask("GET", "/status.json", "")
+		w, _ := b.repo.readWorker("main")
+		return strings.Contains(status, `"mutes":true`) && slices.Contains(w.Capabilities, muting)
+	})
+	if code, _ := ask("POST", "/mute", mute, "Sec-Fetch-Site", "cross-site"); code != http.StatusForbidden {
+		t.Errorf("another site could mute: %d", code)
+	}
+	for body, want := range map[string]int{
+		`{"check": "good", "group": "s", "name": "shaky", "why": " "}`: http.StatusBadRequest,
+		strings.Replace(mute, "shaky", "always", 1):                    http.StatusConflict,
+		shaky:  http.StatusConflict, // it isn't muted yet
+		"junk": http.StatusBadRequest,
+	} {
+		if code, why := ask("POST", "/mute", body); code != want {
+			t.Errorf("%s: %d %s", body, code, why)
+		}
+	}
+	if code, why := ask("POST", "/mute", mute); code != http.StatusAccepted {
+		t.Fatalf("%d %s", code, why)
+	}
+	eventually(t, "it is muted", func() bool {
+		_, tests := ask("GET", "/tests.json", "")
+		_, status := ask("GET", "/status.json", "")
+		return strings.Contains(tests, `"by":"ann on the page","why":"waits for a clock"`) && !strings.Contains(status, `"muting"`)
+	})
+	if code, why := ask("POST", "/mute", shaky); code != http.StatusAccepted {
+		t.Fatalf("%d %s", code, why)
+	}
+	eventually(t, "it counts again", func() bool {
+		_, tests := ask("GET", "/tests.json", "")
+		return strings.Contains(tests, `"muted":[]`)
+	})
+}
+
+func TestWhatWasAskedIsDoneOnce(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	at := func(d time.Duration) []Mute { return []Mute{{Check: "c", Name: "n", Time: now.Add(d)}} }
+	for _, c := range []struct {
+		off  bool
+		all  []Mute
+		want bool
+	}{
+		{false, nil, false}, {false, at(-time.Hour), false}, {false, at(0), true}, {false, at(time.Minute), true},
+		{true, nil, true}, {true, at(-time.Hour), false}, {true, at(0), false}, {true, at(time.Minute), true},
+	} {
+		if got := (MuteAsk{Check: "c", Name: "n", Off: c.off, Time: now}).Settled(c.all); got != c.want {
+			t.Errorf("off %t with %+v: %t", c.off, c.all, got)
+		}
 	}
 }

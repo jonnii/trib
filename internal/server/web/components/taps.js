@@ -16,6 +16,7 @@ import * as promote from "./taps/promote.js";
 import * as search from "./taps/search.js";
 import * as sections from "./taps/sections.js";
 import * as stretches from "./taps/stretches.js";
+import * as tests from "./taps/tests.js";
 import * as workers from "./taps/workers.js";
 
 // stepsFor returns the steps for how the page looks now.
@@ -29,7 +30,7 @@ function stepsFor() {
     case "fourWorkers": return workers.wide;
   }
   const size = matchMedia("(max-width: 899px)").matches ? "phone" : "wide";
-  const all = [sections, environments, search, needs, promote, dials, stretches, groups, events, history];
+  const all = [sections, environments, search, needs, promote, dials, stretches, groups, events, tests, history];
   return all.flatMap(view => [...view.everywhere ?? [], ...view[size] ?? []]);
 }
 

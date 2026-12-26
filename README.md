@@ -297,6 +297,9 @@ $ trib tests unmute TestCheckout
 - `trib tests` says what is muted, by whom, why, and how many failures were let through.
   `trib events` has each of those. The mutes are on a branch, `trib/requests/@mute/main`, as a
   pause is, and [hotfixes](#hotfixes) go by them too.
+- Tests on the page has the same: open a test and press "Mute for 7 days". It asks why. The page
+  can't push, so it passes that on to `trib watch -page`, as with
+  [promotions](#promoting), and who may promote there may mute.
 - An older `trib watch` doesn't know mutes, so `trib tests mute` refuses until it is updated.
 
 ### Checks with parameters

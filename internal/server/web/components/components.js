@@ -158,7 +158,16 @@ const went = (more, open = ".none", diffed) => () => looking({}, async () => {
   if (diffed) await releases.act(diffed, () => {});
   return listed(opened(open, releases.listOf(all)));
 });
-const all = (more, open = ".none") => () => looking({}, () => listed(opened(open, tests.listOf(tested(more)))));
+const all = (more, open = ".none", data = { mutes: true }) => () => looking({}, () => listed(opened(open, tests.listOf(tested(more), data))));
+// asking is what a test is like once somebody pressed Mute, or sent it.
+const asking = (what, answer) => async () => {
+  const { check, group, name } = tested().random[0];
+  answers.mute = answer;
+  await tests.act({ do: what, about: JSON.stringify({ check, group, name }) }, "mended in cart/clock", () => {});
+  const node = all({ muted: [], slower: [], skipped: [] }, "[data-key^='test test TestWork']")();
+  await tests.act({ do: "no", about: "" }, "", () => {});
+  return node;
+};
 const button = (className, label, change) => Object.assign(el("button", className, label), { type: "button", ...change });
 
 const lined = what => () => listed([line("div", what)]);
@@ -297,7 +306,9 @@ const components = [
       ["All", went()], ["One opened, with its diff", went({}, "[data-key='release p7'], [data-key^='release p7 diff ']", "p7")], ["Went back, and a hotfix", went({ older: 0 }, "[data-key='release p4'], [data-key='release p5']")],
       ["It failed, or can’t be told", went({ older: 0 }, "[data-key='release p6'], [data-key='release p1']")], ["None yet", went({ older: 0, releases: [] })]] },
     { name: "Single tests", about: "Those that need a look, by what somebody would do about them. In the chart each dot is a run, and those that failed are black.", code: "tests.js listOf", examples: [
-      ["All", all()], ["One opened", all({}, "[data-key^='test test TestWork']")], ["Nothing to do", all({ flaky: 0, wasted: 0, random: [], slower: [], skipped: [] })]] },
+      ["All", all()], ["One opened", all({}, "[data-key^='test test TestWork']")], ["A muted one opened", all({}, "[data-key^='test test TestCart']")],
+      ["Asking why", asking("why")], ["It was refused", asking("mute", null)], ["Waiting for trib watch", all({ muted: [] }, "[data-key^='test test TestWork']", { mutes: true, muting: [tested().random[0]] })], ["No trib watch asks", all({}, "[data-key^='test test TestWork'], [data-key^='test test TestCart']", {})],
+      ["Nothing to do", all({ flaky: 0, wasted: 0, muted: [], random: [], slower: [], skipped: [] })]] },
     { name: "How long things took", about: "Bars, with the longest at full width.", code: "parts.js times", examples: [["", () => place("div", "times", ...times(states.times()).filter(Boolean))]] },
   ]],
 ];

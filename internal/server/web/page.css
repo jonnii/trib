@@ -229,9 +229,11 @@ h2 { font-size: var(--head); line-height: 1.35; }
 #close { gap: var(--near); min-height: 44px; }
 #browse { position: relative; display: flex; align-items: center; gap: var(--between); margin-top: var(--far); }
 #find { flex: 1; width: 100%; }
+@media (max-width: 480px) { .typed.typed { flex-basis: 100%; } }
+.typed { flex: 1 1 12rem; min-width: 0; height: var(--press-height); padding: 0 .75rem; border: 1px solid var(--edge); border-radius: var(--round); background: var(--ground); color: inherit; font: inherit; }
 #find { height: var(--press-height); padding: 0 .75rem 0 2.25rem; border: 1px solid var(--edge); border-radius: var(--round); background: var(--ground); color: inherit; font: inherit; }
 #browse > .icon { position: absolute; left: .75rem; color: var(--quiet); pointer-events: none; }
-#find::placeholder { color: var(--quiet); opacity: 1; }
+#find::placeholder, .typed::placeholder { color: var(--quiet); opacity: 1; }
 .part { padding: var(--apart) 0 var(--near); font-size: var(--text); font-weight: 600; }
 h4.part { margin: 0; padding-top: var(--beside); }
 h2 + .part, #happened > .part:first-child { padding-top: var(--beside); }

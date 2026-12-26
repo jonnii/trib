@@ -9,6 +9,8 @@
 //   quiet    true if nothing is picked in it, so that the page looks as it does at first
 //   about    what the events beside it are about, given the name
 //   follow   gets what it needs while somebody looks. It is told "" when nobody does.
+//   act      what happens when somebody presses something with data-do in it, or sends a form that
+//            has that. It gets the dataset, and what was typed.
 //   draw     what is in the list, given the page and the name
 //
 // The page is what drawWork in page.js has worked out: data, upper, pieces and so on.

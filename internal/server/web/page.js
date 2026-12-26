@@ -364,7 +364,15 @@ document.addEventListener("click", e => {
   navigation.track(track);
   draw();
 });
+// does lets the view that somebody looks at do what they pressed in it.
+const does = (node, typed) => views.lookedAt(view.show, [], false).act?.(node.dataset, typed, draw);
+$("work").addEventListener("submit", e => {
+  e.preventDefault();
+  does(e.target, e.target.querySelector("input")?.value);
+});
 $("work").addEventListener("click", e => {
+  const pressed = e.target.closest("button[data-do]");
+  if (pressed) return void does(pressed);
   const { promote, commit } = e.target.closest("[data-promote]")?.dataset ?? {}, what = e.target.closest("[data-act]")?.dataset.act;
   if (what) return void act(what);
   const wanted = e.target.closest("[data-release]")?.dataset.release;

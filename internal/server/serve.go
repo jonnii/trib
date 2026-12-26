@@ -153,10 +153,12 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 	live := newLive()
 	cache := pageCache{trib: t, branch: branch}
 	var decided desk
+	var tested muteDesk
 	status := func(maxAge time.Duration) ([]byte, error) {
 		reply := cache.current(ctx, maxAge)
 		reply.Page, reply.Hosted = version, hosted
 		reply.Promotes, reply.Asked = decided.open(), decided.waiting(reply.Snapshot)
+		reply.Mutes, reply.Muting = tested.open(), tested.waiting(t, branch)
 		return json.Marshal(reply)
 	}
 	mux := http.NewServeMux()
@@ -311,6 +313,14 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 		live.poke()
 		live.tell(engine.PageNews{Kind: engine.NewsAsked})
 		w.WriteHeader(http.StatusAccepted)
+	})))
+	mux.HandleFunc("GET "+engine.AskedMutesPath, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(tested.take())
+	})
+	mux.Handle("POST "+mutePath, sameSite.Handler(tested.decide(t, branch, func() {
+		live.poke()
+		live.tell(engine.PageNews{Kind: engine.NewsAsked})
 	})))
 	// These answer without a password, so that a stage's checks need no secrets.
 	// They say nothing about what is in the repository.
