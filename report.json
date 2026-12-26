@@ -1,1 +1,1 @@
-[{"n":17563,"time":"2026-12-26T16:19:18.944Z","kind":"noted","changes":{"queue/main":[{"at":["pulls","error"],"to":"trib-forge-github: Get \"https://api.github.com/repos/jonnii/trib/pulls?page=1\u0026per_page=100\u0026state=open\": context deadline exceeded (Client.Timeout exceeded while awaiting headers)"}]}}]
+[{"n":17564,"time":"2026-12-26T16:20:21.085Z","kind":"noted","changes":{"queue/main":[{"at":["pulls","error"],"gone":true}]}}]
