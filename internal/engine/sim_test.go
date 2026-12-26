@@ -87,6 +87,7 @@ func simulation(seed uint64) simOptions {
 	}
 	o.odd = seed > 3 && draw("odd", 3) == 0
 	o.mixed = seed > 3 && draw("mixed", 3) == 0
+	o.untold = seed > 3 && draw("untold", 2) == 0
 	return o
 }
 

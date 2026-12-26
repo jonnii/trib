@@ -46,6 +46,7 @@ type simOptions struct {
 	workerFaults         bool  // inject adapter and worker execution errors
 	odd                  bool  // for the first 20 minutes, no machine of trib can check some of the work
 	mixed                bool  // half of the clients have machines on which some bugs don't show
+	untold               bool  // checks notice an outage most of the time, and say that they can't tell
 	workers              Scale // fixed if Min == Max, local checks if Max == 0
 	production           bool  // there is one, and somebody who promotes
 	staged               bool  // it has a staging in front of it, which gets all of main
@@ -613,6 +614,9 @@ type simBackend struct {
 func (b simBackend) Run(ctx context.Context, job Job, out io.Writer) (res Result, err error) {
 	if b.odd && b.name != "judge" && !strings.HasPrefix(b.name, "client") && time.Since(b.world.start) < 20*time.Minute && b.read(job.Commit).odd(b.seed) {
 		b.count("checks without an answer")
+		if b.untold {
+			return res, &Untold{Checks: []string{string(job.Check)}, Said: "a file of it can't be written here"}
+		}
 		return res, errors.New("a file of it can't be written here")
 	}
 	res.on = b.on()
@@ -650,6 +654,10 @@ func (b simBackend) Run(ctx context.Context, job Job, out io.Writer) (res Result
 		res.Run += took
 		why := files.fails(string(job.Check))
 		if why == "" && b.down() {
+			if b.untold && pick(b.seed, "untold", key, n)%4 > 0 {
+				b.count("checks that couldn't tell")
+				return res, &Untold{Checks: []string{string(job.Check)}, Said: "the service it needs is down"}
+			}
 			b.count("failures in an outage")
 			why = "the service it needs is down"
 		}

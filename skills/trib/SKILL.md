@@ -32,7 +32,7 @@ says what to do next, so follow that where it differs from this. `trib help` has
 |---|---|---|
 | 0 | it is committed, handed over, or landed | go on with what comes next |
 | 1 | a check failed, or the work was handed back | mend what the output says, then go back to 2 |
-| 2 | trib couldn't get an answer | read why; it may not be about your change |
+| 2 | trib couldn't get an answer | read why; it may not be about your change. If a check couldn't tell, do what it says is missing, or run the same command again later |
 | 3 | the checks are still running, or it is still queued | run the same command again |
 
 If trib says "handed back" about earlier work, mend that first, on the branch that it names,

@@ -163,6 +163,8 @@ func (engine *Trib) checkStaged(ctx context.Context, s *staged, out io.Writer, o
 	}
 	if f, ok := errors.AsType[*failure](err); ok {
 		t.excuse(s, f)
+	} else if u := untold(err); u != nil {
+		return nil, fmt.Errorf("%w\nnothing was committed, and nothing says that your change is wrong. Run the same command again once that is over, or commit with git commit, and trib land has the checks run elsewhere", u)
 	}
 	return trailers, err
 }
