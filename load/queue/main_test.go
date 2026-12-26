@@ -126,3 +126,24 @@ func TestOrdersKeepTheBoundAcrossBatches(t *testing.T) {
 		}
 	}
 }
+
+func TestMeasuredCostsKeepTheMasks(t *testing.T) {
+	if _, err := measured([]byte(`{"checks":[]}`)); err == nil {
+		t.Fatal("accepted missing checks")
+	}
+	got, err := measured([]byte(`{"checks":[
+ {"stage":"fast","check":"page","usual":190.7},
+ {"stage":"fast","check":"lint","usual":7},
+ {"stage":"fast","check":"test-2","usual":5},
+ {"stage":"fast","check":"test-3","usual":4},
+ {"stage":"fast","check":"test-4","usual":3},
+ {"stage":"fast","check":"test","usual":6},
+ {"stage":"fast","check":"test-packages","usual":2},
+ {"stage":"fast","check":"vet","usual":8},
+ {"stage":"fast","check":"format","usual":0.2},
+ {"stage":"soak","check":"test","usual":90}
+ ]}`))
+	if err != nil || got != [9]int{6, 5, 4, 3, 7, 191, 2, 8, 1} {
+		t.Fatal(got, err)
+	}
+}

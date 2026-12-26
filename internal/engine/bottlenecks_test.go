@@ -178,3 +178,33 @@ func TestBottlenecksOfARealBranch(t *testing.T) {
 		return found.Runs == 1 && found.Ended[runLanded] == 1 && found.Checking != nil
 	})
 }
+
+func TestAssemblyCountsLandedChangesAndOnlyObservedPredictions(t *testing.T) {
+	predicted := func(id string) map[string][]edit {
+		var groups []any
+		if id != "" {
+			groups = []any{map[string]any{"run": map[string]any{"id": id}, "ahead": float64(2)}}
+		}
+		return map[string][]edit{"queue/main": {{To: map[string]any{"groups": groups}}}}
+	}
+	d := new(day)
+	d.add(1, Event{Kind: Noted, Changes: predicted("yes")})
+	d.add(1, Event{Kind: WorkChecking, Run: "yes", Branch: "a"})
+	d.add(2, Event{Kind: Noted, Changes: predicted("")})
+	d.add(3, Event{Kind: CheckPassed, Check: "vet", Run: "yes", Seconds: 120})
+	d.add(3, Event{Kind: RunEnded, Run: "yes", State: RunPassed})
+	for i, name := range []string{"a", "b", "c"} {
+		d.add(4, Event{Kind: WorkLanded, Run: "one", Branch: name, Seconds: float64(i+1) * 60})
+	}
+	d.add(5, Event{Kind: Noted, Changes: predicted("no")})
+	d.add(5, Event{Kind: WorkChecking, Run: "no", Branch: "x"})
+	d.add(6, Event{Kind: CheckPassed, Check: "vet", Run: "no", Seconds: 30})
+	d.add(6, Event{Kind: RunEnded, Run: "no", State: RunPostponed})
+	d.add(6, Event{Kind: Noted, Changes: predicted("")})
+	d.add(7, Event{Kind: RunEnded, Run: "unrelated", State: RunPostponed})
+	got := d.bottlenecks(t, nil, BottleneckOptions{}).Assembly
+	want := Assembly{Batches: 1, Changes: 3, MeanSize: 3, MedianSize: 3, Largest: 3, P50: 120, P95: 180, Max: 180, WorkerPerChange: 50, Ahead: 2, Hits: 1, Discarded: 1, DiscardedSeconds: 30, Overlap: 60}
+	if got == nil || *got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}
