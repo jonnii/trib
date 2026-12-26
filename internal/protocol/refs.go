@@ -26,6 +26,7 @@ const (
 	HotfixBranches  = "trib/hotfix/"
 	// pauses are among those, which every trib knows not to take for work.
 	pauses = RequestBranches + "@pause/"
+	mutes  = RequestBranches + "@mute/"
 
 	Announcements        = Root + "announcements/"
 	AnnouncementBranches = RequestBranches + "@announce/"
@@ -74,6 +75,9 @@ func TestsOf(target string) string { return Tests + url.PathEscape(target) }
 // PauseBranch says what is paused for a target. It is a branch, as not everybody can push
 // anything else.
 func PauseBranch(target string) string { return pauses + url.PathEscape(target) }
+
+// MuteBranch says which tests are muted for a target.
+func MuteBranch(target string) string { return mutes + url.PathEscape(target) }
 
 // RequestedBranch maps a push of a request marker back to the work it names.
 func RequestedBranch(pushed string) string {

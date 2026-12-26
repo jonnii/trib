@@ -154,6 +154,7 @@ func writeMetrics(w io.Writer, s *engine.Snapshot, h *landingHistogram, tests en
 			{"tests", "Tests in the reports of a check.", func(c engine.CheckTotals) any { return c.Known }},
 			{"test_runs_14d", "Runs of a check that reported its tests, in the last 14 days.", func(c engine.CheckTotals) any { return c.Runs }},
 			{"test_flaky_runs_14d", "How many of these failed on files that also passed.", func(c engine.CheckTotals) any { return c.Flaky }},
+			{"tests_muted", "Tests whose failures don't count now.", func(c engine.CheckTotals) any { return c.Muted }},
 			{"test_flaky_seconds_14d", "How long those took.", func(c engine.CheckTotals) any { return c.Wasted }},
 		} {
 			family(m.name, m.help, "gauge")

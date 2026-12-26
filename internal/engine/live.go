@@ -76,6 +76,8 @@ type CheckStatus struct {
 	Tape string `json:"tape,omitempty"`
 	// Tests are those that failed, if its report says so.
 	Tests []string `json:"tests,omitempty"`
+	// Muted are those that failed although it passed, because somebody muted them.
+	Muted []string `json:"muted,omitempty"`
 }
 
 // SearchStatus is a hunt for the commit that broke a check.

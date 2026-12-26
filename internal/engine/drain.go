@@ -59,7 +59,7 @@ func (l *lander) saveChecks(a *attempt, checks []plannedCheck) {
 	}
 	saved := &interruptedBatch{At: time.Now(), Tree: a.tree, Requests: batchIDs(a.work), Passed: map[EvidenceKey]time.Duration{}, On: map[EvidenceKey]Platform{}}
 	for _, c := range checks {
-		if p, ok := l.history.passed[c.key]; ok && !l.doubts(c) {
+		if p, ok := l.history.passed[c.key]; ok && !l.doubts(c) && len(p.muted) == 0 {
 			saved.Passed[c.key], saved.On[c.key] = p.took, p.on
 		}
 	}
@@ -83,7 +83,7 @@ func (l *lander) recoverChecks(a *attempt, checks []plannedCheck) {
 	}
 	for _, c := range checks {
 		if took, ok := saved.Passed[c.key]; ok && took >= 0 && !l.doubts(c) {
-			l.history.recordPass(c.key, took, saved.On[c.key])
+			l.history.recordPass(c.key, pastPass{took: took, on: saved.On[c.key]})
 			l.recovered[c.key] = true
 		}
 	}

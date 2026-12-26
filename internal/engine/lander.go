@@ -71,6 +71,7 @@ type lander struct {
 	refused map[string]string // branches that the remote doesn't let it delete, and where they are
 
 	lifted   string // the end of a pause that it tried to clean up
+	unmuted  string // the same of mutes
 	unlanded string // who paused landing, if that kept the last work that passed from it
 
 	first   map[string]First    // the branches that go before the others
@@ -159,6 +160,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 	if err != nil {
 		return false, err
 	}
+	l.tidyMutes(ctx)
 	paused, err := l.paused(ctx)
 	if err != nil {
 		return false, err
@@ -854,7 +856,7 @@ func (l *lander) passes(head string, c plannedCheck) bool {
 	return err == nil && !slices.ContainsFunc(p.checks, func(b plannedCheck) bool {
 		return b.name == c.name && l.doubts(b)
 	}) && (p.tagged == head || slices.ContainsFunc(p.checks, func(b plannedCheck) bool {
-		return b.name == c.name && (b.evidence != "" || l.history.passed[b.key].took > 0)
+		return b.name == c.name && (b.evidence != "" || l.didPass(b))
 	}))
 }
 
@@ -872,7 +874,7 @@ func (l *lander) failBefore(ctx context.Context, head string, failed []plannedCh
 			if err != nil {
 				return nil, err
 			}
-			res, err := l.backend.Run(ctx, job, discard{})
+			res, err := l.runForgiving(ctx, l.backend, c, job, discard{})
 			if err != nil {
 				return nil, err
 			}

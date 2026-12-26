@@ -19,19 +19,21 @@ type checkHistory struct {
 type pastPass struct {
 	took time.Duration
 	on   Platform
+	// muted are the tests that failed, so that it only counts while they are muted.
+	muted []string
 }
 
-func (h *checkHistory) recordPass(key EvidenceKey, took time.Duration, on Platform) {
+func (h *checkHistory) recordPass(key EvidenceKey, p pastPass) {
 	if h.passed == nil {
 		h.passed = make(map[EvidenceKey]pastPass)
 	}
-	h.passed[key] = pastPass{took, on}
+	h.passed[key] = p
 }
 
 // trailer is the evidence of a check that passed.
 func (h *checkHistory) trailer(c plannedCheck) string {
 	p := h.passed[c.key]
-	return afterFailures(trailer(c.name, c.key, p.took, p.on), h.failed[c.key].count)
+	return afterMuted(afterFailures(trailer(c.name, c.key, p.took, p.on), h.failed[c.key].count), p.muted)
 }
 
 func (h *checkHistory) sawWork(check string, at time.Time) {
@@ -59,7 +61,7 @@ func (h *checkHistory) forGroup() checkHistory {
 // learn takes in what such a copy found out.
 func (h *checkHistory) learn(from checkHistory) {
 	for key, p := range from.passed {
-		h.recordPass(key, p.took, p.on)
+		h.recordPass(key, p)
 	}
 	for check, at := range from.worked {
 		if at.After(h.worked[check]) {

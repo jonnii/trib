@@ -129,6 +129,13 @@ func (t *Trib) snapshot(branch, ref string, shared bool) (*Snapshot, error) {
 	if s.TestBook, err = t.repo.ref(protocol.TestsOf(branch)); err != nil {
 		return nil, err
 	}
+	mutes, err := t.repo.ref(protocol.Branches + protocol.MuteBranch(branch))
+	if err != nil {
+		return nil, err
+	}
+	if t.mutes.of(branch); mutes != "" {
+		s.TestBook += "+" + mutes
+	}
 	var lines map[string]*HotfixLine
 	if shared {
 		s.Branch = remoteName + "/" + branch

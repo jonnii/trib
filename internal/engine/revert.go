@@ -72,7 +72,7 @@ func (t *Trib) undo(ctx context.Context, branch, target, culprit string, c plann
 	if err != nil {
 		return nil, "", err
 	}
-	res, err := t.backend.Run(ctx, job, io.Discard)
+	res, err := t.runForgiving(ctx, t.backend, c, job, io.Discard)
 	if err != nil {
 		return nil, "", err
 	}
@@ -80,7 +80,7 @@ func (t *Trib) undo(ctx context.Context, branch, target, culprit string, c plann
 		return nil, "the check fails without it too", nil
 	}
 	// With the evidence, landing it doesn't have to run the same check again.
-	message += trailer(c.name, in.key(c), res.Run, res.on) + "\n"
+	message += afterMuted(trailer(c.name, in.key(c), res.Run, res.on), res.Muted) + "\n"
 	r.commit, err = t.repo.commitTree(ctx, message, before, culprit)
 	return r, "", err
 }

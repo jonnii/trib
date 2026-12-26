@@ -44,6 +44,14 @@ func afterFailures(trailer string, failed int) string {
 	return fmt.Sprintf("%s failed=%d", trailer, failed)
 }
 
+// afterMuted adds to a trailer which tests failed, although the check passed.
+func afterMuted(trailer string, muted []string) string {
+	if len(muted) == 0 {
+		return trailer
+	}
+	return fmt.Sprintf("%s muted=%s", trailer, strings.Join(muted, ","))
+}
+
 // evidence is what one trailer says.
 type evidence struct {
 	check  string
@@ -51,6 +59,7 @@ type evidence struct {
 	run    time.Duration // zero if the trailer doesn't say
 	failed int           // how often it failed before that
 	on     Platform      // empty if the trailer doesn't say, as from an older trib
+	muted  []string      // tests that failed, so that this only counts while they are muted
 }
 
 // parseTrailers returns the passing evidence in a commit message.
@@ -78,6 +87,8 @@ func parseTrailers(message string) []evidence {
 				e.failed, _ = strconv.Atoi(value)
 			case "on":
 				e.on = Platform(value)
+			case "muted":
+				e.muted = strings.Split(value, ",")
 			}
 		}
 		if e.key != "" {
