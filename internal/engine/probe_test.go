@@ -38,65 +38,44 @@ func (b hookBackend) Run(ctx context.Context, job Job, out io.Writer) (Result, e
 	return b.run(ctx, job, out)
 }
 
+// With draining enabled each turn has its own context. The probe must survive it.
 func TestOtherWorkIsCheckedWhileTheEnvironmentIs(t *testing.T) {
-	a, b := twoMachines(t)
-	onFakeClock(t, func(t *testing.T) {
-		if err := b.run(); err != nil {
-			t.Fatal(err)
-		}
-		open := make(chan struct{})
-		b.backend = probeBackend{b.backend, a.remoteMain(), open}
-		a.work("bad", "broken", "")
-		a.handOver()
-		stop := b.watch()
-		eventually(t, "it is set aside", func() bool { return a.request("bad").State == QueueStateHeld })
-		if r := a.request("bad"); len(r.Checks) != 1 || !strings.HasSuffix(r.Why, makingSure) {
-			t.Errorf("held = %+v", r)
-		}
-		a.git("switch", "-q", "main")
-		a.work("good", "fine", "")
-		a.handOver()
-		eventually(t, "the other lands", func() bool { return strings.Contains(a.files(), "fine") })
-		if r := a.request("bad"); r.State != QueueStateHeld {
-			t.Errorf("without an answer: %+v", r)
-		}
-		close(open)
-		eventually(t, "it is handed back", func() bool { return a.request("bad").State == QueueStateReturned })
-		stop()
-		if r := a.request("bad"); strings.Contains(r.Why, "environment") || len(r.Checks) != 1 {
-			t.Errorf("returned = %+v", r)
-		}
-	}, a, b)
-}
-
-// In production Watch drains, and then every turn has a context of its own.
-func TestAProbeOutlivesTheTurnThatStartedIt(t *testing.T) {
-	a, b := twoMachines(t)
-	onFakeClock(t, func(t *testing.T) {
-		if err := b.run(); err != nil {
-			t.Fatal(err)
-		}
-		b.drain = time.Second
-		open := make(chan struct{})
-		b.backend = probeBackend{b.backend, a.remoteMain(), open}
-		a.work("bad", "broken", "")
-		a.handOver()
-		stop := b.watch()
-		eventually(t, "it is set aside", func() bool { return a.request("bad").State == QueueStateHeld })
-		a.git("switch", "-q", "main")
-		a.work("good", "fine", "")
-		a.handOver()
-		eventually(t, "the other lands", func() bool { return strings.Contains(a.files(), "fine") })
-		if r := a.request("bad"); r.State != QueueStateHeld {
-			t.Errorf("without an answer: %+v", r)
-		}
-		close(open)
-		eventually(t, "it is handed back", func() bool { return a.request("bad").State == QueueStateReturned })
-		stop()
-		if out := b.out.String(); strings.Contains(out, "canceled") || strings.Contains(out, "can't") {
-			t.Errorf("got:\n%s", out)
-		}
-	}, a, b)
+	for _, drain := range []time.Duration{0, time.Second} {
+		t.Run(drain.String(), func(t *testing.T) {
+			a, b := twoMachines(t)
+			onFakeClock(t, func(t *testing.T) {
+				if err := b.run(); err != nil {
+					t.Fatal(err)
+				}
+				b.drain = drain
+				open := make(chan struct{})
+				b.backend = probeBackend{b.backend, a.remoteMain(), open}
+				a.work("bad", "broken", "")
+				a.handOver()
+				stop := b.watch()
+				eventually(t, "it is set aside", func() bool { return a.request("bad").State == QueueStateHeld })
+				if r := a.request("bad"); len(r.Checks) != 1 || !strings.HasSuffix(r.Why, makingSure) {
+					t.Errorf("held = %+v", r)
+				}
+				a.git("switch", "-q", "main")
+				a.work("good", "fine", "")
+				a.handOver()
+				eventually(t, "the other lands", func() bool { return strings.Contains(a.files(), "fine") })
+				if r := a.request("bad"); r.State != QueueStateHeld {
+					t.Errorf("without an answer: %+v", r)
+				}
+				close(open)
+				eventually(t, "it is handed back", func() bool { return a.request("bad").State == QueueStateReturned })
+				stop()
+				if r := a.request("bad"); strings.Contains(r.Why, "environment") || len(r.Checks) != 1 {
+					t.Errorf("returned = %+v", r)
+				}
+				if out := b.out.String(); strings.Contains(out, "canceled") || strings.Contains(out, "can't") {
+					t.Errorf("got:\n%s", out)
+				}
+			}, a, b)
+		})
+	}
 }
 
 func TestShutdownDoesNotHandBackWhatAProbeIsAbout(t *testing.T) {
@@ -401,7 +380,7 @@ func TestSlowCheckRecoversDuringConfirmation(t *testing.T) {
 		}}
 		a.work("one", "one", "")
 		a.handOver()
-		stop := b.watch()
+		stop := b.watchEvery(5 * time.Second)
 		inTheEnd(t, "the work lands after the outage", func() bool { return strings.Contains(a.files(), "one") })
 		stop()
 		if a.returned() != "" {

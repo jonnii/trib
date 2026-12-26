@@ -167,7 +167,7 @@ func TestCommitGoesOnWithoutTheRemote(t *testing.T) {
 	if err := a.commitFor("main"); err != nil {
 		t.Fatal(err)
 	}
-	if out := a.out.String(); !strings.Contains(out, "didn't look for conflicts") {
+	if out := a.out.String(); !strings.Contains(out, "didn't look for conflicts") || strings.Contains(out, "gone") {
 		t.Errorf("said\n%s", out)
 	}
 }

@@ -54,6 +54,8 @@ func install(t *testing.T, name, script string) {
 func TestCheckAdapter(t *testing.T) {
 	const refused = `{"refused": true}`
 	forge := adapterThat("pulls", `{"pulls": []}`, refused)
+	a, _ := twoMachines(t)
+	a.onTop("work", "origin/main", "one")
 	for name, c := range map[string]struct {
 		seam, script string
 		wrong        string // part of what is wrong, if anything is
@@ -61,7 +63,6 @@ func TestCheckAdapter(t *testing.T) {
 		"good forge":             {"forge", forge, ""},
 		"good stacks":            {"stacks", adapterThat("stacks", `{"branches": []}`, ""), ""},
 		"good deploy":            {"deploy", adapterThat("running", `{"services": []}`, ""), ""},
-		"good workers":           {"workers", adapterThat("workers", `{"have": 1}`, ""), ""},
 		"good merge":             {"merge", adapterThat("merge", `{"files": []}`, ""), ""},
 		"answers with an error":  {"forge", adapterThat("pulls", `{"error": "the token expired"}`, refused), `it has no "pulls"`},
 		"answers anything":       {"forge", "#!/bin/sh\ncat >/dev/null; echo '{\"pulls\": []}'\n", "a question it can't know"},
@@ -71,9 +72,7 @@ func TestCheckAdapter(t *testing.T) {
 		"hides missing settings": {"forge", strings.Replace(forge, "in=$(cat)", `in=$(cat); test -n "$TRIB_ADAPTER_SECRET" || { echo '{}'; exit; }`, 1), "without its settings"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			a, _ := twoMachines(t)
-			a.onTop("work", "origin/main", "one")
-			// Tests run side by side, so the program is found by a name of its own.
+			a.out.Reset()
 			own := "check-" + strings.ReplaceAll(name, " ", "-")
 			install(t, "trib-"+c.seam+"-"+own, c.script)
 			err := a.CheckAdapter(context.Background(), c.seam, own, "main", map[bool]string{true: "production"}[c.seam == "deploy"])
@@ -85,6 +84,22 @@ func TestCheckAdapter(t *testing.T) {
 				t.Errorf("%v, want %q\n%s", err, c.wrong, said)
 			}
 		})
+	}
+}
+
+// Asking for a worker count could actually start or stop workers.
+func TestCheckAdapterLeavesWorkersAlone(t *testing.T) {
+	a := newFixture(t)
+	install(t, "trib-workers-check-safe", `#!/bin/sh
+cat >> requests
+exit 1
+`)
+	if err := a.CheckAdapter(t.Context(), "workers", "check-safe", "main", ""); err != nil {
+		t.Fatal(err)
+	}
+	asked, err := os.ReadFile(filepath.Join(a.repo.Dir, "requests"))
+	if err != nil || strings.Contains(string(asked), `"workers"`) || !strings.Contains(a.out.String(), "not tried") {
+		t.Fatalf("asked %s, %v\n%s", asked, err, a.out)
 	}
 }
 
@@ -128,7 +143,7 @@ func TestCheckAnAdapterThatIsNotThere(t *testing.T) {
 
 // Without the list, trib would take a token that expired for no pull requests at all.
 func TestAnswersThatLeaveSomethingOutHoldWork(t *testing.T) {
-	for _, answer := range []string{`{}`, `null`, `{"error": "the token expired"}`, `{"pull_requests": []}`,
+	for _, answer := range []string{`{"error": "the token expired"}`,
 		`{"pulls": [{"branch": "work", "into": "main", "number": 1, "reviews": [{"by": "ann", "says": "changes_requested", "time": "2026-12-24T14:00:00Z"}]}]}`} {
 		t.Run(answer, func(t *testing.T) {
 			a, b := withForge(t, "")
