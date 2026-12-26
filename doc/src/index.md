@@ -84,9 +84,9 @@ Install the agent skill and use exit codes to decide when to retry, fix a check 
 </div>
 <div markdown>
 
-## [Stages and promotion →](stages.md)
+## [Releases →](releasing.md)
 
-Follow a commit from its first passing checks to staging and production.
+Follow a commit to staging and production, and deploy it with the tools you have.
 
 </div>
 <div markdown>
