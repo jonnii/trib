@@ -1,1 +1,1 @@
-[{"n":17459,"time":"2026-12-26T14:37:06.3Z","kind":"noted","writers":{"queue/main":{"id":"e80d82028bd4","began":"2026-12-26T14:37:03.275354404Z"}}}]
+[{"n":17460,"time":"2026-12-26T14:37:11.312Z","kind":"noted","changes":{"promote/done/production":[{"at":["past",0,"url"],"gone":true},{"at":["past",0,"why"],"gone":true},{"at":["past",0,"ended"],"to":"2026-12-26T14:37:11.311583077Z"},{"at":["past",0,"state"],"to":"done"}]},"writers":{"promote/done/production":{"id":"e80d82028bd4","began":"2026-12-26T14:37:03.275354404Z"}}}]
