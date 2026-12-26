@@ -1,1 +1,1 @@
-[{"n":16385,"time":"2026-12-26T10:32:48.527Z","kind":"work-started","branch":"refactor/dashboard-navigation","commit":"62d36f02372d374d88c6d66ca3e6bb9b2cc0f200","title":"Centralize dashboard navigation and browser history updates","by":"jonnii"}]
+[{"n":16386,"time":"2026-12-26T10:33:02.033Z","kind":"noted","changes":{"live/soak":[{"at":["updated"],"to":"2026-12-26T10:33:02.033484557Z"}]}}]
