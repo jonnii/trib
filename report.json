@@ -1,1 +1,1 @@
-[{"n":16710,"time":"2026-12-26T11:56:18.498Z","kind":"work-handed-over","branch":"claude/project-thread-sh9b16","commit":"514d7c592fe5e37a2ea4ac9f70afbfcdb0c585c9","title":"Show landings without evidence on the page","by":"Claude","id":"6b2101eccb95e505c8743805d8eed313747b4889"}]
+[{"n":16711,"time":"2026-12-26T11:57:15.434Z","kind":"check-passed","branch":"claude/project-thread-qw5y71","commit":"869868d794425b589ec9300c7ba02ff1b67cf6f7","title":"Name failed tests from JUnit reports","stage":"fast","check":"test-3","seconds":277.313749322,"among":1,"run":"9b7f0d1ef5e3"}]
