@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -15,29 +14,26 @@ import (
 // pieces of failed batches. Only the lander can advance the branch.
 type groups struct {
 	*lander
-	most int             // how many batches are tried at once, the one that is landing included
+	most int             // concurrent runs during recovery, including a landing
 	ctx  context.Context // ends when trib does, unlike that of a landing
 	done bell            // rings when one of them has an answer
 
 	checks      runningChecks
 	running     []*group
-	ready       []string            // tips that passed in a group, or can't be to blame for one that failed
-	from        map[string]string   // the run that failed and has each tip tried again
-	split       []splitPart         // parts of groups that failed, to be tried next
-	alone       []string            // tips that failed by themselves while nothing says that the checks work
-	fresh       bool                // what is landing wasn't in a group before
-	broken      string              // the newest commit, if checks fail that aren't known to pass there
-	sound       []plannedCheck      // checks that pass on the commit that the newest groups build on
-	on          string              // which is this one
-	files       map[string][]string // what each tip changes
-	good        float64             // how much work landed lately
-	bad         float64             // and was to blame for a failure
-	ahead       bool                // whether to try work on top of what isn't checked yet
-	landedSizes []int               // successful ordinary batches, oldest first
-	splitSize   int                 // size of the original failed batch, before dividing it
-	rejected    bool                // a split proved a request was at fault
-	recovering  bool                // handling an earlier failure
-	recent      []bool              // which of the last batches passed
+	ready       []string          // tips that passed in a group, or can't be to blame for one that failed
+	from        map[string]string // the run that failed and has each tip tried again
+	split       []splitPart       // parts of groups that failed, to be tried next
+	alone       []string          // tips that failed by themselves while nothing says that the checks work
+	fresh       bool              // what is landing wasn't in a group before
+	broken      string            // the newest commit, if checks fail that aren't known to pass there
+	sound       []plannedCheck    // checks that pass on the commit that the newest groups build on
+	on          string            // which is this one
+	ahead       bool              // whether to try work on top of what isn't checked yet
+	landedSizes []int             // successful ordinary batches, oldest first
+	splitSize   int               // size of the original failed batch, before dividing it
+	rejected    bool              // a split proved a request was at fault
+	recovering  bool              // handling an earlier failure
+	recent      []bool            // which of the last batches passed
 }
 
 // A split only investigates the checks that failed. The assembled landing
@@ -179,35 +175,7 @@ func (g *groups) choose(head string, waiting []Request) (work []Request, err err
 			room--
 		}
 	}
-	// The available groups above are for isolating a failure. In the
-	// normal path start just one batch, in queue order. Only a successor
-	// built on its predicted tree may run at the same time.
-	if !g.parallel {
-		return g.assemble(head, work, rest)
-	}
-	related, err := g.related(head, rest)
-	if err != nil {
-		return nil, err
-	}
-	for room > 0 && len(related) > 0 {
-		var m merging
-		if m, related, err = g.fill(merging{lander: g.lander, head: head}, related); err != nil {
-			return nil, err
-		}
-		if len(m.work) == 0 {
-			break
-		}
-		if !g.ahead && len(work)+len(g.running) == 0 && len(related) == 0 {
-			// There is no more than this, so it can land right away if it passes.
-			g.fresh = true
-			return m.work, nil
-		}
-		if err := g.start(m); err != nil {
-			return nil, err
-		}
-		room--
-	}
-	return work, g.goAhead(head, work, related)
+	return g.assemble(head, work, rest)
 }
 
 // assemble starts ordinary work only when no split or landing has priority.
@@ -216,13 +184,10 @@ func (g *groups) assemble(head string, work, rest []Request) ([]Request, error) 
 		return work, nil
 	}
 	if len(g.running) > 0 {
-		if g.ahead && !g.recovering && len(g.running) == 1 && g.primary(g.running[0]) {
-			return nil, g.goAhead(head, nil, ordered(rest))
-		}
-		return nil, nil
+		return nil, g.goAhead(head, rest)
 	}
 	g.finishSplit()
-	m, left, err := g.fill(merging{lander: g.lander, head: head}, ordered(rest))
+	m, left, err := g.fill(merging{lander: g.lander, head: head}, rest)
 	if err != nil || len(m.work) == 0 {
 		return nil, err
 	}
@@ -233,28 +198,18 @@ func (g *groups) assemble(head string, work, rest []Request) ([]Request, error) 
 	if err := g.start(m); err != nil {
 		return nil, err
 	}
-	return nil, g.goAhead(head, nil, left)
-}
-
-// ordered keeps the queue order, including when two nonadjacent requests
-// change the same files. fill still checks dependencies, isolation and conflicts.
-func ordered(work []Request) [][]Request {
-	out := make([][]Request, len(work))
-	for i := range work {
-		out[i] = work[i : i+1]
-	}
-	return out
+	return nil, g.goAhead(head, left)
 }
 
 // primary identifies an ordinary batch, including a successor once
 // the predicted parent has landed.
-func (g *groups) primary(r *group) bool {
-	return !g.parallel && r.ahead == nil && r.why == nil && r.run.From == ""
+func (r *group) primary() bool {
+	return r.ahead == nil && r.why == nil && r.run.From == ""
 }
 
 func (g *groups) showPrimary() {
 	for _, r := range g.running {
-		if g.primary(r) {
+		if r.primary() {
 			ids := batchIDs(r.work)
 			g.report.Checking = &Verdict{Request: ids[0], Time: r.began}
 			g.report.With = ids[1:]
@@ -269,7 +224,7 @@ func (g *groups) showPrimary() {
 func (g *groups) tell() {
 	g.report.Groups = nil
 	for _, r := range g.running {
-		if g.primary(r) {
+		if r.primary() {
 			continue
 		}
 		t := Trial{Requests: batchIDs(r.work), Since: r.began, Run: r.run}
@@ -280,139 +235,30 @@ func (g *groups) tell() {
 	}
 }
 
-// size is how much work goes into a group. The more of it fails, the fewer others it
-// should take along.
-func (g *groups) size() int {
-	if g.bad == 0 {
-		return g.batch.maximum()
-	}
-	return min(max(1, int(0.4*(g.good+g.bad)/g.bad)), g.batch.maximum())
-}
-
-// count remembers how much work is good, and forgets it slowly.
-func (g *groups) count(good, bad int) {
-	if g.good+g.bad > 200 {
-		g.good, g.bad = g.good/2, g.bad/2
-	}
-	g.good, g.bad = g.good+float64(good), g.bad+float64(bad)
-}
-
-// fill puts one group together from work that is related, oldest first, and returns what
-// is left. Work that has nothing to do with each other shares a group only if all that
-// is related to it fits in. What conflicts with the group waits for the next round. So does
-// what builds on work that is tried somewhere else. Work that the project's hook wants
-// tested by itself gets a group of its own.
-func (g *groups) fill(m merging, related [][]Request) (_ merging, left [][]Request, err error) {
-	size := g.size()
-	if !g.parallel {
-		size = g.batch.most()
-	}
-	for _, some := range related {
-		n, alone := len(m.work), g.report.Risks[some[0].SHA].Alone
-		if n >= size || n > 0 && (alone || n+len(some) > size) {
-			left = append(left, some)
-			continue
+// fill takes compatible requests in queue order. A request that conflicts
+// or needs a missing parent waits. The risk hook can require a batch of one.
+func (g *groups) fill(m merging, waiting []Request) (_ merging, left []Request, err error) {
+	limit := g.batch.most()
+	for i, q := range waiting {
+		if len(m.work) >= limit {
+			left = append(left, waiting[i:]...)
+			break
 		}
-		var later []Request
-		for i, q := range some {
-			if len(m.work) == size {
-				later = append(later, some[i:]...)
-				break
-			}
-			if !g.stands(q, slices.Concat(m.on, m.work)) {
-				later = append(later, q)
-				continue
-			}
+		alone := g.report.Risks[q.SHA].Alone
+		n := len(m.work)
+		if !alone || n == 0 {
 			if err := m.add(q); err != nil {
 				return m, nil, err
 			}
 		}
-		if len(later) > 0 {
-			left = append(left, later)
-		}
-		if alone && len(m.work) > n {
-			size = 0
+		if len(m.work) == n {
+			left = append(left, q)
+		} else if alone {
+			left = append(left, waiting[i+1:]...)
+			break
 		}
 	}
 	return m, left, nil
-}
-
-// related sorts work into what changes the same files, or files that the same check
-// declares. It is about what is likely to fail together, so it doesn't have to be exact.
-func (g *groups) related(head string, work []Request) (related [][]Request, err error) {
-	if len(work) == 0 {
-		return nil, nil
-	}
-	// Bound the scan without overflowing for an unlimited batch.
-	if n := g.batch.maximum(); n <= len(work)/g.most/2 {
-		work = work[:2*g.most*n]
-	}
-	seers := g.seers(head)
-	if err := g.learnFiles(head, work); err != nil {
-		return nil, err
-	}
-	in := map[string]int{} // the set that a file or a check belongs to
-	var sets [][]int
-	for i, q := range work {
-		files := g.files[q.SHA]
-		links := slices.Clone(files)
-		for name, sees := range seers {
-			if slices.ContainsFunc(files, sees) {
-				links = append(links, "\x00"+name)
-			}
-		}
-		for _, p := range append(slices.Clone(g.below[q.SHA]), q) {
-			links = append(links, "\x00\x00"+p.SHA) // a stack stays together
-		}
-		at := len(sets)
-		sets = append(sets, []int{i})
-		if g.report.Risks[q.SHA].Alone {
-			continue
-		}
-		for _, link := range links {
-			if other, ok := in[link]; ok && other != at {
-				sets[at] = append(sets[at], sets[other]...)
-				sets[other] = nil
-				for l, s := range in {
-					if s == other {
-						in[l] = at
-					}
-				}
-			}
-			in[link] = at
-		}
-	}
-	for _, set := range sets {
-		slices.Sort(set)
-	}
-	sets = slices.DeleteFunc(sets, func(set []int) bool { return len(set) == 0 })
-	slices.SortFunc(sets, func(a, b []int) int { return a[0] - b[0] })
-	for _, set := range sets {
-		var some []Request
-		for _, i := range set {
-			some = append(some, work[i])
-		}
-		related = append(related, some)
-	}
-	return related, nil
-}
-
-// learnFiles finds out what each piece of work changes. What it knows of other work, it
-// forgets.
-func (g *groups) learnFiles(head string, work []Request) error {
-	known := g.files
-	g.files = map[string][]string{}
-	var ask []Request
-	for _, q := range work {
-		if files, ok := known[q.SHA]; ok {
-			g.files[q.SHA] = files
-		} else {
-			ask = append(ask, q)
-		}
-	}
-	files, err := g.repo.changes(head, ask)
-	maps.Copy(g.files, files)
-	return err
 }
 
 // changes returns the files that each piece of work changes, with one call to git for all
@@ -460,45 +306,6 @@ func (r Repo) changes(head string, work []Request) (map[string][]string, error) 
 	return found, nil
 }
 
-// seers returns which files each check gets to see, for those that don't get all of them.
-func (g *groups) seers(head string) map[string]func(file string) bool {
-	config, err := g.repo.config(head)
-	if err != nil {
-		return nil // landing says so
-	}
-	stage, err := config.Stage(g.stage)
-	if err != nil {
-		return nil
-	}
-	found := map[string]func(string) bool{}
-	for _, name := range stage.Checks {
-		c := config.Checks[name]
-		if len(c.Files) == 0 || g.live.short(name, c) {
-			continue
-		}
-		var with, without []*regexp.Regexp
-		for _, p := range c.Files {
-			if left, ok := strings.CutPrefix(p, "!"); ok {
-				without = append(without, likely(left))
-			} else {
-				with = append(with, likely(p))
-			}
-		}
-		found[name] = func(file string) bool {
-			match := func(r *regexp.Regexp) bool { return r.MatchString(file) }
-			return slices.ContainsFunc(with, match) && !slices.ContainsFunc(without, match)
-		}
-	}
-	return found
-}
-
-// likely matches the files that git would for a pattern, bar rare ones.
-func likely(pattern string) *regexp.Regexp {
-	e := regexp.QuoteMeta(strings.TrimSuffix(pattern, "/"))
-	e = strings.NewReplacer(`\*\*/`, `(?:.*/)?`, `\*\*`, `.*`, `\*`, `[^/]*`, `\?`, `[^/]`).Replace(e)
-	return regexp.MustCompile(`^` + e + `(?:/.*)?$`)
-}
-
 // source returns the run that failed and has this work tried again now, if one did.
 func (g *groups) source(work []Request) string {
 	for _, q := range work {
@@ -523,14 +330,14 @@ func (g *groups) cameFrom(run string, work []Request) {
 
 // end writes down what came of a group.
 func (g *groups) end(r *group, state, why string) {
-	if g.primary(r) {
+	if r.primary() {
 		g.worker.progress("", nil)
 	}
 	g.failedFor(r.attempt, r.began)
 	e := r.ending()
 	e.State, e.Why = state, why
 	g.events.record(e)
-	if state == RunPassed {
+	if state == RunPassed || r.ahead != nil { // a discarded prediction is not a failed run
 		g.cameFrom("", r.work)
 	} else {
 		g.cameFrom(r.run.ID, r.work)
@@ -583,7 +390,7 @@ func (g *groups) beginOn(on *aheadOf, m merging, why *failure, run Run, focus []
 		if err != nil {
 			return err
 		}
-		if len(focus) > 0 && !g.parallel {
+		if len(focus) > 0 {
 			// If the stage changed, fall back to testing its full requirements.
 			subset := slices.DeleteFunc(slices.Clone(p.checks), func(c plannedCheck) bool { return !slices.Contains(focus, c.name) })
 			if len(subset) == len(focus) {
@@ -606,7 +413,7 @@ func (g *groups) beginOn(on *aheadOf, m merging, why *failure, run Run, focus []
 			r.sound = slices.Clone(g.sound)
 		}
 		note = g.noteRun(r.run, r.work, p, func(checks []CheckStatus) {
-			if g.parallel || run.From != "" {
+			if run.From != "" {
 				return
 			}
 			if on != nil {
@@ -625,7 +432,7 @@ func (g *groups) beginOn(on *aheadOf, m merging, why *failure, run Run, focus []
 		}
 	}
 	for i := range r.checks {
-		r.checks[i].beside = g.parallel || why != nil || run.From != ""
+		r.checks[i].beside = why != nil || run.From != ""
 		if on != nil {
 			r.checks[i].turn = on.turn
 		}
@@ -739,7 +546,7 @@ func (g *groups) take(r *group) error {
 		g.setAside(r) // it may not be the work at all
 		return nil
 	case r.err == nil:
-		if g.parallel || r.run.From == "" {
+		if r.run.From == "" {
 			g.record(true)
 		}
 		for _, q := range r.work {
@@ -758,7 +565,7 @@ func (g *groups) take(r *group) error {
 	}
 	r.failed, r.output = f.checks, tail(f.output)
 	g.recovering = true
-	if g.parallel || r.run.From == "" {
+	if r.run.From == "" {
 		g.record(false)
 	}
 	if len(r.work) > 1 {
@@ -803,7 +610,7 @@ func (g *groups) take(r *group) error {
 // divide has the work that can be to blame for a failure tried in parts, as many as there
 // is room for. The rest can land.
 func (g *groups) divide(run string, work, suspects []Request, checks []string) {
-	if !g.parallel && g.splitSize == 0 {
+	if g.splitSize == 0 {
 		g.splitSize = len(work)
 	}
 	for _, q := range work {
@@ -825,8 +632,7 @@ func (g *groups) divide(run string, work, suspects []Request, checks []string) {
 
 // blame hands back work whose checks failed twice with it, and pass without it.
 func (g *groups) blame(r *group) error {
-	g.count(0, 1)
-	if !g.parallel && g.splitSize > 0 {
+	if g.splitSize > 0 {
 		g.rejected = true
 	}
 	r.failed = r.why.checks

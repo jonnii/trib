@@ -236,13 +236,14 @@ func TestSimulationVerificationLeases(t *testing.T) {
 	a.remote("fsck", "--strict")
 }
 
+func simulationMirror(args []string) bool {
+	return slices.Equal(args, fetchArgs("main", protocol.FetchRefspecs())) ||
+		slices.Equal(args, fetchArgs("main", protocol.QueueRefspecs()))
+}
+
 // fetchMirrors handles only the simulation's standard forced mirrors.
-// A plain fetch, a different origin or a missing object still needs Git.
+// A different origin or a missing object still needs Git.
 func (p *party) fetchMirrors(args []string) bool {
-	if !slices.Equal(args, fetchArgs("main", protocol.FetchRefspecs())) &&
-		!slices.Equal(args, fetchArgs("main", protocol.QueueRefspecs())) {
-		return false
-	}
 	remote, ok := p.localOrigin()
 	if !ok {
 		return false
@@ -279,15 +280,45 @@ func (p *party) fetchMirrors(args []string) bool {
 	return err == nil
 }
 
+func TestSimulationQueueFetchSkipsUnrelatedRefs(t *testing.T) {
+	_, b, p := simulationClones(t)
+	remote, ok := p.localOrigin()
+	if !ok {
+		t.Fatal("missing local origin")
+	}
+	// A full scan would reject these loose refs. Neither belongs to a queue poll.
+	for _, repo := range []Repo{b.repo, remote} {
+		if !setRef(repo, protocol.Live+"fast", "invalid") {
+			t.Fatal("could not write unrelated ref")
+		}
+	}
+	args := fetchArgs("main", protocol.QueueRefspecs())
+	if !simulationMirror(args) || !p.fetchMirrors(args) {
+		t.Fatal("queue poll read unrelated refs")
+	}
+	if simulationMirror([]string{"fetch", "origin"}) || p.fetchMirrors(fetchArgs("main", protocol.FetchRefspecs())) {
+		t.Fatal("expected fallback for a plain fetch or invalid live ref")
+	}
+}
+
 func TestSimulationMirrorsMatchGit(t *testing.T) {
 	a, b, p := simulationClones(t)
+	p.refs = new(simRefWriter)
+	defer p.refs.close()
 	other := b.again()
 	other.git("remote", "set-url", "origin", "file://"+b.git("remote", "get-url", "origin"))
 	check := func(specs []string) {
 		t.Helper()
 		args := fetchArgs("main", specs)
-		if !p.fetchMirrors(args) {
+		previous := p.refs.cmd
+		parties.Store(p.repo.Dir, p)
+		mirrored := p.fetchMirrors(args)
+		parties.Delete(p.repo.Dir)
+		if !mirrored {
 			t.Fatal("mirror transfer fell back")
+		}
+		if p.refs.cmd == nil || previous != nil && p.refs.cmd != previous {
+			t.Fatal("mirror fetches did not share one ref writer")
 		}
 		other.git(args...)
 		got, ok := b.repo.refs()

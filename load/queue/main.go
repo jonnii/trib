@@ -21,6 +21,13 @@ type options struct {
 func main() {
 	var o options
 	var seeds int
+	var experiment evidenceOptions
+	evidence := flag.Bool("evidence", false, "compare five evidence strategies on a FIFO queue")
+	flag.IntVar(&experiment.coverage, "coverage", 100, "percentage of synthetic changes with agent checks in -evidence")
+	flag.IntVar(&experiment.shared, "shared", 50, "percentage of engine edits affecting all four parts when narrowed")
+	flag.BoolVar(&experiment.keepTip, "keep-tip", false, "also charge for checking the original tip in parallel with changed predictions")
+	flag.IntVar(&experiment.stopAt, "stop-at", 0, "keep branch evidence when this many pending edits affect a check (zero disables)")
+	flag.StringVar(&experiment.trace, "trace", "", "read one evidence workload from a JSON array instead of generating streams")
 	timings := flag.String("timings", "", "use measured fast check medians from trib bottlenecks -json")
 	flag.IntVar(&seeds, "seeds", 20, "number of arrival streams to replay, starting at seed 1")
 	flag.IntVar(&o.changes, "changes", 500, "requests in each stream")
@@ -30,15 +37,36 @@ func main() {
 	flag.IntVar(&o.floor, "floor", 6, "minimum ahead size for fixed, median and mean")
 	flag.IntVar(&o.limit, "limit", 3, "most younger requests allowed to pass an older one in bounded orders")
 	flag.Parse()
-	if seeds < 1 || o.changes < 1 || o.interval < 0 || o.batch < 0 || o.workers < 1 || o.floor < 1 || o.limit < 0 || flag.NArg() != 0 {
+	flag.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "coverage", "shared", "changes", "interval", "seeds":
+			if experiment.trace != "" {
+				fmt.Fprintf(os.Stderr, "-%s cannot change a fixed trace\n", f.Name)
+				os.Exit(2)
+			}
+		}
+		switch f.Name {
+		case "coverage", "shared", "keep-tip", "trace", "stop-at":
+			if !*evidence {
+				fmt.Fprintf(os.Stderr, "-%s requires -evidence\n", f.Name)
+				os.Exit(2)
+			}
+		}
+	})
+	if experiment.coverage < 0 || experiment.coverage > 100 || experiment.shared < 0 || experiment.shared > 100 || experiment.stopAt < 0 ||
+		seeds < 1 || o.changes < 1 || o.interval < 0 || o.batch < 0 || o.workers < 1 || o.floor < 1 || o.limit < 0 || flag.NArg() != 0 {
 		flag.Usage()
 		os.Exit(2)
 	}
 
+	agent := seconds
 	if *timings != "" {
 		data, err := os.ReadFile(*timings)
 		if err == nil {
 			seconds, err = measured(data)
+			if err == nil && *evidence {
+				agent, err = measuredCosts(data, true)
+			}
 		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -47,6 +75,21 @@ func main() {
 	}
 	slices.SortStableFunc(priority[:], func(i, j int) int { return seconds[j] - seconds[i] })
 	out := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	if *evidence {
+		if err := experiment.compare(out, o, seeds, agent); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+	} else {
+		compareOrders(out, o, seeds)
+	}
+	if err := out.Flush(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func compareOrders(out *tabwriter.Writer, o options, seeds int) {
 	fmt.Fprintln(out, "order\tahead\tmean s\tp95 s\tmax s\tlarge p95 s\tmax overtakes\tworker s/change\tfinish s")
 	for _, order := range []string{"fifo", "small", "bounded-small", "bounded-base", "bounded-cost"} {
 		for _, ahead := range []string{"off", "eager", "fixed", "median", "mean", "full"} {
@@ -59,10 +102,6 @@ func main() {
 				order, ahead, float64(r.total)/n, p95(r.wait), slices.Max(r.wait),
 				largeWait(r.large), r.passed, float64(r.worker)/n, float64(r.finish)/float64(seeds))
 		}
-	}
-	if err := out.Flush(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
 	}
 }
 
@@ -81,10 +120,14 @@ var seconds = [...]int{142, 131, 131, 116, 71, 54, 54, 51, 1}
 var priority = [...]int{0, 1, 2, 3, 4, 5, 6, 7, 8}
 
 func measured(data []byte) ([len(seconds)]int, error) {
+	return measuredCosts(data, false)
+}
+
+func measuredCosts(data []byte, agent bool) ([len(seconds)]int, error) {
 	var report struct {
 		Checks []struct {
-			Stage, Check string
-			Usual        float64
+			Stage, Check  string
+			Usual, Commit float64
 		}
 	}
 	var costs [len(seconds)]int
@@ -98,6 +141,9 @@ func measured(data []byte) ([len(seconds)]int, error) {
 	for _, c := range report.Checks {
 		if c.Stage == "fast" {
 			timings[c.Check] = c.Usual
+			if agent && c.Commit > 0 {
+				timings[c.Check] = c.Commit
+			}
 		}
 	}
 	if _, ok := timings["static-analysis"]; ok {

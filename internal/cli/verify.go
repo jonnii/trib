@@ -14,18 +14,18 @@ import (
 
 func verifyCommand(ctx context.Context, flags *flag.FlagSet, args []string) error {
 	var ref, stage, checkUser, workers, page, scale, scaleWith string
-	var parallel, ahead, lookahead, landing, reverting, quarantining, local, clean bool
+	var ahead, lookahead, landing, reverting, quarantining, local, clean bool
 	var drain, every, cleanEvery time.Duration
 	aheadMin := engine.DefaultAheadMin
 	groups, batch := 1, engine.DefaultBatch
 	jobs := runtime.GOMAXPROCS(0) // which knows of a container's limit
 	if flags.Name() == "watch" {
 		flags.BoolVar(&lookahead, "lookahead", false, "")
-		flags.BoolVar(&parallel, "parallel", false, "")
 		flags.IntVar(&aheadMin, "ahead-min", aheadMin, "")
 		flags.BoolVar(&ahead, "ahead", false, "")
 		flags.IntVar(&batch, "batch", batch, "")
-		flags.IntVar(&groups, "groups", groups, "")
+		flags.IntVar(&groups, "split-concurrency", groups, "")
+		flags.IntVar(&groups, "groups", groups, "") // compatibility with existing watchers
 		flags.DurationVar(&drain, "drain", 0, "")
 		flags.DurationVar(&every, "every", 10*time.Second, "")
 		flags.DurationVar(&cleanEvery, "clean-every", time.Hour, "")
@@ -62,9 +62,6 @@ func verifyCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 	if ahead && (!landing || workers == "") {
 		return errors.New("-ahead needs -land and -workers")
 	}
-	if parallel && groups < 2 {
-		return errors.New("-parallel needs -groups of at least 2")
-	}
 	if aheadMin < 1 {
 		return errors.New("-ahead-min must be at least 1")
 	}
@@ -75,10 +72,10 @@ func verifyCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 		batch = -1
 	}
 	if groups < 1 {
-		return errors.New("-groups must be at least 1")
+		return errors.New("-split-concurrency must be at least 1")
 	}
 	if groups > 1 && !landing {
-		return errors.New("-groups needs -land")
+		return errors.New("-split-concurrency needs -land")
 	}
 	if drain < 0 {
 		return errors.New("-drain needs a nonnegative duration")
@@ -92,7 +89,7 @@ func verifyCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 
 	out := serviceOutput(flags.Name())
 	t, err := engine.Open(".", out, engine.Options{
-		BudgetLocal: flags.Name() != "watch", Jobs: jobs, Groups: groups, Batch: batch, Parallel: parallel, Ahead: ahead, AheadMin: aheadMin, CheckUser: checkUser, Local: local, Revert: reverting,
+		BudgetLocal: flags.Name() != "watch", Jobs: jobs, SplitConcurrency: groups, Batch: batch, Ahead: ahead, AheadMin: aheadMin, CheckUser: checkUser, Local: local, Revert: reverting,
 		Quarantine: quarantining, Clean: clean, CleanEvery: cleanEvery, Drain: drain, Lookahead: lookahead,
 	})
 	if err != nil {

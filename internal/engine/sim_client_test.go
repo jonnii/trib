@@ -39,6 +39,7 @@ type client struct {
 
 func (w *world) client(name string) *client {
 	p := w.join(name)
+	p.refs = new(simRefWriter)
 	return &client{party: p, Rand: rand.New(rand.NewPCG(w.seed, pick(name))), out: &voice{world: w, who: name}}
 }
 
@@ -62,13 +63,21 @@ func (c *client) must(args ...string) string {
 	return out
 }
 
+func (c *client) mustCommit(ref string) string {
+	id, err := c.repo.commit(ref)
+	if err != nil && c.ctx.Err() == nil {
+		c.fail("%s: %v", c.name, err)
+	}
+	return id
+}
+
 // fetch gets everything new, however long the network is down.
 func (c *client) fetch() {
 	for c.repo.fetch(c.ctx, "main") != nil && c.sleep(10*time.Second, c.name) {
 	}
 }
 
-func (c *client) main() code { return c.read(c.must("rev-parse", "origin/main")) }
+func (c *client) main() code { return c.read(c.mustCommit(remoteBranchRef("main"))) }
 
 func (c *client) files() code {
 	now, err := readCode(c.repo.Dir)
@@ -85,11 +94,11 @@ func (c *client) save(files code, title string) {
 		c.fail("%v", err)
 	}
 	c.must("add", "--all")
-	_, merging := c.repo.commit("MERGE_HEAD")
-	if _, err := c.repo.git("diff", "--cached", "--quiet"); err == nil && merging != nil {
+	merging := c.repo.mergeHead() != ""
+	if _, err := c.repo.git("diff", "--cached", "--quiet"); err == nil && !merging {
 		return
 	}
-	if merging != nil && c.one(3) {
+	if !merging && c.one(3) {
 		t := newTrib(c.repo, simBackend{party: c.party}, c.out)
 		if t.Commit(c.ctx, CommitOptions{}, []string{"-m", title}) == nil {
 			c.count("commits with evidence")
@@ -162,7 +171,7 @@ func (c *client) start(id string, on *work) *work {
 	w.branch = id
 	w.apply(now)
 	c.save(now, "Add "+id)
-	w.commit = c.must("rev-parse", "HEAD")
+	w.commit = c.mustCommit("HEAD")
 	c.mine = append(c.mine, w)
 	c.say(c.name, fmt.Sprintf("made %s: %s", id, w))
 	return w
@@ -278,7 +287,7 @@ func (c *client) mendBranch(w *work) bool {
 	w.apply(files)
 	c.mendRest(files)
 	c.save(files, w.title("Mend "+w.id))
-	w.commit = c.must("rev-parse", "HEAD")
+	w.commit = c.mustCommit("HEAD")
 	return wrong || err != nil
 }
 
@@ -320,7 +329,7 @@ func (c *client) bringBack(w *work, said string) {
 	}
 	w.apply(files)
 	c.save(files, w.title("Mend "+w.id))
-	w.commit = c.must("rev-parse", "HEAD")
+	w.commit = c.mustCommit("HEAD")
 }
 
 // push puts several changes on main without asking anybody.
@@ -340,10 +349,10 @@ func (c *client) push(ids ...string) {
 			}
 			c.must("add", "--all")
 			c.must("commit", "--quiet", "-m", "Push "+id)
-			w.commit = c.must("rev-parse", "HEAD")
+			w.commit = c.mustCommit("HEAD")
 			all = append(all, w)
 		}
-		head := c.must("rev-parse", "HEAD")
+		head := c.mustCommit("HEAD")
 		_, err := c.repo.git("push", "--quiet", "origin", head+":refs/heads/main")
 		if err != nil { // that says nothing about whether it got there
 			c.fetch()
@@ -442,7 +451,7 @@ func (c *client) branches(id string) {
 			for !c.pushBranch(w) && c.sleep(10*time.Second, c.name) {
 			}
 		}
-		w.commit = c.must("rev-parse", "HEAD")
+		w.commit = c.mustCommit("HEAD")
 	}
 	c.deliver(w)
 }
@@ -581,7 +590,7 @@ func (c *client) checkOn() {
 			w.apply(files)
 			c.mendRest(files)
 			c.save(files, w.title("Mend "+w.id))
-			w.commit = c.must("rev-parse", "HEAD")
+			w.commit = c.mustCommit("HEAD")
 		} else if on == "all" || on == "an old version" {
 			c.must("switch", "--quiet", w.branch)
 			c.mendBranch(w)

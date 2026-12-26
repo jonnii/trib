@@ -65,7 +65,7 @@ type lander struct {
 	back        *Request // puts back what triage found, and is the first in line
 
 	risk   risks
-	groups *groups // nil unless trib tries several at once
+	groups *groups // nil unless checking ahead or splitting in parallel
 
 	tidied  time.Time         // when it last looked for landed branches to delete
 	refused map[string]string // branches that the remote doesn't let it delete, and where they are
@@ -322,16 +322,13 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		if l.back != nil && contains(a.work, l.back.SHA) {
 			l.endQuarantine(a.commits[slices.IndexFunc(a.work, func(q Request) bool { return q.SHA == l.back.SHA })])
 		}
-		if grouped && l.groups.ahead && !l.parallel && !l.groups.recovering && from == "" {
+		if grouped && l.groups.ahead && !l.groups.recovering && from == "" {
 			l.groups.rememberSize(len(a.work))
 		}
 		l.batch.accept(a.work)
 		l.forgetPlaces(func(branch string) bool {
 			return slices.ContainsFunc(a.work, func(q Request) bool { return q.work() == branch })
 		})
-		if l.groups != nil {
-			l.groups.count(len(a.work), 0)
-		}
 		return true, nil
 	}
 	if a.stopped != nil {
@@ -371,9 +368,6 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 		}
 	}
 	l.batch = next
-	if l.groups != nil && action == rejectSingle && len(a.before) == 0 {
-		l.groups.count(0, 1)
-	}
 	return true, nil
 }
 

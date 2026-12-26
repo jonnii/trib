@@ -134,8 +134,8 @@ type party struct {
 	*world
 	name string
 	repo Repo
+	refs *simRefWriter // clients and watchers keep one per clone
 	// The rest is for the watcher. It dies at a push of the kind in dieAt.
-	refs       simRefWriter
 	dead       atomic.Bool
 	die        func()
 	dieAt      string
@@ -317,14 +317,19 @@ func (p *party) arrived(kind string, refs []pushed) {
 
 // start runs git, if it takes git to do that.
 func (p *party) start(cmd *exec.Cmd) error {
-	return fixtureTransport(func(cmd *exec.Cmd) error {
-		if cmd.Args[1] == "fetch" && p.fetchMirrors(cmd.Args[1:]) {
+	// Plan a mirror just once. The generic fixture would read both
+	// repositories before finding it needs a prune or a new commit.
+	if cmd.Args[1] == "fetch" && simulationMirror(cmd.Args[1:]) {
+		if p.fetchMirrors(cmd.Args[1:]) {
 			return nil
 		}
+		return p.invoke(cmd)
+	}
+	return fixtureTransport(func(cmd *exec.Cmd) error {
 		if cmd.Args[1] == "push" && p.pushTransaction(cmd.Args[2:]) {
 			return nil
 		}
-		if p.name == "watcher" && cmd.Args[1] == "update-ref" {
+		if p.refs != nil && cmd.Args[1] == "update-ref" {
 			if slices.Equal(cmd.Args[2:], []string{"--stdin"}) {
 				data, err := io.ReadAll(cmd.Stdin)
 				if err != nil {
@@ -814,6 +819,7 @@ func (w *world) watch() {
 			p = &party{world: w, name: "watcher", repo: p.repo}
 			parties.Store(p.repo.Dir, p)
 		}
+		p.refs = new(simRefWriter)
 		p.number, replaced = n, false
 		w.mu.Lock()
 		w.watcher = p.repo.Dir
@@ -862,7 +868,6 @@ func (w *world) watch() {
 			}()
 		}
 		t.together, t.ahead = w.groups, w.ahead
-		t.parallel = w.groups > 1 && pick(w.seed, "independent groups")%2 == 0
 		// Small ceilings exercise splitting, promotion and cancellation even on short queues.
 		t.batchSize = []int{0, 2, 4, -1}[pick(w.seed, "batch ceiling")%4]
 		t.aheadMin = []int{1, 2, DefaultAheadMin}[pick(w.seed, "ahead floor")%3]
@@ -877,7 +882,7 @@ func (w *world) watch() {
 			t.drain = 20 * time.Second // as in production
 		}
 		ended := make(chan struct{})
-		refs := &p.refs
+		refs := p.refs
 		older.Go(func() {
 			defer close(ended)
 			defer refs.close()

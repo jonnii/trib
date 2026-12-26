@@ -168,12 +168,14 @@ type submission struct {
 func (t *Trib) submit(ctx context.Context, state *submissionState, s submission, trailers ...string) (string, error) {
 	head, ref := string(s.Head), string(s.Base)
 	branch, target, title := string(s.Branch), string(state.target), s.Title
-	if landed, err := t.repo.contains(ref, head); err != nil || landed {
-		return head, err
-	}
 	work, err := t.repo.work(ref, head)
 	if err != nil {
 		return head, err
+	}
+	// The walk excludes everything reachable from the base. An empty
+	// range means the tip already landed, even through a merge.
+	if len(work) == 0 {
+		return head, nil
 	}
 	i := slices.IndexFunc(work, func(c workCommit) bool { return !c.says() })
 	if i < 0 {
