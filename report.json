@@ -1,1 +1,1 @@
-[{"n":15061,"time":"2026-12-26T01:29:43.891Z","kind":"run-ended","branch":"perf/short-history","commit":"29afbf7e2fa97e29fa5c181e4a49b64d95d9e4fe","title":"Use the submission history walk to detect already landed work","by":"jonnii","among":1,"state":"passed","run":"60bbd3b71ddf","base":"7c4a260225726736479dbf09859719bd48bf25f6"}]
+[{"n":15062,"time":"2026-12-26T01:29:45.022Z","kind":"noted","changes":{"queue/main":[{"at":["checking"],"gone":true},{"at":["run"],"gone":true}]}}]
