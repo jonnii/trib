@@ -1,1 +1,1 @@
-[{"n":15125,"time":"2026-12-26T01:34:23.111Z","kind":"check-passed","branch":"perf/resolve-head","commit":"0b8cf8a250b1f3ede7cd1530449a2f7126e17238","title":"Avoid rev-parse for absent merge state and known simulation refs","stage":"fast","check":"test-4","seconds":128.930090534,"among":1,"run":"752ed74ab1bb"}]
+[{"n":15126,"time":"2026-12-26T01:34:53.353Z","kind":"noted","changes":{"promote/done/production":[{"at":["past",0,"why"],"to":"page is deploying"}]}}]
