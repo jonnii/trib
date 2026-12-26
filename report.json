@@ -1,1 +1,1 @@
-[{"n":15288,"time":"2026-12-26T01:43:27.961Z","kind":"work-handed-over","branch":"refactor/ordered-only","commit":"ac5bcec3841c25a596b01879f0fe20b2fce263d0","title":"Retire independent queue groups and reserve parallel batches for failure isolation","by":"jonnii","id":"390d1befab23d3f449e2c4c08995beee8824ea7c"}]
+[{"n":15289,"time":"2026-12-26T01:43:29.775Z","kind":"work-started","branch":"refactor/one-ahead","commit":"772fb632093ba7b51a0a9ac92c2c09c94665f513","title":"Remove the single-check preview and its worker priority","by":"jonnii"}]
