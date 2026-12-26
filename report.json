@@ -1,1 +1,1 @@
-[{"n":15687,"time":"2026-12-26T02:01:43.197Z","kind":"noted","changes":{"live/soak":[{"at":["updated"],"to":"2026-12-26T02:01:43.197418233Z"}]}}]
+[{"n":15688,"time":"2026-12-26T02:01:47.464Z","kind":"noted","changes":{"promote/done/production":[{"at":["past",0,"why"],"to":"worker is building"}]}}]
