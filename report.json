@@ -1,1 +1,1 @@
-[{"n":16447,"time":"2026-12-26T10:36:10.228Z","kind":"environment-changed","commit":"d343da372b4a87e6f58e6cb533c921c35c88b87f","stage":"staging"}]
+[{"n":16448,"time":"2026-12-26T10:36:12.862Z","kind":"work-handed-over","branch":"refactor/dashboard-navigation","commit":"f2c65e9bfad8aedbd1073940a2d30ed2f581ead9","title":"Centralize dashboard navigation and browser history updates","by":"jonnii","id":"520d03c61f99075e2322dafd805399eca4ff2b34"}]
