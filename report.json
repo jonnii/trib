@@ -1,1 +1,1 @@
-[{"n":16270,"time":"2026-12-26T10:27:56.612Z","kind":"work-started","branch":"refactor/batch-isolation","commit":"e94e759741f30c45b8526bbbeceb7bb5a2d65389","title":"Share failed batch analysis across landing and parallel checks","by":"jonnii"}]
+[{"n":16271,"time":"2026-12-26T10:28:02.033Z","kind":"noted","changes":{"live/soak":[{"at":["updated"],"to":"2026-12-26T10:28:02.033471375Z"}]}}]
