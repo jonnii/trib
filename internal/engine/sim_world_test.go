@@ -70,6 +70,8 @@ type world struct {
 	originRefs simRefWriter
 
 	mu            sync.Mutex
+	histories     map[string]string
+	historyBytes  int
 	log           []string
 	wrong         []string
 	seen          map[string]int // how often things happened, to know what a run covered
@@ -332,9 +334,16 @@ func (p *party) start(cmd *exec.Cmd) error {
 				return p.refs.update(p, cmd.Dir, cmd.Env, "update "+cmd.Args[2]+" "+cmd.Args[3]+"\n")
 			}
 		}
-		p.count("git commands")
-		return testGit(cmd)
+		if cmd.Args[1] == "log" {
+			return p.history(cmd)
+		}
+		return p.invoke(cmd)
 	})(cmd)
+}
+
+func (p *party) invoke(cmd *exec.Cmd) error {
+	p.count("git commands")
+	return testGit(cmd)
 }
 
 // onTime tells git what time it is, because it can't know this clock.
