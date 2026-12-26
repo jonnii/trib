@@ -29,7 +29,7 @@ func TestCommandValidation(t *testing.T) {
 	t.Chdir(t.TempDir())
 	for args, want := range map[string]string{
 		"land --resume 1":            "--stack",
-		"watch -lookahead":           "-workers",
+		"watch -lookahead":           "flag provided but not defined",
 		"watch -ahead-min 0":         "-ahead-min",
 		"watch -batch -1":            "-batch",
 		"watch -parallel":            "flag provided but not defined",

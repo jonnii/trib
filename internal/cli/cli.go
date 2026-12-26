@@ -143,7 +143,6 @@ var commands = []command{
       -ahead                             try the next batch while one is still being
                                          checked, as if that had landed, on workers
                                          that are idle; needs -land and -workers
-      -lookahead                         try one check of the next merge on an idle worker
       -drain 20s                         finish the active landing for up to 20s on shutdown
       -revert                            also take out commits that break a check;
                                          needs -land
