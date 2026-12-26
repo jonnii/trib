@@ -32,7 +32,7 @@ func TestCommitBlamesTheChange(t *testing.T) {
 	f.unsteady()
 	f.write("broken", "")
 	out := f.refused("bad")
-	if f.runs() != 3 || !strings.Contains(out, "it passes without your change") || strings.Contains(out, "isn't why") {
+	if f.runs() != 5 || !strings.Contains(out, "it passes without your change") || !strings.Contains(out, "it failed all 4 times with your change") || strings.Contains(out, "isn't why") {
 		t.Errorf("%d runs, said\n%s", f.runs(), out)
 	}
 }
@@ -74,6 +74,21 @@ func TestCommitTriesAFailedCheckAgain(t *testing.T) {
 	}
 	if message := f.git("log", "-1", "--format=%B"); f.runs() != 2 || !strings.Contains(message, "failed=1") || !strings.Contains(f.out.String(), "no luck") {
 		t.Errorf("%d runs, committed\n%s\nsaid\n%s", f.runs(), message, f.out)
+	}
+}
+
+// Failing twice in a row isn't enough to blame a change, if the check then passes with it.
+func TestCommitBlamesNobodyForWhatFailsAtRandom(t *testing.T) {
+	f := newFixture(t)
+	f.checking("echo ran >>LOG; test $(wc -l <LOG) -gt 2")
+	f.git("commit", "-q", "-m", "the check")
+	f.write("a", "")
+	if err := f.Commit(t.Context(), CommitOptions{}, []string{"-m", "good"}); err != nil {
+		t.Fatalf("%v\n%s", err, f.out)
+	}
+	message, out := f.git("log", "-1", "--format=%B"), f.out.String()
+	if f.runs() != 4 || !strings.Contains(message, "failed=2") || !strings.Contains(out, "it failed 2 of 3 times with your change, so it fails at random") {
+		t.Errorf("%d runs, committed\n%s\nsaid\n%s", f.runs(), message, out)
 	}
 }
 

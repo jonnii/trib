@@ -211,7 +211,7 @@ const named = s => why(s)?.startsWith(`${s.name}: `) ? why(s) : why(s) && `${s.n
 // commit that passed there. Notes are news, and the rest is for people who pick it.
 function tagOf(s, n, data) {
   const e = s.environment, gate = s.name === gateOf(data).name;
-  const clean = s.clean && !s.clean.failed?.length ? `${short(s.clean.commit)} also passed from nothing, ${age(since(s.clean.time))} ago.` : "";
+  const clean = s.clean && !s.clean.failed?.length ? `${short(s.clean.commit)} ${s.clean.random?.length ? "was checked" : "also passed"} from nothing, ${age(since(s.clean.time))} ago.` : "";
   const tag = (i, text, more) => ({ name: s.name, level: n, live: isLive(data.stages, n), i, bad: troubled(s) && !gate, checks: s.checks, clean, ...more,
     text: text + (i >= data.commits.length && (e ? e.running : s.tagged) ? `, ${plural(i)} back` : "") });
   if (!e) {
@@ -219,7 +219,7 @@ function tagOf(s, n, data) {
     const rest = !gate && s.state !== "passed" ? { checking: ", checking what came after", failed: ", what came after fails" }[s.state] ?? "" : "";
     // How the first stage goes on is said above all commits.
     return tag(s.behind, `the newest that passed${rest}`, { checks: s.behind && gate ? null : s.checks,
-      notes: [gate ? "" : named(s), ...(s.clean?.failed?.length ? [] : (s.short ?? []).map(lacks))] });
+      notes: [gate ? "" : named(s), ...(s.clean?.random ?? []).map(r => `${r}.`), ...(s.clean?.failed?.length ? [] : (s.short ?? []).map(lacks))] });
   }
   const ready = e.ready ? `${short(e.ready)} passed ${e.after} and is ${plural(e.newer)} newer.` : "";
   const same = e.same ? `${short(e.same)} needn’t go there, since it only changes files that never need a build.` : "";

@@ -13,13 +13,15 @@ import (
 //
 // If both runs have a report, every test that failed has to fail there too. A test that
 // was broken before would otherwise hide what the change breaks.
-func (t checkRun) failsWithout(ctx context.Context, c plannedCheck, tests *Tests) (same bool, verdict string) {
+//
+// blamed says that it did run there and points to the change.
+func (t checkRun) failsWithout(ctx context.Context, c plannedCheck, tests *Tests) (same, blamed bool, verdict string) {
 	b, err := t.onBase(c)
 	if err != nil {
-		return false, fmt.Sprintf("couldn't run %s without your change: %v", c.name, err)
+		return false, false, fmt.Sprintf("couldn't run %s without your change: %v", c.name, err)
 	}
 	if b == nil {
-		return false, fmt.Sprintf("%s has no such check, so there is nothing to compare with", short(t.base))
+		return false, false, fmt.Sprintf("%s has no such check, so there is nothing to compare with", short(t.base))
 	}
 	same = b.key == c.key // the change has nothing that the check sees
 	if !same {
@@ -29,7 +31,7 @@ func (t checkRun) failsWithout(ctx context.Context, c plannedCheck, tests *Tests
 			res, err = t.backend.Run(ctx, job, io.Discard)
 		}
 		if err != nil {
-			return false, fmt.Sprintf("couldn't run %s without your change: %v", c.name, err)
+			return false, false, fmt.Sprintf("couldn't run %s without your change: %v", c.name, err)
 		}
 		same = !res.Passed
 		if ours, too := tests.failed(), res.Tests.failed(); same && len(ours) > 0 && len(too) > 0 {
@@ -39,14 +41,14 @@ func (t checkRun) failsWithout(ctx context.Context, c plannedCheck, tests *Tests
 				if n := len(ours) - len(left); n > 0 {
 					verdict += fmt.Sprintf(", where %d of the others failed too", n)
 				}
-				return false, verdict
+				return false, true, verdict
 			}
 		}
 	}
 	if same {
-		return true, fmt.Sprintf("it fails without your change too, on %s", short(t.base))
+		return true, false, fmt.Sprintf("it fails without your change too, on %s", short(t.base))
 	}
-	return false, fmt.Sprintf("it passes without your change, on %s", short(t.base))
+	return false, true, fmt.Sprintf("it passes without your change, on %s", short(t.base))
 }
 
 // onBase returns the check as the commit below has it, or nil if that asks something else.

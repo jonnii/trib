@@ -206,7 +206,7 @@ lands your work then runs them.
 
 A check that fails in `trib commit` runs again from nothing. If it passes then, that is a pass,
 and the evidence says that it [failed first](#checks-that-failed-first). If it fails again, trib
-runs it once more on the commit below, without your change:
+runs it on the commit below, without your change:
 
 ```
   FAIL  test         run 3.01s, setup 29ms, queue 0s
@@ -214,6 +214,17 @@ runs it once more on the commit below, without your change:
 nothing was committed, but your change isn't why test failed. Mend that first, or commit with
 git commit, and trib land has the checks run again elsewhere
 ```
+
+If it passes there, your change may be why, or the check may fail at random. So trib runs it up to
+twice more with your change before it says that. One pass is enough: your work is committed, and
+the evidence has `failed=2`. Otherwise you read how often it failed:
+
+```
+        it failed all 4 times with your change
+```
+
+If the check has [test reports](#naming-the-tests-that-failed), trib compares the tests one by one, and says if
+`trib watch` has seen the same test fail at random before.
 
 You see the failure at once, and the rest goes on by itself. Run the same command again for
 the answer. It takes no longer if everything passes, and only what failed runs again.
@@ -679,7 +690,11 @@ it needed something that the machine didn't have at first.
 
 A check can pass when it shouldn't, for example thanks to files from an earlier run. That shows
 when `trib watch` [checks the commit again from nothing](#what-stays-between-runs) and it fails,
-twice in a row.
+four times in a row.
+
+A check that passes in one of those tries fails at random, and no commit is blamed for it. The
+same goes if it fails each time but trib saw it fail and then pass on the same files before, or if
+other tests fail each time. `trib status` and the page say so, and the evidence stays good.
 
 From then on trib doesn't accept that evidence, on any machine that has fetched the answer. If the
 same files come back later, with a revert for example, the check runs again from nothing. Once it

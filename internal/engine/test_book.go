@@ -422,9 +422,7 @@ func (t *Trib) saw(c plannedCheck, commit string, res Result, before failures) {
 		return
 	}
 	run := t.testRun(c, commit, res.on, res.Tests, res.Passed, res.Muted)
-	if res.Passed {
-		run.doubted, run.wasted = before.failed, before.took
-	}
+	run.doubted, run.wasted = before.failed, before.took
 	t.tests.saw(run)
 }
 

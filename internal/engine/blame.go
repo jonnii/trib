@@ -102,7 +102,7 @@ func (t *Trib) blame(ctx context.Context, branch string, p *plan, failing []plan
 		s.running[c.Asks()] = one
 		t.live.search(SearchStatus{Check: c.name, Command: c.Asks(), Among: len(batch)})
 		s.wg.Go(func() {
-			line, culprit, settled, err := t.blameOne(ctx, batch, c, found)
+			line, culprit, settled, err := t.blameOne(ctx, batch, c, found, 1)
 			if culprit != "" && t.reverts {
 				defer t.prepareRevert(ctx, branch, p.target, culprit, c, one)
 			}
@@ -189,8 +189,9 @@ func (s *searches) explained(commit string) bool {
 // blameOne searches a batch, oldest first, whose last commit failed a check. It
 // runs the newest commit's version of the command throughout, so that it asks
 // the same question of every commit. The answer is settled unless the check gave
-// different results for the same commit.
-func (t *Trib) blameOne(ctx context.Context, batch []string, c plannedCheck, found passes) (line, culprit string, settled bool, err error) {
+// different results for the same commit. rounds is how often the culprit has to fail again, and
+// the commit before it to pass.
+func (t *Trib) blameOne(ctx context.Context, batch []string, c plannedCheck, found passes, rounds int) (line, culprit string, settled bool, err error) {
 	passes := func(commit string) (bool, error) {
 		job, err := t.job(ctx, c, commit)
 		if err != nil {
@@ -229,22 +230,25 @@ func (t *Trib) blameOne(ctx context.Context, batch []string, c plannedCheck, fou
 
 	// One flaky failure is enough to send the search to the wrong commit, so the
 	// culprit has to fail again and the commit before it has to pass.
-	ok, err := passes(suspect)
-	if err != nil {
-		return "", "", false, err
-	}
-	if ok {
-		return fmt.Sprintf("flaky, %s failed and then passed", short(suspect)), "", false, nil
-	}
 	before, err := t.repo.commit(suspect + "^1")
 	if err != nil {
 		return "", "", false, err
 	}
-	if ok, err = passes(before); err != nil {
-		return "", "", false, err
-	}
-	if !ok {
-		if bad == 0 {
+	for round := range rounds {
+		ok, err := passes(suspect)
+		if err != nil {
+			return "", "", false, err
+		}
+		if ok {
+			return fmt.Sprintf("flaky, %s failed and then passed", short(suspect)), "", false, nil
+		}
+		if ok, err = passes(before); err != nil {
+			return "", "", false, err
+		}
+		if ok {
+			continue
+		}
+		if bad == 0 && round == 0 {
 			return fmt.Sprintf("already fails at %s, so nothing in this batch broke it", short(before)), "", true, nil
 		}
 		return fmt.Sprintf("no clear culprit, %s passed and then failed", short(before)), "", false, nil

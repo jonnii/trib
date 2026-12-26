@@ -396,7 +396,7 @@ func (t *Trib) sort(ctx context.Context, head, stage string, items []string) (ba
 			return &Request{SHA: commit, Branch: "put-back-" + short(tip), Title: "Put back " + commits(len(items)),
 				Time: time.Now(), restores: items}, out, err
 		}
-		answer, culprit, settled, err := t.blameOne(ctx, line, failed[0], nil)
+		answer, culprit, settled, err := t.blameOne(ctx, line, failed[0], nil, 1)
 		switch {
 		case err != nil:
 			return nil, nil, err

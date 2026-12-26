@@ -287,9 +287,14 @@ func (t checkRun) execute(ctx context.Context, commit string, checks []plannedCh
 				mu.Lock()
 				fmt.Fprintf(t.out, "        %s failed again, so it runs without your change too, on %s\n", c.name, short(t.base))
 				mu.Unlock()
-				same := false
-				same, verdict = t.failsWithout(ctx, c, res.Tests)
-				err = ctx.Err()
+				var same, blamed bool
+				same, blamed, verdict = t.failsWithout(ctx, c, res.Tests)
+				if err = ctx.Err(); err == nil && blamed && res.Late == 0 {
+					mu.Lock()
+					fmt.Fprintf(t.out, "        %s\n        in case it fails at random, %s runs up to %d more times with your change\n", verdict, c.name, mostTries-2)
+					mu.Unlock()
+					res, verdict, err = t.failsAgain(ctx, c, job, res)
+				}
 				mu.Lock()
 				if same {
 					before = append(before, c.name)
