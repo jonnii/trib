@@ -1,1 +1,1 @@
-[{"n":16333,"time":"2026-12-26T10:31:09.425Z","kind":"work-started","branch":"refactor/landing-events","commit":"df069c9309056a43bfa3ef229e0830e762a1ef4c","title":"Use shared event interpretation for landing reports and analytics","by":"jonnii"}]
+[{"n":16334,"time":"2026-12-26T10:31:19.328Z","kind":"check-passed","branch":"refactor/queue-reader","commit":"410bca90c508a65ec8141fdce36ca2d82c20025e","title":"Separate queue reads from landing and reuse the report for conflict warnings","stage":"fast","check":"test-4","seconds":129.270641398,"among":1,"run":"b51673e189a0"}]
