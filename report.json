@@ -1,1 +1,1 @@
-[{"n":15248,"time":"2026-12-26T01:41:43.197Z","kind":"noted","changes":{"live/soak":[{"at":["updated"],"to":"2026-12-26T01:41:43.197347648Z"}]}}]
+[{"n":15249,"time":"2026-12-26T01:42:17.57Z","kind":"check-passed","branch":"perf/soak-fetch","commit":"e7d24fb26d18796cb892ae91c75491a1d71da68a","title":"Limit Git ref scans during simulated fetches","stage":"fast","check":"test-4","seconds":103.188501652,"among":1,"run":"b618b65f239f"}]
