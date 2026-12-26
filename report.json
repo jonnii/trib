@@ -1,1 +1,1 @@
-[{"n":17633,"time":"2026-12-26T17:57:29.284Z","kind":"stage-passed","commit":"39941e02067c31a6354742e5ed6caebf7df2d72d","stage":"staging"}]
+[{"n":17634,"time":"2026-12-26T18:00:22.503Z","kind":"work-handed-over","branch":"claude/project-thread-ggf4ba","commit":"4bdc247d16904915fc80b2ec5744530fc521e3e1","title":"Repeat a check that fails before blaming a commit for it","by":"Claude","id":"d4e055fad50c5f53b41dc668a221452a2cfdce8b"}]
