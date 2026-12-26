@@ -108,6 +108,17 @@ func writeBottlenecks(wr io.Writer, b *engine.Bottlenecks, branch string) error 
 	}
 	fmt.Fprintf(out, "%s, %s from %s to %s%s\n", branch, count(b.Runs, "landing run"), b.From.Local().Format(timingLayout),
 		b.To.Local().Format(timingLayout), map[bool]string{true: "; -n looks at more"}[b.More])
+	if a := b.Assembly; a != nil {
+		if a.Changes > 0 {
+			fmt.Fprintf(out, "\n%s in %s, mean %.1f, median %.1f, largest %d\n", count(a.Changes, "change"), countBatches(a.Batches), a.MeanSize, a.MedianSize, a.Largest)
+			fmt.Fprintf(out, "  time to land p50 %s, p95 %s, max %s\n", about(a.P50), about(a.P95), about(a.Max))
+			fmt.Fprintf(out, "  %.1f worker seconds per landed change (completed checks)\n", a.WorkerPerChange)
+		}
+		if a.Ahead > 0 {
+			fmt.Fprintf(out, "  %d of %d predictions used (%s), up to %s of verification overlapped\n", a.Hits, a.Ahead, percent(float64(a.Hits), float64(a.Ahead)), about(a.Overlap))
+			fmt.Fprintf(out, "  %d discarded, %.1f worker seconds in completed checks\n", a.Discarded, a.DiscardedSeconds)
+		}
+	}
 	if err := writeLandingShare(out, b.Landing); err != nil {
 		return err
 	}
@@ -118,6 +129,13 @@ func writeBottlenecks(wr io.Writer, b *engine.Bottlenecks, branch string) error 
 		return err
 	}
 	return out.Flush()
+}
+
+func countBatches(n int) string {
+	if n == 1 {
+		return "1 batch"
+	}
+	return fmt.Sprintf("%d batches", n)
 }
 
 func count(n int, what string) string {

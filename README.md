@@ -1715,6 +1715,18 @@ what would make those runs shorter, each by itself, and by how much at least
 - A second table has what each check costs in all, also after landing, how often it failed or was
   reused, how long it takes before a commit and in the clean run, and whether that changed lately.
 
+The batch summary counts every change landed in these runs, including one
+handed over before the window. The breakdown of waiting time needs the full
+history of a change, so it can cover fewer changes. Worker seconds count
+completed checks in the selected runs, including failures. A cancelled
+check with no recorded duration contributes nothing.
+
+A prediction counts as used if its base came true and its answer passed,
+failed or led to a split. The overlap is an upper bound on verification
+time saved. It ends when the prediction becomes the primary batch or the
+last check finishes, whichever comes first. Only runs whose speculative
+state survives in queue history can be counted.
+
 It only looks at the last 100 landing runs, or as many as `-n` says, so it stays quick on a
 busy branch. The events go back for some thousands of steps, which on a very busy branch can be
 less than that. The first line says which time it is about. After a change to the
@@ -2560,7 +2572,13 @@ starting one batch ahead. These are experiments. The flags only affect the model
 go run ./load/queue -interval 4 -batch 32 -limit 3
 go run ./load/queue -interval 4 -batch 64 -floor 6
 go run ./load/queue -interval 0 -changes 68 -batch 0
+trib bottlenecks -json > /tmp/trib-timings.json
+go run ./load/queue -timings /tmp/trib-timings.json -interval 4
 ```
+
+The model defaults to a ceiling of 64 and a floor of six. With `-timings`
+it uses successful median times for this repository's nine fast checks,
+rounded to whole seconds with a minimum of one. It needs a sample for each.
 
 The interval is the average number of seconds between requests. Zero sends them all
 at once. A batch size of zero lets all waiting work land together. Each row uses

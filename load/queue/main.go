@@ -4,8 +4,10 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"os"
 	"slices"
@@ -19,12 +21,13 @@ type options struct {
 func main() {
 	var o options
 	var seeds int
+	timings := flag.String("timings", "", "use measured fast check medians from trib bottlenecks -json")
 	flag.IntVar(&seeds, "seeds", 20, "number of arrival streams to replay, starting at seed 1")
 	flag.IntVar(&o.changes, "changes", 500, "requests in each stream")
 	flag.IntVar(&o.interval, "interval", 5, "mean seconds between arrivals, zero for one burst")
-	flag.IntVar(&o.batch, "batch", 32, "most requests per batch, zero for no limit")
+	flag.IntVar(&o.batch, "batch", 64, "most requests per batch, zero for no limit")
 	flag.IntVar(&o.workers, "slots", 8, "checks that can run at once")
-	flag.IntVar(&o.floor, "floor", 3, "minimum ahead size for fixed, median and mean")
+	flag.IntVar(&o.floor, "floor", 6, "minimum ahead size for fixed, median and mean")
 	flag.IntVar(&o.limit, "limit", 3, "most younger requests allowed to pass an older one in bounded orders")
 	flag.Parse()
 	if seeds < 1 || o.changes < 1 || o.interval < 0 || o.batch < 0 || o.workers < 1 || o.floor < 1 || o.limit < 0 || flag.NArg() != 0 {
@@ -32,6 +35,17 @@ func main() {
 		os.Exit(2)
 	}
 
+	if *timings != "" {
+		data, err := os.ReadFile(*timings)
+		if err == nil {
+			seconds, err = measured(data)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+	}
+	slices.SortStableFunc(priority[:], func(i, j int) int { return seconds[j] - seconds[i] })
 	out := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(out, "order\tahead\tmean s\tp95 s\tmax s\tlarge p95 s\tmax overtakes\tworker s/change\tfinish s")
 	for _, order := range []string{"fifo", "small", "bounded-small", "bounded-base", "bounded-cost"} {
@@ -61,6 +75,35 @@ type request struct {
 // Seconds per check, longest first. Four checks see the engine, one sees the
 // page, and the rest see everything. Only affected checks have to run.
 var seconds = [...]int{142, 131, 131, 116, 71, 54, 54, 51, 1}
+
+// The masks below use stable indices even when the measured costs
+// put the checks in a different order.
+var priority = [...]int{0, 1, 2, 3, 4, 5, 6, 7, 8}
+
+func measured(data []byte) ([len(seconds)]int, error) {
+	var report struct {
+		Checks []struct {
+			Stage, Check string
+			Usual        float64
+		}
+	}
+	var costs [len(seconds)]int
+	if err := json.Unmarshal(data, &report); err != nil {
+		return costs, err
+	}
+	names := [len(seconds)]string{"test", "test-2", "test-3", "test-4", "lint", "page", "test-packages", "vet", "format"}
+	for _, c := range report.Checks {
+		if i := slices.Index(names[:], c.Check); i >= 0 && c.Stage == "fast" && c.Usual > 0 {
+			costs[i] = max(1, int(math.Round(c.Usual)))
+		}
+	}
+	for i, d := range costs {
+		if d == 0 {
+			return costs, fmt.Errorf("no successful fast/%s duration in timings", names[i])
+		}
+	}
+	return costs, nil
+}
 
 const (
 	engine = 0b000001111
@@ -180,7 +223,7 @@ func (r *result) play(input []request, o options, order, ahead string) {
 				need = o.batch
 			}
 			if need <= min(o.batch, len(input)) {
-				start = min(finish, max(earliest, input[need-1].arrival))
+				start = min(finish, max(earliest, input[need-1].arrival, slices.Min(free)))
 			}
 		}
 		start = max(start, input[0].arrival)
@@ -221,7 +264,8 @@ func (r *result) play(input []request, o options, order, ahead string) {
 // Reserve each check on the first free slot. Earlier batches keep all
 // reservations, so a successor can use spare slots but never delay its parent.
 func reserve(free []int, start, mask int) int {
-	for i, d := range seconds {
+	for _, i := range priority {
+		d := seconds[i]
 		if mask&(1<<i) == 0 {
 			continue
 		}
