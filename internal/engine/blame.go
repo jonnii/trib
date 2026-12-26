@@ -192,7 +192,7 @@ func (s *searches) explained(commit string) bool {
 // different results for the same commit.
 func (t *Trib) blameOne(ctx context.Context, batch []string, c plannedCheck, found passes) (line, culprit string, settled bool, err error) {
 	passes := func(commit string) (bool, error) {
-		job, err := t.job(c, commit)
+		job, err := t.job(ctx, c, commit)
 		if err != nil {
 			return false, err
 		}

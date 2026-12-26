@@ -239,6 +239,9 @@ func (t *Trib) stepOnWorker(ctx context.Context, name string, step cfg.Step, com
 			say("")
 		}
 	}
+	if t.makers.backend != nil {
+		return t.makers.backend.Run(ctx, job, out)
+	}
 	return t.backend.Run(ctx, job, out)
 }
 

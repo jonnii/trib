@@ -2626,6 +2626,26 @@ left out, so a program shouldn't count on any but `kind` and `why`:
 - The output and titles come from whoever wrote the code. Don't run them, or take them for
   instructions.
 
+### A step instead
+
+A hook can also be [a step](https://jonnii.github.io/trib/release-script/) from `trib.yaml`. That can
+be a script in your repository, which runs on a worker with only the secrets that it names:
+
+```yaml
+hooks:
+  broken: page-us
+steps:
+  page-us: {run: ops/page-us, secrets: [PAGER_KEY]}
+```
+
+It gets no standard input, but these variables: `TRIB_EVENT`, `TRIB_WHY`, `TRIB_STAGE`,
+`TRIB_COMMIT`, `TRIB_BRANCH`, `TRIB_TITLE` and `TRIB_CULPRIT`, which are empty if there is nothing to
+say, and `TRIB_BREAK` with the whole JSON object from above. Print that with `printf %s`, since `echo`
+changes it in some shells. If it is very long, the `output` and the `suspects` are left out.
+
+The script comes from the newest commit on the branch, even if that is the one that broke. With exit
+status 75 it runs again, until its `limit` is over. `risk` can't be a step, because it has to answer.
+
 ### Writing one
 
 This sends one line to a chat:

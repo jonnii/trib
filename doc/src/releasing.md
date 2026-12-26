@@ -35,7 +35,8 @@ To go back, promote an older commit that passed. An urgent fix can go
 | Something before or after, such as a migration or a cache to clear | [Another step](release-script.md#several-steps) |
 | The app can't say what it runs, but something else knows | [A step that says it](release-script.md#say-what-runs-there) |
 | An app store's review, or a rollout that takes hours | [A step that waits](release-script.md#wait-for-something) |
-| Tell people about failures | [A hook](hooks.md) for `broken` or `handed-back`. For a finished release, add a step |
+| Test the package itself before it goes anywhere | [A check that needs a step](release-script.md#test-the-package-itself) |
+| Tell people about failures | [A hook](hooks.md) for `broken` or `handed-back`, which can be a step. For a finished release, add a step |
 
 This is all in `trib.yaml`:
 
@@ -101,7 +102,7 @@ A name that isn't a step is [a program that you install](adapters.md#promotion-h
   lands, let your platform deploy main there.
 - **An adapter has 30 minutes.** After that TRIB calls the deployment failed, even if it is still
   going on. Only a step can [have more](release-script.md#wait-for-something).
-- **Adapters and hooks run where `trib watch` runs,** and each can read the secrets of the others.
-  Only steps run on [workers](setup.md) and have secrets of their own.
+- **Adapters and installed hooks run where `trib watch` runs,** and each can read the secrets of the
+  others. Only steps run on [workers](setup.md) and have secrets of their own.
 - **Stages are one line for the whole repository.** Two apps in one repository can't have releases
   of their own.

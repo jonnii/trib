@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jonnii/trib/adapter"
+	cfg "github.com/jonnii/trib/internal/config"
 )
 
 const (
@@ -105,7 +106,12 @@ func (h *hooks) compare(ctx context.Context, config *Config, branch, ref string,
 	now := map[string]Break{}
 	fire := func(event string, b Break) {
 		if name := config.Hooks[event]; name != "" && h.known != nil {
-			h.start(ctx, name, HookInput{Version: adapter.Version, Event: event, Repo: e.Repo, Branch: e.Branch, Break: b})
+			in := HookInput{Version: adapter.Version, Event: event, Repo: e.Repo, Branch: e.Branch, Break: b}
+			if step, ok := config.Steps[name]; ok {
+				h.startStep(ctx, name, step, e.Commit, in)
+			} else {
+				h.start(ctx, name, in)
+			}
 		}
 	}
 	see := func(event, about string, b Break) {
@@ -186,5 +192,45 @@ func (h *hooks) start(ctx context.Context, name string, in HookInput) {
 			how = "failed: " + err.Error()
 		}
 		fmt.Fprintf(h.out, "%s: %s %s\n%s", in.Event, program, how, tail(output.String()))
+	})
+}
+
+// mostOfBreak is how long the break can be that a step gets in a variable. A system doesn't
+// start programs with longer ones.
+const mostOfBreak = 64 << 10
+
+// startStep runs a step in the background, and again for as long as it says that it isn't done
+// yet. It comes from the newest commit of the branch.
+func (h *hooks) startStep(ctx context.Context, name string, step cfg.Step, commit string, in HookInput) {
+	h.wg.Go(func() {
+		about, err := json.Marshal(in)
+		if err == nil && len(about) > mostOfBreak {
+			short := in
+			short.Break.Output, short.Break.Suspects = "", nil
+			about, err = json.Marshal(short)
+		}
+		if err != nil || len(about) > mostOfBreak {
+			about = nil // the rest still says what it is about
+		}
+		vars := []string{"TRIB_EVENT=" + in.Event, "TRIB_COMMIT=" + in.Break.Commit, "TRIB_STAGE=" + in.Break.Stage,
+			"TRIB_BRANCH=" + in.Break.Branch, "TRIB_TITLE=" + in.Break.Title, "TRIB_CULPRIT=" + in.Break.Culprit,
+			"TRIB_WHY=" + in.Break.Why, "TRIB_BREAK=" + string(about)}
+		began := time.Now()
+		limited, cancel := context.WithTimeout(ctx, step.Longest())
+		defer cancel()
+		for {
+			select {
+			case h.slots <- struct{}{}:
+			case <-limited.Done():
+				return
+			}
+			fmt.Fprintf(h.out, "%s: running the step %s\n", in.Event, name)
+			_, err := h.runStep(limited, name, step, commit, vars, nil, func(string) {})
+			<-h.slots
+			if untold(err) == nil {
+				return
+			}
+			pause(limited, min(max(time.Since(began)/10, notYetWait), notYetMost))
+		}
 	})
 }

@@ -125,3 +125,46 @@ func TestAStepForTheEnvironment(t *testing.T) {
 		}
 	}
 }
+
+func TestChecksThatNeedSteps(t *testing.T) {
+	const file = `checks: {a: run, installs: {run: b, needs: [package]}}
+stages:
+  - {name: fast, checks: [FIRST]}
+  - {name: package, checks: [installs]}
+  - {name: qa, environment: 'https://qa.example/version', checks: [a], deploy: package, hotfix: {checks: [HOTFIX]}}
+hooks: {EVENT}
+steps:
+  package: {run: a, gives: [id]}
+  tell: {run: a}
+  wrap: {run: a, needs: [package]}
+`
+	with := func(first, hotfix, event string) (*Config, error) {
+		return Parse([]byte(strings.NewReplacer("FIRST", first, "HOTFIX", hotfix, "EVENT", event).Replace(file)))
+	}
+	c, err := with("a", "fast", "broken: tell")
+	if err != nil {
+		t.Fatal(err)
+	}
+	needs, plain := c.Used(c.Stages[1], "installs"), c.Used(c.Stages[0], "a")
+	if needs.Plan != c || plain.Plan != nil || !strings.Contains(needs.Command(), `needs ["package"]`) || needs.Equal(Check{Run: "b"}) {
+		t.Errorf("%+v", needs)
+	}
+	delete(c.Steps, "wrap")
+	if !c.Shared("package") {
+		t.Error("what a check needs is made once too")
+	}
+	for why, try := range map[string][3]string{
+		"only runs for what landed":             {"installs", "fast", "broken: tell"},
+		"which has a check that needs a step":   {"a", "package", "broken: tell"},
+		"uses \"installs\", which needs a step": {"a", "installs", "broken: tell"},
+		"can't need other steps":                {"a", "fast", "broken: wrap"},
+		"has to be a program that you install":  {"a", "fast", "risk: tell"},
+	} {
+		if _, err := with(try[0], try[1], try[2]); err == nil || !strings.Contains(err.Error(), why) {
+			t.Errorf("%s: %v", why, err)
+		}
+	}
+	if _, err := Parse([]byte("checks: {a: {run: b, needs: [c]}}\nstages: [{name: fast, checks: [a]}]")); err == nil || !strings.Contains(err.Error(), "isn't a step") {
+		t.Error(err)
+	}
+}

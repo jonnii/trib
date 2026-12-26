@@ -15,12 +15,6 @@ import (
 	cfg "github.com/jonnii/trib/internal/config"
 )
 
-const (
-	// stepLimit is how long a step gets if it doesn't say, with all the times that it said
-	// that it isn't done yet.
-	stepLimit = 30 * time.Minute
-)
-
 // notYetWait is how long trib leaves such a step alone, and later up to notYetMost. Tests set it.
 var notYetWait, notYetMost = 15 * time.Second, 5 * time.Minute
 
@@ -45,8 +39,8 @@ type runningSteps struct {
 type runningStep struct {
 	promotion, commit, name string
 
-	key   EvidenceKey // what its answer is kept for, if others need it
-	taken bool        // its answer was. Only the promoter looks at this
+	key  EvidenceKey // what its answer is kept for, if others need it
+	done func()      // tells the others that they can go on, if they do
 
 	mu    sync.Mutex
 	usual string // what to say about it while it runs
@@ -109,9 +103,6 @@ func (p *promoter) rollOut(ctx context.Context, config *Config, ref string, stag
 			now.Why = fmt.Sprintf("waits until %s has ended, which still runs for %s", last.name, short(last.commit))
 			return p.keep(ctx, stage, rep, now)
 		}
-		if err := p.remember(ctx, last); err != nil {
-			return err
-		}
 		delete(p.steps.by, stage.Name)
 	case last != nil && r.Running != "":
 		why, ended, err := last.state()
@@ -121,9 +112,6 @@ func (p *promoter) rollOut(ctx context.Context, config *Config, ref string, stag
 		}
 		if ctx.Err() != nil {
 			return nil // it was cut off, and the next trib watch says so
-		}
-		if err := p.remember(ctx, last); err != nil {
-			return err
 		}
 		r.Running = ""
 		switch late := untold(err); {
@@ -140,11 +128,13 @@ func (p *promoter) rollOut(ctx context.Context, config *Config, ref string, stag
 			now.end(PromotionStateFailed, last.name+": "+err.Error(), at)
 		}
 	case r.Running != "":
-		if done, err := p.hasAnswer(plan, r.Running, now); err != nil {
-			return err
-		} else if done {
-			r.Running = "" // the answer was kept just before trib watch was replaced
-			break
+		if plan.Shared(r.Running) {
+			if _, _, ok, err := p.answered(plan, r.Running, now.Commit, r.Given); err != nil {
+				return err
+			} else if ok {
+				r.Running = "" // the answer was kept just before trib watch was replaced
+				break
+			}
 		}
 		now.end(PromotionStateFailed, fmt.Sprintf("trib watch was replaced while %s ran, so nobody can tell how that ended; look there before you promote again", r.Running), at)
 	}
@@ -177,19 +167,15 @@ func (p *promoter) rollOut(ctx context.Context, config *Config, ref string, stag
 			vars, given = vars[:1], givenTo(plan, name, r.Given)
 			var known map[string]string
 			var ok bool
-			if key, known, ok, err = p.answered(plan, name, now); err != nil {
+			if key, known, ok, err = p.answered(plan, name, now.Commit, r.Given); err != nil {
 				return err
 			}
 			if ok {
 				r.take(name, known)
 				continue
 			}
-			if busy := p.steps.making(name, stage.Name); busy != "" {
-				now.Why = fmt.Sprintf("waits for %s, which runs for %s", name, busy)
-				break
-			}
 		}
-		limit := cmp.Or(plan.Steps[name].Limit, stepLimit)
+		limit := plan.Steps[name].Longest()
 		left := limit - time.Since(*r.Began)
 		if left <= 0 {
 			now.end(PromotionStateFailed, fmt.Sprintf("%s took more than %s: %s", name, limit, now.Why), at)
@@ -201,14 +187,31 @@ func (p *promoter) rollOut(ctx context.Context, config *Config, ref string, stag
 				break
 			}
 		}
+		done := func() {}
+		if key != "" {
+			var other *maker
+			if done, other = p.makers.begin(name, stage.Name); other != nil {
+				now.Why = fmt.Sprintf("waits for %s, which runs for %s", name, other.who)
+				break
+			}
+			// Whoever ran it may have been done since.
+			if _, _, ok, err := p.answered(plan, name, now.Commit, r.Given); err != nil || ok {
+				done()
+				if err != nil {
+					return err
+				}
+				continue
+			}
+		}
 		r.Running, now.Started = name, true
 		if r.Tries == 0 {
 			now.Why = name + " is running"
 		}
 		if err := p.keep(ctx, stage, rep, now); err != nil {
+			done()
 			return err
 		}
-		s := &runningStep{promotion: now.ID, commit: now.Commit, name: name, key: key, usual: now.Why}
+		s := &runningStep{promotion: now.ID, commit: now.Commit, name: name, key: key, done: done, usual: now.Why}
 		p.startStep(ctx, stage, plan.Steps[name], s, vars, given, left)
 		return nil
 	}
@@ -255,13 +258,17 @@ func (p *promoter) startStep(ctx context.Context, stage Stage, step cfg.Step, s 
 	}
 	p.steps.by[stage.Name] = s
 	p.steps.wg.Go(func() {
-		limited, cancel := context.WithTimeoutCause(ctx, left, fmt.Errorf("it took more than %s, so trib stopped it", cmp.Or(step.Limit, stepLimit)))
+		limited, cancel := context.WithTimeoutCause(ctx, left, fmt.Errorf("it took more than %s, so trib stopped it", step.Longest()))
 		defer cancel()
 		answer, err := p.runStep(limited, s.name, step, s.commit, vars, given, s.say)
 		if err != nil && limited.Err() != nil {
 			err = context.Cause(limited)
 		}
+		if err == nil && s.key != "" {
+			p.keepAnswer(ctx, s.name, stepAnswer{s.key, answer, s.commit, time.Now().UTC()})
+		}
 		s.end(answer, err)
+		s.done()
 	})
 }
 

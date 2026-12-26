@@ -140,3 +140,31 @@ func TestSlowAndMissingHooksDoNotHoldUpLanding(t *testing.T) {
 	eventually(t, "the missing hook is mentioned", func() bool { return strings.Contains(b.said(), "trib-hook-absent isn't installed") })
 	stop() // this has to end the hook
 }
+
+func TestAStepHearsWhatHappens(t *testing.T) {
+	a, b := twoMachines(t)
+	a.write("trib.yaml", strings.ReplaceAll(talks+`hooks: {broken: page-us, mended: test}
+steps:
+  page-us:
+    run: echo "$TRIB_EVENT $TRIB_STAGE $TRIB_COMMIT $KEY" >>LOG.steps; printf %s "$TRIB_BREAK" >LOG.steps.break; test -e LOG.steps.ok || exit 75
+    secrets: [KEY]
+`, "LOG", a.log))
+	a.commit("add a hook")
+	a.git("push", "-q", "origin", "main")
+	b.watch()
+	eventually(t, "main is verified", func() bool { return b.verified("fast") })
+	a.push("broken")
+	bad := a.git("rev-parse", "main")
+	line := "broken fast " + bad + " " + testSecrets["KEY"] + "\n"
+	eventually(t, "it is asked again", func() bool { return strings.HasPrefix(a.stepped(), line+line) })
+	a.leave("ok", "")
+	var in HookInput
+	data, err := os.ReadFile(a.log + ".steps.break")
+	if err != nil || json.Unmarshal(data, &in) != nil || in.Event != "broken" || in.Break.Commit != bad {
+		t.Errorf("%s, %v", data, err)
+	}
+	eventually(t, "it is done", func() bool { return strings.Contains(b.said(), "step  page-us      on "+short(bad)+": done") })
+	if strings.Contains(b.said(), testSecrets["KEY"]) {
+		t.Error("a secret shows")
+	}
+}

@@ -870,7 +870,7 @@ func (l *lander) failBefore(ctx context.Context, head string, failed []plannedCh
 			continue
 		}
 		if !l.knownBroken(head, []plannedCheck{c}) {
-			job, err := l.job(c, head)
+			job, err := l.job(ctx, c, head)
 			if err != nil {
 				return nil, err
 			}

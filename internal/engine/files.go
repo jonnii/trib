@@ -18,9 +18,10 @@ type input struct {
 	tree   string // its files, which evidence is about
 	only   bool   // whether they are only those that the check declares
 	note   string // why they aren't, if it declares some
+	needs  string // stands for the steps that the check needs, if any
 }
 
-func (in input) key(c plannedCheck) EvidenceKey { return evidenceKey(in.tree, c.Command()) }
+func (in input) key(c plannedCheck) EvidenceKey { return evidenceKey(in.tree, c.Command()+in.needs) }
 
 // inputTTL is how long inputs are remembered. Nothing refers to the commits they are
 // in, so git deletes those after some weeks.
@@ -31,7 +32,14 @@ func (t *Reader) input(c plannedCheck, commit string) (input, error) {
 	return t.checkInput(c, commit, false)
 }
 
-func (t *Reader) checkInput(c plannedCheck, commit string, checkout bool) (input, error) {
+func (t *Reader) checkInput(c plannedCheck, commit string, checkout bool) (in input, err error) {
+	if in, err = t.filesFor(c, commit, checkout); err == nil && len(c.Needs) > 0 {
+		in.needs, err = t.needsKey(c, commit)
+	}
+	return in, err
+}
+
+func (t *Reader) filesFor(c plannedCheck, commit string, checkout bool) (input, error) {
 	tree, err := t.repo.tree(commit)
 	if err != nil || len(c.Files) == 0 || c.all {
 		return input{commit: commit, tree: tree}, err
@@ -80,14 +88,17 @@ func (c plannedCheck) jobFor(commit string) Job {
 	return Job{Check: CheckName(c.name), Command: c.Script(), Commit: commit, Env: c.Env, Kind: StageName(c.kind), Rank: c.rank, Tests: c.Tests}
 }
 
-// job prepares a check to run on a commit.
-func (t *Trib) job(c plannedCheck, commit string) (Job, error) {
+// job prepares a check to run on a commit, with what it needs. That can take a step.
+func (t *Trib) job(ctx context.Context, c plannedCheck, commit string) (Job, error) {
 	in, err := t.checkInput(c, commit, true)
 	job := c.jobFor(in.commit)
 	job.Beside, job.Aside, job.Hurry = c.beside, c.turn != nil, c.turn
 	job.Limit, job.Muted = t.limits.of(c), t.mutedOf(c)
 	if in.only {
 		job.Files = c.Files
+	}
+	if err == nil {
+		job.Command, err = t.commandWith(ctx, c, commit)
 	}
 	return job, err
 }

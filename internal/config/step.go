@@ -125,6 +125,14 @@ func (s Step) validate() error {
 	return validPatterns(s.Files)
 }
 
+// Longest is how long the step can take, with all the times that it said that it isn't done yet.
+func (s Step) Longest() time.Duration {
+	if s.Limit > 0 {
+		return s.Limit
+	}
+	return 30 * time.Minute
+}
+
 // Script is what a worker runs: the command, with its parameters in front.
 func (s Step) Script() string {
 	if s.Use != "" {
@@ -161,6 +169,11 @@ func Variable(step, name string) string { return strings.ReplaceAll(step, "-", "
 func (c *Config) Shared(name string) bool {
 	for _, s := range c.Steps {
 		if slices.Contains(s.Needs, name) {
+			return true
+		}
+	}
+	for _, check := range c.Checks {
+		if slices.Contains(check.Needs, name) {
 			return true
 		}
 	}
@@ -221,6 +234,13 @@ func (c *Config) validSteps() error {
 				return fmt.Errorf("steps %q and %q both give %s", other, name, v)
 			}
 			givers[v] = name
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(c.Checks)) {
+		for _, need := range c.Checks[name].Needs {
+			if !c.IsStep(need) {
+				return fmt.Errorf("check %q needs %q, which isn't a step", name, need)
+			}
 		}
 	}
 	if len(c.Steps) > 0 && slices.ContainsFunc(c.Stages, func(s Stage) bool { return s.Name == ReleaseKind }) {

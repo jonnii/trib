@@ -61,7 +61,7 @@ func Open(dir string, out io.Writer, opts Options) (*Trib, error) {
 func (t *Trib) watchTask(backend Backend) *Trib {
 	task := newTrib(t.repo, backend, t.out)
 	task.events, task.page, task.nextRunID, task.tests, task.mutes = t.events, t.page, t.nextRunID, t.tests, t.mutes
-	task.environments = t.environments
+	task.environments, task.makers = t.environments, t.makers
 	return task
 }
 
@@ -70,6 +70,7 @@ func (t *Trib) watchTask(backend Backend) *Trib {
 func (t *Trib) independentChecks(backend Backend) *Trib {
 	side := newTrib(t.repo, backend, t.out)
 	side.live, side.limits, side.mutes = t.live, t.limits, t.mutes
+	side.makers = t.makers
 	return side
 }
 

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -11,6 +12,7 @@ import (
 
 var (
 	simPromotion  = regexp.MustCompile(`TRIB_PROMOTION='([0-9a-f]+)'`)
+	simPackage    = regexp.MustCompile(`package_id='(made of [0-9a-f]+)'`)
 	simStepCommit = regexp.MustCompile(`TRIB_COMMIT='([0-9a-f]+)'`)
 )
 
@@ -37,7 +39,7 @@ func (b simBackend) step(ctx context.Context, job Job, out io.Writer) (res Resul
 	if job.Check == "whats-live" {
 		return b.whatsLive(ctx)
 	}
-	if !strings.Contains(job.Command, "package_id='made of ") {
+	if !simPackage.MatchString(job.Command) {
 		b.fail("a step doesn't get the package it needs: %s", job.Command)
 	}
 	found := simPromotion.FindStringSubmatch(job.Command)
@@ -47,6 +49,7 @@ func (b simBackend) step(ctx context.Context, job Job, out io.Writer) (res Resul
 	}
 	id := found[1]
 	b.mu.Lock()
+	b.stepped["package "+simStepCommit.FindStringSubmatch(job.Command)[1]] = simPackage.FindStringSubmatch(job.Command)[1]
 	was := b.stepped[id]
 	b.stepped[id] = stepBegan
 	b.nth["step "+id]++
@@ -121,7 +124,10 @@ func (b simBackend) whatsLive(ctx context.Context) (res Result, err error) {
 		return res, nil
 	}
 	b.count("steps that said what runs")
-	res.Passed, res.Given = true, map[string]string{"package_id": "made of " + b.live.running()}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	runs := b.live.running() // which another commit with the same files may have been made for
+	res.Passed, res.Given = true, map[string]string{"package_id": cmp.Or(b.stepped["package "+runs], "made of "+runs)}
 	return res, nil
 }
 

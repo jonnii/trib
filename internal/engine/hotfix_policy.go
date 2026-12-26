@@ -138,13 +138,15 @@ func (h hotfixRules) after(config *Config, skipped []string) (stages []Stage, er
 }
 
 // full lists the stages before a hotfix's that can check it. What needs an environment is
-// left out, since hotfixes only go to one.
+// left out, since hotfixes only go to one, and what needs a package, since that is made once a
+// hotfix goes there.
 func (h hotfixRules) full(config *Config) (stages []Stage) {
 	for _, stage := range config.Stages {
 		if stage.Name == h.stage {
 			break
 		}
 		if stage.Environment == "" {
+			stage.Checks = slices.DeleteFunc(slices.Clone(stage.Checks), func(name string) bool { return len(config.Checks[name].Needs) > 0 })
 			stages = append(stages, stage)
 		}
 	}

@@ -56,7 +56,11 @@ func (t *Trib) checkClean(ctx context.Context, p *plan) {
 			job := c.jobFor(p.target)
 			job.Aside, job.Muted = true, t.mutedOf(c)
 			var output bytes.Buffer
-			res, err := t.runForgiving(ctx, backend, c, job, &output)
+			var res Result
+			var err error
+			if job.Command, err = t.commandWith(ctx, c, p.target); err == nil {
+				res, err = t.runForgiving(ctx, backend, c, job, &output)
+			}
 			var before failures
 			if err == nil && !res.Passed {
 				var again Result // or it may just be flaky
@@ -125,7 +129,7 @@ func (t *Trib) giveWay() {
 // and what broke it since a commit on which it did pass, if there is one.
 func (t *Trib) explain(ctx context.Context, c plannedCheck, passed, target string) (lacks bool, answer string, err error) {
 	if len(c.Files) > 0 && !c.all {
-		job, err := t.job(c, target)
+		job, err := t.job(ctx, c, target)
 		if err != nil {
 			return false, "", err
 		}
