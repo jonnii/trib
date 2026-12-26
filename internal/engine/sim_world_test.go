@@ -315,10 +315,15 @@ func (p *party) arrived(kind string, refs []pushed) {
 
 // start runs git, if it takes git to do that.
 func (p *party) start(cmd *exec.Cmd) error {
-	return fixtureTransport(func(cmd *exec.Cmd) error {
-		if cmd.Args[1] == "fetch" && p.fetchMirrors(cmd.Args[1:]) {
+	// Plan a mirror just once. The generic fixture would read both
+	// repositories before finding it needs a prune or a new commit.
+	if cmd.Args[1] == "fetch" && simulationMirror(cmd.Args[1:]) {
+		if p.fetchMirrors(cmd.Args[1:]) {
 			return nil
 		}
+		return p.invoke(cmd)
+	}
+	return fixtureTransport(func(cmd *exec.Cmd) error {
 		if cmd.Args[1] == "push" && p.pushTransaction(cmd.Args[2:]) {
 			return nil
 		}

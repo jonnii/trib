@@ -114,9 +114,14 @@ func TestListRefsSkipsUnrelatedFiles(t *testing.T) {
 	if got, ok := dirs.ListRefs("refs/heads/", "refs/tags/v1"); !ok || got != want {
 		t.Fatalf("list = %q, %v, want %q", got, ok, want)
 	}
+	write("refs/remotes/origin/HEAD", "ref: refs/remotes/origin/main")
+	write("refs/remotes/origin/main", id)
+	if got, ok := dirs.ReadRefs("refs/remotes/origin/"); !ok || got.ID("refs/remotes/origin/HEAD") != id {
+		t.Fatalf("symbolic ref inside prefix: %v, %v", got, ok)
+	}
 	write("refs/heads-old/bad", id)
 	write("refs/remotes/origin/HEAD", "ref: refs/heads/main")
-	if got, ok := dirs.ListRefs("refs/remotes"); !ok || got != id+" refs/remotes/origin/HEAD\n" {
+	if got, ok := dirs.ListRefs("refs/remotes/origin/HEAD"); !ok || got != id+" refs/remotes/origin/HEAD\n" {
 		t.Fatalf("symbolic list = %q, %v", got, ok)
 	}
 }
