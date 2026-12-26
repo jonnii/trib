@@ -25,13 +25,25 @@ type landingTotals struct {
 }
 
 type histogram struct {
-	buckets [len(bounds)]int64
+	bounds  []float64 // those of landings if there are none
+	buckets []int64
 	count   int64
 	sum     float64
 }
 
+func (h *histogram) limits() []float64 {
+	if h.bounds == nil {
+		return bounds[:]
+	}
+	return h.bounds
+}
+
 func (h *histogram) observe(seconds float64) {
-	for i, b := range bounds {
+	limits := h.limits()
+	if h.buckets == nil {
+		h.buckets = make([]int64, len(limits))
+	}
+	for i, b := range limits {
 		if seconds <= b {
 			h.buckets[i]++
 		}
@@ -40,14 +52,19 @@ func (h *histogram) observe(seconds float64) {
 	h.sum += seconds
 }
 
-func (h *histogram) write(w io.Writer, name, phase string) {
+// write takes the name and value of a label, or neither.
+func (h *histogram) write(w io.Writer, name, key, value string) {
 	label, prefix := "", ""
-	if phase != "" {
-		label = "{phase=\"" + phase + "\"}"
-		prefix = "phase=\"" + phase + "\","
+	if key != "" {
+		label = "{" + key + "=\"" + value + "\"}"
+		prefix = key + "=\"" + value + "\","
 	}
-	for i, b := range bounds {
-		fmt.Fprintf(w, "trib_%s_bucket{%sle=\"%g\"} %d\n", name, prefix, b, h.buckets[i])
+	for i, b := range h.limits() {
+		n := int64(0)
+		if h.buckets != nil {
+			n = h.buckets[i]
+		}
+		fmt.Fprintf(w, "trib_%s_bucket{%sle=\"%g\"} %d\n", name, prefix, b, n)
 	}
 	fmt.Fprintf(w, "trib_%s_bucket{%sle=\"+Inf\"} %d\n", name, prefix, h.count)
 	fmt.Fprintf(w, "trib_%s_sum%s %g\ntrib_%s_count%s %d\n", name, label, h.sum, name, label, h.count)
@@ -94,13 +111,13 @@ func writeMetrics(w io.Writer, s *engine.Snapshot, h *landingHistogram, tests en
 	}
 	gauge("snapshot_timestamp_seconds", "Unix time of the latest successful snapshot.", s.Taken.Unix())
 	family("time_to_land_seconds", "Seconds from handover to landing for each timed request on the first-parent history.", "histogram")
-	h.write(w, "time_to_land_seconds", "")
+	h.write(w, "time_to_land_seconds", "", "")
 	const phase = "landing_phase_seconds"
 	family(phase, "Wall time by phase of a landing with complete phase data.", "histogram")
-	h.approval.write(w, phase, "approval")
-	h.queue.write(w, phase, "queue")
-	h.verification.write(w, phase, "verification")
-	h.merge.write(w, phase, "merge")
+	h.approval.write(w, phase, "phase", "approval")
+	h.queue.write(w, phase, "phase", "queue")
+	h.verification.write(w, phase, "phase", "verification")
+	h.merge.write(w, phase, "phase", "merge")
 	family("stage_commits_behind", "Commits past the verified tag.", "gauge")
 	for _, stage := range s.Stages {
 		fmt.Fprintf(w, "trib_stage_commits_behind{stage=\"%s\"} %d\n", escapeLabel.Replace(stage.Name), stage.Behind)

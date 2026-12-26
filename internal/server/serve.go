@@ -174,6 +174,7 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 	}
 	mux := http.NewServeMux()
 	var metrics landingHistogram
+	answered := newAnswerTimes()
 	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, _ *http.Request) {
 		metrics.mu.Lock()
 		reply := cache.current(ctx, refreshEvery)
@@ -185,6 +186,7 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 		var body strings.Builder
 		tests, _ := t.Tests(branch) // without them there is still the rest
 		writeMetrics(&body, reply.Snapshot, &metrics, tests)
+		answered.write(&body)
 		metrics.mu.Unlock()
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 		io.WriteString(w, body.String())
@@ -358,7 +360,7 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 	if who != nil {
 		who.add(open, password)
 	}
-	page := compressed(mux)
+	page := answered.measure(compressed(mux))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, pattern := open.Handler(r); pattern != "" && password != "" {
 			httpx.PageHeaders(w.Header(), "'none'")
