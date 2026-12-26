@@ -5,22 +5,19 @@ import (
 	"flag"
 	"fmt"
 	"os"
-
-	"github.com/jonnii/trib/internal/engine"
 )
 
 func reconcileCommand(ctx context.Context, flags *flag.FlagSet, args []string) error {
-	ref := flags.String("ref", "main", "")
+	repo := repositoryFlags(flags)
 	asJSON := flags.Bool("json", false, "")
-	local := flags.Bool("local", false, "")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	t, err := engine.Open(".", os.Stdout, engine.Options{Local: *local})
+	t, err := repo.open()
 	if err != nil {
 		return err
 	}
-	rows, err := t.Reconcile(ctx, *ref, flags.Args())
+	rows, err := t.Reconcile(ctx, repo.ref, flags.Args())
 	if err != nil {
 		return err
 	}

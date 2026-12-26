@@ -4,10 +4,6 @@ import (
 	"context"
 	"errors"
 	"flag"
-	"os"
-	"runtime"
-
-	"github.com/jonnii/trib/internal/engine"
 )
 
 func adapterCommand(ctx context.Context, flags *flag.FlagSet, args []string) error {
@@ -15,20 +11,18 @@ func adapterCommand(ctx context.Context, flags *flag.FlagSet, args []string) err
 	if len(args) < 3 || args[0] != "check" {
 		return usage
 	}
-	var ref, stage string
-	var local bool
-	flags.StringVar(&ref, "ref", "main", "")
+	var stage string
+	repo := repositoryFlags(flags)
 	flags.StringVar(&stage, "stage", "", "")
-	flags.BoolVar(&local, "local", false, "")
 	if err := parse(flags, args[3:]); err != nil {
 		return err
 	}
 	if stage != "" && args[1] != "deploy" {
 		return errors.New("-stage is only for deploy")
 	}
-	t, err := engine.Open(".", os.Stdout, engine.Options{Jobs: runtime.NumCPU(), Local: local})
+	t, err := repo.open()
 	if err != nil {
 		return err
 	}
-	return t.CheckAdapter(ctx, args[1], args[2], ref, stage)
+	return t.CheckAdapter(ctx, args[1], args[2], repo.ref, stage)
 }

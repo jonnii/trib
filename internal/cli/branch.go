@@ -6,14 +6,11 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"runtime"
-
-	"github.com/jonnii/trib/internal/engine"
 )
 
 func branchCommand(ctx context.Context, flags *flag.FlagSet, args []string) error {
-	var ref, title string
-	flags.StringVar(&ref, "ref", "main", "")
+	var title string
+	repo := targetFlags(flags)
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -32,16 +29,16 @@ func branchCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 			return fmt.Errorf("unexpected argument %q", flags.Arg(0))
 		}
 	}
-	t, err := engine.Open(".", os.Stdout, engine.Options{Jobs: runtime.NumCPU()})
+	t, err := repo.open()
 	if err != nil {
 		return err
 	}
 	switch flags.Name() {
 	case "start":
-		return t.Start(ctx, ref, title)
+		return t.Start(ctx, repo.ref, title)
 	case "drop":
-		return t.Drop(ctx, ref)
+		return t.Drop(ctx, repo.ref)
 	default:
-		return hotfix(ctx, os.Stdout, t, ref, flags.Arg(0), flags.Arg(1))
+		return hotfix(ctx, os.Stdout, t, repo.ref, flags.Arg(0), flags.Arg(1))
 	}
 }

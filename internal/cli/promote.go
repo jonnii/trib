@@ -8,20 +8,18 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"runtime"
 	"strings"
 
 	"github.com/jonnii/trib/internal/engine"
 )
 
 func promoteCommand(ctx context.Context, flags *flag.FlagSet, args []string) error {
-	var ref, from string
-	var asJSON, local bool
+	var from string
+	var asJSON bool
 	wait := waitFlags(flags)
-	flags.StringVar(&ref, "ref", "main", "")
+	repo := repositoryFlags(flags)
 	flags.StringVar(&from, "from", "", "")
 	flags.BoolVar(&asJSON, "json", false, "")
-	flags.BoolVar(&local, "local", false, "")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -31,12 +29,12 @@ func promoteCommand(ctx context.Context, flags *flag.FlagSet, args []string) err
 	if err := validateWait(wait); err != nil {
 		return err
 	}
-	t, err := engine.Open(".", os.Stdout, engine.Options{Jobs: runtime.NumCPU(), Local: local})
+	t, err := repo.open()
 	if err != nil {
 		return err
 	}
 	opts := engine.PromoteOptions{
-		Branch: ref, Stage: flags.Arg(0), Commit: flags.Arg(1), From: from, Wait: *wait,
+		Branch: repo.ref, Stage: flags.Arg(0), Commit: flags.Arg(1), From: from, Wait: *wait,
 	}
 	// Without -from this only shows what would change. With -from the
 	// watcher checks that the environment still runs the expected commit.

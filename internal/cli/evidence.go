@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -18,7 +17,7 @@ import (
 )
 
 func evidenceCommand(ctx context.Context, flags *flag.FlagSet, args []string) error {
-	ref := flags.String("ref", "main", "")
+	repo := repositoryFlags(flags)
 	stats := flags.Bool("stats", false, "")
 	asJSON := flags.Bool("json", false, "")
 	since := flags.Duration("since", 0, "")
@@ -26,7 +25,6 @@ func evidenceCommand(ctx context.Context, flags *flag.FlagSet, args []string) er
 	flags.IntVar(&options.Runs, "n", 100, "")
 	flags.Func("without", "", func(pattern string) error { options.Without = append(options.Without, pattern); return nil })
 	inToto := flags.Bool("in-toto", false, "")
-	local := flags.Bool("local", false, "")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -59,21 +57,25 @@ func evidenceCommand(ctx context.Context, flags *flag.FlagSet, args []string) er
 	if flags.NArg() == 1 {
 		commit = flags.Arg(0)
 	}
-	t, err := engine.Open(".", os.Stdout, engine.Options{Jobs: runtime.NumCPU(), Local: *local})
-	if err != nil {
-		return err
-	}
 	if *stats {
-		s, err := t.EvidenceStats(ctx, *ref, options)
+		reader, err := repo.reader()
+		if err != nil {
+			return err
+		}
+		s, err := reader.EvidenceStats(ctx, repo.ref, options)
 		if err != nil {
 			return err
 		}
 		if *asJSON {
 			return writeJSON(os.Stdout, s)
 		}
-		return writeEvidenceStats(os.Stdout, s, *ref, options.Without)
+		return writeEvidenceStats(os.Stdout, s, repo.ref, options.Without)
 	}
-	p, err := t.Prove(ctx, *ref, commit)
+	t, err := repo.open()
+	if err != nil {
+		return err
+	}
+	p, err := t.Prove(ctx, repo.ref, commit)
 	if err != nil {
 		return err
 	}
