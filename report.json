@@ -1,1 +1,1 @@
-[{"n":15893,"time":"2026-12-26T02:11:46.354Z","kind":"noted","writers":{"queue/main":{"id":"d30421d1d2fa","began":"2026-12-26T02:11:42.210595103Z"}}}]
+[{"n":15894,"time":"2026-12-26T02:11:44.826Z","kind":"noted","changes":{"live/soak":[{"at":["checks"]},{"at":["state"],"to":""},{"at":["target"],"to":""},{"at":["updated"],"to":"2026-12-26T02:11:44.825957882Z"}]}}]
