@@ -302,9 +302,9 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 	mux.HandleFunc("GET "+engine.OutputPath, printed.follow(ctx))
 	mux.Handle("POST "+engine.OutputPath, http.NewCrossOriginProtection().Handler(http.HandlerFunc(printed.take)))
 	mux.Handle("GET /", http.FileServerFS(files))
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+	addViews(mux, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Write(signedInAs(index, visitorOf(r)))
+		w.Write(signedInAs(bytes.ReplaceAll(index, []byte(`="./`), []byte(`="`+toRoot(r.URL.EscapedPath()))), visitorOf(r)))
 	})
 	mux.HandleFunc("GET /status.json", func(w http.ResponseWriter, _ *http.Request) {
 		data, err := status(refreshEvery)

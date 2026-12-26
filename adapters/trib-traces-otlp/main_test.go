@@ -168,7 +168,7 @@ func TestItSendsWhatOpenTelemetryAsksFor(t *testing.T) {
 	about, _ := json.Marshal(first.Resource)
 	const resource = `{"attributes":[{"key":"deployment.environment.name","value":{"stringValue":"production"}},{"key":"service.name","value":{"stringValue":"trib"}},` +
 		`{"key":"cicd.pipeline.name","value":{"stringValue":"land"}},{"key":"cicd.pipeline.run.id","value":{"stringValue":"req-a"}},` +
-		`{"key":"cicd.pipeline.run.url.full","value":{"stringValue":"https://trib.example/?show=run+r2"}}]}`
+		`{"key":"cicd.pipeline.run.url.full","value":{"stringValue":"https://trib.example/runs/r2"}}]}`
 	if string(about) != resource {
 		t.Errorf("resource is %s", about)
 	}

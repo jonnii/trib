@@ -1604,9 +1604,11 @@ now. Pick something again to let go of it. The steps of a landing, of a stage th
 checks a commit and of a promotion are one entry, which says how that stands and which checks
 failed on the way. Open it to see each step.
 
-The address keeps what you are looking at: what you picked, the search and what you opened. So a
-link shows somebody else the same, and the back button and a reload keep your place. A link to
-an open piece of work finds it after it has moved on to another stretch, until it lands.
+The address says what you are looking at, such as `/landing`, `/stages/soak`, `/commits/74d9a485df14`
+or `/promote/production/74d9a485df14`. The search, how work is grouped and what you opened follow
+in the query, as in `/queued?work=feat/x`. So a link shows somebody else the same, and the back
+button and a reload keep your place. A link to an open piece of work finds it after it has moved
+on to another stretch, until it lands.
 
 With an [adapter for your forge](#asking-for-a-persons-approval), each branch also shows its
 pull request. Work that was neither pushed nor announced with `trib start` isn't there, and

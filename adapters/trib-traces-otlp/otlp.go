@@ -171,7 +171,7 @@ func (x *exporter) link(run string) string {
 	if x.page == "" || run == "" {
 		return ""
 	}
-	return x.page + "/?show=" + url.QueryEscape("run "+run)
+	return x.page + "/runs/" + url.PathEscape(run)
 }
 
 // tries is how often to send the same traces.

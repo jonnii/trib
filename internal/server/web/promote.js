@@ -1,5 +1,6 @@
 // Shows what a promotion would change and lets a person decide. What it shows comes from
 // manifest.json, and is about one commit, whatever becomes ready in the meantime.
+import { below } from "./address.js";
 import { skipped, waitingFixes } from "./hotfixes.js";
 import { lanesOf } from "./lanes.js";
 import { more, releasesButton } from "./lists.js";
@@ -87,7 +88,7 @@ export function open(stage, commit, draw) {
 }
 
 async function get(path, params) {
-  const reply = await fetch(`${path}?${new URLSearchParams(params)}`);
+  const reply = await fetch(below(`${path}?${new URLSearchParams(params)}`));
   if (!reply.ok) throw new Error((await reply.text()).trim() || reply.status);
   return reply;
 }
@@ -117,7 +118,7 @@ export async function act(what) {
     looking.error = "";
     redraw();
     try {
-      const reply = await fetch("promote", { method: "POST", headers: { "Content-Type": "application/json" },
+      const reply = await fetch(below("promote"), { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ stage: m.stage, commit: m.to.sha, from: m.from }) });
       if (!reply.ok) throw new Error((await reply.text()).trim() || reply.status);
       looking.sent = m.to.sha;

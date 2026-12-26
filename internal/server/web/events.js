@@ -1,4 +1,5 @@
 // Lists what happened, newest first. trib says it in the same words as trib events does.
+import { below } from "./address.js";
 import { view } from "./view.js";
 import { dot, line } from "./parts/line.js";
 import { around, aside, failedRun, headlineOf, noteOf, outcomeOf, runOf } from "./runs.js";
@@ -30,7 +31,7 @@ const query = before => new URLSearchParams({ find, ...about, ...(before ? { bef
 async function fetchSome(changed, before = 0) {
   const mine = ++asked;
   try {
-    const reply = await fetch(`events.json?${query(before)}`, { signal: AbortSignal.timeout(60_000) });
+    const reply = await fetch(below(`events.json?${query(before)}`), { signal: AbortSignal.timeout(60_000) });
     if (!reply.ok) throw new Error(`trib serve answered ${reply.status}`);
     const some = await reply.json();
     if (mine !== asked) return; // people look at something else by now
@@ -74,7 +75,7 @@ export async function fresh(changed) {
   if (!complete) return;
   const mine = asked;
   try {
-    const reply = await fetch(`events.json?${query()}`, { signal: AbortSignal.timeout(60_000) });
+    const reply = await fetch(below(`events.json?${query()}`), { signal: AbortSignal.timeout(60_000) });
     if (!reply.ok || mine !== asked) return;
     happened((await reply.json()).events);
     changed();

@@ -1,5 +1,6 @@
 // Says what happened while somebody was away: what landed, and what went wrong and was fixed. The
 // browser remembers when they last looked, and away.json has the rest.
+import { below, root } from "./address.js";
 import { took } from "./dials.js";
 import { more } from "./lists.js";
 import { dot, line } from "./parts/line.js";
@@ -20,7 +21,7 @@ export function visit(was, now) {
 export const showing = (v, now) => Boolean(v?.from) && !v.done && now - v.back < showFor;
 
 // Projects of a trib host share what the browser keeps.
-const place = `seen ${location.pathname}`;
+const place = `seen ${root.pathname}`;
 let visited = null, known = null, asked = "", problem = "", open = false;
 
 function keep(v) {
@@ -49,7 +50,7 @@ export async function follow(show, changed, now = Date.now()) {
   problem = "";
   let got = null;
   try {
-    const reply = await fetch(`away.json?${new URLSearchParams({ from: new Date(from).toISOString(), to: new Date(back).toISOString() })}`, { signal: AbortSignal.timeout(60_000) });
+    const reply = await fetch(below(`away.json?${new URLSearchParams({ from: new Date(from).toISOString(), to: new Date(back).toISOString() })}`), { signal: AbortSignal.timeout(60_000) });
     if (!reply.ok) throw new Error((await reply.text()).trim() || reply.status);
     got = await reply.json();
   } catch (err) {
