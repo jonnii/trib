@@ -43,3 +43,30 @@ test("what a run didn’t have to check counts as long as that usually takes", (
   const c = saved([landing(at(8), 0, { run: "before" }), landing(at(9), 0, { run: "a" }), landing(at(9), 0, { run: "a", ran: { test: 100 } }), landing(at(10), 0, { run: "b" }), landing(at(11), 0, { run: "c", ran: { test: 60 } }), landing(at(11), 0)], ["test", "new"]);
   assert.deepEqual([c.ran, c.kept, c.runs, c.none, c.each.length], [160, 80, 4, 2, 1]);
 });
+
+// ranBefore has 30 landings, whose times go up and down a little.
+const ranBefore = change => Array.from({ length: 30 }, (_, i) => ({ time: new Date(Date.UTC(2026, 11, 25, 0, i)).toISOString(),
+  ran: Object.fromEntries(["test", "vet", "lint", "docs"].map(name => [name, (50 + (i * 7) % 11) * (change[name]?.(i) ?? 1)])) }));
+const trends = change => Object.fromEntries(runs(ranBefore(change), ["test", "vet", "lint", "docs"]).map(c => [c.name, c.trend]));
+const late = i => i >= 20 ? 1.5 : 1;
+
+test("a check that goes up and down is steady", () => {
+  const all = trends({ vet: i => i % 3 ? 1 : 3 });
+  assert.deepEqual(Object.values(all).map(t => t.way), ["steady", "steady", "steady", "steady"]);
+});
+
+test("a check that gets slower or faster by itself", () => {
+  const all = trends({ test: late, vet: i => 1 / late(i) });
+  assert.deepEqual([all.test.way, all.test.shared, all.vet.way, all.vet.shared, all.lint.way], ["slower", false, "faster", false, "steady"]);
+  assert.ok(Math.abs(all.test.by - 1.5) < .1);
+});
+
+test("if most checks get slower, it is the workers", () => {
+  const all = trends({ test: late, vet: late, lint: late, docs: late });
+  assert.deepEqual([all.test.way, all.test.shared], ["slower", true]);
+});
+
+test("a few runs don’t make a trend", () => {
+  assert.equal(runs(ranBefore({ test: late }).slice(-19), ["test"])[0].trend, null);
+  assert.equal(runs(ranBefore({ test: late }), ["test"])[0].trend.shared, null);
+});

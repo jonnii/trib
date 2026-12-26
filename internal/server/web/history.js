@@ -47,13 +47,42 @@ export function hours(all, most = 10) {
   return { hours: last.map(([at, some], i) => ({ at, ...mean(some), total: total(mean(some)), apart: i > 0 && at - last[i - 1][0] > hour })), whole: { ...whole, total: total(whole) } };
 }
 
+const lately = 10, shown = 50; // runs
+const usualOf = some => median(some.map(r => r.seconds));
+
+// moved compares the last ten runs of a check with those before. Times go up and down anyway, so
+// it only counts as slower or faster if it is by a fifth, and if four in five times a run from now
+// is on that side of one from before. It is null if there are too few to tell.
+function moved(some) {
+  const now = some.slice(-lately), before = some.slice(0, -lately);
+  if (before.length < lately) return null;
+  const is = usualOf(now), was = usualOf(before), by = is / was;
+  const above = now.reduce((n, a) => n + before.filter(b => a.seconds > b.seconds).length + before.filter(b => a.seconds === b.seconds).length / 2, 0) / (now.length * before.length);
+  const far = Math.abs(is - was) >= 2;
+  return { was, by, way: far && by >= 1.2 && above >= .8 ? "slower" : far && by <= 1 / 1.2 && above <= .2 ? "faster" : "steady" };
+}
+
+// shared says whether the other checks moved the same way at the same time, at least half as
+// much. Then it is the workers rather than the check. It is null if too few others ran.
+function shared(own, { name, some }, all) {
+  const from = +new Date(some[0].time), since = +new Date(some.at(-lately).time);
+  const others = all.filter(o => o.name !== name).flatMap(o => {
+    const now = o.some.filter(r => +new Date(r.time) >= since), before = o.some.filter(r => +new Date(r.time) >= from && +new Date(r.time) < since);
+    return now.length < 5 || before.length < 5 ? [] : [Math.log(usualOf(now) / usualOf(before))];
+  });
+  return others.length < 3 ? null : median(others) / Math.log(own.by) >= .5;
+}
+
 // runs lists each check with every time that landing ran it, the slowest check first. Usual is
-// that of the last ten, and a run is odd if it took far longer.
+// that of the last ten, and a run is odd if it took far longer. The trend says whether it gets
+// slower or faster.
 export function runs(all, checks) {
-  return checks.map(name => {
-    const some = all.filter(l => l.ran?.[name]).map(l => ({ seconds: l.ran[name], time: l.time })).slice(-50), usual = median(some.map(r => r.seconds));
-    return { name, usual: median(some.slice(-10).map(r => r.seconds)), slowest: Math.max(...some.map(r => r.seconds)), last: some.at(-1)?.seconds,
-      runs: some.map((r, i) => ({ ...r, odd: some.length > 4 && r.seconds > 1.8 * usual, usual: median(some.slice(Math.max(0, i - 4), i + 5).map(r => r.seconds)) })) };
+  const each = checks.map(name => ({ name, some: all.filter(l => l.ran?.[name]).map(l => ({ seconds: l.ran[name], time: l.time })) }));
+  return each.map(({ name, some: ever }) => {
+    const some = ever.slice(-shown), usual = usualOf(some), trend = moved(some);
+    if (trend && trend.way !== "steady") trend.shared = shared(trend, { name, some }, each);
+    return { name, trend, usual: usualOf(some.slice(-lately)), slowest: Math.max(...some.map(r => r.seconds)), last: some.at(-1)?.seconds,
+      runs: some.map((r, i) => ({ ...r, odd: some.length > 4 && r.seconds > 1.8 * usual, usual: usualOf(some.slice(Math.max(0, i - 4), i + 5)) })) };
   }).filter(c => c.runs.length).sort((a, b) => b.usual - a.usual);
 }
 

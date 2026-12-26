@@ -76,14 +76,30 @@ function eachHour(past, now) {
   return part("Landed each hour", text, columns({ says: text, levels: [], all: all.map((at, i) => ({ at: hourName(at), text: counts[i] || "", parts: [{ kind: "", size: counts[i] / most }] })) }));
 }
 
+// trendOf puts into words where the time of a check goes.
+function trendOf(c) {
+  const t = c.trend;
+  if (!t) return { way: "", text: "too few runs to tell" };
+  if (t.way === "steady") return { way: t.way, text: "steady" };
+  const slower = t.way === "slower", more = `It took ${took(t.was)} before the last ten runs.`;
+  return { way: t.way, text: `${Math.round(100 * (slower ? t.by - 1 : 1 - t.by))}% ${t.way}`,
+    more: t.shared == null ? more : t.shared ? `${more} Most other checks got ${t.way} too, so it is probably the workers.` : `${more} Most other checks didn’t get ${t.way}, so it is probably the check itself.` };
+}
+
+// trends sums that up.
+function trends(all) {
+  const of = way => all.filter(c => c.trend?.way === way).map(c => c.name), said = ["slower", "faster"].filter(way => of(way).length).map(way => `${list(of(way))} got ${way}.`);
+  return said.length ? said.join(" ") : all.some(c => c.trend) ? "None got slower or faster." : "";
+}
+
 function everyRun(past) {
   const all = runs(past.landings, past.checks);
   if (!all.length) return part("Every run of each check", "Landing ran no checks in the last three days.");
-  return part("Every run of each check", "When landing ran them, oldest first. The time is the usual one of the last ten, and each has its own scale.",
+  return part("Every run of each check", `${trends(all)} These are the times when landing ran them, oldest first. The number is the usual time of the last ten, and each has its own scale.`.trim(),
     el("ul", "measures", ...all.map(c => {
       const x = i => (i + .5) / c.runs.length, y = s => .9 * s / c.slowest;
       return measure(c.name, took(c.usual), `slowest ${took(c.slowest)}`, small({ says: `${c.name} ran ${plural(c.runs.length, "time")}, the last in ${took(c.last)}`,
-        dots: c.runs.map((r, i) => ({ x: x(i), y: y(r.seconds), odd: r.odd, title: `${took(r.seconds)}, ${clock(r.time)}` })), lines: [c.runs.map((r, i) => ({ x: x(i), y: y(r.usual) }))] }));
+        dots: c.runs.map((r, i) => ({ x: x(i), y: y(r.seconds), odd: r.odd, title: `${took(r.seconds)}, ${clock(r.time)}` })), lines: [c.runs.map((r, i) => ({ x: x(i), y: y(r.usual) }))] }), trendOf(c));
     })),
     key([["", "one run"], ["usual", "usual"], ["odd", "far slower than usual"]]));
 }
