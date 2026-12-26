@@ -11,10 +11,8 @@ import (
 	"time"
 )
 
-// groups tries several pieces of work at the same time, next to what is landing. Nothing
-// lands on what that finds: it only decides what is put together next. All that passed
-// lands in one batch, whose checks have to pass too. Those that have seen the same files
-// before don't run again.
+// groups runs checks on a batch and its predicted successor, and on
+// pieces of failed batches. Only the lander can advance the branch.
 type groups struct {
 	*lander
 	most int             // how many batches are tried at once, the one that is landing included
@@ -164,6 +162,12 @@ func (g *groups) choose(head string, waiting []Request) (work []Request, err err
 			room--
 		}
 	}
+	// The available groups above are for isolating a failure. In the
+	// normal path start just one batch, in queue order. Only a successor
+	// built on its predicted tree may run at the same time.
+	if !g.parallel {
+		return g.assemble(head, work, rest)
+	}
 	related, err := g.related(head, rest)
 	if err != nil {
 		return nil, err
@@ -187,6 +191,42 @@ func (g *groups) choose(head string, waiting []Request) (work []Request, err err
 		room--
 	}
 	return work, g.goAhead(head, work, related)
+}
+
+// assemble starts ordinary work only when no split or landing has priority.
+func (g *groups) assemble(head string, work, rest []Request) ([]Request, error) {
+	if len(g.split) > 0 || len(g.alone) > 0 || len(g.batch.suspects)+len(g.batch.cleared) > 0 ||
+		len(g.running) > 1 || len(g.running) > 0 && (len(work) > 0 || g.running[0].run.From != "" || g.running[0].why != nil) {
+		return work, nil
+	}
+	if len(work) > 0 || len(g.running) > 0 {
+		if !g.ahead {
+			return work, nil
+		}
+		return work, g.goAhead(head, work, ordered(rest))
+	}
+	m, left, err := g.fill(merging{lander: g.lander, head: head}, ordered(rest))
+	if err != nil || len(m.work) == 0 {
+		return nil, err
+	}
+	if !g.ahead {
+		g.fresh = true
+		return m.work, nil
+	}
+	if err := g.start(m); err != nil {
+		return nil, err
+	}
+	return nil, g.goAhead(head, nil, left)
+}
+
+// ordered keeps the queue order, including when two nonadjacent requests
+// change the same files. fill still checks dependencies, isolation and conflicts.
+func ordered(work []Request) [][]Request {
+	out := make([][]Request, len(work))
+	for i := range work {
+		out[i] = work[i : i+1]
+	}
+	return out
 }
 
 // tell puts what is being tried in the report.
@@ -225,6 +265,9 @@ func (g *groups) count(good, bad int) {
 // tested by itself gets a group of its own.
 func (g *groups) fill(m merging, related [][]Request) (_ merging, left [][]Request, err error) {
 	size := g.size()
+	if !g.parallel {
+		size = g.batch.most()
+	}
 	for _, some := range related {
 		n, alone := len(m.work), g.report.Risks[some[0].SHA].Alone
 		if n >= size || n > 0 && (alone || n+len(some) > size) {
@@ -518,7 +561,7 @@ func (g *groups) beginOn(on *aheadOf, m merging, why *failure, run Run) error {
 		}
 	}
 	for i := range r.checks {
-		r.checks[i].beside = true
+		r.checks[i].beside = g.parallel || why != nil || run.From != ""
 		if on != nil {
 			r.checks[i].turn = on.turn
 		}

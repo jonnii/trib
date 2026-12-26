@@ -18,6 +18,7 @@ type Options struct {
 	Lookahead                        bool
 	Jobs                             int
 	Ahead                            bool // Watch tries the next batch on top of the one that runs, on idle workers
+	Parallel                         bool // try independent groups even when no checks have failed
 	Groups                           int  // batches of work that Watch tries at once
 	CheckUser                        string
 	With                             []string // a command that runs the shell of each check
@@ -48,6 +49,7 @@ func Open(dir string, out io.Writer, opts Options) (*Trib, error) {
 	t.local, t.reverts, t.quarantines = opts.Local, opts.Revert, opts.Quarantine
 	t.clean, t.schedule.interval = opts.Clean, opts.CleanEvery
 	t.drain = opts.Drain
+	t.parallel = opts.Parallel
 	t.lookahead, t.together, t.ahead = opts.Lookahead, opts.Groups, opts.Ahead
 	t.by = makerHere()
 	return t, nil

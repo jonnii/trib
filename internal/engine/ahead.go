@@ -95,7 +95,7 @@ func (g *groups) goAhead(head string, work []Request, related [][]Request) error
 				return err
 			}
 		}
-	case len(g.running) == 1 && g.most == 1 && g.running[0].head == head:
+	case len(g.running) == 1 && (!g.parallel || g.most == 1) && g.running[0].head == head:
 		r := g.running[0]
 		below = merging{tip: r.tip, work: r.work, trees: r.trees}
 	}

@@ -851,6 +851,7 @@ func (w *world) watch() {
 			}()
 		}
 		t.together, t.ahead = w.groups, w.ahead
+		t.parallel = w.groups > 1 && pick(w.seed, "independent groups")%2 == 0
 		t.quarantines, t.reverts, t.schedule.interval = w.quarantines, w.reverts, 20*time.Minute
 		w.say("watcher", "starts")
 		w.mu.Lock()
