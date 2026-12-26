@@ -110,12 +110,7 @@ func (p *promoter) runHook(ctx context.Context, call hookCall, hook PromotionHoo
 	p.hooks.running[call] = done
 	p.hooks.wg.Go(func() {
 		var a adapter.PromotionAnswer
-		var err error
-		if config, bad := p.repo.config(call.request.Commit); bad == nil && config.Steps[hook.Name].On != "" {
-			err = p.askStep(ctx, config, call.request, hook.Name, &a)
-		} else {
-			err = p.repo.askAdapter(ctx, "trib-hook-"+hook.Name, call.request, &a)
-		}
+		err := p.repo.askAdapter(ctx, "trib-hook-"+hook.Name, call.request, &a)
 		hook.Checked = time.Now().UTC()
 		hook.Reason = oneLine(a.Reason, 300)
 		switch {

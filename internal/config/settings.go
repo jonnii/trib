@@ -23,6 +23,7 @@ var settings = map[string]bool{
 	"checks.limit":         true,
 	"checks.with":          false, // the command would run without them
 	"checks.anywhere":      true,  // it runs checks again, or it always believed any machine
+	"checks.tests":         true,  // it names no tests
 	"stages":               false,
 	"stages.name":          false,
 	"stages.checks":        false,
@@ -33,7 +34,7 @@ var settings = map[string]bool{
 	"stages.hotfix":        false, // nobody would have to answer its questions
 	"stages.hotfix.checks": false,
 	"stages.hotfix.attest": false,
-	"steps":                false, // an older version would look for an adapter with that name
+	"steps":                false, // it would look for adapters with those names
 	"ignore":               true,
 	"adapters":             false,
 	"adapters.stacks":      true,

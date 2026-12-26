@@ -294,7 +294,7 @@ func (w *world) worker(lifetime context.Context, who string, first bool) {
 		transport := &http.Transport{DialContext: m.dial}
 		shop := &workshop{Trib: newTrib(p.repo, simBackend{p, func() int { return int(m.slow.Load()) }}, out),
 			client: &http.Client{Transport: transport}, password: testPassword, base: "http://watcher", beat: workBeat, callFor: workCall,
-			offer: Offer{Name: fmt.Sprintf("%s-%d", who, n), Take: take, Most: 2, On: p.on()}}
+			offer: Offer{Name: fmt.Sprintf("%s-%d", who, n), Take: take, Most: 2, On: p.on(), Steps: true}}
 		p.die = func() { cancel(); m.cut() }
 		p.connected = m.connected
 		done := make(chan struct{})

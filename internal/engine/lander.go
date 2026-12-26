@@ -358,7 +358,7 @@ func (l *lander) step(ctx context.Context, ref string) (busy bool, err error) {
 			fmt.Fprintf(l.out, "%d of them can't be to blame for %s, so they go first\n", n, strings.Join(names(a.failed), ", "))
 		}
 	case rejectSingle:
-		v := Verdict{Request: a.work[0].id(), Time: time.Now(), Why: a.why, Log: a.output, Checks: names(a.failed), Run: run.ID}
+		v := Verdict{Request: a.work[0].id(), Time: time.Now(), Why: a.why, Log: a.output, Checks: names(a.failed), Tests: testsOf(a.failed), Run: run.ID}
 		if a.probe != nil {
 			l.holdFor(a.probe, v)
 		} else if err := l.refuse(v); err != nil {
@@ -898,7 +898,7 @@ const brokenAnyway = "fails without this work too"
 // explain says why failing checks stop some work from landing. When a branch is
 // already broken, that isn't the fault of the work that comes next.
 func explain(branch, head string, failed []plannedCheck, before []string) string {
-	why := fmt.Sprintf("%s failed once merged with %s at %s", strings.Join(names(failed), ", "), branch, short(head))
+	why := fmt.Sprintf("%s failed once merged with %s at %s", strings.Join(namesWithTests(failed), ", "), branch, short(head))
 	if len(before) > 0 {
 		why += fmt.Sprintf(", where %s %s", strings.Join(before, ", "), brokenAnyway)
 	}

@@ -52,3 +52,17 @@ test("labels without room fold, but never what people look for", () => {
   assert.deepEqual(names(1, "stage qa"), ["soak", "dev", "canary"]);
   assert.deepEqual(names(1, "", { dev: { state: "failed" } }), ["soak", "qa", "canary"]);
 });
+
+test("a stage's line ends at the commit that it is on its way to", async () => {
+  const { inOrder, pathOf } = await import("./web/flow.js"), at = i => 100 * i;
+  const drawn = (...lanes) => { const all = inOrder(lanes); return all.map(l => pathOf(l, all, 10 + 14 * l.out, 60, at)); };
+  const end = d => d.split(" ").slice(-2).map(Number);
+  assert.deepEqual(end(drawn({ from: 5, to: 0, how: "moving" })[0].d), [60, 0]);
+  assert.deepEqual(end(drawn({ to: 1, how: "waiting" })[0].d), [60, 100], "nothing has passed yet");
+  assert.deepEqual(end(drawn({ from: 2, to: 6, how: "moving" })[0].d), [60, 600], "going back");
+  const [outer, inner] = drawn({ from: 5, to: 0, how: "moving" }, { from: 2, to: 0, how: "moving" });
+  assert.deepEqual(end(inner.d), [60, 0]);
+  assert.deepEqual(end(outer.d), [24, 24], "it runs into the line beside it");
+  const failed = drawn({ from: 5, to: 0, how: "failed" })[0];
+  assert.ok(failed.d.endsWith(`V${failed.label}`), "it didn't get there");
+});

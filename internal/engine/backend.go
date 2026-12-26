@@ -38,6 +38,8 @@ type Job struct {
 	// Turn, if there is one, hears when a job that gives way to others or needs a worker gets
 	// its turn, and when it has to wait again.
 	Turn func(running bool)
+	// Waits, if there is one, hears why no worker can take the job.
+	Waits func(why string)
 	// Hurry, if there is one, is closed when somebody starts to wait for a job that was aside.
 	Hurry <-chan struct{}
 	// Sure has a job that failed run again from nothing, whatever it began with, so that a
@@ -67,9 +69,10 @@ type Result struct {
 	Note   string        // anything odd about how the answer came about
 	Queue  time.Duration // waiting for somewhere to run
 	Setup  time.Duration // preparing the files
+	Tests  *Tests        `json:",omitempty"` // what its test reports say, if it has any
+	// Before is what they said when it failed, if it then ran again from nothing.
+	Before *Tests        `json:",omitempty"`
 	Run    time.Duration // the command itself
-	// Given has the values that a step left for others.
-	Given map[string]string `json:",omitempty"`
 }
 
 // Backend runs jobs somewhere. Run blocks until the job ends, writes the
@@ -191,6 +194,9 @@ func (l *Local) Run(ctx context.Context, job Job, out io.Writer) (res Result, er
 			return res, err
 		}
 	}
+	if job.Step {
+		return res, l.runClean(ctx, job, out, &res)
+	}
 	if !job.Sure {
 		err = l.runOnce(ctx, job, out, &res)
 		return res, err
@@ -204,6 +210,7 @@ func (l *Local) Run(ctx context.Context, job Job, out io.Writer) (res Result, er
 		fmt.Fprintf(&first, "stopped after %s\n", round(res.Late))
 		res.Late = 0
 	}
+	res.Before = res.Tests
 	if job.Doubt != nil {
 		job.Doubt(first.Bytes(), res.Run)
 	}
@@ -253,6 +260,7 @@ func (l *Local) runKept(ctx context.Context, job Job, k *kept, out io.Writer, re
 		_, err := out.Write(output.Bytes())
 		return err
 	}
+	res.Before = res.Tests
 	if job.Doubt != nil {
 		job.Doubt(output.Bytes(), res.Run)
 	}
@@ -325,7 +333,12 @@ func (l *Local) check(ctx context.Context, job Job, dir, temp string, out io.Wri
 		out = io.MultiWriter(out, job.Tape)
 	}
 	var said lastWords
-	cmd := l.command(limited, dir, io.MultiWriter(out, &said), shell[0], shell[1:]...)
+	out = io.MultiWriter(out, &said)
+	hide := maskFor(job, out)
+	if job.Step {
+		out = hide
+	}
+	cmd := l.command(limited, dir, out, shell[0], shell[1:]...)
 	stop := cmd.Cancel
 	cmd.Cancel = func() error {
 		if ctx.Err() != nil {
@@ -351,16 +364,25 @@ func (l *Local) check(ctx context.Context, job Job, dir, temp string, out io.Wri
 		cpus := min(2, runtime.GOMAXPROCS(0))
 		cmd.Env = append(cmd.Env, "TMPDIR="+dir, "GOTMPDIR="+dir, "GOMAXPROCS="+strconv.Itoa(cpus))
 	}
-	given := filepath.Join(temp, "gives")
 	if job.Step {
-		env, err := stepEnv(job, given)
+		env, err := secretEnv(job)
 		if err != nil {
 			return err
 		}
 		cmd.Env = append(cmd.Env, env...)
 	}
+	res.Tests = nil
+	if job.Tests != "" {
+		if err := clearReports(dir, job.Tests); err != nil {
+			return fmt.Errorf("clearing the test reports of %s: %w", job.Check, err)
+		}
+	}
 	took, err := finish(ctx, cmd)
+	hide.flush()
 	res.Run += took
+	if job.Tests != "" && ctx.Err() == nil {
+		res.Tests = readReports(dir, job.Tests)
+	}
 	if late && ctx.Err() == nil {
 		res.Late = max(took, job.Limit) // whatever it says after that
 		return nil
@@ -373,10 +395,6 @@ func (l *Local) check(ctx context.Context, job Job, dir, temp string, out io.Wri
 		return &Untold{Checks: []string{string(job.Check)}, Said: said.String()}
 	}
 	res.Passed = err == nil
-	if job.Step && res.Passed {
-		res.Given, err = readGiven(given, job.Gives)
-		return err
-	}
 	return nil
 }
 

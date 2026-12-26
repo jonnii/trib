@@ -156,6 +156,7 @@ type plannedCheck struct {
 	second   bool            // whether it runs to make sure that it fails
 	late     time.Duration   // when it was stopped, if it failed by going on for too long
 	kind     string          // the stage it is for
+	tests    *Tests          // what its test reports say, if it failed
 	beside   bool            // whether it runs next to the landing, which goes first
 	turn     <-chan struct{} // if it isn't nil, nobody waits for it until that is closed
 	outside  bool            // whether it is about an environment, which can change by itself
@@ -514,7 +515,7 @@ func (t *Trib) verify(ctx context.Context, branch string, p *plan, shared bool) 
 	_, err := t.runChecks(ctx, p.target, p.checks, t.live.check)
 	t.live.timed(p.target)
 	if p.stage.Environment != "" && (err == nil || errors.Is(err, ErrChecksFailed)) {
-		moved := t.stillRunning(ctx, p.target, p.stage, p.running)
+		moved := stillRunning(ctx, p.stage, p.running)
 		if errors.Is(moved, errMoved) {
 			fmt.Fprintf(t.out, "%s changed during the checks, starting again\n", p.stage.Name)
 			t.history.forgetPasses()

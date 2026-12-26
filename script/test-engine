@@ -17,7 +17,6 @@ esac
 # TRIB already reuses passes. Go's test cache would save a large access
 # log for every throwaway checkout. Share compiled packages across paths.
 set -- -count=1 -trimpath "$@"
-if [ "$output" = -json ]; then set -- -json "$@"; fi
 # A worker with two CPUs runs two pieces at once, and trib commit as many as there are CPUs.
 # So with a few CPUs all four run together, and each gets fewer slots.
 parallel=4
@@ -27,4 +26,7 @@ esac
 case ${GOMAXPROCS:-} in
     1|2) parallel=$GOMAXPROCS ;;
 esac
-exec go test -vet=off -parallel "$parallel" "$@" ./internal/engine
+set -- -vet=off -parallel "$parallel" "$@" ./internal/engine
+if [ "$output" = -json ]; then exec go test -json "$@"; fi
+# trib reads the names of the tests that failed from the report.
+exec go tool gotestsum --format pkgname-and-test-fails --hide-summary all --junitfile junit.xml -- "$@"

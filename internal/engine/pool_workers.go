@@ -40,7 +40,8 @@ type Offer struct {
 	On Platform `json:"on,omitempty"`
 	// Merge names the merge tools that it has.
 	Merge []string `json:"merge,omitempty"`
-	// Secrets names those that it has for steps.
+	// Steps says that it knows never to run a step twice, and Secrets names what it has for them.
+	Steps   bool     `json:"steps,omitempty"`
 	Secrets []string `json:"secrets,omitempty"`
 }
 

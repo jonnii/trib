@@ -168,7 +168,7 @@ const recentPromotions = 50
 
 func (t *Trib) environmentSnapshot(head string, config *Config, stage Stage) (*EnvironmentSnapshot, error) {
 	before, _ := config.Before(stage)
-	e := &EnvironmentSnapshot{After: before.Name, Deploys: stage.Deploy != ""}
+	e := &EnvironmentSnapshot{After: before.Name, Deploys: stage.Deploys()}
 	rep, err := t.repo.promotions(stage.Name)
 	if err != nil {
 		return nil, err

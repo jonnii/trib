@@ -10,7 +10,7 @@ func checkEvent(was, now CheckStatus) (e Event, ok bool) {
 	case now.State == CheckStateRunning:
 		e.Kind = CheckStarted
 	case now.State == CheckStateFailed:
-		e.Kind, e.Seconds = CheckFailed, now.Seconds
+		e.Kind, e.Seconds, e.Tests = CheckFailed, now.Seconds, now.Tests
 	case now.State == CheckStatePassed && (now.Evidence != "" || now.Reused):
 		e.Kind, e.Evidence = CheckSkipped, now.Evidence
 	case now.State == CheckStatePassed:
@@ -34,7 +34,7 @@ func (e *Event) CheckStatus() (CheckStatus, bool) {
 	case CheckSkipped:
 		c.State, c.Evidence, c.Reused = CheckStatePassed, e.Evidence, e.Evidence == ""
 	case CheckFailed:
-		c.State = CheckStateFailed
+		c.State, c.Tests = CheckStateFailed, e.Tests
 	default:
 		return CheckStatus{}, false
 	}

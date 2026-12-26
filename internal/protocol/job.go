@@ -27,11 +27,12 @@ type JobSpec struct {
 	// A nil Env inherits all variables, and an empty Env keeps only the essentials.
 	Env  []string
 	Kind StageName
+	// Tests is a pattern for the test reports that the command writes.
+	Tests string `json:",omitempty"`
 	// Step says that the command changes something elsewhere, so it runs once and never again by
-	// itself. Secrets names what it gets from the worker, and Gives what it answers.
+	// itself. Secrets names what it gets from the worker.
 	Step    bool     `json:",omitempty"`
 	Secrets []string `json:",omitempty"`
-	Gives   []string `json:",omitempty"`
 }
 
 // WorkerJob is the job object exchanged by the pool and workers. Keep the

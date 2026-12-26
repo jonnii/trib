@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -65,9 +64,8 @@ type Promotion struct {
 	URL      string         `json:"url,omitempty"`     // where to follow the deployment
 	Accepted time.Time      `json:"accepted"`          // when trib saw it
 	Started  bool           `json:"started,omitempty"` // whether the adapter has begun
+	Rollout  *Rollout       `json:"rollout,omitempty"` // how far that is, if it takes steps
 	Ended    *time.Time     `json:"ended,omitempty"`
-	// Given has what the steps before the deployment answered, such as a package's digest.
-	Given map[string]string `json:"given,omitempty"`
 }
 
 // PromotionReport is what the machine that deploys last said about a stage.
@@ -238,8 +236,8 @@ func (t *Trib) deploys(ref, name string) error {
 	if err != nil {
 		return err
 	}
-	if stage.Deploy == "" {
-		return fmt.Errorf("trib doesn't deploy to %s: its stage in %s names no adapter with deploy", name, cfg.File)
+	if !stage.Deploys() {
+		return fmt.Errorf("trib doesn't deploy to %s: its stage in %s names no step or adapter with deploy", name, cfg.File)
 	}
 	return nil
 }
@@ -354,7 +352,7 @@ type promoter struct {
 	collected time.Time // when it last said what
 
 	hooks   promotionHooks
-	release releases
+	steps   runningSteps
 	strayed map[string]time.Time // when it last looked for strays, by stage
 }
 
@@ -375,7 +373,7 @@ func (t *Trib) startPromoting(ctx context.Context, branch string, every time.Dur
 	return func() {
 		stop()
 		p.hooks.wg.Wait()
-		p.release.wg.Wait()
+		p.steps.wg.Wait()
 	}
 }
 
@@ -385,7 +383,7 @@ func (p *promoter) round(ctx context.Context, every time.Duration) error {
 	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(config.Stages, func(s Stage) bool { return s.Deploy != "" || s.Promotion != nil }) {
+	if !slices.ContainsFunc(config.Stages, func(s Stage) bool { return s.Deploys() || s.Promotion != nil }) {
 		return nil
 	}
 	// The rest of Watch fetches too, unless it is busy with something.
@@ -416,10 +414,10 @@ func (p *promoter) round(ctx context.Context, every time.Duration) error {
 				continue
 			}
 		}
-		if stage.Deploy != "" {
+		if stage.Deploys() {
 			err := p.advance(ctx, config, head, stage)
 			if err == nil {
-				err = p.findStrays(ctx, stage)
+				err = p.findStrays(ctx, config, stage)
 			}
 			if err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", stage.Name, err))
@@ -488,21 +486,21 @@ func (p *promoter) advance(ctx context.Context, config *Config, ref string, stag
 		}
 		was = now
 	}
-	if len(stage.Release) > 0 {
-		return p.advanceRelease(ctx, ref, stage, rep, now)
+	if config.RollsOut(stage) {
+		return p.rollOut(ctx, config, stage, rep, now)
 	}
-	observation := deploymentObservation{adapter: stage.Deploy}
-	observation.deployErr = p.repo.askAdapter(ctx, "trib-deploy-"+stage.Deploy, adapter.DeployRequest{Version: adapter.Version, Ask: "deploy",
+	observation := deploymentObservation{adapter: stage.Deploy[0]}
+	observation.deployErr = p.repo.askAdapter(ctx, "trib-deploy-"+stage.Deploy[0], adapter.DeployRequest{Version: adapter.Version, Ask: "deploy",
 		Stage: stage.Name, Commit: now.Commit, Since: now.Accepted}, &observation.answer)
 	if ctx.Err() != nil {
 		return nil // whoever comes next goes on from here
 	}
 	observation.waited = time.Since(now.Accepted)
 	if observation.deployErr == nil && observation.answer.State == adapter.Deployed {
-		observation.running, observation.runningErr = p.running(ctx, ref, stage)
+		observation.running, observation.runningErr = running(ctx, stage)
 	}
 	now = now.observed(observation, time.Now().UTC())
-	if reflect.DeepEqual(now, was) {
+	if now == was {
 		return nil
 	}
 	rep.Past[slices.IndexFunc(rep.Past, func(o Promotion) bool { return o.ID == id })] = now
@@ -514,8 +512,8 @@ func (p *promoter) advance(ctx context.Context, config *Config, ref string, stag
 
 // findStrays asks now and then whether every service still runs what was promoted. It only
 // says so if not: somebody may have had a reason.
-func (p *promoter) findStrays(ctx context.Context, stage Stage) error {
-	if len(stage.Release) > 0 || time.Since(p.strayed[stage.Name]) < strayEvery {
+func (p *promoter) findStrays(ctx context.Context, config *Config, stage Stage) error {
+	if time.Since(p.strayed[stage.Name]) < strayEvery {
 		return nil
 	}
 	rep, err := p.repo.promotions(stage.Name)
@@ -530,13 +528,20 @@ func (p *promoter) findStrays(ctx context.Context, stage Stage) error {
 		p.strayed = map[string]time.Time{}
 	}
 	p.strayed[stage.Name] = time.Now()
-	var answer adapter.RunningAnswer
-	if err := p.repo.askAdapter(ctx, "trib-deploy-"+stage.Deploy, adapter.RunningRequest{Version: adapter.Version, Ask: "running", Stage: stage.Name}, &answer); err != nil {
-		return nil // not every adapter can tell, and a promotion shows what else is wrong
+	var services []adapter.Service
+	for _, name := range stage.Deploy {
+		if config.IsStep(name) {
+			continue
+		}
+		var answer adapter.RunningAnswer
+		if err := p.repo.askAdapter(ctx, "trib-deploy-"+name, adapter.RunningRequest{Version: adapter.Version, Ask: "running", Stage: stage.Name}, &answer); err != nil {
+			return nil // not every adapter can tell, and a promotion shows what else is wrong
+		}
+		services = append(services, answer.Services...)
 	}
 	wants := rep.Past[last].Commit
 	var strays []Stray
-	for _, s := range answer.Services {
+	for _, s := range services {
 		if s.Commit == wants {
 			continue
 		}
@@ -604,7 +609,7 @@ func (p *promoter) collect(ctx context.Context, config *Config) error {
 	}
 	for _, a := range asks {
 		stage, err := config.Stage(a.Stage)
-		if err != nil || a.Stage == "" || stage.Deploy == "" {
+		if err != nil || a.Stage == "" || !stage.Deploys() {
 			continue
 		}
 		_, last, err := p.asked(a.Stage)

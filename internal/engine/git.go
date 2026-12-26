@@ -260,7 +260,7 @@ func (r Repo) config(tree string) (*Config, error) {
 
 // cleanEnv is the environment without the variables git sets for hooks and
 // aliases, which would point a check's own git commands at the wrong repository. It
-// also leaves out what only adapters should see, and the page's password.
+// also leaves out what only adapters and steps should see, and the page's password.
 func cleanEnv() []string {
 	var env []string
 	for _, kv := range os.Environ() {

@@ -26,10 +26,7 @@ var environmentClient = &http.Client{Timeout: 10 * time.Second}
 var commitID = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 
 // running asks a stage's environment which commit it runs.
-func (t *Trib) running(ctx context.Context, ref string, stage Stage) (string, error) {
-	if !strings.Contains(stage.Environment, "://") {
-		return t.runningByStep(ctx, ref, stage)
-	}
+func running(ctx context.Context, stage Stage) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, stage.Environment, nil)
 	if err != nil {
 		return "", err
@@ -56,7 +53,7 @@ func (t *Trib) running(ctx context.Context, ref string, stage Stage) (string, er
 // observe moves an environment's tag to the commit that it says it runs. The tag
 // can move back, because an environment can.
 func (t *Trib) observe(ctx context.Context, ref string, stage Stage, shared bool) error {
-	commit, err := t.running(ctx, ref, stage)
+	commit, err := running(ctx, stage)
 	if err != nil {
 		return err
 	}
@@ -338,8 +335,8 @@ func (fs *followers) close() {
 var errMoved = errors.New("the environment changed")
 
 // stillRunning makes sure that checks were about the commit they were meant for.
-func (t *Trib) stillRunning(ctx context.Context, ref string, stage Stage, commit string) error {
-	now, err := t.running(ctx, ref, stage)
+func stillRunning(ctx context.Context, stage Stage, commit string) error {
+	now, err := running(ctx, stage)
 	if err == nil && now != commit {
 		return errMoved
 	}
