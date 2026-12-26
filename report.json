@@ -1,1 +1,1 @@
-[{"n":17365,"time":"2026-12-26T13:31:18.436Z","kind":"check-passed","branch":"claude/project-thread-oguwmd","commit":"48e348a145d97b0ec509e7cc5af945c83fbe6df3","title":"Test the real package before staging, and let hooks be steps","stage":"fast","check":"static-analysis","seconds":119.160323571,"among":1,"run":"84bd76e0180e"}]
+[{"n":17366,"time":"2026-12-26T13:31:36.185Z","kind":"noted","changes":{"live/soak":[{"at":["updated"],"to":"2026-12-26T13:31:36.184898798Z"}]}}]
