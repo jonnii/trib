@@ -994,16 +994,9 @@ urgent comes. While more than a quarter of the last eight batches failed, trib d
 it. Nothing lands on a guess: the evidence only counts if main has exactly the files that
 the batch was tested on. TRIB pauses speculation while investigating a failure.
 
-### Trying a check ahead of time
-
-With a worker pool, `trib watch -land -workers ADDR -lookahead` can try one
-check for another eligible request while a batch runs. This is opt-in for
-repositories whose checks can safely run ahead of time. It uses the existing
-overtaking pass for checks with declared file inputs. TRIB plans against
-the combined tree, skips changes to the check configuration and takes only an
-idle machine. The preview yields to ordinary jobs. A failure never sends
-work back. A pass saves a run only if the normal landing plan produces the
-same evidence key. Every request still goes through the queue.
+Remove the former `-lookahead` flag from watcher commands. Only `-ahead`
+starts speculative checks. Work already covered by evidence can still pass
+a running batch if it leaves that batch's check inputs unchanged.
 
 ### Replacing a landing worker
 

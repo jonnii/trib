@@ -30,7 +30,6 @@ func (f *failure) Unwrap() error { return ErrChecksFailed }
 // Trib ties a repository to a backend and somewhere to print.
 type Trib struct {
 	nextRunID func(branch string) string // simulations supply repeatable IDs
-	lookahead bool
 	limits    limits
 	patience  time.Duration // how long a run can take whose failure is made sure of right away
 	grace     time.Duration // how long other checks of work go on after one failed, at least

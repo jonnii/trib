@@ -37,7 +37,7 @@ func TestWorkerJobCompatibility(t *testing.T) {
 				t.Fatalf("decoded environment: %#v", j.Env)
 			}
 
-			j.Urgent, j.Behind, j.Beside, j.Speculative, j.Quick = true, true, true, true, true
+			j.Urgent, j.Behind, j.Beside, j.Quick = true, true, true, true
 			j.TypicalSeconds = 12
 			j.Turn = func(bool) {}
 			j.Hurry = make(chan struct{})

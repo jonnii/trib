@@ -15,7 +15,6 @@ type Stage = config.Stage
 // Options controls local execution and the watcher's maintenance tasks.
 type Options struct {
 	BudgetLocal                      bool
-	Lookahead                        bool
 	Jobs                             int
 	Ahead                            bool // Watch tries the next batch on top of the one that runs, on idle workers
 	AheadMin                         int  // fewest requests to try ahead of their turn
@@ -52,7 +51,7 @@ func Open(dir string, out io.Writer, opts Options) (*Trib, error) {
 	t.drain = opts.Drain
 	t.aheadMin = opts.AheadMin
 	t.batchSize = opts.Batch
-	t.lookahead, t.together, t.ahead = opts.Lookahead, opts.SplitConcurrency, opts.Ahead
+	t.together, t.ahead = opts.SplitConcurrency, opts.Ahead
 	t.by = makerHere()
 	return t, nil
 }
