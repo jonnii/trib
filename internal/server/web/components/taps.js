@@ -16,18 +16,21 @@ import * as search from "./taps/search.js";
 import * as sections from "./taps/sections.js";
 import * as stretches from "./taps/stretches.js";
 import * as workers from "./taps/workers.js";
-import { $ } from "./taps/tools.js";
 
 const settled = () => new Promise(done => setTimeout(done, 100));
 
 // stepsFor returns the steps for how the page looks now.
 function stepsFor() {
-  if ($("list").querySelector(".environment")) return environments.candidate;
-  if ($("log").querySelector(".rest")) return history.crowded;
+  // Choose by request so a missing control fails its own step.
+  const asked = new URLSearchParams(location.search);
+  if (asked.has("away")) return away.everywhere;
+  switch (asked.get("state")) {
+    case "environments": return environments.candidate;
+    case "manyStages": return history.crowded;
+    case "fourWorkers": return workers.wide;
+  }
   const size = matchMedia("(max-width: 899px)").matches ? "phone" : "wide";
   const all = [sections, environments, search, needs, promote, dials, stretches, groups, events, history];
-  if (document.querySelector("[data-tip^=worker]") && matchMedia("(min-width: 900px) and (hover: hover)").matches && location.search.includes("fourWorkers")) all.unshift(workers);
-  if ($("away").children.length) all.unshift(away);
   return all.flatMap(view => [...view.everywhere ?? [], ...view[size] ?? []]);
 }
 

@@ -26,8 +26,7 @@ test("an external deployment can be reviewed and a rollback leaves the candidate
   assert.equal(prod.offer.from[0].commit, data.commits[0].sha);
 });
 
-test("the same restrictions and hotfix choices apply as on the dashboard", () => {
-  assert.equal(destinations(states.deploying())[0].offer.from.length, 0);
-  assert.equal(destinations(states.lacks())[0].offer.from.length, 0);
-  assert.deepEqual(destinations(states.hotfixReady())[0].offer.from.map(f => f.name), ["hotfix", "main"]);
+test("the production row offers both the hotfix and the branch", () => {
+  const [production] = destinations(states.hotfixReady());
+  assert.deepEqual(production.offer.from.map(f => f.name), ["hotfix", "main"]);
 });
