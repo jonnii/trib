@@ -1,1 +1,1 @@
-[{"n":16080,"time":"2026-12-26T02:24:21.133Z","kind":"branches-deleted","commits":["9a60e061b2f754e0f500f018f4ef190e3bc2d337"],"branches":["claude/project-thread-on1sla"]}]
+[{"n":16081,"time":"2026-12-26T02:24:21.726Z","kind":"check-passed","branch":"feat/announcement-client","commit":"acff559f3a29e6f6c04081300d6ee888500c1205","title":"Keep work announcements out of branch history","stage":"fast","check":"test-3","seconds":144.79972813,"among":1,"run":"d7ffbf3a0856"}]
