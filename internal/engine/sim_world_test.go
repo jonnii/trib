@@ -47,6 +47,7 @@ type simOptions struct {
 	odd                  bool  // for the first 20 minutes, no machine of trib can check some of the work
 	untold               bool  // checks notice an outage most of the time, and say that they can't tell
 	workers              Scale // fixed if Min == Max, local checks if Max == 0
+	pauses               int   // how often somebody pauses the queue for a while
 	production           bool  // there is one, and somebody who promotes
 	staged               bool  // it has a staging in front of it, which gets all of main
 	fixes                int   // how many hotfixes there are
@@ -92,6 +93,7 @@ type world struct {
 	sorting       bool // a quarantine is open
 	stopped       bool // the line is
 	outage        []outage
+	pausedAt      []span             // when nothing may land
 	returned      map[string]Verdict // work that was handed back
 	out           map[string]stays   // commits that stay in quarantine
 	staging, live *site              // the environments, if there are any

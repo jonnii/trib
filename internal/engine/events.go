@@ -94,6 +94,8 @@ const (
 	QuarantineEnded    = "quarantine-ended"
 	LineStopped        = "line-stopped"
 	LineStarted        = "line-started"
+	QueuePaused        = "queue-paused"  // By did; State has what, landing or new
+	QueueResumed       = "queue-resumed" // the same
 	LandingStuck       = "landing-stuck"
 	LandingUnstuck     = "landing-unstuck"
 	BranchesDeleted    = "branches-deleted" // Branches landed a while ago, and were at Commits

@@ -66,6 +66,18 @@ function blame(s, title, goes, unharmed) {
     { about: "You", first: you.first, text: [you.text, unharmed].filter(Boolean).join(" ") }] };
 }
 
+// pause says what a person has paused. Nothing is wrong then, so it isn't bad.
+function pause(q) {
+  const { landing, new: work } = q?.pause ?? {};
+  if (!landing && !work) return null;
+  const by = p => `by ${p.by} for ${age(since(p.time))}${p.why ? `: ${p.why}` : ""}`;
+  const both = landing && work, same = both && landing.by === work.by && landing.why === work.why;
+  return { title: both ? "The queue is paused" : landing ? "Landing is paused" : "New work is paused", bad: false, text: "", facts: [
+    { about: "Paused", text: both && !same ? `landing ${by(landing)}\nnew work ${by(work)}` : by(landing ?? work) },
+    { about: "Trib", text: both ? "lands nothing and takes no new work. Hotfixes still go through" : landing ? "still takes work, and lands it after the pause. Hotfixes go through" : "lands what is queued, and takes nothing new" },
+    { about: "You", text: "Run trib resume to end this." }] };
+}
+
 // headline says in a few words how things are, and whether they need someone. It has facts
 // instead of a text if something failed.
 export function headline(data) {
@@ -96,6 +108,8 @@ export function headline(data) {
   if (later) return blame(later, later.environment ? `${later.name} is failing ${list(failing(later))}` : `${list(failing(later))} failed on ${name}`, "Work still lands.", unharmed);
   const unclean = data.stages.find(s => s.clean?.failed?.length);
   if (unclean) return say(`${list(unclean.clean.failed)} passed on ${name}, but not when checked again from nothing`, true, why(unclean));
+  const paused = pause(q);
+  if (paused) return paused;
   if (quarantine) return say("Work can land again", false,
     `${plural(quarantine.suspects.length)} ${quarantine.suspects.length > 1 ? "are" : "is"} in quarantine while trib finds out what broke ${name}. The good ones come back by themselves.`, unharmed);
 

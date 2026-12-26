@@ -54,6 +54,11 @@ If a person asks you to prioritize a change, or to get it in before the others, 
 the end to do it from elsewhere. It goes to the front of the queue, and work that conflicts with
 it has to wait. Only do this when a person asked for it, never because your own work is waiting.
 
+If trib says that a person paused landing, hand over your work as usual and go on. It lands
+after the pause. If it says that they paused handing over work, leave the work on its branch
+and tell the person you work for. Run `trib pause` or `trib resume` only if a person asks for that,
+with `-by "their name"` and, for a pause, `-why "their reason"`.
+
 If the work won't land after all, run `trib drop` on its branch, so that it isn't shown as
 being worked on. It deletes nothing.
 

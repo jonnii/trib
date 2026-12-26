@@ -139,7 +139,7 @@ func (t *Trib) landsNothing(branch, head string, stage Stage, version string, no
 	if err != nil {
 		return "", err
 	}
-	if q.Stopped != nil || first.State == "failed" {
+	if q.Pause.landing() || q.Stopped != nil || first.State == "failed" {
 		return "", nil // that is why, and it says so itself
 	}
 	usual, err := t.usualChecks(head, config.Stages[0].Checks, now)

@@ -204,7 +204,7 @@ export function runsOf(data, pieces) {
   // If several failed together, they are checked again in parts, and nobody knows how often.
   const usual = runLength(data), took = waiting || active.some(beside) || elapsed >= usual || broke.length && checking.length > 1 ? 0 : usual;
   const gate = data.stages.find(s => !s.environment);
-  const blocked = q?.stopped || q?.error || gate?.state === "failed" && !(q?.quarantine && !q.quarantine.ended);
+  const blocked = q?.stopped || q?.error || q?.pause?.landing || gate?.state === "failed" && !(q?.quarantine && !q.quarantine.ended);
   const left = checking.length && !broke.length ? Math.max(0, took - elapsed) : 0;
   const runs = [], size = q?.together || 64;
   for (let i = 0; i < ready.length; i += size) {
@@ -275,18 +275,18 @@ export function stretches(data, pieces) {
   const stacks = stacksOf(pieces).map(group => group.filter(p => p.state === "review")).filter(group => group.length > 1);
   const members = new Set(stacks.flat()), singles = of("review").filter(p => !members.has(p));
   const review = [...members, ...singles], over = new Set(review.flatMap(p => p.above)).size;
-  const held = stacksOf(of("held")).flat(), aside = of("aside"), stuck = q?.stopped || q?.error;
+  const held = stacksOf(of("held")).flat(), aside = of("aside"), stuck = q?.stopped || q?.error, paused = q?.pause?.landing;
   const { runs, left, broke } = runsOf(data, pieces), active = tried(pieces), checking = active.filter(p => !beside(p));
   return [
-    { key: "drafts", name: "In progress", pieces: drafts, blocks: [drafts], note: asleep ? `${asleep} quiet for a day` : "not handed over" },
+    { key: "drafts", name: "In progress", pieces: drafts, blocks: [drafts], note: q?.pause?.new ? "new work is paused" : asleep ? `${asleep} quiet for a day` : "not handed over" },
     { key: "back", name: "Handed back", pieces: back, blocks: [back], side: true, bad: back.some(p => p.trouble), note: forgotten ? `${forgotten} not picked up` : "to whoever made it" },
     { key: "review", name: "To approve", pieces: review, stacks, singles, blocks: singles.length ? [...stacks, singles] : stacks, side: true, note: q?.forge?.error ? `can’t ask ${q.forge.from}` : over ? `${over > 1 ? "hold" : "holds"} up ${over} more` : "by a person" },
     { key: "line", name: "Queued", pieces: [...runs.flatMap(r => r.pieces), ...held], blocks: [held, ...runs.map(r => ledBy(r.pieces)).reverse()].filter(b => b.length),
-      note: stuck ? "nothing can land" : held.length ? `${held.length} held` : runs[0]?.note || "next to be checked" },
+      note: stuck ? "nothing can land" : paused ? "until the pause ends" : held.length ? `${held.length} held` : runs[0]?.note || "next to be checked" },
     { key: "aside", name: "Set aside", pieces: aside, blocks: [ledBy(aside)], side: true, bad: true, note: aside.length && aside.every(p => p.tries) ? "others go first" : "finding the cause" },
     batchBand("ahead", "Checking ahead", active.filter(p => p.ahead > 0)),
     batchBand("recovery", "Finding the cause", active.filter(p => beside(p) && !p.ahead)),
     { key: "checking", name: "Landing", elapsed: checking.length ? elapsed(checking[0]) : "", pieces: checking, blocks: [ledBy(checking)], bad: broke.length > 0,
-      note: stuck ? "stopped" : broke.length ? `${list(broke)} failed` : left != null ? `lands in ${about(left)}` : checking[0]?.ring ? `${checking[0].ring.passed}/${checking[0].ring.of} passed` : checking.length ? "lands if it passes" : "" },
+      note: stuck ? "stopped" : broke.length ? `${list(broke)} failed` : paused ? `paused by ${paused.by}` : left != null ? `lands in ${about(left)}` : checking[0]?.ring ? `${checking[0].ring.passed}/${checking[0].ring.of} passed` : checking.length ? "lands if it passes" : "" },
   ];
 }

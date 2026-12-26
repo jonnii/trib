@@ -197,6 +197,11 @@ func (t *Trib) submit(ctx context.Context, state *submissionState, s submission,
 	if pending && title == "" && !s.Anew {
 		return head, nil
 	}
+	if !pending { // or it only says something new about work that is in line
+		if err := t.takesNew(target); err != nil {
+			return "", err
+		}
+	}
 	if title == "" {
 		if last, _ := announced(work, branch); m.head == head {
 			title = m.title
@@ -390,9 +395,16 @@ func (l *lander) guardRequests(ctx context.Context, work []Request) (deletes git
 	for branch := range below {
 		refs = append(refs, git.Branch(branch))
 	}
+	pause := git.Branch(protocol.PauseBranch(l.branch))
+	if l.hotfix == "" {
+		refs = append(refs, pause)
+	}
 	now, err := l.repo.commands().RemoteRefs(ctx, remoteName, refs...)
 	if err != nil {
 		return nil, false, err
+	}
+	if paused, err := l.pausedSince(ctx, string(now[pause])); paused || err != nil {
+		return nil, paused, err
 	}
 	for ref, commit := range want {
 		if now[ref] != commit {

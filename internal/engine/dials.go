@@ -67,7 +67,9 @@ func (s span) has(t time.Time) bool { return !s.from.After(t) && (s.to.IsZero() 
 type lined struct {
 	branch, sha string
 	spans       []span // held work isn't in line while it waits for people or other work
+	handed      time.Time
 	open        bool
+	held        bool
 }
 
 func (l *lined) enter(t time.Time) {
@@ -119,6 +121,7 @@ type flow struct {
 	slowest map[string][]measured
 	through map[string]map[string]bool // the checks that each run is through with
 	ready   []time.Time                // a commit passed all that it needs before people can promote it
+	paused  bool                       // by a person, so nothing is waiting for trib
 	stuck   []Event
 	broke   []Event // stages that failed
 }
@@ -144,7 +147,7 @@ func flowOf(events []Event, before []string) *flow {
 		}
 		// An older handover of the same branch is part of it, unless it went first.
 		for _, o := range f.work {
-			if o == w || o.open && o.branch == w.branch && !o.spans[0].from.After(w.spans[0].from) {
+			if o == w || o.open && o.branch == w.branch && !o.handed.After(w.handed) {
 				o.leave(t)
 				o.open = false
 			}
@@ -157,18 +160,35 @@ func flowOf(events []Event, before []string) *flow {
 				w.leave(e.Time)
 				w.open = false
 			}
-			w := &lined{branch: e.Branch, sha: e.Commit, open: true}
-			w.enter(e.Time)
+			w := &lined{branch: e.Branch, sha: e.Commit, handed: e.Time, open: true}
+			if !f.paused {
+				w.enter(e.Time)
+			}
 			f.work, bySHA[e.Commit] = append(f.work, w), w
 		case WorkHeld:
 			// Work whose checks failed is only set aside for a moment. What trib gets no answer
 			// about still waits, or nothing would look wrong if that is all there is.
 			if w := bySHA[e.Commit]; w != nil && len(e.Checks) == 0 && e.State != asideState {
 				w.leave(e.Time)
+				w.held = true
 			}
 		case WorkReleased, WorkChecking:
 			if w := bySHA[e.Commit]; w != nil && w.open {
-				w.enter(e.Time)
+				if w.held = false; !f.paused {
+					w.enter(e.Time)
+				}
+			}
+		case QueuePaused, QueueResumed:
+			if e.State != pausedLanding {
+				break
+			}
+			f.paused = e.Kind == QueuePaused
+			for _, w := range f.work {
+				if f.paused {
+					w.leave(e.Time)
+				} else if w.open && !w.held {
+					w.enter(e.Time)
+				}
 			}
 		case WorkReturned:
 			leave(of(e), e.Time)
@@ -253,6 +273,9 @@ func (f *flow) handed(name string) *lined {
 // settle makes what is in line agree with the queue, which can know more than the events
 // that are left.
 func (f *flow) settle(requests []Request) {
+	if f.paused {
+		return
+	}
 	inLine := map[string]Request{}
 	for _, q := range requests {
 		if q.State == QueueStateWaiting || q.State == QueueStateChecking || q.State == QueueStateHeld && (len(q.Checks) > 0 || q.Tries > 0) {
@@ -269,7 +292,7 @@ func (f *flow) settle(requests []Request) {
 		return !ok
 	})
 	for _, q := range inLine {
-		f.work = append(f.work, &lined{branch: q.Branch, sha: q.SHA, open: true, spans: []span{{from: q.Time}}})
+		f.work = append(f.work, &lined{branch: q.Branch, sha: q.SHA, handed: q.Time, open: true, spans: []span{{from: q.Time}}})
 	}
 }
 

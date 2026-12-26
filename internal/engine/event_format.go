@@ -86,6 +86,15 @@ func (e Event) String() string {
 		said = "the line stopped"
 	case LineStarted:
 		said = "the line started again"
+	case QueuePaused, QueueResumed:
+		what, did := "landing", "paused"
+		if e.State == pausedNew {
+			what = "handing over work"
+		}
+		if e.Kind == QueueResumed {
+			did = "resumed"
+		}
+		said = cmp.Or(e.By, "somebody") + " " + did + " " + what
 	case LandingStuck:
 		said = "can't land anything"
 	case LandingUnstuck:

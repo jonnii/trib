@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -232,6 +233,9 @@ func (c *client) deliver(w *work) {
 			}
 		case strings.Contains(said, "bring it back with: "):
 			c.bringBack(w, said)
+		case errors.Is(err, ErrNotTaken):
+			c.count("refused during a pause")
+			c.sleep(time.Minute, c.name)
 		case strings.Contains(said, "once trib status says"), errors.Is(err, errNet), strings.Contains(said, errNet.Error()):
 			c.sleep(time.Minute, c.name)
 		case strings.Contains(said, "after it was handed over"):
@@ -484,6 +488,42 @@ func (c *client) leave(w *work) {
 		w.branch = ""
 	}
 	c.extra, c.mine = append(c.extra, c.mine...), nil
+}
+
+// pauser stops landing or new work for a while, now and then, and always resumes it.
+func (c *client) pauser() {
+	defer c.busy.Add(-1)
+	for range c.pauses {
+		c.sleep(time.Duration(60+c.IntN(500))*time.Second, c.name)
+		opts := []PauseOptions{{Landing: true}, {New: true}, {Landing: true, New: true}}[c.IntN(3)]
+		until := func(change func(context.Context, string, PauseOptions) error) bool {
+			for c.ctx.Err() == nil {
+				err := change(c.ctx, "main", opts)
+				if err == nil {
+					return true
+				}
+				c.say(c.name, err.Error())
+				c.sleep(20*time.Second, c.name)
+			}
+			return false
+		}
+		if !until(c.trib().Pause) {
+			return
+		}
+		c.count("pauses")
+		c.say(c.name, fmt.Sprintf("paused: landing %t, new work %t", opts.Landing, opts.New))
+		from := time.Now()
+		c.sleep(time.Duration(30+c.IntN(500))*time.Second, c.name)
+		if opts.Landing {
+			c.mu.Lock()
+			c.pausedAt = append(c.pausedAt, span{from, time.Now()})
+			c.mu.Unlock()
+		}
+		if !until(c.trib().Resume) {
+			return
+		}
+		c.say(c.name, "resumed")
+	}
 }
 
 // pusher pushes to main now and then, and looks after that.
