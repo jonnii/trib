@@ -5,15 +5,13 @@ ignore: ["*.md", doc, .github]
 
 checks:
   # Go needs one of the page's files, because it builds the folder in, but not what is in them.
-  # So a change to only the page leaves these three and the engine tests out.
+  # So a change to only the page skips format, static analysis and the engine tests.
   format:
     mise: fmt:check
     files: &go ["!*.md", "!doc", "!.github", "!internal/server/*.mjs", "!internal/server/design/testdata", "!internal/server/web/*.js", "!internal/server/web/*.css", "!internal/server/web/components", "!internal/server/web/parts"]
-  vet:
-    mise: vet
-    files: *go
-  lint:
-    mise: lint
+  # In the same checkout, lint can reuse packages built by vet.
+  static-analysis:
+    mise: [vet, lint]
     files: *go
   # Engine tests use the server in external tests and exercise the Stackit
   # adapter when installed. Keep all four pieces on the same set of inputs. They ask the
@@ -54,7 +52,7 @@ checks:
 
 stages:
   - name: fast
-    checks: [format, vet, lint, test, test-2, test-3, test-4, test-packages, page]
+    checks: [format, static-analysis, test, test-2, test-3, test-4, test-packages, page]
   - name: soak
     checks: [soak]
   - name: staging
