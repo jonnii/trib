@@ -1,1 +1,1 @@
-[{"n":16075,"time":"2026-12-26T02:23:18.196Z","kind":"noted","changes":{"live/soak":[{"at":["updated"],"to":"2026-12-26T02:23:18.196361336Z"}]}}]
+[{"n":16076,"time":"2026-12-26T02:24:16.629Z","kind":"check-passed","branch":"feat/announcement-client","commit":"acff559f3a29e6f6c04081300d6ee888500c1205","title":"Keep work announcements out of branch history","stage":"fast","check":"test-2","seconds":141.03814692,"among":1,"run":"d7ffbf3a0856"}]
