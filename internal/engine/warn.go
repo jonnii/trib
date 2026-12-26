@@ -45,7 +45,7 @@ func (t *Trib) warnBeforeCommit(ctx context.Context, s *staged, target string) {
 	}
 	// A merge that is about to be committed has settled the conflicts with its other parent.
 	args := []string{"-c", "commit.gpgSign=false", "commit-tree", s.tree, "-p", s.head, "-m", "trib: staged files"}
-	if merged, err := t.repo.commit("MERGE_HEAD"); err == nil {
+	if merged := t.repo.mergeHead(); merged != "" {
 		args = append(args, "-p", merged)
 	}
 	head, err := t.repo.commands().Run(ctx, args...)
