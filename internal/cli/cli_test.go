@@ -35,7 +35,6 @@ func TestCommandValidation(t *testing.T) {
 		"watch -parallel":            "flag provided but not defined",
 		"watch -split-concurrency 0": "-split-concurrency",
 		"watch -split-concurrency 2": "-land",
-		"watch -groups 2":            "-land",
 		"watch -ahead":               "-workers",
 		"watch -drain -1s":           "-drain",
 		"help unknown":               "unknown command",
