@@ -1,1 +1,1 @@
-[{"n":16269,"time":"2026-12-26T10:27:33.625Z","kind":"work-handed-over","branch":"refactor/queue-reader","commit":"410bca90c508a65ec8141fdce36ca2d82c20025e","title":"Separate queue reads from landing and reuse the report for conflict warnings","by":"jonnii","id":"f969db35a2e6924d6f9d56cd6368f103b0dd2b77"}]
+[{"n":16270,"time":"2026-12-26T10:27:56.612Z","kind":"work-started","branch":"refactor/batch-isolation","commit":"e94e759741f30c45b8526bbbeceb7bb5a2d65389","title":"Share failed batch analysis across landing and parallel checks","by":"jonnii"}]
