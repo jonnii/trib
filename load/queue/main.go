@@ -92,15 +92,25 @@ func measured(data []byte) ([len(seconds)]int, error) {
 		return costs, err
 	}
 	names := [len(seconds)]string{"test", "test-2", "test-3", "test-4", "lint", "page", "test-packages", "vet", "format"}
+	// The newer fast stage runs vet and lint sequentially as one job.
+	// Keep the old reports usable without charging for both forms.
+	timings := map[string]float64{}
 	for _, c := range report.Checks {
-		if i := slices.Index(names[:], c.Check); i >= 0 && c.Stage == "fast" && c.Usual > 0 {
-			costs[i] = max(1, int(math.Round(c.Usual)))
+		if c.Stage == "fast" {
+			timings[c.Check] = c.Usual
 		}
 	}
-	for i, d := range costs {
-		if d == 0 {
-			return costs, fmt.Errorf("no successful fast/%s duration in timings", names[i])
+	if _, ok := timings["static-analysis"]; ok {
+		names[4], names[7] = "static-analysis", ""
+	}
+	for i, name := range names {
+		if name == "" {
+			continue
 		}
+		if timings[name] <= 0 {
+			return costs, fmt.Errorf("no successful fast/%s duration in timings", name)
+		}
+		costs[i] = max(1, int(math.Round(timings[name])))
 	}
 	return costs, nil
 }
@@ -266,7 +276,7 @@ func (r *result) play(input []request, o options, order, ahead string) {
 func reserve(free []int, start, mask int) int {
 	for _, i := range priority {
 		d := seconds[i]
-		if mask&(1<<i) == 0 {
+		if d == 0 || mask&(1<<i) == 0 {
 			continue
 		}
 		slot := slices.Index(free, slices.Min(free))
