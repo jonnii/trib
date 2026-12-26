@@ -7,7 +7,6 @@ import (
 	"embed"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -151,119 +150,43 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 		panic(err)
 	}
 	index = bytes.Replace(index, []byte(versionMark), []byte(`data-version="`+version+`"`), 1)
-	var (
-		live  = newLive()
-		mu    sync.Mutex
-		last  time.Time
-		reply struct {
-			*engine.Snapshot
-			BatchChecks map[string][]engine.CheckStatus `json:"batchChecks,omitempty"`
-			Problem     string                          `json:"problem,omitempty"` // why the snapshot is old or missing
-			// Page is the version of the page that trib serve has now. An open tab compares
-			// it with its own.
-			Page string `json:"page"`
-			// Hosted says that this is one of several projects.
-			Hosted bool `json:"hosted,omitempty"`
-			// Promotes says that somebody can promote from the page, because trib watch
-			// asks it. Asked is what they did that trib watch hasn't said anything about.
-			Promotes bool              `json:"promotes,omitempty"`
-			Asked    []engine.StageAsk `json:"asked,omitempty"`
-		}
-		decided desk
-		past    struct {
-			of   string // the commit and event that it goes up to
-			data []byte
-		}
-	)
-	reply.Page, reply.Hosted = version, hosted
-	happened := func() []engine.Event {
-		events, err := t.Events(branch)
-		if err != nil {
-			return nil // the status has the problem too
-		}
-		return events
-	}
-	// refresh needs mu.
-	refresh := func(oldest time.Duration) {
-		if time.Since(last) >= oldest {
-			// Not the request's context, because others may be waiting for this too.
-			s, err := t.Status(ctx, branch)
-			if err != nil {
-				reply.Problem = err.Error()
-			} else {
-				reply.Snapshot, reply.Problem = s, ""
-				reply.BatchChecks = batchChecks(s.Queue, happened)
-			}
-			last = time.Now()
-		}
-	}
-	// status is what the page draws.
-	status := func(oldest time.Duration) ([]byte, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		refresh(oldest)
+	live := newLive()
+	cache := pageCache{trib: t, branch: branch}
+	var decided desk
+	status := func(maxAge time.Duration) ([]byte, error) {
+		reply := cache.current(ctx, maxAge)
+		reply.Page, reply.Hosted = version, hosted
 		reply.Promotes, reply.Asked = decided.open(), decided.waiting(reply.Snapshot)
 		return json.Marshal(reply)
-	}
-	// history is what the charts behind the dials show. It is only read again once something
-	// happened.
-	history := func() ([]byte, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		refresh(refreshEvery)
-		if reply.Snapshot == nil || len(reply.Commits) == 0 {
-			return nil, errors.New("there is no history yet")
-		}
-		of := reply.Commits[0].SHA
-		if all := happened(); len(all) > 0 {
-			of = fmt.Sprint(of, all[len(all)-1].N)
-		}
-		if past.of != of {
-			h, err := t.History(branch, reply.Commits[0].SHA)
-			if err != nil {
-				return nil, err
-			}
-			data, err := json.Marshal(h)
-			if err != nil {
-				return nil, err
-			}
-			past.of, past.data = of, data
-		}
-		return past.data, nil
 	}
 	mux := http.NewServeMux()
 	var metrics landingHistogram
 	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, _ *http.Request) {
 		metrics.mu.Lock()
-		mu.Lock()
-		refresh(refreshEvery)
-		snapshot, problem := reply.Snapshot, reply.Problem
-		mu.Unlock()
-		if problem != "" || snapshot == nil || metrics.update(t, snapshot.Commits) != nil {
+		reply := cache.current(ctx, refreshEvery)
+		if reply.Problem != "" || reply.Snapshot == nil || metrics.update(t, reply.Commits) != nil {
 			metrics.mu.Unlock()
 			http.Error(w, "metrics unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		var body strings.Builder
-		writeMetrics(&body, snapshot, &metrics)
+		writeMetrics(&body, reply.Snapshot, &metrics)
 		metrics.mu.Unlock()
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 		io.WriteString(w, body.String())
 	})
-	mux.Handle("GET /live", live.handler(ctx, status, happened))
-	mux.Handle("GET "+engine.ChangesPath, live.changes(ctx, branch, status, happened))
+	mux.Handle("GET /live", live.handler(ctx, status, cache.events))
+	mux.Handle("GET "+engine.ChangesPath, live.changes(ctx, branch, status, cache.events))
 	mux.HandleFunc("GET /events.json", func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		refresh(refreshEvery)
-		mu.Unlock()
+		cache.current(ctx, refreshEvery)
 		before, _ := strconv.ParseInt(r.FormValue("before"), 10, 64)
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(pageOfEvents(happened(), before, wanted{
+		json.NewEncoder(w).Encode(pageOfEvents(cache.events(), before, wanted{
 			words: strings.Fields(strings.ToLower(r.FormValue("find"))),
 			work:  r.FormValue("work"), commit: r.FormValue("commit"), stage: r.FormValue("stage"), run: r.FormValue("run")}))
 	})
 	mux.HandleFunc("GET /history.json", func(w http.ResponseWriter, _ *http.Request) {
-		data, err := history()
+		data, err := cache.history(ctx)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -278,10 +201,7 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 			http.Error(w, "from and to have to be times", http.StatusBadRequest)
 			return
 		}
-		mu.Lock()
-		refresh(refreshEvery)
-		snapshot := reply.Snapshot
-		mu.Unlock()
+		snapshot := cache.current(ctx, refreshEvery).Snapshot
 		away, err := t.Away(branch, snapshot, from, to)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -327,9 +247,7 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 			http.Error(w, "most has to say how many", http.StatusBadRequest)
 			return
 		}
-		mu.Lock()
-		refresh(refreshEvery)
-		mu.Unlock()
+		cache.current(ctx, refreshEvery)
 		releases, err := t.Releases(t.Here(branch), r.FormValue("stage"), most)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -395,9 +313,7 @@ func handler(ctx context.Context, t *engine.Trib, branch, password string, token
 		fmt.Fprintln(w, v)
 	})
 	open.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
-		mu.Lock()
-		defer mu.Unlock()
-		if refresh(healthEvery); reply.Problem != "" {
+		if cache.current(ctx, healthEvery).Problem != "" {
 			http.Error(w, "can't read the repository", http.StatusServiceUnavailable)
 			return
 		}
