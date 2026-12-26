@@ -1,1 +1,1 @@
-[{"n":17208,"time":"2026-12-26T12:49:19.255Z","kind":"work-gone","branch":"claude/project-thread-c1zfq6","commit":"529b2c98d4d02aa2aea6efeacc24291abcc59e8b","why":"the branch was deleted"}]
+[{"n":17209,"time":"2026-12-26T12:49:54.446Z","kind":"check-passed","branch":"claude/project-thread-oguwmd","commit":"c238e2644e84ec448b7506c842c1c94de2eb9f66","title":"Merge muted tests into steps that hand a package on","stage":"fast","check":"test-2","seconds":245.070981366,"among":1,"run":"2e84b2906207"}]
