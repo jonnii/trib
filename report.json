@@ -1,1 +1,1 @@
-[{"n":15122,"time":"2026-12-26T01:34:17.546Z","kind":"work-handed-over","branch":"perf/soak-fetch","commit":"e7d24fb26d18796cb892ae91c75491a1d71da68a","title":"Limit Git ref scans during simulated fetches","by":"jonnii","id":"962322ee58192fefe6ec3fa02873faf1ed224c25"}]
+[{"n":15123,"time":"2026-12-26T01:34:19.688Z","kind":"work-started","branch":"perf/soak-budget","commit":"2e78ff834df824f112bf8f13fda67e54a3a86309","title":"Run two simulations at a time in a 75-second soak","by":"jonnii"}]
