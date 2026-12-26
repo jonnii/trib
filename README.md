@@ -2652,6 +2652,51 @@ and base age vary independently of the files changed. Git takes no time and
 checks always pass. Use `./load` or the engine simulator to exercise the actual
 watcher, including what it does when checks fail.
 
+### Comparing evidence strategies
+
+Use `-evidence` to give the same changes to five policies. To repeat the
+comparison with the [sample workload](load/queue/testdata/README.md), run
+
+```sh
+data=load/queue/testdata
+go run ./load/queue -evidence -trace "$data/changes.json" -timings "$data/timings.json" -keep-tip
+go run ./load/queue -evidence -trace "$data/changes.json" -timings "$data/timings.json" -keep-tip -stop-at 4
+go run ./load/queue -evidence -timings "$data/timings.json" -keep-tip -changes 100 -seeds 100 -coverage 70 -shared 95 -interval 5
+```
+
+- `branch` checks each change on its original base.
+- `latest` checks it on what had landed when the agent started checking.
+- `predict` also includes earlier work already handed over, even if still being
+  checked. The agent can't see work handed over in the same second or later.
+- `narrow` gives each of the four engine checks its own inputs. A change to
+  one part runs one check. Shared changes still need all four.
+- `narrow+predict` combines narrower inputs with queue prediction.
+
+Every edit adds unique content. Evidence matches only if the agent checked
+exactly the edits affecting that check in the final batch. Requests land in
+handover order with the given `-batch` and `-slots`, one batch at a time.
+Agents run affected checks in parallel before handover. `-timings` uses the
+commit median for agents and the usual duration for landing, falling back to
+the latter for missing commit times. Without timings both use the built-in
+durations. `-keep-tip` pays for a second pass in parallel where an agent checks
+different inputs from the original tip. `-stop-at 4` sticks to the tip for a
+check with four or more known pending edits affecting it.
+
+For generated work, `-interval` controls when changes are ready for checking.
+`-coverage` is the percentage with agent checks (default 100), and `-shared`
+is the percentage of engine changes touching all four parts (default 50).
+A fixed `-trace` supplies these choices instead.
+
+**Reuse** is the share of affected landing check time saved by evidence.
+The dashboard also counts checks whose files never changed. **Clear** counts
+batches needing no checks. **Miss/tries** counts unused predictions out of
+checks on different inputs from the branch. **Waste** is their share of
+agent seconds per change, already included in the total. **Wait p95** starts
+at handover and **end p95** starts when the edit was ready to check.
+The model assumes enough agent capacity, no merge conflicts, no failures,
+no withdrawals and no cost to prepare a merge. Compare policies on the same
+workload before testing a change with real workers.
+
 ## Simulating many clients
 
 `go run ./load` measures how fast the queue is. The simulator asks something else: does
