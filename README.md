@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-**Self-hosted CI and a Git merge queue for teams working with coding agents.**
+**Agent-first CI and merge queue for Git. You host it yourself.**
 
 [Why TRIB?](https://jonnii.github.io/trib/why/) · [Quickstart](https://jonnii.github.io/trib/quickstart/) · [Documentation](https://jonnii.github.io/trib/) · [CLI reference](https://jonnii.github.io/trib/cli/)
 
@@ -13,6 +13,9 @@
   <source media="(prefers-color-scheme: dark)" srcset="doc/src/assets/demos/dashboard-dark.png">
   <img src="doc/src/assets/demos/dashboard.png" alt="The TRIB dashboard: work flows from in progress through the queue to production, and one review holds up two more changes">
 </picture>
+
+Your coding agents check their work, hand it over and start on the next thing.
+TRIB lands it, or sends it back with what the agent needs to fix it.
 
 Several agents finish at once. Each branch passes its tests. Will the
 changes work together on the latest `main`?
@@ -23,9 +26,10 @@ another, then run the integration test once on the combined files.
 Each branch gets its own merge. If the batch fails, TRIB tries smaller
 groups to isolate the problem so other work can land.
 
-- **Keep working while CI runs.** [Hand over a branch](#landing-work) with
-  `trib land` and start the next one. TRIB tracks dependencies between
-  [stacked branches](#landing-each-branch-separately) and tells you if work comes back.
+- **Agents keep working while CI runs.** They [hand over a branch](#landing-work) with
+  `trib land` and start the next one. Exit codes and `trib explain` say what to do if
+  work comes back, and `trib init` adds a [skill](#from-an-agent). TRIB tracks dependencies between
+  [stacked branches](#landing-each-branch-separately).
 - **See what needs a person.** The [dashboard](#seeing-whats-happening) shows
   which approvals block other changes, what failed and which workers are busy.
   Agents can read the same state with `trib status -json`.

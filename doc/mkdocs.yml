@@ -1,5 +1,5 @@
 site_name: TRIB
-site_description: Self-hosted CI and a Git merge queue for teams working with coding agents. Reuse passing checks, test changes together and see what is ready to release.
+site_description: Agent-first CI and merge queue for Git, on your own machines. Reuse passing checks, test changes together and see what is ready to release.
 site_url: https://jonnii.github.io/trib/
 repo_url: https://github.com/jonnii/trib
 repo_name: jonnii/trib
