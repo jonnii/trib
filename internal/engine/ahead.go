@@ -104,51 +104,35 @@ func (g *groups) settle(head string, waiting []Request) error {
 	return nil
 }
 
-// goAhead starts one group on top of what is about to land, or else of the only group that
-// runs. Several that run beside each other land together, on files that nobody has yet.
-func (g *groups) goAhead(head string, work []Request, related [][]Request) error {
-	if !g.ahead || len(related) == 0 || !g.promising() || len(g.split)+len(g.alone)+len(g.batch.suspects)+len(g.batch.cleared) > 0 ||
-		slices.ContainsFunc(g.running, func(r *group) bool { return r.ahead != nil || r.why != nil }) {
+// goAhead tries a single successor on the primary batch's predicted tree.
+func (g *groups) goAhead(head string, waiting []Request) error {
+	if !g.ahead || len(g.running) != 1 || !g.running[0].primary() || len(waiting) == 0 {
 		return nil
 	}
-	need := 1
-	if !g.parallel {
-		need = g.threshold()
-		if len(related) < need || g.batch.most() < need || g.recovering || len(g.report.Probing) > 0 {
-			return nil
-		}
-	}
-	var below merging
-	switch {
-	case len(work) > 0:
-		below = merging{lander: g.lander, head: head}
-		for _, q := range work {
-			if err := below.add(q); err != nil {
-				return err
-			}
-		}
-	case len(g.running) == 1 && (!g.parallel || g.most == 1) && g.running[0].head == head:
-		r := g.running[0]
-		if !g.parallel {
-			select {
-			case <-r.done:
-				return nil
-			default:
-			}
-			if pool, ok := g.backend.(*Pool); ok && (len(r.checks) == 0 || !pool.spareFor(StageName(r.checks[0].kind))) {
-				return nil
-			}
-		}
-		below = merging{tip: r.tip, work: r.work, trees: r.trees}
-	}
-	if len(below.work) == 0 {
+	if g.recovering || len(g.report.Probing) > 0 || !g.promising() {
 		return nil
 	}
-	m, _, err := g.fill(merging{lander: g.lander, head: below.tip, on: below.work}, related)
+	need := g.threshold()
+	if len(waiting) < need || g.batch.most() < need {
+		return nil
+	}
+	below := g.running[0]
+	if below.head != head {
+		return nil
+	}
+	select {
+	case <-below.done:
+		return nil
+	default:
+	}
+	if pool, ok := g.backend.(*Pool); ok && (len(below.checks) == 0 || !pool.spareFor(StageName(below.checks[0].kind))) {
+		return nil
+	}
+	m, _, err := g.fill(merging{lander: g.lander, head: below.tip, on: below.work}, waiting)
 	if err != nil || len(m.work) < need {
 		return err
 	}
-	on := &aheadOf{base: below.tree(), turn: make(chan struct{})}
+	on := &aheadOf{base: below.tree, turn: make(chan struct{})}
 	for _, q := range below.work {
 		on.tips = append(on.tips, q.SHA)
 	}

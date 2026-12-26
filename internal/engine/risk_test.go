@@ -84,11 +84,11 @@ func TestRiskyWorkGetsAGroupOfItsOwn(t *testing.T) {
 	_, b, g, waiting := grouping(t, plain, "a", "b", "c")
 	g.report.Risks = map[string]Risk{waiting[1].SHA: {Level: "high", Alone: true}}
 	head := b.git("rev-parse", "origin/main")
-	related, err := g.related(head, waiting)
+	var err error
 	var groups []string
-	for len(related) > 0 && err == nil {
+	for len(waiting) > 0 && err == nil {
 		var m merging
-		if m, related, err = g.fill(merging{lander: g.lander, head: head}, related); err == nil {
+		if m, waiting, err = g.fill(merging{lander: g.lander, head: head}, waiting); err == nil {
 			var names []string
 			for _, q := range m.work {
 				names = append(names, q.Branch)
