@@ -1,1 +1,1 @@
-[{"n":15107,"time":"2026-12-26T01:32:51.491Z","kind":"noted","changes":{"live/soak":[{"at":["updated"],"to":"2026-12-26T01:32:51.490312724Z"}]}}]
+[{"n":15108,"time":"2026-12-26T01:33:08.438Z","kind":"work-handed-over","branch":"perf/hotfix-walk","commit":"f54ff27852bfa3f6b89c6a34903dc449de473ec4","title":"Check hotfix reverts and quarantines in one Git history walk","by":"jonnii","id":"c8d786fcfc60d3ee15f427b7444905526c81e08f"}]
