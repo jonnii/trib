@@ -8,8 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/jonnii/trib/internal/protocol"
 )
 
 const (
@@ -81,12 +79,13 @@ func (t *Trib) warnOfConflicts(ctx context.Context, target, ref, head, branch st
 		t.sayUnwarned(ctx, err)
 		return
 	}
-	q, err = t.readQueue(target, tip, false)
+	read, err := t.repo.queueProgress(target, tip)
 	if err != nil {
 		t.sayUnwarned(ctx, err)
 		return
 	}
-	found, err := t.conflicting(ctx, target, tip, q, head, branch)
+	q = read.Queue
+	found, err := t.repo.conflicting(ctx, target, tip, read, head, branch)
 	if err != nil {
 		t.sayUnwarned(ctx, err)
 		return
@@ -131,11 +130,8 @@ func (t *Trib) warnOfConflicts(ctx context.Context, target, ref, head, branch st
 // conflicting returns the target, if a commit conflicts with it, and then other work with
 // conflicts of its own. A file is only listed for the lowest branch of a stack that has the
 // conflict, and not again if it already conflicts with the target.
-func (t *Trib) conflicting(ctx context.Context, target, tip string, q *Queue, head, branch string) ([]ConflictComparison, error) {
-	var rep QueueReport
-	if err := t.repo.readReport(protocol.Queue+target, &rep); err != nil {
-		return nil, err
-	}
+func (r Repo) conflicting(ctx context.Context, target, tip string, q *queueRead, head, branch string) ([]ConflictComparison, error) {
+	rep := q.report
 	u := q.unlanded
 	against := []ConflictComparison{{Branch: target, SHA: tip, State: "target"}}
 	add := func(name, sha, state string) {
@@ -150,7 +146,7 @@ func (t *Trib) conflicting(ctx context.Context, target, tip string, q *Queue, he
 		if b.State == "dormant" {
 			continue
 		}
-		pull, err := t.repo.closed(rep.Pulls, b.Name, b.SHA)
+		pull, err := r.closed(rep.Pulls, b.Name, b.SHA)
 		if err != nil {
 			return nil, err
 		}
@@ -158,7 +154,7 @@ func (t *Trib) conflicting(ctx context.Context, target, tip string, q *Queue, he
 			add(b.Name, b.SHA, b.State)
 		}
 	}
-	if err := t.repo.compareAll(ctx, head, against, false); err != nil {
+	if err := r.compareAll(ctx, head, against, false); err != nil {
 		return nil, err
 	}
 	in := map[string][]string{} // each branch's conflicts

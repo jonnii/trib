@@ -131,7 +131,7 @@ func (t *Trib) landsNothing(branch, head string, stage Stage, version string, no
 	if began.IsZero() || now.Sub(began) <= quietLimit {
 		return "", nil
 	}
-	q, err := t.queue(branch, head)
+	q, err := t.repo.queue(branch, head)
 	if err != nil {
 		return "", err
 	}

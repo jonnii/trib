@@ -35,7 +35,7 @@ func (t *Trib) Reconcile(ctx context.Context, target string, branches []string) 
 	if err != nil {
 		return nil, err
 	}
-	q, err := t.readQueue(target, head, false)
+	q, err := t.repo.queueProgress(target, head)
 	if err != nil {
 		return nil, err
 	}

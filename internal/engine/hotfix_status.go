@@ -91,7 +91,7 @@ func (t *Trib) hotfixLine(ref, stage string, q *Queue) (*HotfixLine, error) {
 	if asked, err := t.repo.markers(branch); err != nil {
 		return nil, err
 	} else if len(asked) > 0 {
-		theirs, err := t.queue(branch, tip)
+		theirs, err := t.repo.queue(branch, tip)
 		if err != nil {
 			return nil, err
 		}

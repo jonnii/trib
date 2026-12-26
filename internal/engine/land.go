@@ -155,7 +155,7 @@ func (t *Trib) answer(ctx context.Context, target, branch, request string, progr
 		progress.clear()
 		return true, t.sayLanded(target, head, request)
 	}
-	q, err := t.readQueue(target, head, false)
+	q, err := t.repo.queueProgress(target, head)
 	if err != nil {
 		return false, err
 	}
@@ -205,7 +205,7 @@ func (t *Trib) answer(ctx context.Context, target, branch, request string, progr
 	case mine.State == "held":
 		say("waiting: " + mine.Why)
 	case mine.State == "checking" || ahead > 0:
-		progress.report(q, mine, target, ahead, time.Now())
+		progress.report(q.Queue, mine, target, ahead, time.Now())
 	case q.Worker != nil && q.Worker.State == "quiet":
 		say("next in the queue, worker reports stopped")
 	case q.Worker != nil && q.Worker.OnlyChecks:

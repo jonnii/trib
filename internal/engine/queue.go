@@ -10,7 +10,6 @@ import (
 
 	"github.com/jonnii/trib/adapter"
 	"github.com/jonnii/trib/internal/git"
-	"github.com/jonnii/trib/internal/protocol"
 )
 
 // landedTrailer is in the merge that landed some work. It says which request that
@@ -261,113 +260,6 @@ func (t *Trib) LandingTimes(commits []Commit, previous string) (times []LandingT
 }
 
 // queue combines what the branches ask for with what the lander said about it.
-func (t *Trib) queue(branch, head string) (*Queue, error) {
-	return t.readQueue(branch, head, true)
-}
-
-// A waiting client needs the same order, verdicts and instructions as status,
-// but never displays past landings or a catalogue of unfinished branches.
-func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
-	scan, err := t.repo.scan(branch, head)
-	if err != nil {
-		return nil, err
-	}
-	requests := scan.requests
-	if details {
-		if err := scan.showAnnouncements(t.repo); err != nil {
-			return nil, err
-		}
-	}
-	u, err := t.repo.indexTips(branch, head, scan)
-	if err != nil {
-		return nil, err
-	}
-	var rep QueueReport
-	if err := t.repo.readReport(protocol.Queue+branch, &rep); err != nil {
-		return nil, err
-	}
-	requests, first, _ := rep.inLine(u, requests)
-	for i := range requests {
-		rep.applyVerdict(&requests[i])
-		if f, ok := first[requests[i].Branch]; ok {
-			f.Away = nil
-			requests[i].First = &f
-		}
-	}
-	worker := t.repo.workerStatus(branch, rep.Checking)
-	q := &Queue{Worker: worker, Stopped: rep.Stopped, Requests: requests, Error: rep.Error, Together: rep.batchSize(len(requests)), unlanded: u}
-	if q.Pause, err = t.repo.pause(branch); err != nil {
-		return nil, err
-	} else if !q.Pause.any() {
-		q.Pause = nil
-	}
-	for i := range requests {
-		if details {
-			requests[i].On, requests[i].OnSource = u.on(requests[i].Branch, rep.Stacks)
-			requests[i].Makers = madeBy(u.own(requests[i].SHA, requests[i].On), requests[i].handedBy).or(requests[i].Author)
-		} else if requests[i].State != QueueStateHeld && requests[i].State != QueueStateReturned {
-			continue
-		}
-		if requests[i].Pull, err = t.repo.pull(rep.Pulls, requests[i].Branch, requests[i].SHA); err == nil && requests[i].Pull == nil {
-			requests[i].Pull, err = t.repo.closed(rep.Pulls, requests[i].Branch, requests[i].SHA)
-		}
-		if err != nil {
-			return nil, err
-		}
-	}
-	q.nextSteps(branch)
-	if !details {
-		return q, nil
-	}
-	observer := lander{Trib: t, branch: branch, report: rep}
-	for i, r := range requests {
-		if !r.consolidated() {
-			if requests[i].Stack, err = t.repo.stackOf(u, rep.Pulls, r); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		var summary StackSummary
-		if _, err := observer.inspectStack(u, head, r, &summary); err == nil && len(summary.Members) > 0 {
-			requests[i].Stack = &summary
-		}
-	}
-	if q.Landed, err = t.repo.landings(head, "", keepTimings); err != nil {
-		return nil, err
-	}
-	asksForReview := func(branch string) bool {
-		if rep.Pulls == nil {
-			return false
-		}
-		pull, open := rep.Pulls.Open[branch]
-		return open && !pull.Draft
-	}
-	q.Branches = u.pendingBranches(asksForReview)
-	for i := range q.Branches {
-		q.Branches[i].On, q.Branches[i].OnSource = u.on(q.Branches[i].Name, rep.Stacks)
-		q.Branches[i].Makers = madeBy(u.own(q.Branches[i].SHA, q.Branches[i].On), q.Branches[i].Makers).or(q.Branches[i].Author)
-		if q.Branches[i].Pull, err = t.repo.pull(rep.Pulls, q.Branches[i].Name, q.Branches[i].SHA); err == nil && q.Branches[i].Pull == nil {
-			q.Branches[i].Pull, err = t.repo.closed(rep.Pulls, q.Branches[i].Name, q.Branches[i].SHA)
-			if b := q.Branches[i]; b.Pull != nil && b.Started != nil && b.Started.After(*b.Pull.Ended) {
-				q.Branches[i].Pull = nil // somebody has begun again
-			}
-		}
-		if err != nil {
-			return nil, err
-		}
-	}
-	if rep.Stacks != nil {
-		q.Stacks = &rep.Stacks.StackSource
-	}
-	if rep.Pulls != nil {
-		q.Forge = &rep.Pulls.ForgeSource
-	}
-	if f := rep.Quarantine; f.open() || f != nil && len(f.Out) > 0 && time.Since(*f.Ended) < showQuarantine {
-		q.Quarantine = f
-	}
-	return q, nil
-}
-
 type holdReason uint8
 
 const (
