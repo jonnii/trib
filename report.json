@@ -1,1 +1,1 @@
-[{"n":16816,"time":"2026-12-26T12:04:51.589Z","kind":"noted","changes":{"live/soak":[{"at":["updated"],"to":"2026-12-26T12:04:51.586579137Z"}]}}]
+[{"n":16817,"time":"2026-12-26T12:05:18.781Z","kind":"check-passed","branch":"claude/project-thread-lp595p","commit":"dc61840864cfc8d41fcfb545d53bb3cb81ea28d4","title":"Add git hooks that block pushes to main and note missing evidence","stage":"fast","check":"test-packages","seconds":60.906640151,"among":1,"run":"da72949ed2e2"}]
