@@ -100,9 +100,12 @@ type pastCommit struct {
 // mostPast is how many commits recent history has.
 const mostPast = 1000
 
+// pastFormat is what git has to say about a commit for parsedHistory.
+const pastFormat = "--format=%H%n%T%n%P%n%cI%n%ce%n%B%x00"
+
 // recent has the arguments of git for the recent history of a commit.
 func recent(ref string) []string {
-	return []string{"log", fmt.Sprint("--max-count=", mostPast), "--format=%H%n%T%n%P%n%cI%n%ce%n%B%x00", ref}
+	return []string{"log", fmt.Sprint("--max-count=", mostPast), pastFormat, ref}
 }
 
 // past lists the recent history of a commit, itself first.

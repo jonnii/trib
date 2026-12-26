@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-const { hours, landings, median, runs, saved, ticks } = await import("./web/history.js");
+const { hours, landings, median, runs, saved, ticks, unproven } = await import("./web/history.js");
 const at = (hour, minute = 0) => new Date(2026, 11, 25, hour, minute).toISOString();
 const landing = (time, seconds, more) => ({ time, seconds, title: "Work", ...more });
 
@@ -42,6 +42,15 @@ test("checks come slowest first, and a run that took far longer stands out", () 
 test("what a run didn’t have to check counts as long as that usually takes", () => {
   const c = saved([landing(at(8), 0, { run: "before" }), landing(at(9), 0, { run: "a" }), landing(at(9), 0, { run: "a", ran: { test: 100 } }), landing(at(10), 0, { run: "b" }), landing(at(11), 0, { run: "c", ran: { test: 60 } }), landing(at(11), 0)], ["test", "new"]);
   assert.deepEqual([c.ran, c.kept, c.runs, c.none, c.each.length], [160, 80, 4, 2, 1]);
+});
+
+test("work without evidence is counted by day, without what no check needs", () => {
+  const came = (time, title, evidence) => landing(time, 0, { title, evidence });
+  const c = unproven([came(new Date(2026, 11, 24, 23).toISOString(), "a", "none"), came(at(1), "b", "some"), came(at(2), "docs"), came(at(3), "c", "none"), came(at(4), "d", "some")]);
+  assert.deepEqual(c.days.map(d => [d.without, d.of]), [[1, 1], [1, 3]]);
+  assert.deepEqual(c.work.map(l => l.title), ["c", "a"]);
+  assert.equal(unproven([came(at(2), "docs")]), null);
+  assert.deepEqual(unproven([came(at(2), "b", "some")]).days.map(d => d.without), [0]);
 });
 
 // ranBefore has 30 landings, whose times go up and down a little.

@@ -9,6 +9,8 @@ export function el(tag, className, ...children) {
 
 // personOf is whom work belongs to: the person that an agent works for, or else its author.
 export const personOf = o => o.person || o.author;
+// An agent that commits under its own name needn't be said twice.
+export const madeBy = o => o.agents?.[0] && !o.agents[0].name.startsWith(personOf(o).toLowerCase()) ? `${personOf(o)} with ${o.agents[0].name}` : personOf(o);
 
 export const short = sha => sha.slice(0, 8);
 export const plural = (n, what = "commit") => n === 1 ? `1 ${what}` : `${n} ${what}s`;
