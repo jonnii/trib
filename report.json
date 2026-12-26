@@ -1,1 +1,1 @@
-[{"n":16268,"time":"2026-12-26T10:27:02.033Z","kind":"noted","changes":{"live/soak":[{"at":["updated"],"to":"2026-12-26T10:27:02.0332934Z"}]}}]
+[{"n":16269,"time":"2026-12-26T10:27:33.625Z","kind":"work-handed-over","branch":"refactor/queue-reader","commit":"410bca90c508a65ec8141fdce36ca2d82c20025e","title":"Separate queue reads from landing and reuse the report for conflict warnings","by":"jonnii","id":"f969db35a2e6924d6f9d56cd6368f103b0dd2b77"}]
