@@ -1,1 +1,1 @@
-[{"n":16213,"time":"2026-12-26T10:20:02.033Z","kind":"noted","changes":{"live/soak":[{"at":["updated"],"to":"2026-12-26T10:20:02.03347612Z"}]}}]
+[{"n":16214,"time":"2026-12-26T10:20:46.151Z","kind":"work-dropped","branch":"design/terminal-preview","commit":"63146dbace2186ecc1fc99e5a1e3d827ac2d65a9","title":"Build the read-only terminal prototype in Go with Bubble Tea","by":"jonnii"}]
