@@ -1,1 +1,1 @@
-[{"n":16329,"time":"2026-12-26T10:30:18.63Z","kind":"check-passed","branch":"refactor/queue-reader","commit":"410bca90c508a65ec8141fdce36ca2d82c20025e","title":"Separate queue reads from landing and reuse the report for conflict warnings","stage":"fast","check":"test-packages","seconds":69.241727325,"among":1,"run":"b51673e189a0"}]
+[{"n":16330,"time":"2026-12-26T10:30:21.305Z","kind":"environment-changed","commit":"6e87c711f9a859ccfd6559c79a02d1a78e7c577b","stage":"staging"}]
