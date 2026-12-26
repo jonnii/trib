@@ -1,1 +1,1 @@
-[{"n":16217,"time":"2026-12-26T10:20:54.132Z","kind":"run-ended","branch":"refactor/dashboard-cache","commit":"0edce8229579032c041d3e9672a94ed9986c7994","title":"Centralize dashboard refresh and stale status handling","by":"jonnii","among":1,"state":"passed","run":"25935d97e324","base":"a282745ff85e5f7b83bea76a4b0ab7cf19db772c"}]
+[{"n":16218,"time":"2026-12-26T10:20:55.18Z","kind":"noted","changes":{"queue/main":[{"at":["checking"],"gone":true},{"at":["run"],"gone":true}]}}]
