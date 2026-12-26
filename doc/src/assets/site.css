@@ -29,12 +29,14 @@ body[data-md-color-scheme="slate"][data-md-color-primary] {
   letter-spacing: .12em;
 }
 .intro h1 {
-  font-size: clamp(1.8rem, 3.3vw, 2.3rem);
+  font-size: clamp(2rem, 4.2vw, 3rem);
   line-height: 1.04;
   letter-spacing: -.04em;
   margin: .4em 0 .6em;
   font-weight: 750;
 }
+/* Its link would wrap to a line of its own. */
+.intro h1 .headerlink { display: none; }
 .intro h1 span, .kicker { color: var(--md-typeset-a-color); }
 .intro .md-button {
   color: var(--md-typeset-a-color);
@@ -115,6 +117,12 @@ body[data-md-color-scheme="slate"][data-md-color-primary] {
 }
 .show > * { min-width: 0; }
 .show p:has(img) { margin: 0; }
+.session .highlight, .session pre { margin: 0; }
+.session pre > code { padding: 1.1rem 1.2rem; background: none; color: #e6efff; font-size: .66rem; }
+.md-typeset .session code span { color: inherit; }
+.md-typeset .session code .go { color: #b3c6de; }
+.md-typeset .session code .gp { color: #4ad9d9; }
+.session .md-clipboard, .session .md-code__nav { display: none; }
 /* pages.py puts the dark picture beside the light one. */
 .md-typeset a[href$="-dark.png"],
 [data-md-color-scheme="slate"] .md-typeset a:has(+ a[href$="-dark.png"]) { display: none; }
@@ -137,5 +145,6 @@ body[data-md-color-scheme="slate"][data-md-color-primary] {
   .wide, .show { margin-bottom: 3rem; }
   .compare { padding: 1rem .8rem; }
   .runs { font-size: .58rem; }
+  .session pre > code { padding: 1rem .8rem; font-size: .56rem; }
   .runs th[scope="row"] { white-space: nowrap; }
 }

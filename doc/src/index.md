@@ -1,17 +1,17 @@
 ---
-title: Self-hosted CI and merge queue for Git
-description: Coding agents already ran the tests. TRIB reuses those passes, lands branches together on the latest main and shows what needs a person. You host it yourself.
+title: Agent-first CI and merge queue
+description: CI and a merge queue made for coding agents. They check their work, hand it over and move on. TRIB reuses the checks they ran and lands the work. You host it yourself.
 hide: [navigation, toc]
 ---
 
 <div class="intro" markdown>
 <div markdown>
 
-<span class="kicker">Self-hosted CI and merge queue for Git</span>
+<span class="kicker">For Git, on your own machines</span>
 
-# Your agents ran the tests. <br><span>Don’t run them again.</span>
+# Agent-first CI <br><span>and merge queue.</span>
 
-TRIB lands work from many coding agents and people on one `main`. It reuses checks that already passed on the same files, tests branches together, and shows you what needs a person.
+Your coding agents check their work, hand it over and start on the next thing. TRIB reuses the checks they already ran and lands their branches together. What fails goes back with what the agent needs to fix it.
 
 [Try it locally →](quickstart.md){ .md-button .md-button--primary }
 [Why TRIB?](why.md){ .md-button }
@@ -48,11 +48,49 @@ We landed this example with TRIB, and one check ran. Web, API and mobile each [n
 </div>
 </div>
 
+<section class="show" markdown>
+<div markdown>
+
+## Agents run it, start to finish
+
+An agent commits with proof that the checks passed, hands over its branch and goes on. If the work comes back, one command says what failed and how to reproduce it.
+
+Any agent that can use a shell can do this. `trib init` adds a [skill](agents.md) that Claude Code, Codex, Gemini CLI and GitHub Copilot can read.
+
+[Coding agents →](agents.md)
+
+</div>
+<div class="terminal session" markdown>
+
+```console
+$ trib commit -m "Round totals in the cart"
+  skip  api          already passed here
+  pass  web          run 1ms
+  pass  checkout     run 1ms
+
+$ trib land
+handed over cart-totals, to land on main
+No need to wait. Go on with what comes next.
+
+$ trib explain
+HANDED BACK: Read stock from the new API
+  api, checkout failed once merged with main
+  to reproduce it:
+    git switch stock-api
+    git merge origin/main
+    test -s api/app
+  Mend it there, then run trib commit
+  and trib land.
+```
+
+</div>
+</section>
+
 <section class="wide" markdown>
 
-## See every change on its way to production
+## You see what needs you
 
-What is in progress, queued, landing and live is on one page. **Needs attention** starts with the review that holds up the most work.
+What your agents have in progress, queued, landing and live is on one page. **Needs attention** starts with the review that holds up the most work.
 
 [![The TRIB dashboard: work flows down a river from in progress to production. Needs attention asks for a review that two more changes wait for.](assets/demos/dashboard.png)](assets/demos/dashboard.png)
 
@@ -93,7 +131,7 @@ Before you promote, see each change, how it was checked and what is worth a look
 
 ## Start with one check
 
-You need Git and one command that tests your project. No server, account or remote. Agents use the same commands as you.
+You need Git and one command that tests your project. No server, account or remote. People and agents use the same commands.
 
 [Your first verified commit →](quickstart.md)
 

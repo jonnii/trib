@@ -5,8 +5,8 @@ the merge. A branch can pass its tests, wait for review, and find that
 three other branches have changed `main` in the meantime. Which checks
 still count? Whose work needs attention? What can you safely release?
 
-TRIB gives developers and agents the same way to hand off a branch.
-A watcher you run checks the proposed merge, records the result in Git
+TRIB is made for agents first. They hand off a branch with one command,
+and so can you. A watcher you run checks the proposed merge, records the result in Git
 and tells you when you need to step in.
 
 ## Spend CI time on what changed
