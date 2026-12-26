@@ -1,1 +1,1 @@
-[{"n":16886,"time":"2026-12-26T12:12:48.308Z","kind":"check-passed","branch":"claude/project-thread-i304ms","commit":"d41b86f6edeffdd72830526c50e21b417dc3b00c","title":"Show every check on the Checks page","stage":"fast","check":"static-analysis","seconds":117.91199015,"among":1,"run":"a63a1a3a16cd"}]
+[{"n":16887,"time":"2026-12-26T12:12:51.587Z","kind":"noted","changes":{"live/soak":[{"at":["updated"],"to":"2026-12-26T12:12:51.586518472Z"}]}}]
