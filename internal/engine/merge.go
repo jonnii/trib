@@ -44,7 +44,12 @@ func (r Repo) commitLanding(tree, head string, q Request, together int, trailers
 
 func (r Repo) makeLanding(tree, head string, q Request, together int, trailers []string, waited time.Duration, more string) (string, error) {
 	var message strings.Builder
-	fmt.Fprintf(&message, "Land %s\n\n%s\n\n%s: %s request=%s waited=%s together=%d%s\n", q.Branch, q.Title,
+	// Older clients take a merge's title from the first line of its body.
+	title := strings.Join(strings.Fields(q.Title), " ")
+	if title == "" {
+		title = "Land " + q.Branch
+	}
+	fmt.Fprintf(&message, "%s\n\n%s\n\n%s: %s request=%s waited=%s together=%d%s\n", title, title,
 		landedTrailer, q.Branch, q.SHA, waited, together, more)
 	if q.reverts != "" {
 		message.WriteString(revertTrailer + ": " + q.reverts + "\n")

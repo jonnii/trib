@@ -341,8 +341,8 @@ func (r Repo) history(ref string, skip, n int) ([]Commit, error) {
 			c.Branch, c.Waited, c.Together, c.Run = l.Branch, l.Waited, l.Together, l.Run
 		}
 		if strings.Contains(f[1], " ") {
-			// A merge's subject only names a branch. GitHub puts what the
-			// branch was for on the next line.
+			// GitHub and earlier TRIB merges name the branch in the subject
+			// and put the change title in the body.
 			if line, _, _ := strings.Cut(strings.TrimSpace(f[10]), "\n"); line != "" {
 				c.Title = line
 			}

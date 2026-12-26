@@ -621,6 +621,9 @@ The title stays with the branch as commits arrive, and becomes that of the landi
 `trib land -m` gives another. You don't have to announce anything: other branches show the
 title of their newest commit, and land just the same.
 
+Run `git log --first-parent --oneline main` to see one line per landing. Each merge uses
+the change title as its subject. Its `Trib-Landed` trailer names the branch and submitted commit.
+
 It is only an announcement. It reserves nothing, runs no checks and holds nothing up, so work
 that comes to nothing does no harm:
 

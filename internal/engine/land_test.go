@@ -16,6 +16,19 @@ import (
 	"github.com/jonnii/trib/internal/protocol"
 )
 
+func TestLandingSubject(t *testing.T) {
+	a, b := twoMachines(t)
+	a.work("topic", "file", "")
+	if err := a.Land(t.Context(), "main", LandOptions{Title: "Show pull requests", Wait: WaitOptions{NoWait: true}}); err != nil {
+		t.Fatal(err)
+	}
+	b.mustTick()
+	landed := b.queued().Landed[0]
+	if got := b.git("log", "-1", "--format=%s", landed.Commit); got != "Show pull requests" || landed.Title != got || landed.Branch != "topic" {
+		t.Fatalf("subject %q, landing %+v", got, landed)
+	}
+}
+
 func TestSubmitRecognizesMergedTipFromWork(t *testing.T) {
 	f := newFixture(t)
 	f.git("switch", "-qc", "topic")
