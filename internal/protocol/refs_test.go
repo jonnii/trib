@@ -19,6 +19,7 @@ func TestFetchRefspecs(t *testing.T) {
 		"+refs/trib/promote/*:refs/trib/promote/*",
 		"+refs/trib/hotfixes/*:refs/trib/hotfixes/*",
 		"+refs/trib/tests/*:refs/trib/tests/*",
+		"+refs/trib/given/*:refs/trib/given/*",
 		"+refs/heads/*:refs/trib/branches/*",
 	}
 	if got := FetchRefspecs(); !slices.Equal(got, want) {

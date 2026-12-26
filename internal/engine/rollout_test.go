@@ -22,6 +22,7 @@ func rolling(t *testing.T, deploy, steps string) (a, b *fixture, production *hos
 	a, b, staging, production, _ := withDeploys(t)
 	file := strings.Replace(a.git("show", "HEAD:trib.yaml"), "deploy: test", "deploy: "+deploy, 1)
 	a.write("trib.yaml", strings.TrimSpace(file)+"\nsteps:\n"+strings.ReplaceAll(steps, "LOG", a.log+".steps"))
+	a.write("src/file", "")
 	a.commit("deploy with steps")
 	a.git("push", "-q", "origin", "main")
 	first = a.git("rev-parse", "main")

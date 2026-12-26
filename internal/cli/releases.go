@@ -76,6 +76,9 @@ func writeReleases(w io.Writer, report *engine.ReleaseReport) error {
 		if len(notes) > 0 {
 			fmt.Fprintf(out, "  %s\n", strings.Join(notes, ", "))
 		}
+		if gave := r.Rollout.Gave(); len(gave) > 0 {
+			fmt.Fprintf(out, "  with %s\n", strings.Join(gave, ", "))
+		}
 		switch {
 		case r.Unknown != "":
 			fmt.Fprintf(out, "  can't tell what it changed: %s\n", r.Unknown)

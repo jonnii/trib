@@ -751,7 +751,7 @@ func (w *world) config() string {
 		stages += "  - {name: production, checks: [smoke], environment: \"" + w.live.url + "\", deploy: " + deploy + rules + "}\n"
 	}
 	if w.steps() {
-		stages += "steps: {before: sim step}\n"
+		stages += "steps: {package: {run: sim package, gives: [id]}, before: {run: sim step, needs: [package]}}\n"
 	}
 	if w.risk {
 		stages += "hooks: {risk: sim}\n"

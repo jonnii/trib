@@ -36,6 +36,8 @@ type JobSpec struct {
 	// itself. Secrets names what it gets from the worker.
 	Step    bool     `json:",omitempty"`
 	Secrets []string `json:",omitempty"`
+	// Gives names the values that a step leaves for others.
+	Gives []string `json:",omitempty"`
 }
 
 // WorkerJob is the job object exchanged by the pool and workers. Keep the

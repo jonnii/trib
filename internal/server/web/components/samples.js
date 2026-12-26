@@ -397,7 +397,7 @@ export function released(data, more) {
   const change = (o, i, more) => ({ ...o, made: i ? [o.author] : [o.author, "an agent"], files: ["checkout/basket.go", "checkout/basket_test.go"].slice(i % 2), added: 40 - 9 * i, cut: 6 * i, proof: [], ...more });
   const release = (n, hours, to, from, more) => ({ id: `p${n}`, commit: to.sha, title: to.title, from: from?.sha ?? "", by: "ann on the page", state: "done", time: minutes(hours * 60 + 3), accepted: minutes(hours * 60 + 2), ended: minutes(hours * 60), changes: [], removed: [], ...more });
   return { stage: "production", older: 31, releases: [
-    release(7, 3, b, fix, { runs: true, changes: [change(b, 0), change(c, 1, { had: true }), change(d, 2, { gone: `reverted in ${b.sha.slice(0, 8)}` })] }),
+    release(7, 3, b, fix, { runs: true, rollout: { parts: ["package", "release"], done: 2, given: { package_version: "2026.12.1", package_digest: "18ff03a7".repeat(8), release_url: "https://deploy.example.com/7" } }, changes: [change(b, 0), change(c, 1, { had: true }), change(d, 2, { gone: `reverted in ${b.sha.slice(0, 8)}` })] }),
     release(6, 5, b, fix, { state: "failed", why: "page is crashed", changes: [change(b, 0), change(c, 1)] }),
     release(5, 27, fix, e, { hotfix: true, changes: [change(fix, 1)] }),
     release(4, 28, e, d, { removed: [change(d, 1)] }),

@@ -76,6 +76,8 @@ type Result struct {
 	// machine that ran the job never says so.
 	Muted []string      `json:"-"`
 	Run   time.Duration // the command itself
+	// Given has the values that a step left for others.
+	Given map[string]string `json:",omitempty"`
 }
 
 // Backend runs jobs somewhere. Run blocks until the job ends, writes the
@@ -373,12 +375,13 @@ func (l *Local) check(ctx context.Context, job Job, dir, temp string, out io.Wri
 		cpus := min(2, runtime.GOMAXPROCS(0))
 		cmd.Env = append(cmd.Env, "TMPDIR="+dir, "GOTMPDIR="+dir, "GOMAXPROCS="+strconv.Itoa(cpus))
 	}
+	given := filepath.Join(temp, "gives")
 	if job.Step {
 		env, err := secretEnv(job)
 		if err != nil {
 			return err
 		}
-		cmd.Env = append(cmd.Env, env...)
+		cmd.Env = append(append(cmd.Env, env...), givesVariable+"="+given)
 	}
 	res.Tests = nil
 	if job.Tests != "" {
@@ -404,6 +407,10 @@ func (l *Local) check(ctx context.Context, job Job, dir, temp string, out io.Wri
 		return &Untold{Checks: []string{string(job.Check)}, Said: said.String()}
 	}
 	res.Passed = err == nil
+	if job.Step && res.Passed {
+		res.Given, err = readGiven(given, job)
+		return err
+	}
 	return nil
 }
 

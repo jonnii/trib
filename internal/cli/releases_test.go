@@ -24,6 +24,7 @@ func TestReleasesText(t *testing.T) {
 		{Promotion: promotion(engine.PromotionStateDone, "aaaaaaaaaa", ""), Title: "start", Hotfix: true, Removed: []engine.Change{change("eeeeeeeeee", "break it")}},
 		{Promotion: promotion(engine.PromotionStateDone, "aaaaaaaaaa", ""), Title: "start"},
 	}}
+	report.Releases[2].Rollout = &engine.Rollout{Given: map[string]string{"package_version": "1.4", "package_digest": "ab12", "release_url": "https://x"}}
 	var out bytes.Buffer
 	if err := writeReleases(&out, report); err != nil {
 		t.Fatal(err)
@@ -41,6 +42,7 @@ func TestReleasesText(t *testing.T) {
 
 2026-12-25 18:01  aaaaaaaa start
   a hotfix, by ann
+  with package digest ab12, package version 1.4
   took away 1 change:
     eeeeeeee break it (Ada with Robot)
 

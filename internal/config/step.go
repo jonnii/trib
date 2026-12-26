@@ -3,7 +3,9 @@ package config
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"go.yaml.in/yaml/v3"
@@ -23,6 +25,8 @@ type Step struct {
 	Files   []string // patterns for the only files that it gets to see
 	With    Params
 	Secrets []string // names of what only this step gets, from the machine that it runs on
+	Gives   []string // names of the values that it leaves for others
+	Needs   []string // steps that have to be done before it, once for all stages
 	Limit   time.Duration
 }
 
@@ -68,6 +72,10 @@ func (s *Step) UnmarshalYAML(node *yaml.Node) error {
 			err = value.Decode(&s.With)
 		case "secrets":
 			err = value.Decode(&s.Secrets)
+		case "gives":
+			err = value.Decode(&s.Gives)
+		case "needs":
+			err = value.Decode(&s.Needs)
 		case "limit":
 			if err = value.Decode(&s.Limit); err == nil && s.Limit <= 0 {
 				err = fmt.Errorf("line %d: limit is how long the step can take, such as 2h", key.Line)
@@ -109,6 +117,11 @@ func (s Step) validate() error {
 			return fmt.Errorf("can't have %q in its secrets: they are names of variables, without values, each once", name)
 		}
 	}
+	for i, name := range s.Gives {
+		if !validVariable.MatchString(name) || slices.Contains(s.Gives[:i], name) {
+			return fmt.Errorf("can't give %q: gives lists names of values, each once", name)
+		}
+	}
 	return validPatterns(s.Files)
 }
 
@@ -124,24 +137,90 @@ func (s Step) Script() string {
 func (s Step) Program() string { return "trib-step-" + s.Use }
 
 // Params are the parameters by the name of the variable that each one is.
-func (s Step) Params() Params {
+func (s Step) Params() Params { return s.named(s.With) }
+
+// Given is that for what other steps gave.
+func (s Step) Given(values map[string]string) Params { return s.named(values) }
+
+func (s Step) named(values map[string]string) Params {
 	if s.Use == "" {
-		return s.With
+		return values
 	}
 	named := Params{}
-	for name, value := range s.With {
+	for name, value := range values {
 		named[installedParams+name] = value
 	}
 	return named
 }
 
+// Variable is what others get a value as that a step gives.
+func Variable(step, name string) string { return strings.ReplaceAll(step, "-", "_") + "_" + name }
+
+// Shared says whether other steps need a step. Then it runs once for all stages, and its answer
+// is kept for as long as what it is about stays the same.
+func (c *Config) Shared(name string) bool {
+	for _, s := range c.Steps {
+		if slices.Contains(s.Needs, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// InOrder puts what steps need in front of them, each once.
+func (c *Config) InOrder(parts []string) (all []string) {
+	var add func(name string)
+	add = func(name string) {
+		for _, need := range c.Steps[name].Needs {
+			if !slices.Contains(all, need) {
+				add(need)
+			}
+		}
+		if !c.Shared(name) || !slices.Contains(all, name) {
+			all = append(all, name)
+		}
+	}
+	for _, name := range parts {
+		add(name)
+	}
+	return all
+}
+
+// circle finds a step that needs itself, through others.
+func (c *Config) circle(name string, through []string) error {
+	if slices.Contains(through, name) {
+		return fmt.Errorf("step %q needs itself: %s", name, strings.Join(append(through, name), " needs "))
+	}
+	for _, need := range c.Steps[name].Needs {
+		if !c.IsStep(need) {
+			return fmt.Errorf("step %q needs %q, which isn't a step", name, need)
+		}
+		if err := c.circle(need, append(slices.Clone(through), name)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (c *Config) validSteps() error {
-	for name, step := range c.Steps {
+	givers := map[string]string{} // by variable
+	for _, name := range slices.Sorted(maps.Keys(c.Steps)) {
+		step := c.Steps[name]
 		if !validName.MatchString(name) {
 			return fmt.Errorf("step name %q must be lowercase letters, digits, - or _", name)
 		}
 		if err := step.validate(); err != nil {
 			return fmt.Errorf("step %q %w", name, err)
+		}
+		if err := c.circle(name, nil); err != nil {
+			return err
+		}
+		for _, value := range step.Gives {
+			v := Variable(name, value)
+			if other, taken := givers[v]; taken {
+				return fmt.Errorf("steps %q and %q both give %s", other, name, v)
+			}
+			givers[v] = name
 		}
 	}
 	if len(c.Steps) > 0 && slices.ContainsFunc(c.Stages, func(s Stage) bool { return s.Name == ReleaseKind }) {

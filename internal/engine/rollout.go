@@ -4,12 +4,15 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/jonnii/trib/adapter"
+	cfg "github.com/jonnii/trib/internal/config"
 )
 
 const (
@@ -29,6 +32,8 @@ type Rollout struct {
 	Running string     `json:"running,omitempty"`
 	Began   *time.Time `json:"began,omitempty"` // when the next part, or the last wait, did
 	Tries   int        `json:"tries,omitempty"` // how often it said that it isn't done yet
+	// Given has what the steps so far gave, by the variable that the next ones get it as.
+	Given map[string]string `json:"given,omitempty"`
 }
 
 // runningSteps has what each stage's promotions run in this process.
@@ -40,10 +45,14 @@ type runningSteps struct {
 type runningStep struct {
 	promotion, commit, name string
 
+	key   EvidenceKey // what its answer is kept for, if others need it
+	taken bool        // its answer was. Only the promoter looks at this
+
 	mu    sync.Mutex
 	usual string // what to say about it while it runs
 	waits string // or what it waits for
 	ended *time.Time
+	given map[string]string
 	err   error
 }
 
@@ -53,11 +62,11 @@ func (s *runningStep) say(waits string) {
 	s.waits = waits
 }
 
-func (s *runningStep) end(err error) {
+func (s *runningStep) end(given map[string]string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	at := time.Now().UTC()
-	s.err, s.ended = err, &at
+	s.given, s.err, s.ended = given, err, &at
 }
 
 func (s *runningStep) state() (why string, ended *time.Time, err error) {
@@ -74,9 +83,9 @@ func (p *promoter) rolloutPlan(config *Config, stage Stage, commit string) (*Con
 		return nil, nil, err
 	}
 	if then, err := own.Stage(stage.Name); err == nil && then.Deploys() {
-		return own, then.Deploy, nil
+		return own, own.InOrder(then.Deploy), nil
 	}
-	return config, stage.Deploy, nil
+	return config, config.InOrder(stage.Deploy), nil
 }
 
 // rollOut takes a promotion on until it has to wait. Before a step starts, it writes that down
@@ -100,6 +109,9 @@ func (p *promoter) rollOut(ctx context.Context, config *Config, stage Stage, rep
 			now.Why = fmt.Sprintf("waits until %s has ended, which still runs for %s", last.name, short(last.commit))
 			return p.keep(ctx, stage, rep, now)
 		}
+		if err := p.remember(ctx, last); err != nil {
+			return err
+		}
 		delete(p.steps.by, stage.Name)
 	case last != nil && r.Running != "":
 		why, ended, err := last.state()
@@ -110,11 +122,14 @@ func (p *promoter) rollOut(ctx context.Context, config *Config, stage Stage, rep
 		if ctx.Err() != nil {
 			return nil // it was cut off, and the next trib watch says so
 		}
+		if err := p.remember(ctx, last); err != nil {
+			return err
+		}
 		r.Running = ""
 		switch late := untold(err); {
 		case err == nil:
-			r.next()
-			now.Why = ""
+			r.take(last.name, last.given)
+			now.Why, now.URL = "", cmp.Or(last.given["url"], now.URL)
 		case late != nil:
 			r.Tries++
 			now.Why = last.name + " isn't done yet"
@@ -125,6 +140,12 @@ func (p *promoter) rollOut(ctx context.Context, config *Config, stage Stage, rep
 			now.end(PromotionStateFailed, last.name+": "+err.Error(), at)
 		}
 	case r.Running != "":
+		if done, err := p.hasAnswer(plan, r.Running, now); err != nil {
+			return err
+		} else if done {
+			r.Running = "" // the answer was kept just before trib watch was replaced
+			break
+		}
 		now.end(PromotionStateFailed, fmt.Sprintf("trib watch was replaced while %s ran, so nobody can tell how that ended; look there before you promote again", r.Running), at)
 	}
 	for now.Ended == nil {
@@ -141,6 +162,26 @@ func (p *promoter) rollOut(ctx context.Context, config *Config, stage Stage, rep
 				continue
 			}
 			break
+		}
+		vars := []string{"TRIB_COMMIT=" + now.Commit, "TRIB_STAGE=" + stage.Name, "TRIB_FROM=" + now.From, "TRIB_PROMOTION=" + now.ID}
+		given := r.Given
+		var key EvidenceKey
+		if plan.Shared(name) {
+			// Its answer goes for every stage, so it doesn't hear which one this is for.
+			vars, given = vars[:1], givenTo(plan, name, r.Given)
+			var known map[string]string
+			var ok bool
+			if key, known, ok, err = p.answered(plan, name, now); err != nil {
+				return err
+			}
+			if ok {
+				r.take(name, known)
+				continue
+			}
+			if busy := p.steps.making(name, stage.Name); busy != "" {
+				now.Why = fmt.Sprintf("waits for %s, which runs for %s", name, busy)
+				break
+			}
 		}
 		limit := cmp.Or(plan.Steps[name].Limit, stepLimit)
 		left := limit - time.Since(*r.Began)
@@ -161,7 +202,8 @@ func (p *promoter) rollOut(ctx context.Context, config *Config, stage Stage, rep
 		if err := p.keep(ctx, stage, rep, now); err != nil {
 			return err
 		}
-		p.startStep(ctx, plan, stage, now, name, left)
+		s := &runningStep{promotion: now.ID, commit: now.Commit, name: name, key: key, usual: now.Why}
+		p.startStep(ctx, stage, plan.Steps[name], s, vars, given, left)
 		return nil
 	}
 	if ctx.Err() != nil {
@@ -170,24 +212,50 @@ func (p *promoter) rollOut(ctx context.Context, config *Config, stage Stage, rep
 	return p.keep(ctx, stage, rep, now)
 }
 
+// Gave lists what the steps gave, such as a package's version, apart from addresses, which are
+// for following a deployment.
+func (r *Rollout) Gave() (gave []string) {
+	if r == nil {
+		return nil
+	}
+	for _, name := range slices.Sorted(maps.Keys(r.Given)) {
+		if !strings.HasSuffix(name, "_url") {
+			gave = append(gave, strings.ReplaceAll(name, "_", " ")+" "+r.Given[name])
+		}
+	}
+	return gave
+}
+
 func (r *Rollout) next() { r.Done, r.Began, r.Tries = r.Done+1, nil, 0 }
 
-func (p *promoter) startStep(ctx context.Context, plan *Config, stage Stage, now Promotion, name string, left time.Duration) {
-	s := &runningStep{promotion: now.ID, commit: now.Commit, name: name, usual: now.Why}
+// take adds what a step gave.
+func (r *Rollout) take(name string, given map[string]string) {
+	if len(given) > 0 {
+		all := maps.Clone(r.Given) // an older report can have the same map
+		if all == nil {
+			all = map[string]string{}
+		}
+		for value, is := range given {
+			all[cfg.Variable(name, value)] = is
+		}
+		r.Given = all
+	}
+	r.next()
+}
+
+func (p *promoter) startStep(ctx context.Context, stage Stage, step cfg.Step, s *runningStep, vars []string, given map[string]string, left time.Duration) {
 	if p.steps.by == nil {
 		p.steps.by = map[string]*runningStep{}
 	}
 	p.steps.by[stage.Name] = s
-	vars := []string{"TRIB_COMMIT=" + now.Commit, "TRIB_STAGE=" + stage.Name, "TRIB_FROM=" + now.From, "TRIB_PROMOTION=" + now.ID}
-	step := plan.Steps[name]
 	p.steps.wg.Go(func() {
 		limited, cancel := context.WithTimeoutCause(ctx, left, fmt.Errorf("it took more than %s, so trib stopped it", cmp.Or(step.Limit, stepLimit)))
 		defer cancel()
-		err := p.runStep(limited, name, step, now.Commit, vars, s.say)
+		answer, err := p.runStep(limited, s.name, step, s.commit, vars, given, s.say)
 		if err != nil && limited.Err() != nil {
 			err = context.Cause(limited)
 		}
-		s.end(err)
+		s.end(answer, err)
 	})
 }
 

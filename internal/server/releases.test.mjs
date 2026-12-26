@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {} });
-const { dayOf, stageOf, sums } = await import("./web/releases.js");
+const { dayOf, gave, stageOf, sums } = await import("./web/releases.js");
 
 const release = more => ({ state: "done", changes: [], removed: [], ...more });
 
@@ -30,4 +30,9 @@ test("only a stage with an environment has releases", () => {
   assert.equal(stageOf(data, "releases fast"), "");
   assert.equal(stageOf(data, "releases gone"), "");
   assert.equal(stageOf(data, "stage production"), "");
+});
+
+test("a release says which package it had", () => {
+  assert.equal(gave({}), "");
+  assert.equal(gave({ rollout: { given: { release_url: "https://x", package_version: "1.4", package_digest: `sha256:${"ab".repeat(32)}` } } }), "package digest abababab, package version 1.4");
 });

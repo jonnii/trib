@@ -52,21 +52,47 @@ func TestSteps(t *testing.T) {
 	}
 }
 
+func TestStepsThatNeedOthers(t *testing.T) {
+	c, err := Parse(withSteps("[release, check, release]", `
+  base: {run: a, gives: [id]}
+  package: {run: a, needs: [base], gives: [digest]}
+  release: {run: a, needs: [package, base], gives: [url]}
+  check: {use: check, needs: [package]}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(c.InOrder(c.Stages[1].Deploy), " "); got != "base package release check release" {
+		t.Error(got)
+	}
+	if !c.Shared("base") || c.Shared("release") {
+		t.Error("the answer of what others need is what is kept")
+	}
+	given := map[string]string{Variable("http", "proxy"): "x"}
+	if got := c.Steps["check"].Given(given); got["http_proxy"] != "" || got["TRIB_WITH_http_proxy"] != "x" {
+		t.Errorf("an installed program gets %v", got)
+	}
+}
+
 func TestStepsThatCannotBe(t *testing.T) {
 	for steps, why := range map[string]string{
-		"  release: {on: server, run: ops/release}\n": "can't run a command from the repository on the server",
-		"  release: {on: moon, use: release}\n":       "worker or server",
-		"  release: {run: a, use: b}\n":               "only one of",
-		"  release: {secrets: [KEY]}\n":               "needs a command",
-		"  release: {use: ../release}\n":              "can't use",
-		"  release: {use: a, files: [b]}\n":           "can't have files",
-		"  release: {run: a, files: []}\n":            "files is empty",
-		"  release: {run: a, secrets: ['KEY=x']}\n":   "names of variables",
-		"  release: {run: a, secrets: [KEY, KEY]}\n":  "each once",
-		"  release: {run: a, limit: 0s}\n":            "how long the step can take",
-		"  release: {run: a, gives: [digest]}\n":      "no field",
-		"  Release It: a\n":                           "must be lowercase",
-		oneStep + "optional: [steps]\n":               "must not go on without it",
+		"  release: {on: server, run: ops/release}\n":                        "can't run a command from the repository on the server",
+		"  release: {on: moon, use: release}\n":                              "worker or server",
+		"  release: {run: a, use: b}\n":                                      "only one of",
+		"  release: {secrets: [KEY]}\n":                                      "needs a command",
+		"  release: {use: ../release}\n":                                     "can't use",
+		"  release: {use: a, files: [b]}\n":                                  "can't have files",
+		"  release: {run: a, files: []}\n":                                   "files is empty",
+		"  release: {run: a, secrets: ['KEY=x']}\n":                          "names of variables",
+		"  release: {run: a, secrets: [KEY, KEY]}\n":                         "each once",
+		"  release: {run: a, limit: 0s}\n":                                   "how long the step can take",
+		"  release: {run: a, tells: [digest]}\n":                             "no field",
+		"  release: {run: a, gives: [a b]}\n":                                "gives lists names",
+		"  release: {run: a, needs: [b]}\n":                                  "which isn't a step",
+		"  release: {run: a, needs: [b]}\n  b: {run: b, needs: [release]}\n": "needs itself",
+		"  a-b: {run: a, gives: [c]}\n  a_b: {run: b, gives: [c]}\n":         "both give a_b_c",
+		"  Release It: a\n":                                                  "must be lowercase",
+		oneStep + "optional: [steps]\n":                                      "must not go on without it",
 	} {
 		if _, err := Parse(withSteps("release", steps)); err == nil || !strings.Contains(err.Error(), why) {
 			t.Errorf("%s: %v", steps, err)
