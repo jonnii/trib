@@ -281,13 +281,22 @@ func (p *party) fetchMirrors(args []string) bool {
 
 func TestSimulationMirrorsMatchGit(t *testing.T) {
 	a, b, p := simulationClones(t)
+	p.refs = new(simRefWriter)
+	defer p.refs.close()
 	other := b.again()
 	other.git("remote", "set-url", "origin", "file://"+b.git("remote", "get-url", "origin"))
 	check := func(specs []string) {
 		t.Helper()
 		args := fetchArgs("main", specs)
-		if !p.fetchMirrors(args) {
+		previous := p.refs.cmd
+		parties.Store(p.repo.Dir, p)
+		mirrored := p.fetchMirrors(args)
+		parties.Delete(p.repo.Dir)
+		if !mirrored {
 			t.Fatal("mirror transfer fell back")
+		}
+		if p.refs.cmd == nil || previous != nil && p.refs.cmd != previous {
+			t.Fatal("mirror fetches did not share one ref writer")
 		}
 		other.git(args...)
 		got, ok := b.repo.refs()
