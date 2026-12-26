@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -205,4 +206,29 @@ func TestResolveLiveAndSnapshotRevisions(t *testing.T) {
 	if _, err := f.repo.commit(f.git("rev-parse", "HEAD^{tree}")); err == nil {
 		t.Error("accepted a tree as a commit")
 	}
+}
+
+func TestEvidenceLineNeedsCompleteFirstParents(t *testing.T) {
+	f := newFixture(t)
+	base := f.git("rev-parse", "HEAD")
+	side := f.git("commit-tree", base+"^{tree}", "-p", base, "-m", "side")
+	main := f.more("main")
+	merge := f.git("commit-tree", base+"^{tree}", "-p", main, "-p", side, "-m", "merge")
+	past, err := f.repo.past(merge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(tip string, past []*pastCommit, wantCalls int) {
+		t.Helper()
+		want := strings.Fields(f.git("rev-list", "--first-parent", "--end-of-options", tip))
+		before := gitRuns(f.repo.Dir)
+		got, err := f.repo.evidenceLine(tip, past)
+		if calls := gitRuns(f.repo.Dir) - before; err != nil || !slices.Equal(got, want) || calls != wantCalls {
+			t.Fatalf("line %v (%v), %d commands, want %v and %d commands", got, err, calls, want, wantCalls)
+		}
+	}
+	check(merge, past, 0)
+	check(side, past, 0)
+	check(merge, past[:1], 1)
+	check(f.more("later"), past, 1)
 }
