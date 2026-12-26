@@ -1,1 +1,1 @@
-[{"n":17114,"time":"2026-12-26T12:36:45.779Z","kind":"work-started","branch":"claude/project-thread-oguwmd","commit":"06433f77b75a6ca52b5c4aa9b332225c13674994","title":"Hand a package from one release step to the next","by":"Claude"}]
+[{"n":17115,"time":"2026-12-26T12:37:12.254Z","kind":"work-handed-over","branch":"claude/project-thread-qw5y71","commit":"8133fe5c7f8072d985aa22293fca76ce79ead2c5","title":"Merge steps that run a project's own scripts into muting tests","by":"Claude","id":"b2cbde18d1ae497393c66eacce14d46aa40c41ff"}]
