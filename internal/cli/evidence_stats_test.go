@@ -25,6 +25,19 @@ func TestEvidenceStats(t *testing.T) {
 	if strings.Index(out.String(), "\"a\"") >= strings.Index(out.String(), "\"b\"") {
 		t.Fatal(out.String())
 	}
+	if strings.Contains(out.String(), "Shadow predictions") {
+		t.Fatal(out.String())
+	}
+	s.Checks["test"].Shadow = map[string]*engine.PredictionCounts{
+		"queue<4": {Samples: 3, Changed: 2, Matches: 1, Covered: 1, AgentSeconds: 34, MissedSeconds: 14, WorkerSeconds: 33},
+	}
+	out.Reset()
+	if err := writeEvidenceStats(&out, s, "main", nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(strings.Fields(out.String()), " "), "test queue<4 3 2 1 1 34s 14s 33s") {
+		t.Fatal(out.String())
+	}
 	for _, args := range []string{"-stats -in-toto", "-stats HEAD", "-stats -since -1m", "-json", "-n 100", "-without *.txt"} {
 		if err := evidenceCommand(t.Context(), flag.NewFlagSet("evidence", flag.ContinueOnError), strings.Fields(args)); err == nil {
 			t.Fatal(args)

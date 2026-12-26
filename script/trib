@@ -51,6 +51,8 @@ def main():
     if len(sys.argv) > 1 and sys.argv[1] in ("commit", "run"):
         subprocess.run([sys.executable, Path(__file__).with_name("trim-go-cache")])
     os.environ["PATH"] = os.pathsep.join([str(directory), os.environ["PATH"]])
+    if sys.argv[1:2] == ["commit"]:
+        os.environ.setdefault("TRIB_SHADOW", "1")
     os.execv(directory / "trib", [str(directory / "trib"), *sys.argv[1:]])
 
 

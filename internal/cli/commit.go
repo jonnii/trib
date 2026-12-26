@@ -27,6 +27,7 @@ func commitCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 	jobs := runtime.GOMAXPROCS(0) // which knows of a container's limit
 	flags.StringVar(&opts.Stage, "stage", "", "")
 	flags.StringVar(&opts.Target, "ref", "main", "")
+	flags.BoolVar(&opts.Shadow, "shadow", os.Getenv("TRIB_SHADOW") == "1", "")
 	flags.BoolVar(&clean, "clean", false, "")
 	flags.IntVar(&jobs, "jobs", jobs, "")
 	flags.Var(&msgs, "m", "")
