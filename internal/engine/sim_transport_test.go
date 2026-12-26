@@ -130,7 +130,7 @@ func (p *party) pushTransaction(args []string) bool {
 		if kind, _, ok := remote.object(base); !ok || kind != "commit" {
 			return false
 		}
-		if !copyReachable(p.repo, remote, tips, []string{"^" + base}) {
+		if !p.copyReachable(p.repo, remote, tips, []string{"^" + base}) {
 			return false
 		}
 	}
@@ -270,8 +270,7 @@ func (p *party) fetchMirrors(args []string) bool {
 		return true
 	}
 	if len(tips) > 0 {
-		p.count("git commands")
-		if !copyReachable(remote, p.repo, tips, have) {
+		if !p.copyReachable(remote, p.repo, tips, have) {
 			return false
 		}
 	}
@@ -309,7 +308,14 @@ func TestSimulationMirrorsMatchGit(t *testing.T) {
 
 // Copy commits last, parents before children. A fallback to Git must
 // never see a new tip without the objects it references.
-func copyReachable(from, to Repo, tips, have []string) bool {
+func (p *party) copyReachable(from, to Repo, tips, have []string) bool {
+	if copyLooseHistory(from, to, tips, have) {
+		return true
+	}
+	if from.Dir != p.repo.Dir {
+		p.count("git commands")
+	} // the bare origin has no party
+
 	walk := []string{"rev-list", "--objects", "--no-object-names", "--topo-order"}
 	walk = append(walk, tips...)
 	objects, err := from.run(append(walk, have...)...)
