@@ -1,1 +1,1 @@
-[{"n":16147,"time":"2026-12-26T02:28:53.295Z","kind":"promotion-changed","commit":"12a8048a229307b48c6eeeef9c8b1b8700775bab","by":"jonnii","stage":"production","id":"aa67a8f8b11e235ed3078050149f6df4d3a0efac","state":"done"}]
+[{"n":16148,"time":"2026-12-26T02:34:02.317Z","kind":"branches-deleted","commits":["29afbf7e2fa97e29fa5c181e4a49b64d95d9e4fe"],"branches":["perf/short-history"]}]
