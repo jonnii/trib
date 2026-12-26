@@ -45,6 +45,8 @@ func open(t *testing.T, path string) *browser {
 	var said bytes.Buffer
 	// It has no sandbox because checks run in a container, and it only opens our own page.
 	cmd := exec.Command(path, "--headless", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--no-first-run", "--hide-scrollbars",
+		// Headless Chromium can report no hover device. Give the worker squares a mouse.
+		"--blink-settings=primaryHoverType=2,availableHoverTypes=2",
 		"--disable-background-networking", "--user-data-dir="+t.TempDir(), "--remote-debugging-pipe")
 	cmd.ExtraFiles = []*os.File{theirIn, theirOut} // it expects them as 3 and 4
 	cmd.Stderr, cmd.WaitDelay = &said, time.Second
