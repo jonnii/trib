@@ -1,1 +1,1 @@
-[{"n":16603,"time":"2026-12-26T11:44:02.322Z","kind":"run-ended","branch":"claude/project-thread-oguwmd","commit":"cd8be2cdfafc7883232672d9e22cf77285e8c6bd","title":"Prototype release steps that run a team's own scripts","by":"Claude","among":1,"state":"passed","run":"1fbd1bf2b29e","base":"93cd1225a5689c118b6d4a67cfb7d0d07a86603a"}]
+[{"n":16604,"time":"2026-12-26T11:44:03.335Z","kind":"noted","changes":{"queue/main":[{"at":["checking"],"gone":true},{"at":["run"],"gone":true}]}}]
