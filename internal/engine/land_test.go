@@ -945,7 +945,7 @@ func TestWaitingQueueSkipsBranchDetails(t *testing.T) {
 	if len(full.Requests) != 2 || len(full.Branches) == 0 {
 		t.Fatal("missing queue details")
 	}
-	light, err := b.readQueue("main", b.remoteMain(), false)
+	light, err := b.repo.queueProgress("main", b.remoteMain())
 	if err != nil {
 		t.Fatal(err)
 	}

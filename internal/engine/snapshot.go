@@ -128,7 +128,7 @@ func (t *Trib) snapshot(branch, ref string, shared bool) (*Snapshot, error) {
 		if url, err := t.repo.git("remote", "get-url", remoteName); err == nil {
 			s.Repo = strings.TrimSuffix(path.Base(url), ".git")
 		}
-		if s.Queue, err = t.queue(branch, head); err != nil {
+		if s.Queue, err = t.repo.queue(branch, head); err != nil {
 			return nil, err
 		}
 		if lines, err = t.hotfixLines(ref, config, s.Queue); err != nil {

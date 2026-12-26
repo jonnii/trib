@@ -75,18 +75,17 @@ type StackPull struct {
 // Approval covers the exact combined pull request or every original PR. Neither
 // overrides a draft, a change request, a stale head or an unrelated PR.
 func (l *lander) stackApproval(u *unlanded, head string, q Request) (*Verdict, error) {
-	return l.inspectStack(u, head, q, nil)
+	return l.repo.inspectStack(u, head, q, l.report.Pulls, nil)
 }
 
 // The dashboard uses the same validation and review decisions as landing.
 // A stack that changed must never hide an independent review request.
-func (l *lander) inspectStack(u *unlanded, head string, q Request, summary *StackSummary) (*Verdict, error) {
+func (r Repo) inspectStack(u *unlanded, head string, q Request, pulls *Pulls, summary *StackSummary) (*Verdict, error) {
 	hold := func(why string) (*Verdict, error) { return &Verdict{Why: why}, nil }
-	pulls := l.report.Pulls
 	if pulls == nil || pulls.Error != "" {
 		return hold("waiting for current pull requests for the stack")
 	}
-	if err := l.repo.checkCombined(q.plan, l.branch, head); err != nil {
+	if err := r.checkCombined(q.plan, u.target, head); err != nil {
 		return hold(err.Error())
 	}
 	utility := *q.plan.Combined

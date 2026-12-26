@@ -153,7 +153,7 @@ func (t *Trib) HotfixStatus(ctx context.Context, main, name string) (base string
 	if err != nil {
 		return "", nil, err
 	}
-	q, err := t.queue(main, head)
+	q, err := t.repo.queue(main, head)
 	if err != nil {
 		return "", nil, err
 	}
