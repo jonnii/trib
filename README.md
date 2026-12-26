@@ -9,6 +9,11 @@
 
 [Why TRIB?](https://jonnii.github.io/trib/why/) · [Quickstart](https://jonnii.github.io/trib/quickstart/) · [Documentation](https://jonnii.github.io/trib/) · [CLI reference](https://jonnii.github.io/trib/cli/)
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="doc/src/assets/demos/dashboard-dark.png">
+  <img src="doc/src/assets/demos/dashboard.png" alt="The TRIB dashboard: work flows from in progress through the queue to production, and one review holds up two more changes">
+</picture>
+
 Several agents finish at once. Each branch passes its tests. Will the
 changes work together on the latest `main`?
 
@@ -301,6 +306,8 @@ $ trib tests unmute TestCheckout
   can't push, so it passes that on to `trib watch -page`, as with
   [promotions](#promoting), and who may promote there may mute.
 - An older `trib watch` doesn't know mutes, so `trib tests mute` refuses until it is updated.
+
+[![The Tests page: two muted tests, three that fail at random, one that got slower and two that never run](doc/src/assets/demos/tests.png)](doc/src/assets/demos/tests.png)
 
 ### Checks with parameters
 
@@ -1610,6 +1617,8 @@ $ trib releases production
 The page has the same under **Releases**, next to what can be promoted, and shows the diff of each.
 Its address stays about that list, so you can send it to somebody.
 
+[![Releases to production by day, with a failed one, a hotfix and one that went back](doc/src/assets/demos/releases.png)](doc/src/assets/demos/releases.png)
+
 ### Hotfixes
 
 When production needs a fix now, main may have a lot more that isn't ready. A hotfix goes on
@@ -2477,6 +2486,8 @@ it should wait for that: on Railway, set the service's draining time, such as 60
 that did that to two workers counts as failed, since it may be why. If no worker takes a kind of
 work, it waits, and `trib watch` never runs it itself. `trib status` shows the workers, what they
 run and what waits, and so does `queue.worker.pool` in `trib status -json`.
+
+[![Four workers with what each one runs, for how long, and a check that waits for a place](doc/src/assets/demos/workers.png)](doc/src/assets/demos/workers.png)
 
 **As many as there is work for.** `trib watch` can start and stop workers through an
 [adapter](ADAPTERS.md#workers):

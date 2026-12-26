@@ -1,5 +1,6 @@
 ---
 title: Self-hosted CI and merge queue for Git
+description: Coding agents already ran the tests. TRIB reuses those passes, lands branches together on the latest main and shows what needs a person. You host it yourself.
 hide: [navigation, toc]
 ---
 
@@ -8,9 +9,9 @@ hide: [navigation, toc]
 
 <span class="kicker">Self-hosted CI and merge queue for Git</span>
 
-# More branches. <br><span>Fewer reruns.</span>
+# Your agents ran the tests. <br><span>Don’t run them again.</span>
 
-Your team and coding agents can hand off a branch and keep working. TRIB tests changes together on the latest `main`, reuses passing checks when their inputs match, and shows you what needs review.
+TRIB lands work from many coding agents and people on one `main`. It reuses checks that already passed on the same files, tests branches together, and shows you what needs a person.
 
 [Try it locally →](quickstart.md){ .md-button .md-button--primary }
 [Why TRIB?](why.md){ .md-button }
@@ -18,6 +19,83 @@ Your team and coding agents can hand off a branch and keep working. TRIB tests c
 ```sh
 go install github.com/jonnii/trib@latest
 ```
+
+</div>
+<div class="compare" markdown>
+
+<p class="scene">Three agents finish at once. Each has already run all four checks.</p>
+<div class="way usual">
+<p><strong>12</strong> check runs<br><span>Every merge runs every check again</span></p>
+<table class="runs">
+  <tr><td></td><th scope="col">Web</th><th scope="col">API</th><th scope="col">Mobile</th><th scope="col">Checkout</th></tr>
+  <tr><th scope="row">Agent 1</th><td class="run">run</td><td class="run">run</td><td class="run">run</td><td class="run">run</td></tr>
+  <tr><th scope="row">Agent 2</th><td class="run">run</td><td class="run">run</td><td class="run">run</td><td class="run">run</td></tr>
+  <tr><th scope="row">Agent 3</th><td class="run">run</td><td class="run">run</td><td class="run">run</td><td class="run">run</td></tr>
+</table>
+</div>
+<div class="way trib">
+<p><strong>1</strong> check run<br><span>TRIB reuses what passed and lands all three together</span></p>
+<table class="runs">
+  <tr><td></td><th scope="col">Web</th><th scope="col">API</th><th scope="col">Mobile</th><th scope="col">Checkout</th></tr>
+  <tr><th scope="row">All three</th><td class="reused">✓ reused</td><td class="reused">✓ reused</td><td class="reused">✓ reused</td><td class="run">run</td></tr>
+</table>
+</div>
+
+<div class="how" markdown>
+We landed this example with TRIB, and one check ran. Web, API and mobile each [name the files they need](checks.md#checking-only-what-a-change-affects). Checkout covers the whole project, so it runs once on the combined result.
+</div>
+
+</div>
+</div>
+
+<section class="wide" markdown>
+
+## See every change on its way to production
+
+What is in progress, queued, landing and live is on one page. **Needs attention** starts with the review that holds up the most work.
+
+[![The TRIB dashboard: work flows down a river from in progress to production. Needs attention asks for a review that two more changes wait for.](assets/demos/dashboard.png)](assets/demos/dashboard.png)
+
+</section>
+
+<section class="show" markdown>
+<div markdown>
+
+## A bad change doesn’t stop the rest
+
+If branches fail together, TRIB tries smaller groups and lands what passes. The branch that failed comes back with the output, so its agent can fix it.
+
+[Recover from failures →](recovery.md)
+
+</div>
+
+[![A branch that was handed back, with the failed test and its output. Another one conflicts with main.](assets/demos/failure.png)](assets/demos/failure.png)
+
+</section>
+
+<section class="show" markdown>
+<div markdown>
+
+## Know what a release changes
+
+Before you promote, see each change, how it was checked and what is worth a look. TRIB remembers what ran in production and when.
+
+[How releases work →](releasing.md)
+
+</div>
+
+[![The preview of a promotion to production, with five changes and two things worth a look](assets/demos/promotion.png)](assets/demos/promotion.png)
+
+</section>
+
+<section class="show" markdown>
+<div markdown>
+
+## Start with one check
+
+You need Git and one command that tests your project. No server, account or remote. Agents use the same commands as you.
+
+[Your first verified commit →](quickstart.md)
 
 </div>
 <div class="terminal" markdown>
@@ -41,22 +119,6 @@ go install github.com/jonnii/trib@latest
     A clean check rejects goodbye. Replace it with hello, stage the fix and commit again.
 
 </div>
-</div>
-
-<section class="dashboard" markdown>
-<div markdown>
-
-## Four branches, one test run
-
-The cart, pickup, search and stock changes can land together. Each branch gets its own merge. If the batch fails, TRIB tries smaller groups to find the problem.
-
-Select **Queued** in `trib serve` to see what will run together.
-
-[Explore the dashboard →](monitoring.md)
-
-</div>
-
-[![TRIB dashboard showing four branches queued for the next run](assets/demos/queue.png)](assets/demos/queue.png)
 
 </section>
 
