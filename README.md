@@ -475,13 +475,14 @@ ignore: ["*.md"]
 ## Evidence
 
 ```
-Trib-Evidence: test passed key=5f0c… run=3.2s
+Trib-Evidence: test passed key=5f0c… run=3.2s on=linux/amd64
 ```
 
 The key is a hash of the check's input files and command, including its
 [parameters](#checks-with-parameters). Rewording, squashing and rebasing can
 preserve that key. If the inputs or command change, TRIB needs a pass for
-the new key. The key doesn't cover the machine or its tool versions.
+the new key. The key doesn't cover the machine or its tool versions, but the line says
+[what kind of machine it was](#where-a-check-passed).
 
 Evidence is trusted, not signed: whoever can push to the repository can claim a pass. For
 everyone else, trib only believes it in work that it landed itself, with `trib land`. Commits that
@@ -499,6 +500,33 @@ evidence: anyone
 An older trib counts all evidence, and needs [`optional: [evidence]`](#settings-that-an-older-trib-doesnt-know)
 to accept that line. A repository without a remote, and `-local`, count all of it too.
 [SECURITY.md](SECURITY.md) has who trib trusts with what.
+
+### Where a check passed
+
+`on` is the operating system and processor of the machine that ran the check. What passes on a
+Mac can fail on Linux, so before work lands, and in later stages, trib only counts passes from the
+platform that would run the check there: that of the workers that take it, or of the machine that
+runs `trib watch` or `trib run`. Otherwise the check runs again.
+
+If the answer of a check can't depend on that, say so, and a pass counts wherever it was:
+
+```yaml
+checks:
+  format:
+    run: test -z "$(gofmt -l .)"
+    anywhere: true
+```
+
+- `trib evidence -stats` shows how often a check ran again only for this, and how long that took.
+  Look there before you set `anywhere`, and set it first where it saves the most.
+- If workers of several platforms take a check, a pass from any of those counts.
+- `trib commit` skips a check that passed on any platform. Landing decides for itself.
+- Evidence without `on`, from an older trib, counts as before.
+- It says nothing about what is installed. A check can still pass on one Linux machine and fail on
+  another, because of a missing tool for example. [Checks from nothing](#what-stays-between-runs)
+  find that on the machines that decide, once the work has landed.
+- An older `trib watch` doesn't know `anywhere`, and needs
+  [`optional: [checks.anywhere]`](#settings-that-an-older-trib-doesnt-know) to accept it.
 
 ### Checks that failed first
 
@@ -560,6 +588,7 @@ Checks can run together, so use `trib bottlenecks` to estimate the wait.
   work to commit time. The possible savings assume the same landings and inputs.
 - **Main** means a single tip differed from the landing. **Batch** means the
   result differed from every tip in a batch. Changes on main can contribute to both.
+- **Elsewhere** means it had only passed [on another platform](#where-a-check-passed).
 - **Other** includes a check skipped on the submitted tip, a pass that ran again
   despite recorded evidence, or a key that can't be reproduced.
 

@@ -844,7 +844,7 @@ func (l *lander) passes(head string, c plannedCheck) bool {
 	return err == nil && !slices.ContainsFunc(p.checks, func(b plannedCheck) bool {
 		return b.name == c.name && l.doubts(b)
 	}) && (p.tagged == head || slices.ContainsFunc(p.checks, func(b plannedCheck) bool {
-		return b.name == c.name && (b.evidence != "" || l.history.passed[b.key] > 0)
+		return b.name == c.name && (b.evidence != "" || l.history.passed[b.key].took > 0)
 	}))
 }
 

@@ -44,6 +44,19 @@ func (c code) fails(check string) string {
 	return ""
 }
 
+// without leaves out the lines that begin with something.
+func (c code) without(start string) code {
+	d := code{}
+	for file, lines := range c {
+		for _, line := range lines {
+			if !strings.HasPrefix(line, start) {
+				d[file] = append(d[file], line)
+			}
+		}
+	}
+	return d
+}
+
 // odd says whether this has work that no machine of trib can check for a while.
 func (c code) odd(seed uint64) bool {
 	for _, lines := range c {
@@ -113,7 +126,7 @@ type change struct {
 	id, file string
 	uses     string // a symbol
 	removes  string // a symbol in baseFile, which nothing used at first
-	bug      string // bug, or slowbug for one that only deep finds
+	bug      string // bug, slowbug for one that only deep finds, or localbug for one that some machines miss
 	notes    int
 }
 

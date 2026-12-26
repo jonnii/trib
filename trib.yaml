@@ -3,33 +3,46 @@
 # top has to be added there, or staging doesn't deploy a change to only that.
 ignore: ["*.md", doc, .github]
 
+# Production's trib may not know these yet.
+optional: [checks.anywhere]
+
+# With anywhere, a pass counts for landing whatever kind of machine it was on. Most of what
+# landing reuses comes from agents' machines, which needn't run Linux. The page check leaves it
+# out, since browsers differ, and hardly any of its passes come from there.
 checks:
   # Go needs one of the page's files, because it builds the folder in, but not what is in them.
   # So a change to only the page skips format, static analysis and the engine tests.
   format:
     mise: fmt:check
+    anywhere: true
     files: &go ["!*.md", "!doc", "!.github", "!internal/server/*.mjs", "!internal/server/design/testdata", "!internal/server/web/*.js", "!internal/server/web/*.css", "!internal/server/web/components", "!internal/server/web/parts"]
   # In the same checkout, lint can reuse packages built by vet.
   static-analysis:
     mise: [vet, lint]
+    anywhere: true
     files: *go
   # Engine tests use the server in external tests and exercise the Stackit
   # adapter when installed. Keep all four pieces on the same set of inputs. They ask the
   # server only for data, never for the page's own files.
   test:
     mise: test:engine:1
+    anywhere: true
     files: &engine [go.mod, go.sum, mise.toml, script/test-engine, adapter, adapters/trib-stacks-stackit, internal/adapterexec, internal/config, internal/engine, internal/git, internal/httpx, internal/protocol, "internal/server/*.go", internal/server/web/index.html]
   test-2:
     mise: test:engine:2
+    anywhere: true
     files: *engine
   test-3:
     mise: test:engine:3
+    anywhere: true
     files: *engine
   test-4:
     mise: test:engine:4
+    anywhere: true
     files: *engine
   test-packages:
     mise: test:packages
+    anywhere: true
   page:
     mise: test:page
     files: [go.mod, go.sum, mise.toml, internal/host/web, internal/httpx, internal/server/design, "internal/server/*.test.mjs", internal/server/web]

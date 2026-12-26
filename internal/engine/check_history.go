@@ -8,15 +8,27 @@ import (
 // checkHistory belongs to a single watcher or staged commit attempt.
 // Callers serialize updates from concurrent checks in checkRun.execute.
 type checkHistory struct {
-	passed map[EvidenceKey]time.Duration
+	passed map[EvidenceKey]pastPass
 	failed map[EvidenceKey]failures
 }
 
-func (h *checkHistory) recordPass(key EvidenceKey, took time.Duration) {
+// pastPass is how long a check took when it passed, and where that was.
+type pastPass struct {
+	took time.Duration
+	on   Platform
+}
+
+func (h *checkHistory) recordPass(key EvidenceKey, took time.Duration, on Platform) {
 	if h.passed == nil {
-		h.passed = make(map[EvidenceKey]time.Duration)
+		h.passed = make(map[EvidenceKey]pastPass)
 	}
-	h.passed[key] = took
+	h.passed[key] = pastPass{took, on}
+}
+
+// trailer is the evidence of a check that passed.
+func (h *checkHistory) trailer(c plannedCheck) string {
+	p := h.passed[c.key]
+	return afterFailures(trailer(c.name, c.key, p.took, p.on), h.failed[c.key].count)
 }
 
 // A retry can invalidate passes without erasing the failure history used
@@ -31,8 +43,8 @@ func (h *checkHistory) forGroup() checkHistory {
 
 // learn takes in what such a copy found out.
 func (h *checkHistory) learn(from checkHistory) {
-	for key, took := range from.passed {
-		h.recordPass(key, took)
+	for key, p := range from.passed {
+		h.recordPass(key, p.took, p.on)
 	}
 	for key, f := range from.failed {
 		if h.failed == nil {

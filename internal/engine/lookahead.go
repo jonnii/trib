@@ -93,7 +93,7 @@ func (o *overtaking) collectPreview() {
 	if !o.preview.result.Passed {
 		return
 	}
-	o.history.recordPass(o.preview.key, o.preview.result.Run)
+	o.history.recordPass(o.preview.key, o.preview.result.Run, o.preview.result.on)
 }
 
 // Avoid planning when all machines are occupied. Admission is checked

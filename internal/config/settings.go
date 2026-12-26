@@ -22,6 +22,7 @@ var settings = map[string]bool{
 	"checks.env":           false,
 	"checks.limit":         true,
 	"checks.with":          false, // the command would run without them
+	"checks.anywhere":      true,  // it runs checks again, or it always believed any machine
 	"stages":               false,
 	"stages.name":          false,
 	"stages.checks":        false,

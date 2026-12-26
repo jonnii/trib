@@ -45,6 +45,7 @@ type simOptions struct {
 	cleanup              bool  // branches go a minute after they landed, and not an hour
 	workerFaults         bool  // inject adapter and worker execution errors
 	odd                  bool  // for the first 20 minutes, no machine of trib can check some of the work
+	mixed                bool  // half of the clients have machines on which some bugs don't show
 	workers              Scale // fixed if Min == Max, local checks if Max == 0
 	production           bool  // there is one, and somebody who promotes
 	staged               bool  // it has a staging in front of it, which gets all of main
@@ -580,6 +581,24 @@ func (p *party) read(commit string) code {
 	return c
 }
 
+const simPlatform, simOther = Platform("sim/one"), Platform("sim/other")
+
+// on is the kind of machine that somebody has.
+func (p *party) on() Platform {
+	if p.mixed && slices.Contains([]string{"client0", "client2", "client4", "client6"}, p.name) {
+		return simOther
+	}
+	return simPlatform
+}
+
+// platforms has what trib watch goes by. Nobody else decides anything.
+func (b simBackend) platforms(StageName) []Platform {
+	if b.name != "watcher" {
+		return nil
+	}
+	return []Platform{b.on()}
+}
+
 // simBackend answers for checks without running anything. Time is all they take.
 type simBackend struct {
 	*party
@@ -590,6 +609,11 @@ func (b simBackend) Run(ctx context.Context, job Job, out io.Writer) (res Result
 	if b.odd && b.name != "judge" && !strings.HasPrefix(b.name, "client") && time.Since(b.world.start) < 20*time.Minute && b.read(job.Commit).odd(b.seed) {
 		b.count("checks without an answer")
 		return res, errors.New("a file of it can't be written here")
+	}
+	res.on = b.on()
+	files := b.read(job.Commit)
+	if res.on == simOther {
+		files = files.without("localbug ")
 	}
 	for try := 0; ; try++ {
 		b.mu.Lock()
@@ -619,7 +643,7 @@ func (b simBackend) Run(ctx context.Context, job Job, out io.Writer) (res Result
 		}
 		b.count("check runs")
 		res.Run += took
-		why := b.read(job.Commit).fails(string(job.Check))
+		why := files.fails(string(job.Check))
 		if why == "" && b.down() {
 			b.count("failures in an outage")
 			why = "the service it needs is down"

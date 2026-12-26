@@ -88,7 +88,7 @@ func TestExtentOfWork(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		a.git("commit", "-q", "--amend", "-m", "proven\n\n"+trailer(check, in.key(plannedCheck{Check: config.Checks[check]}), time.Second))
+		a.git("commit", "-q", "--amend", "-m", "proven\n\n"+trailer(check, in.key(plannedCheck{Check: config.Checks[check]}), time.Second, ""))
 	}
 	prove()
 	a.git("push", "-q", "-f", "origin", "bottom")
@@ -128,7 +128,7 @@ func TestExtentUsesNearestInheritedEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proof := trailer("web", in.key(check), time.Second)
+	proof := trailer("web", in.key(check), time.Second, "")
 	a.git("commit", "-q", "--amend", "-m", "first proof\n\n"+proof)
 	first := a.git("rev-parse", "HEAD")
 
