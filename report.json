@@ -1,1 +1,1 @@
-[{"n":15528,"time":"2026-12-26T01:55:32.776Z","kind":"check-passed","branch":"claude/project-thread-0numcn","commit":"ed3b1ac9cb452c9b59d2761a734916a82b5ccf4b","title":"Let a check say it couldn't tell (exit 75)","stage":"fast","check":"test-2","seconds":159.899360854,"among":3,"run":"04e1dec130aa"}]
+[{"n":15529,"time":"2026-12-26T01:55:43.205Z","kind":"noted","changes":{"live/soak":[{"at":["updated"],"to":"2026-12-26T01:55:43.197284391Z"}]}}]
