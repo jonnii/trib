@@ -1,1 +1,1 @@
-[{"n":15588,"time":"2026-12-26T01:57:10.918Z","kind":"noted","changes":{"live/soak":[{"at":["state"],"to":"passed"},{"at":["updated"],"to":"2026-12-26T01:57:10.916781425Z"}]}}]
+[{"n":15589,"time":"2026-12-26T01:57:14.897Z","kind":"check-passed","branch":"claude/project-thread-l48bg0","commit":"0774a0e955f3106670236f4e1a05cd1d45464d23","title":"Record where a check passed","stage":"fast","check":"test-packages","seconds":57.705925973,"among":3,"run":"4cb2ae84def2"}]
