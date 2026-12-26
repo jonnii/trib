@@ -116,10 +116,10 @@ func (l *lander) setAside(head string, waiting []Request) (left []Request, err e
 		left = append(left, q)
 	}
 	if len(aside) > 0 && len(l.standing(left)) == 0 {
-		for _, q := range waiting {
-			u, ok := aside[q.id()]
-			if wait := min(l.every<<min(u.Times-triesAlone, 10), maxRetry); ok && time.Since(u.Last) >= wait {
-				delete(aside, q.id())
+		for id, u := range aside {
+			wait := min(l.every<<min(u.Times-triesAlone, 10), maxRetry)
+			if time.Since(u.Last) >= wait {
+				delete(aside, id)
 			}
 		}
 		left = slices.DeleteFunc(slices.Clone(waiting), func(q Request) bool {
@@ -142,5 +142,18 @@ func (l *lander) setAside(head string, waiting []Request) (left []Request, err e
 			Why: fmt.Sprintf("trib couldn't tell whether this can land in %d tries on %s, so other work goes first: %s", u.Times, short(head), u.Why)})
 	}
 	l.report.Aside = verdicts
+	return left, nil
+}
+
+// available keeps the failure search among work that can actually run.
+// A child left in the search while its parent is set aside would be
+// tried alone even when that parent became eligible again.
+func (l *lander) available(head string, waiting []Request) ([]Request, error) {
+	left, err := l.setAside(head, waiting)
+	if err != nil {
+		return nil, err
+	}
+	left = l.standing(left)
+	l.batch.retain(left)
 	return left, nil
 }
