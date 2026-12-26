@@ -1,1 +1,1 @@
-[{"n":16702,"time":"2026-12-26T11:52:37.319Z","kind":"check-started","branch":"claude/project-thread-qw5y71","commit":"869868d794425b589ec9300c7ba02ff1b67cf6f7","title":"Name failed tests from JUnit reports","stage":"fast","check":"page","among":1,"run":"9b7f0d1ef5e3"}]
+[{"n":16703,"time":"2026-12-26T11:53:22.678Z","kind":"check-passed","branch":"claude/project-thread-qw5y71","commit":"869868d794425b589ec9300c7ba02ff1b67cf6f7","title":"Name failed tests from JUnit reports","stage":"fast","check":"test-packages","seconds":70.108173801,"among":1,"run":"9b7f0d1ef5e3"}]
