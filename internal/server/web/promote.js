@@ -4,6 +4,7 @@ import { below } from "./address.js";
 import { skipped, waitingFixes } from "./hotfixes.js";
 import { lanesOf } from "./lanes.js";
 import { more, releasesButton } from "./lists.js";
+import { icon } from "./parts/icon.js";
 import { line } from "./parts/line.js";
 import { stats } from "./parts/stats.js";
 import { age, el, list, plural, short, since } from "./words.js";
@@ -233,6 +234,7 @@ export function view(data) {
   if (busy && !waiting(data, m.stage) && /^https:\/\//.test(p?.url ?? "")) {
     follow = el("a", "", "Follow the deployment");
     follow.href = p.url;
+    follow.append(" ", icon("leaves"));
   }
   const previous = stage?.environment?.promotions?.find(p => p.state === "done" && p.ended);
   const deployed = previous && `${current && previous.commit === m.from ? "Deployed" : `Last deployed ${short(previous.commit)}`} ${age(since(previous.ended))} ago`;

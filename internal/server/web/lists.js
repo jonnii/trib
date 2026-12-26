@@ -1,6 +1,7 @@
 // Lists the work in a stretch of the river, or what a search finds.
 import { checksText } from "./flow.js";
 import { checksOf } from "./parts.js";
+import { icon } from "./parts/icon.js";
 import { dot, line } from "./parts/line.js";
 import { view } from "./view.js";
 import { closedOf, holder, linkOf, others, runsOf, sizeOf, standing } from "./work.js";
@@ -34,7 +35,10 @@ export function linked(l) {
 
 function nameOf(l) {
   const name = el(isWeb(l.url) ? "a" : "span", "", l.text);
-  if (name.matches("a")) name.href = l.url;
+  if (name.matches("a")) {
+    name.href = l.url;
+    name.append(" ", icon("leaves"));
+  }
   return name;
 }
 

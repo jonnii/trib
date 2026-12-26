@@ -3,6 +3,7 @@
 import { runsHotfix } from "./hotfixes.js";
 import { more, releasesButton } from "./lists.js";
 import { checksOf, promotes } from "./parts.js";
+import { icon } from "./parts/icon.js";
 import { dot, line } from "./parts/line.js";
 import { offers } from "./promote.js";
 import { troubled, why } from "./rows.js";
@@ -35,7 +36,7 @@ function destination({ stage: s, requires, offer: o }) {
   const live = e.running ? `${s.state === "stuck" ? "Last seen" : runsHotfix(s) ? "Running hotfix" : "Running"} ${short(e.running)}` : "Running version unknown";
   const tagged = s.tagged && s.tagged !== e.running ? `Newest pass ${short(s.tagged)}` : "";
   const look = troubled(s) ? "trouble" : s.state === "checking" ? "ready" : e.running ? "runs" : "closed";
-  const checks = more(`checks ${s.name}`, "Checks",
+  const checks = more(`checks ${s.name}`, el("summary", "", icon("more"), "Checks"),
     el("p", "", el("b", "", s.target ? `Checks on ${short(s.target)}` : "Environment checks")),
     checksOf(s.checks) ?? el("p", "detail", "No results yet"),
     el("p", "part", "Required for promotion"), el("ul", "requirements", ...requires.map(requirement)));

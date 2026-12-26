@@ -132,6 +132,8 @@ use those instead of new numbers.
 - **Repetition.** A line is a dot, a title, and below or beside it who and what happened, in
   every list. It takes one row where there is room, and two if somebody should read what it says.
   Draw it with `parts/line.js`. Only a promotion is a filled button.
+  An event has an icon for its dot, which says what sort of thing happened. Work is always a dot,
+  as in the river. Icons are in `parts/icon.js`, and the words beside one say the same as it.
 - **Alignment.** Dots, text and times are at the same places in every list.
 - **Positioning.** What belongs together is closer than what doesn't: `--near`, `--beside`,
   `--between`, `--around`, `--apart` and `--far`. The check finds gaps and colors without a name.

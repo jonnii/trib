@@ -1,0 +1,7 @@
+/* Drawn by icon.js, in the color of the words beside it. */
+.icon { flex: none; width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+/* In a line of text. */
+:is(a, .mark) > .icon { width: .875rem; height: .875rem; vertical-align: -.125rem; }
+.mark > .icon { stroke-width: 2; }
+/* In front of a line, where another one has a dot. It covers the line that joins them. */
+.dot.kind { display: grid; place-items: center; align-self: start; width: 20px; height: 20px; margin: 1px 0 0 -.5px; border: 0; background: var(--ground); color: var(--c); }

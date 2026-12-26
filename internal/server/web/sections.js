@@ -1,6 +1,7 @@
 // Where people can go from the top of the page. A section opens beside the river, which is
 // always there. Every view belongs to one of them, so that the page says where somebody is.
 import { below, write } from "./address.js";
+import { icon } from "./parts/icon.js";
 import { el } from "./words.js";
 import { poolOf } from "./workers.js";
 
@@ -28,7 +29,7 @@ export function links(page, show) {
   return sections.map(s => {
     const to = s.opens(page);
     if (!to) return null;
-    const a = el("a", "", s.name);
+    const a = el("a", "", icon(s.name.toLowerCase()), s.name);
     a.href = below(s === sections[0] ? "" : write({ show: to, open: [], unfold: [] }));
     a.dataset.show = to;
     a.dataset.key = `section ${s.name}`;

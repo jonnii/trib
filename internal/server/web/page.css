@@ -3,6 +3,7 @@
 @import "parts/chart.css";
 @import "parts/dials.css";
 @import "parts/headline.css";
+@import "parts/icon.css";
 @import "parts/line.css";
 @import "parts/stats.css";
 :root {
@@ -84,7 +85,7 @@ header img { align-self: center; margin-right: -.375rem; }
 h1 { flex: 1; font-size: var(--body); }
 /* Where people can go. A line is below the section that they are in. */
 #sections { flex: 1; display: flex; gap: var(--apart); margin-left: var(--beside); }
-#sections a { flex: none; display: flex; align-items: center; min-height: var(--press-height); border-block: 2px solid transparent; color: var(--quiet); font-size: var(--text); text-decoration: none; }
+#sections a { flex: none; display: flex; align-items: center; gap: .3125rem; min-height: var(--press-height); border-block: 2px solid transparent; color: var(--quiet); font-size: var(--text); text-decoration: none; }
 #sections a:hover { color: var(--ink); }
 #sections [aria-current] { border-bottom-color: var(--ink); color: var(--ink); font-weight: 600; }
 #hosted { display: flex; align-items: baseline; gap: var(--between); font-size: var(--small); }
@@ -128,7 +129,7 @@ a { color: var(--link); }
 h2 { font-size: var(--head); line-height: 1.35; }
 .number { color: var(--quiet); font-weight: 400; }
 .bad > b .number { color: inherit; }
-.go { flex: none; display: inline-flex; align-items: center; min-height: var(--press-height); padding: 0 .75rem; border: 1px solid transparent; border-radius: var(--round); background: var(--press); color: var(--on-press); font: inherit; font-size: var(--text); font-weight: 600; text-decoration: none; cursor: pointer; }
+.go { flex: none; display: inline-flex; align-items: center; gap: .3125rem; min-height: var(--press-height); padding: 0 .75rem; border: 1px solid transparent; border-radius: var(--round); background: var(--press); color: var(--on-press); font: inherit; font-size: var(--text); font-weight: 600; text-decoration: none; cursor: pointer; }
 
 /* Only a promotion is a filled button, so that it stands out. */
 #asks .go, .next .go, #outdated .go, #signed-out .go { border-color: var(--edge); background: var(--ground); color: var(--link); }
@@ -225,10 +226,11 @@ h2 { font-size: var(--head); line-height: 1.35; }
 
 #pane { margin-top: var(--apart); scroll-margin-top: 0; }
 #tools { float: right; position: relative; z-index: 1; display: flex; gap: var(--around); margin: -.625rem 0 var(--near) var(--around); }
-#close { min-height: 44px; }
-#browse { display: flex; align-items: center; gap: var(--between); margin-top: var(--far); }
+#close { gap: var(--near); min-height: 44px; }
+#browse { position: relative; display: flex; align-items: center; gap: var(--between); margin-top: var(--far); }
 #find { flex: 1; width: 100%; }
-#find { height: var(--press-height); padding: 0 .75rem; border: 1px solid var(--edge); border-radius: var(--round); background: var(--ground); color: inherit; font: inherit; }
+#find { height: var(--press-height); padding: 0 .75rem 0 2.25rem; border: 1px solid var(--edge); border-radius: var(--round); background: var(--ground); color: inherit; font: inherit; }
+#browse > .icon { position: absolute; left: .75rem; color: var(--quiet); pointer-events: none; }
 #find::placeholder { color: var(--quiet); opacity: 1; }
 .part { padding: var(--apart) 0 var(--near); font-size: var(--text); font-weight: 600; }
 h4.part { margin: 0; padding-top: var(--beside); }
@@ -279,9 +281,9 @@ html:not(.raised) #happened .part { display: none; }
 .events > .event:first-child::before { top: calc(var(--pad) + .68rem); }
 .events > .event:last-child::before { bottom: auto; height: calc(var(--pad) + .68rem); }
 .events > .event:only-child::before { display: none; }
-.event .dot { --c: var(--hollow); background: var(--ground); }
-.event.good .dot { --c: var(--done); background: var(--c); }
-.event.bad .dot { --c: var(--bad); background: var(--c); }
+.event .dot { --c: var(--quiet); background: var(--ground); }
+.event.bad .dot { --c: var(--bad); }
+.event .line:is(:hover, [aria-pressed=true]) > .dot { background: var(--picked); }
 .event button[aria-pressed=true] { background: var(--picked); box-shadow: var(--bleed); }
 .event > p { padding: 0 0 var(--pad) var(--indent); }
 .event:is(.routine, .good) .line > .title { color: var(--quiet); }
@@ -366,7 +368,7 @@ h3 { font-size: var(--text); font-weight: 500; }
 .items .detail:not(.by) { grid-column: 1 / -1; margin-bottom: var(--near); }
 .items .title[aria-expanded=true] { font-weight: 600; }
 .checks { display: flex; flex-wrap: wrap; gap: 0 var(--around); margin: .125rem 0; }
-.checks .mark { margin-right: var(--near); font-weight: 700; }
+.checks .mark { margin-right: var(--near); }
 .checks .detail { margin-left: var(--near); }
 .passed .mark { color: var(--quiet); }
 .failed .mark { color: var(--bad); }
@@ -497,7 +499,7 @@ body { font-variant-numeric: tabular-nums; }
   :root { --far: 1.75rem; --title: 1.375rem; }
   body { padding-top: var(--beside); }
   #sections { order: 1; flex: 1 0 100%; justify-content: space-between; gap: var(--beside); margin: 0; overflow-x: auto; }
-  #sections a { font-size: var(--small); }
+  #sections a { flex-direction: column; justify-content: center; gap: 0; font-size: var(--small); line-height: 1rem; }
   #dials { margin-top: var(--beside); }
   #away { margin-top: var(--beside); padding-top: var(--near); }
   #me { width: auto; border: 0; padding: 0; background: none; color: var(--link); text-align: right; }
@@ -533,6 +535,8 @@ body { font-variant-numeric: tabular-nums; }
 .environment .title { font-weight: 600; }
 .environment .acts { align-items: baseline; }
 .environment details[open] { flex-basis: 100%; margin-bottom: var(--beside); }
-.environment summary::before { content: "▸"; margin-right: var(--near); }
-.environment details[open] summary::before { content: "▾"; }
+/* Out of the way, so that the words are level with those of the links beside them. */
+.environment summary { position: relative; padding-left: 1rem; }
+.environment summary > .icon { position: absolute; left: -.25rem; }
+.environment details[open] > summary > .icon { rotate: 90deg; }
 .environment .requirements > li + li { margin-top: var(--beside); }

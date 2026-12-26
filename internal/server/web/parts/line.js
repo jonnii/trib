@@ -2,6 +2,7 @@
 // name and a time are always at the same place and look the same. It knows nothing about what
 // it draws.
 import { el } from "../words.js";
+import { icon } from "./icon.js";
 
 // dot is the sign in front of a line. What its look means is said in words beside it.
 export function dot(look) {
@@ -10,9 +11,16 @@ export function dot(look) {
   return n;
 }
 
+// kind is a sign for what sort of thing happened, where that isn't about a piece of work itself.
+export function kind(name) {
+  const n = dot("kind");
+  n.append(icon(name));
+  return n;
+}
+
 // chevron is at the end of a line that leads somewhere else.
 export function chevron() {
-  const n = el("span", "chevron", "›");
+  const n = el("span", "chevron", icon("more"));
   n.setAttribute("aria-hidden", "true");
   return n;
 }
