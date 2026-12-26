@@ -1,1 +1,1 @@
-[{"n":15109,"time":"2026-12-26T01:33:11.586Z","kind":"check-passed","branch":"perf/resolve-head","commit":"0b8cf8a250b1f3ede7cd1530449a2f7126e17238","title":"Avoid rev-parse for absent merge state and known simulation refs","stage":"fast","check":"test-packages","seconds":56.407705364,"among":1,"run":"752ed74ab1bb"}]
+[{"n":15110,"time":"2026-12-26T01:33:51.49Z","kind":"noted","changes":{"live/soak":[{"at":["updated"],"to":"2026-12-26T01:33:51.489877289Z"}]}}]
