@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"runtime"
 	"time"
 
 	"github.com/jonnii/trib/internal/config"
@@ -15,8 +14,8 @@ import (
 )
 
 func inspectCommand(ctx context.Context, flags *flag.FlagSet, args []string) error {
-	var ref, addr, only, people string
-	var local, asJSON, follow, hosted bool
+	var addr, only, people string
+	var asJSON, follow, hosted bool
 	var last int
 	switch flags.Name() {
 	case "serve":
@@ -33,8 +32,7 @@ func inspectCommand(ctx context.Context, flags *flag.FlagSet, args []string) err
 			flags.StringVar(&only, "only", "", "")
 		}
 	}
-	flags.StringVar(&ref, "ref", "main", "")
-	flags.BoolVar(&local, "local", false, "")
+	repo := repositoryFlags(flags)
 	if err := parse(flags, args); err != nil {
 		return err
 	}
@@ -44,19 +42,19 @@ func inspectCommand(ctx context.Context, flags *flag.FlagSet, args []string) err
 	if last < 0 {
 		return errors.New("-n can't be less than zero")
 	}
-	t, err := engine.Open(".", os.Stdout, engine.Options{Jobs: runtime.NumCPU(), Local: local})
+	t, err := repo.open()
 	if err != nil {
 		return err
 	}
 	switch flags.Name() {
 	case "conflicts":
-		preview, err := t.Conflicts(ctx, ref)
+		preview, err := t.Conflicts(ctx, repo.ref)
 		if err != nil {
 			return err
 		}
 		return writeConflicts(os.Stdout, preview, asJSON)
 	case "explain":
-		explanation, err := t.Explain(ctx, ref, only)
+		explanation, err := t.Explain(ctx, repo.ref, only)
 		if err != nil {
 			return err
 		}
@@ -67,18 +65,18 @@ func inspectCommand(ctx context.Context, flags *flag.FlagSet, args []string) err
 			every = 3 * time.Second
 		}
 		t.NewsFrom(os.Getenv(engine.PageVariable), os.Getenv(engine.NewsTokenVariable))
-		return t.StreamEvents(ctx, ref, every, eventPrinter(os.Stdout, ref, last, asJSON, follow))
+		return t.StreamEvents(ctx, repo.ref, every, eventPrinter(os.Stdout, repo.ref, last, asJSON, follow))
 	case "serve":
 		defer offerProfiles(t, "serve", os.Stdout)()
-		return server.Serve(ctx, t, os.Stdout, ref, addr, os.Getenv(engine.PasswordVariable), people, hosted)
+		return server.Serve(ctx, t, os.Stdout, repo.ref, addr, os.Getenv(engine.PasswordVariable), people, hosted)
 	case "times":
-		snapshot, err := t.Snapshot(ctx, ref)
+		snapshot, err := t.Snapshot(ctx, repo.ref)
 		if err != nil {
 			return err
 		}
 		return writeTimes(os.Stdout, snapshot)
 	default:
-		snapshot, err := t.Status(ctx, ref)
+		snapshot, err := t.Status(ctx, repo.ref)
 		if err != nil {
 			return err
 		}

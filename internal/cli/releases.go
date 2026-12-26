@@ -14,12 +14,10 @@ import (
 )
 
 func releasesCommand(ctx context.Context, flags *flag.FlagSet, args []string) error {
-	var ref string
-	var asJSON, local bool
+	var asJSON bool
 	var most int
-	flags.StringVar(&ref, "ref", "main", "")
+	repo := repositoryFlags(flags)
 	flags.BoolVar(&asJSON, "json", false, "")
-	flags.BoolVar(&local, "local", false, "")
 	flags.IntVar(&most, "n", 10, "")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -30,11 +28,11 @@ func releasesCommand(ctx context.Context, flags *flag.FlagSet, args []string) er
 	if most < 1 {
 		return errors.New("-n has to be at least 1")
 	}
-	t, err := engine.OpenReader(".", local)
+	t, err := repo.reader()
 	if err != nil {
 		return err
 	}
-	report, err := t.SharedReleases(ctx, ref, flags.Arg(0), most)
+	report, err := t.SharedReleases(ctx, repo.ref, flags.Arg(0), most)
 	if err != nil {
 		return err
 	}

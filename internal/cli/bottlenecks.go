@@ -20,13 +20,12 @@ import (
 
 func bottlenecksCommand(ctx context.Context, flags *flag.FlagSet, args []string) error {
 	var options engine.BottleneckOptions
-	var asJSON, local bool
+	var asJSON bool
 	var since time.Duration
-	ref := flags.String("ref", "main", "")
+	repo := repositoryFlags(flags)
 	flags.IntVar(&options.Runs, "n", 100, "")
 	flags.DurationVar(&since, "since", 0, "")
 	flags.BoolVar(&asJSON, "json", false, "")
-	flags.BoolVar(&local, "local", false, "")
 	flags.Func("if", "", func(s string) error {
 		q, err := parseWhatIf(s)
 		options.If = append(options.If, q)
@@ -44,18 +43,18 @@ func bottlenecksCommand(ctx context.Context, flags *flag.FlagSet, args []string)
 	if since > 0 {
 		options.From = time.Now().Add(-since)
 	}
-	t, err := engine.OpenReader(".", local)
+	t, err := repo.reader()
 	if err != nil {
 		return err
 	}
-	b, err := t.Bottlenecks(ctx, *ref, options)
+	b, err := t.Bottlenecks(ctx, repo.ref, options)
 	if err != nil {
 		return err
 	}
 	if asJSON {
 		return writeJSON(os.Stdout, b)
 	}
-	return writeBottlenecks(os.Stdout, b, *ref)
+	return writeBottlenecks(os.Stdout, b, repo.ref)
 }
 
 // parseWhatIf reads a check, or a pattern for several, and the time or part that it would take.

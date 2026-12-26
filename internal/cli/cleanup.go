@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -18,7 +17,7 @@ import (
 )
 
 func cleanupCommand(ctx context.Context, flags *flag.FlagSet, args []string) error {
-	ref := flags.String("ref", "main", "")
+	repo := targetFlags(flags)
 	dry := flags.Bool("dry-run", false, "")
 	asJSON := flags.Bool("json", false, "")
 	if err := parse(flags, args); err != nil {
@@ -27,15 +26,15 @@ func cleanupCommand(ctx context.Context, flags *flag.FlagSet, args []string) err
 	if !*dry {
 		return errors.New("trib watch -land deletes branches that landed, by itself; to see which, run trib cleanup -dry-run")
 	}
-	t, err := engine.Open(".", os.Stdout, engine.Options{Jobs: runtime.NumCPU()})
+	t, err := repo.open()
 	if err != nil {
 		return err
 	}
-	p, err := t.PreviewCleanup(ctx, *ref)
+	p, err := t.PreviewCleanup(ctx, repo.ref)
 	if err != nil {
 		return err
 	}
-	return writeCleanup(os.Stdout, p, *ref, *asJSON, time.Now())
+	return writeCleanup(os.Stdout, p, repo.ref, *asJSON, time.Now())
 }
 
 func writeCleanup(out io.Writer, p *engine.CleanupPreview, ref string, asJSON bool, now time.Time) error {

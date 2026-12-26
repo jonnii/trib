@@ -4,17 +4,14 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"os"
-	"runtime"
 
 	"github.com/jonnii/trib/internal/engine"
 )
 
 // pauseCommand is both trib pause and trib resume.
 func pauseCommand(ctx context.Context, flags *flag.FlagSet, args []string) error {
-	var ref string
 	var opts engine.PauseOptions
-	flags.StringVar(&ref, "ref", "main", "")
+	repo := targetFlags(flags)
 	flags.BoolVar(&opts.Landing, "landing", false, "")
 	flags.BoolVar(&opts.New, "new", false, "")
 	flags.StringVar(&opts.By, "by", "", "")
@@ -25,7 +22,7 @@ func pauseCommand(ctx context.Context, flags *flag.FlagSet, args []string) error
 	if flags.NArg() > 0 {
 		return fmt.Errorf("%s takes only flags; unexpected argument %q", flags.Name(), flags.Arg(0))
 	}
-	t, err := engine.Open(".", os.Stdout, engine.Options{Jobs: runtime.NumCPU()})
+	t, err := repo.open()
 	if err != nil {
 		return err
 	}
@@ -34,7 +31,7 @@ func pauseCommand(ctx context.Context, flags *flag.FlagSet, args []string) error
 		opts.Landing, opts.New = true, resume
 	}
 	if resume {
-		return t.Resume(ctx, ref, opts)
+		return t.Resume(ctx, repo.ref, opts)
 	}
-	return t.Pause(ctx, ref, opts)
+	return t.Pause(ctx, repo.ref, opts)
 }

@@ -13,8 +13,8 @@ import (
 )
 
 func verifyCommand(ctx context.Context, flags *flag.FlagSet, args []string) error {
-	var ref, stage, checkUser, workers, page, scale, scaleWith string
-	var ahead, landing, reverting, quarantining, local, clean bool
+	var stage, checkUser, workers, page, scale, scaleWith string
+	var ahead, landing, reverting, quarantining, clean bool
 	var drain, every, cleanEvery time.Duration
 	aheadMin := engine.DefaultAheadMin
 	splitConcurrency, batch := 1, engine.DefaultBatch
@@ -38,9 +38,8 @@ func verifyCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 	}
 	flags.BoolVar(&clean, "clean", false, "")
 	flags.IntVar(&jobs, "jobs", jobs, "")
-	flags.StringVar(&ref, "ref", "main", "")
+	repo := repositoryFlags(flags)
 	flags.StringVar(&stage, "stage", "", "")
-	flags.BoolVar(&local, "local", false, "")
 	if err := parse(flags, args); err != nil {
 		return err
 	}
@@ -50,7 +49,7 @@ func verifyCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 	if jobs < 1 {
 		return errors.New("-jobs must be at least 1")
 	}
-	if landing && local {
+	if landing && repo.local {
 		return errors.New("-land needs a remote, so it can't go with -local")
 	}
 
@@ -84,7 +83,7 @@ func verifyCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 
 	out := serviceOutput(flags.Name())
 	t, err := engine.Open(".", out, engine.Options{
-		BudgetLocal: flags.Name() != "watch", Jobs: jobs, SplitConcurrency: splitConcurrency, Batch: batch, Ahead: ahead, AheadMin: aheadMin, CheckUser: checkUser, Local: local, Revert: reverting,
+		BudgetLocal: flags.Name() != "watch", Jobs: jobs, SplitConcurrency: splitConcurrency, Batch: batch, Ahead: ahead, AheadMin: aheadMin, CheckUser: checkUser, Local: repo.local, Revert: reverting,
 		Quarantine: quarantining, Clean: clean, CleanEvery: cleanEvery, Drain: drain,
 	})
 	if err != nil {
@@ -108,7 +107,7 @@ func verifyCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 		}
 	}
 	if page != "" {
-		if local || stage != "" {
+		if repo.local || stage != "" {
 			return errors.New("-page can't go with -local or -stage")
 		}
 		if err = t.WatchPage(page, os.Getenv(engine.PasswordVariable)); err != nil {
@@ -116,10 +115,10 @@ func verifyCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 		}
 	}
 	if flags.Name() == "run" {
-		return t.Run(ctx, ref, stage)
+		return t.Run(ctx, repo.ref, stage)
 	}
 	defer offerProfiles(t, "watch", out)()
-	return t.Watch(ctx, ref, stage, every, landing)
+	return t.Watch(ctx, repo.ref, stage, every, landing)
 }
 
 func serviceOutput(command string) io.Writer {
