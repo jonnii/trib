@@ -156,6 +156,7 @@ type plannedCheck struct {
 	second   bool            // whether it runs to make sure that it fails
 	late     time.Duration   // when it was stopped, if it failed by going on for too long
 	kind     string          // the stage it is for
+	tests    *Tests          // what its test reports say, if it failed
 	beside   bool            // whether it runs next to the landing, which goes first
 	turn     <-chan struct{} // if it isn't nil, nobody waits for it until that is closed
 	outside  bool            // whether it is about an environment, which can change by itself

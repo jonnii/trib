@@ -10,7 +10,10 @@ import (
 
 // failsWithout says whether a check that failed with the staged files also fails on the
 // commit below them, in which case they aren't to blame. verdict is what to say about it.
-func (t checkRun) failsWithout(ctx context.Context, c plannedCheck) (same bool, verdict string) {
+//
+// If both runs have a report, every test that failed has to fail there too. A test that
+// was broken before would otherwise hide what the change breaks.
+func (t checkRun) failsWithout(ctx context.Context, c plannedCheck, tests *Tests) (same bool, verdict string) {
 	b, err := t.onBase(c)
 	if err != nil {
 		return false, fmt.Sprintf("couldn't run %s without your change: %v", c.name, err)
@@ -29,6 +32,16 @@ func (t checkRun) failsWithout(ctx context.Context, c plannedCheck) (same bool, 
 			return false, fmt.Sprintf("couldn't run %s without your change: %v", c.name, err)
 		}
 		same = !res.Passed
+		if ours, too := tests.failed(), res.Tests.failed(); same && len(ours) > 0 && len(too) > 0 {
+			left := slices.DeleteFunc(slices.Clone(ours), func(r TestResult) bool { return slices.ContainsFunc(too, r.same) })
+			if len(left) > 0 {
+				verdict = fmt.Sprintf("%s passed or didn't run without your change, on %s", listed(testNames(left), len(left)), short(t.base))
+				if n := len(ours) - len(left); n > 0 {
+					verdict += fmt.Sprintf(", where %d of the others failed too", n)
+				}
+				return false, verdict
+			}
+		}
 	}
 	if same {
 		return true, fmt.Sprintf("it fails without your change too, on %s", short(t.base))

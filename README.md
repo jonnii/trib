@@ -210,9 +210,41 @@ You see the failure at once, and the rest goes on by itself. Run the same comman
 the answer. It takes no longer if everything passes, and only what failed runs again.
 
 - If your change adds the check or changes its command or files, there is nothing to compare with.
-- trib compares whole checks, so one that failed before can hide something new that your change
-  breaks in it.
+- trib compares the tests that failed if the check [has a report](#naming-the-tests-that-failed).
+  Without one it compares whole checks, so a test that failed before can hide one that your change
+  breaks.
 - The commit below can be one of yours. trib says so if it isn't on main yet.
+
+### Naming the tests that failed
+
+trib only sees whether a check passes, unless it can read which tests ran. Most test tools can
+write that down as a JUnit report. Say where it is:
+
+```yaml
+checks:
+  test:
+    run: go tool gotestsum --junitfile junit.xml ./...
+    tests: junit.xml
+```
+
+Then trib names the tests that failed when it hands work back, in `trib commit`, `trib explain`,
+`trib events` and hooks, and shows what those tests printed instead of the end of all output:
+
+```
+handed back: test (TestTotals) failed once merged with main at 5db743e8
+```
+
+- The path is from the top of the repository, and can be a pattern such as `reports/*.xml`. Have
+  git ignore the reports. trib deletes old ones before each run.
+- The exit status still says whether the check passed. If there is no report, or it can't be read,
+  trib says so and goes by the output as before.
+- Evidence doesn't depend on `tests`, so nothing runs again because you add it.
+- pytest has `--junitxml=junit.xml`, Vitest `--reporter=junit --outputFile=junit.xml`, and node
+  `--test-reporter=junit --test-reporter-destination=junit.xml`. Go needs
+  [gotestsum](https://github.com/gotestyourself/gotestsum), and Jest needs jest-junit.
+- An older `trib watch` needs
+  [`optional: [checks.tests]`](#settings-that-an-older-trib-doesnt-know). Workers need the new
+  version too.
 
 ### Checks with parameters
 
@@ -2472,7 +2504,7 @@ left out, so a program shouldn't count on any but `kind` and `why`:
 |---|---|
 | `kind` | what it is about. That is the event, except `leftovers` for `disproved`, and for `blamed`, `mended` and `started` the kind of the break that they are about |
 | `why` | one sentence for people |
-| `stage`, `checks` | the stage, and its checks that failed, each with its `command` |
+| `stage`, `checks` | the stage, and its checks that failed, each with its `command`, and the `tests` that failed if its [report](#naming-the-tests-that-failed) says so |
 | `commit`, `branch` | the commit that failed, and the branch with the work, if it is known |
 | `title`, `author` | those of the commit |
 | `since` | when it began. For `flaky`, when the check passed |

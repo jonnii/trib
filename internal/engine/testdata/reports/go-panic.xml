@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="1" failures="1" errors="0" time="0.005878">
+	<testsuite tests="1" failures="1" time="0.006000" name="cases/panics" timestamp="2026-12-26T11:26:01Z">
+		<properties>
+			<property name="go.version" value="go1.27.5 linux/amd64"></property>
+		</properties>
+		<testcase classname="cases/panics" name="TestFlaky" time="0.000000">
+			<failure message="Failed" type="">=== RUN   TestFlaky&#xA;--- FAIL: TestFlaky (0.00s)&#xA;panic: boom [recovered, repanicked]&#xA;&#xA;goroutine 7 [running]:&#xA;testing.tRunner.func1.2({0x6b6010, 0x564590})&#xA;&#x9;/usr/local/go1.27.5/src/testing/testing.go:2125 +0x232&#xA;testing.tRunner.func1()&#xA;&#x9;/usr/local/go1.27.5/src/testing/testing.go:2128 +0x329&#xA;panic({0x6b6010?, 0x564590?})&#xA;&#x9;/usr/local/go1.27.5/src/runtime/panic.go:859 +0x125&#xA;cases/panics.TestFlaky(0x2ecc3c194248?)&#xA;&#x9;/src/cases/panics/a_test.go:3 +0x25&#xA;testing.tRunner(0x2ecc3c194248, 0x6d6930)&#xA;&#x9;/usr/local/go1.27.5/src/testing/testing.go:2195 +0xea&#xA;created by testing.(*T).Run in goroutine 1&#xA;&#x9;/usr/local/go1.27.5/src/testing/testing.go:2260 +0x4d4&#xA;</failure>
+		</testcase>
+	</testsuite>
+</testsuites>

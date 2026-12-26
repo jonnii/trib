@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="1" failures="2" errors="0" time="2.007437">
+	<testsuite tests="1" failures="1" time="2.007000" name="cases/hang" timestamp="2026-12-26T11:26:02Z">
+		<properties>
+			<property name="go.version" value="go1.27.5 linux/amd64"></property>
+		</properties>
+		<testcase classname="" name="TestMain" time="0.000000">
+			<failure message="Failed" type="">panic: test timed out after 2s&#xA;&#x9;running tests:&#xA;&#x9;&#x9;TestFlaky (2s)&#xA;&#xA;goroutine 17 [running]:&#xA;testing.(*M).startAlarm.func1()&#xA;&#x9;/usr/local/go1.27.5/src/testing/testing.go:2961 +0x34a&#xA;created by time.goFunc&#xA;&#x9;/usr/local/go1.27.5/src/time/sleep.go:182 +0x2d&#xA;&#xA;goroutine 1 [chan receive]:&#xA;testing.(*T).Run(0x32c200a46008, {0x555f24?, 0x32c200a0caa0?}, 0x6d68e0)&#xA;&#x9;/usr/local/go1.27.5/src/testing/testing.go:2268 +0x4f2&#xA;testing.runTests.func1(0x32c200a46008)&#xA;&#x9;/usr/local/go1.27.5/src/testing/testing.go:2744 +0x37&#xA;testing.tRunner(0x32c200a46008, 0x32c200a0cbc8)&#xA;&#x9;/usr/local/go1.27.5/src/testing/testing.go:2195 +0xea&#xA;testing.runTests({0x555345, 0x5}, {0x55651e, 0xa}, 0x32c2009900c0, {0x6f2950, 0x2, 0x2}, {0xc2c406f31258c611, 0x77394365, ...})&#xA;&#x9;/usr/local/go1.27.5/src/testing/testing.go:2742 +0x510&#xA;testing.(*M).Run(0x32c200a1c1e0)&#xA;&#x9;/usr/local/go1.27.5/src/testing/testing.go:2602 +0x6af&#xA;main.main()&#xA;&#x9;_testmain.go:48 +0x9b&#xA;&#xA;goroutine 7 [sleep]:&#xA;time.Sleep(0x34630b8a000)&#xA;&#x9;/usr/local/go1.27.5/src/runtime/time.go:368 +0x165&#xA;cases/hang.TestFlaky(0x32c200a46248?)&#xA;&#x9;/src/cases/hang/a_test.go:3 +0x1d&#xA;testing.tRunner(0x32c200a46248, 0x6d68e0)&#xA;&#x9;/usr/local/go1.27.5/src/testing/testing.go:2195 +0xea&#xA;created by testing.(*T).Run in goroutine 1&#xA;&#x9;/usr/local/go1.27.5/src/testing/testing.go:2260 +0x4d4&#xA;FAIL&#x9;cases/hang&#x9;2.006s&#xA;</failure>
+		</testcase>
+		<testcase classname="cases/hang" name="TestFlaky" time="-0.000000">
+			<failure message="Failed" type="">=== RUN   TestFlaky&#xA;</failure>
+		</testcase>
+	</testsuite>
+</testsuites>

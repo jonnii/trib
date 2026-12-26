@@ -4,7 +4,7 @@
 ignore: ["*.md", doc, .github]
 
 # Production's trib may not know these yet.
-optional: [checks.anywhere]
+optional: [checks.anywhere, checks.tests]
 
 # With anywhere, a pass counts for landing whatever kind of machine it was on. Most of what
 # landing reuses comes from agents' machines, which needn't run Linux. The page check leaves it
@@ -26,25 +26,31 @@ checks:
   # server only for data, never for the page's own files.
   test:
     mise: test:engine:1
+    tests: junit.xml
     anywhere: true
     files: &engine [go.mod, go.sum, mise.toml, script/test-engine, adapter, adapters/trib-stacks-stackit, internal/adapterexec, internal/config, internal/engine, internal/git, internal/httpx, internal/protocol, "internal/server/*.go", internal/server/web/index.html]
   test-2:
     mise: test:engine:2
+    tests: junit.xml
     anywhere: true
     files: *engine
   test-3:
     mise: test:engine:3
+    tests: junit.xml
     anywhere: true
     files: *engine
   test-4:
     mise: test:engine:4
+    tests: junit.xml
     anywhere: true
     files: *engine
   test-packages:
     mise: test:packages
+    tests: junit.xml
     anywhere: true
   page:
     mise: test:page
+    tests: junit.xml
     files: [go.mod, go.sum, mise.toml, internal/host/web, internal/httpx, internal/server/design, "internal/server/*.test.mjs", internal/server/web]
   # Run two simulations at a time with new seeds each hour, giving way to landing checks.
   # Stop at the budget once at least one simulation has finished. A hotfix runs one at

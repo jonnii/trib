@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="jest tests" tests="4" failures="1" errors="0" time="0.428">
+  <testsuite name="box" errors="0" failures="1" skipped="1" timestamp="2026-12-26T11:24:39" time="0.27" tests="4">
+    <testcase classname="box ok" name="box ok" time="0.002">
+    </testcase>
+    <testcase classname="box ok" name="box ok" time="0.001">
+    </testcase>
+    <testcase classname="box bad" name="box bad" time="0.002">
+      <failure>Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: 2
+Received: 1
+    at Object.toBe (/src/js/a.test.js:1:86)
+    at Promise.finally.completed (/src/js/node_modules/jest-circus/build/jestAdapterInit.js:1834:28)
+    at new Promise (&lt;anonymous&gt;)
+    at callAsyncCircusFn (/src/js/node_modules/jest-circus/build/jestAdapterInit.js:1774:10)
+    at _callCircusTest (/src/js/node_modules/jest-circus/build/jestAdapterInit.js:1167:40)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at _runTestInContext (/src/js/node_modules/jest-circus/build/jestAdapterInit.js:1103:3)
+    at runTestWithContext (/src/js/node_modules/jest-circus/build/jestAdapterInit.js:996:5)
+    at _runTestsForDescribeBlockOnce (/src/js/node_modules/jest-circus/build/jestAdapterInit.js:1008:11)
+    at _runTestsForDescribeBlock (/src/js/node_modules/jest-circus/build/jestAdapterInit.js:824:5)
+    at _runTestsForDescribeBlockOnce (/src/js/node_modules/jest-circus/build/jestAdapterInit.js:1003:11)
+    at _runTestsForDescribeBlock (/src/js/node_modules/jest-circus/build/jestAdapterInit.js:824:5)
+    at run (/src/js/node_modules/jest-circus/build/jestAdapterInit.js:789:3)
+    at runAndTransformResultsToJestFormat (/src/js/node_modules/jest-circus/build/jestAdapterInit.js:2300:21)
+    at jestAdapter (/src/js/node_modules/jest-circus/build/runner.js:111:19)
+    at runTestInternal (/src/js/node_modules/jest-runner/build/index.js:247:16)
+    at runTest (/src/js/node_modules/jest-runner/build/index.js:315:7)</failure>
+    </testcase>
+    <testcase classname="box later" name="box later" time="0">
+      <skipped/>
+    </testcase>
+  </testsuite>
+</testsuites>

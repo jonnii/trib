@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="4" failures="2" errors="0" time="0.004318">
+	<testsuite tests="4" failures="2" time="0.004000" name="cases/sub" timestamp="2026-12-26T11:26:01Z">
+		<properties>
+			<property name="go.version" value="go1.27.5 linux/amd64"></property>
+		</properties>
+		<testcase classname="cases/sub" name="TestTable/two" time="0.000000">
+			<failure message="Failed" type="">=== RUN   TestTable/two&#xA;    a_test.go:3: bad&#xA;--- FAIL: TestTable/two (0.00s)&#xA;</failure>
+		</testcase>
+		<testcase classname="cases/sub" name="TestTable" time="0.000000">
+			<failure message="Failed" type="">=== RUN   TestTable&#xA;--- FAIL: TestTable (0.00s)&#xA;</failure>
+		</testcase>
+		<testcase classname="cases/sub" name="TestTable/one" time="0.000000"></testcase>
+		<testcase classname="cases/sub" name="TestGood" time="0.000000"></testcase>
+	</testsuite>
+</testsuites>

@@ -347,6 +347,9 @@ type Check struct {
 	// Anywhere says that a pass counts whatever kind of machine it was on. Without it, that
 	// has to be one like those that decide what lands.
 	Anywhere bool
+	// Tests is a pattern for the reports that the command writes about its tests, in the
+	// format of JUnit. They only say more about the answer, so evidence doesn't depend on it.
+	Tests string
 }
 
 func (c *Check) UnmarshalYAML(node *yaml.Node) error {
@@ -383,6 +386,10 @@ func (c *Check) UnmarshalYAML(node *yaml.Node) error {
 			err = value.Decode(&c.With)
 		case "anywhere":
 			err = value.Decode(&c.Anywhere)
+		case "tests":
+			if err = value.Decode(&c.Tests); err == nil && c.Tests == "" {
+				err = fmt.Errorf("line %d: tests is where the command writes its test report, such as junit.xml", key.Line)
+			}
 		default:
 			err = fmt.Errorf("line %d: a check has no field %q", key.Line, key.Value)
 		}
@@ -399,6 +406,14 @@ func (c Check) validate() error {
 	}
 	if err := validPatterns(c.Files); err != nil {
 		return fmt.Errorf("files %w", err)
+	}
+	if c.Tests != "" {
+		if err := validPatterns([]string{c.Tests}); err != nil {
+			return fmt.Errorf("tests %w", err)
+		}
+		if _, err := path.Match(c.Tests, ""); err != nil || strings.HasPrefix(c.Tests, "!") || strings.HasSuffix(c.Tests, "/") {
+			return fmt.Errorf("tests can't be %q: it is the path of a report, such as build/junit.xml or reports/*.xml", c.Tests)
+		}
 	}
 	for _, name := range c.Env {
 		if !validVariable.MatchString(name) {

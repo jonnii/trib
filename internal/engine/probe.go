@@ -304,6 +304,7 @@ func (l *lander) settle() (*Stop, error) {
 				for i := range p.work {
 					v := &p.work[i]
 					v.Why, v.Log, v.Checks = explain(l.branch, p.commit, f.checks, nil)+unfinished(f), tail(f.output), names(f.checks)
+					v.Tests = testsOf(f.checks)
 				}
 			}
 		}

@@ -80,7 +80,8 @@ func (h *checkHistory) learn(from checkHistory) {
 // earlier tries to commit the same files.
 type failures struct {
 	count  int
-	output string // the end of what it printed the last time
+	output string   // the end of what it printed the last time
+	tests  []string // which of its tests failed then, as far as that is known
 }
 
 // recordFailure counts a failure. An environment can break and recover with the same commit
@@ -92,5 +93,5 @@ func (h *checkHistory) recordFailure(c plannedCheck, output string) {
 	if h.failed == nil {
 		h.failed = map[EvidenceKey]failures{}
 	}
-	h.failed[c.key] = failures{h.failed[c.key].count + 1, tail(output)}
+	h.failed[c.key] = failures{h.failed[c.key].count + 1, tail(output), testNames(c.tests.failed())}
 }
