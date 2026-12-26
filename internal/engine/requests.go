@@ -49,7 +49,8 @@ const stackTrailer = "Trib-Stack"
 // for work which is handed over while something else from its branch is in line.
 const branchTrailer = "Trib-Branch"
 
-const markerFormat = "--format=%(refname)%00%(objectname)%00%(parent)%00%(committerdate:iso-strict)%00%(contents:subject)%00%(contents:body)%01"
+const markerFormat = "--format=" + markerRefFields
+const markerRefFields = "%(refname)%00%(objectname)%00%(parent)%00%(committerdate:iso-strict)%00%(contents:subject)%00%(contents:body)%01"
 
 // markers lists the requests to land on a branch, newest first.
 func (r Repo) markers(target string) ([]marker, error) {

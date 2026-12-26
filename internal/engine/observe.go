@@ -261,6 +261,9 @@ func (o *observer) changed(before, handed map[string]string, head string, first 
 		return nil, err
 	}
 	requests := scan.requests
+	if err := scan.showAnnouncements(o.repo); err != nil {
+		return nil, err
+	}
 	u, err := o.repo.indexTips(o.branch, head, scan)
 	if err != nil {
 		return nil, err
@@ -282,6 +285,9 @@ func (o *observer) changed(before, handed map[string]string, head string, first 
 		}
 		e := Event{Kind: WorkPushed, Branch: tip.branch, Commit: tip.sha, Title: tip.title, By: tip.author}
 		started, _ := announced(u.own(tip.sha, ""), tip.branch)
+		if a := tip.notice; a != nil && a.title != "" {
+			started = &workCommit{sha: a.id, title: a.title, time: a.began}
+		}
 		if started != nil {
 			e.Title = started.title
 		}

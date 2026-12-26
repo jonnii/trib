@@ -19,16 +19,18 @@ const (
 	Asked    = Promote + "asked/" // latest promotion request per stage
 	Done     = Promote + "done/"  // promotion results per stage
 
-	Requests        = Root + "requests/"
-	RequestBranches = "trib/requests/" // for clients that can only push branches
-	HotfixBranches  = "trib/hotfix/"
+	Announcements        = Root + "announcements/"
+	AnnouncementBranches = "trib/announcements/" // for clients that can only push branches
+	Requests             = Root + "requests/"
+	RequestBranches      = "trib/requests/" // for clients that can only push branches
+	HotfixBranches       = "trib/hotfix/"
 )
 
 // FetchRefspecs mirrors shared refs in place and keeps remote heads separate
 // from local work. Fetch only known namespaces so pruning spares local refs.
 func FetchRefspecs() []string {
 	return mirrors("", "refs/tags/confidence/", "refs/tags/env/", Passes, Live, Workers,
-		Requests, Queue, Events, Promote, Hotfixes)
+		Requests, Announcements, Queue, Events, Promote, Hotfixes)
 }
 
 // QueueRefspecs includes all branches for ordering, stacks and branch-only requests.

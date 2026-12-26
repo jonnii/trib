@@ -271,6 +271,11 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 		return nil, err
 	}
 	requests := scan.requests
+	if details {
+		if err := scan.showAnnouncements(t.repo); err != nil {
+			return nil, err
+		}
+	}
 	u, err := t.repo.indexTips(branch, head, scan)
 	if err != nil {
 		return nil, err
@@ -333,7 +338,7 @@ func (t *Trib) readQueue(branch, head string, details bool) (*Queue, error) {
 	q.Branches = u.pendingBranches(asksForReview)
 	for i := range q.Branches {
 		q.Branches[i].On, q.Branches[i].OnSource = u.on(q.Branches[i].Name, rep.Stacks)
-		q.Branches[i].Makers = madeBy(u.own(q.Branches[i].SHA, q.Branches[i].On), Makers{}).or(q.Branches[i].Author)
+		q.Branches[i].Makers = madeBy(u.own(q.Branches[i].SHA, q.Branches[i].On), q.Branches[i].Makers).or(q.Branches[i].Author)
 		if q.Branches[i].Pull, err = t.repo.pull(rep.Pulls, q.Branches[i].Name, q.Branches[i].SHA); err == nil && q.Branches[i].Pull == nil {
 			q.Branches[i].Pull, err = t.repo.closed(rep.Pulls, q.Branches[i].Name, q.Branches[i].SHA)
 			if b := q.Branches[i]; b.Pull != nil && b.Started != nil && b.Started.After(*b.Pull.Ended) {

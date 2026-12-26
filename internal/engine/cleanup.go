@@ -150,7 +150,7 @@ func (l *lander) landedBranches(head string, after time.Duration) (all []LandedB
 	for line := range strings.Lines(out) {
 		sha, name, _ := strings.Cut(strings.TrimSpace(line), " ")
 		name = strings.TrimPrefix(name, protocol.Branches)
-		if name != l.branch && !isHotfixBranch(name) && !strings.HasPrefix(name, protocol.RequestBranches) {
+		if name != l.branch && !isHotfixBranch(name) && !strings.HasPrefix(name, protocol.RequestBranches) && !strings.HasPrefix(name, protocol.AnnouncementBranches) {
 			all = append(all, LandedBranch{Branch: name, Commit: sha})
 		}
 	}
@@ -197,6 +197,10 @@ func (l *lander) landedBranches(head string, after time.Duration) (all []LandedB
 			last[e.Branch] = e
 		}
 	}
+	announcements, err := l.repo.announcements("")
+	if err != nil {
+		return nil, err
+	}
 	for i := range all {
 		b := &all[i]
 		// Work can land on this one too.
@@ -204,6 +208,10 @@ func (l *lander) landedBranches(head string, after time.Duration) (all []LandedB
 			return nil, err
 		} else if queue != "" {
 			b.Kept = keptTarget
+			continue
+		}
+		if a := announcements[b.Branch]; a != nil && !a.dropped && a.head == b.Commit {
+			b.Kept = keptNew
 			continue
 		}
 		seen, known := last[b.Branch]

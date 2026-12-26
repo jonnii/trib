@@ -13,6 +13,7 @@ func TestFetchRefspecs(t *testing.T) {
 		"+refs/trib/live/*:refs/trib/live/*",
 		"+refs/trib/workers/*:refs/trib/workers/*",
 		"+refs/trib/requests/*:refs/trib/requests/*",
+		"+refs/trib/announcements/*:refs/trib/announcements/*",
 		"+refs/trib/queue/*:refs/trib/queue/*",
 		"+refs/trib/events/*:refs/trib/events/*",
 		"+refs/trib/promote/*:refs/trib/promote/*",
