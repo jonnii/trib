@@ -259,7 +259,7 @@ func (t *Trib) LandingTimes(commits []Commit, previous string) (times []LandingT
 	return times, rebuild, nil
 }
 
-// queue combines what the branches ask for with what the lander said about it.
+// holdReason distinguishes the kinds of wait shown for a request.
 type holdReason uint8
 
 const (
