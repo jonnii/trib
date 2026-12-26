@@ -24,10 +24,6 @@ test("the path says what people look at", () => {
   }
 });
 
-test("old links to parallel checks open failure isolation", () => {
-  assert.equal(parse(below("checking-in-parallel")).show, "recovery");
-});
-
 test("a commit is there with the start of its hash", () => {
   assert.equal(write(looking({ show: "promote", stage: "production", commit: sha })), "promote/production/74d9a485df14");
   assert.equal(parse(below("promote/production/74d9a485df14")).commit, "74d9a485df14");

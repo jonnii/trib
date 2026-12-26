@@ -12,12 +12,11 @@ const places = {
   main: "history", events: "events", needs: "needs", groups: "groups", away: "away", environments: "environments", workers: "workers", quarantine: "quarantine",
   drafts: "in-progress", back: "handed-back", review: "to-approve", line: "queued", aside: "set-aside",
   ahead: "checking-ahead", recovery: "finding-the-cause", checking: "landing",
-  parallel: "checking-in-parallel", // links from before failure isolation had its own name
 };
 // The same for one thing of many, whose name follows.
 const kinds = { stage: "stages", commit: "commits", run: "runs", dial: "dials", worker: "workers", output: "output", releases: "releases" };
 const reversed = of => Object.fromEntries(Object.entries(of).map(([key, path]) => [path, key]));
-const placeAt = { ...reversed(places), [places.parallel]: "recovery" }, kindAt = reversed(kinds);
+const placeAt = reversed(places), kindAt = reversed(kinds);
 
 // How much of a hash is in an address.
 const enough = 12;

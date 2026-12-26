@@ -24,7 +24,6 @@ func verifyCommand(ctx context.Context, flags *flag.FlagSet, args []string) erro
 		flags.BoolVar(&ahead, "ahead", false, "")
 		flags.IntVar(&batch, "batch", batch, "")
 		flags.IntVar(&splitConcurrency, "split-concurrency", splitConcurrency, "")
-		flags.IntVar(&splitConcurrency, "groups", splitConcurrency, "") // compatibility with existing watchers
 		flags.DurationVar(&drain, "drain", 0, "")
 		flags.DurationVar(&every, "every", 10*time.Second, "")
 		flags.DurationVar(&cleanEvery, "clean-every", time.Hour, "")
